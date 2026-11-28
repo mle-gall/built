@@ -944,7 +944,21 @@ no trade content): **Rectangular section** (b × h, grade, kg/m) and
 **Door leaf** (W × H, fire rating). Trade tables ship as packs
 (addons/README.md).
 
-Not done in this lane: the hover preview ghost of a type on the model, the
-Type ▸ submenu in the right-click menu, the hosted door opening re-cut
-from a door leaf's new size (a body cut on the wall follows it), the
-junction capture's type ticks (rules are written by hand or widened).
+Not done in this lane (left for a follow-up):
+
+- the hover preview ghost of a type on the model and its "+18 kg ·
+  2 junctions re-size" tag (the inspector's list says the mass change);
+- the Type ▸ submenu in the right-click menu (the inspector, the Library
+  and Sweep › L carry the list);
+- Sweep › L lists the types in the picker below the chip rather than in a
+  popover at it; L L is the list's Other item… row;
+- a door leaf's new size re-cutting a hosted opening (the hosted junction
+  keeps the opening it was placed with; a body cut on the wall follows the
+  leaf);
+- ticking types in a junction detail's rule from the Library (rules can
+  hold `types`, and a near miss widens them);
+- the computed columns (kg/m) of a Custom member are the type's, not
+  recomputed;
+- table edits in the Library are saved as they are made, not undoable
+  step by step; CSV problems are named in the status line, not in a bar
+  of the detail.
