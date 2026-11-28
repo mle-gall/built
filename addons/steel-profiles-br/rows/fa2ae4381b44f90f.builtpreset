@@ -1,0 +1,1781 @@
+{
+  "uid": "fa2ae4381b44f90f",
+  "name": "W",
+  "rev": 1,
+  "pack": "Steel profiles · BR",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "br/w360x39.0",
+      "family": "i",
+      "params": {
+        "height": 353.0,
+        "width": 128.0,
+        "web": 6.5,
+        "flange": 10.7,
+        "radius": 12.0
+      },
+      "catalogue": {
+        "name": "W 360 × 39.0"
+      },
+      "type": {
+        "item": "fa2ae4381b44f90f",
+        "id": "br/w360x39.0",
+        "name": "W 360 × 39.0",
+        "item_name": "W",
+        "label": "360 × 39.0",
+        "values": {
+          "A": 50.182,
+          "Iy": 10330.4,
+          "Iz": 375.25,
+          "Wy": 585.29,
+          "Wz": 58.63,
+          "b": 128,
+          "h": 353,
+          "mass": 39.393,
+          "r": 12,
+          "size": "360 × 39.0",
+          "tf": 10.7,
+          "tw": 6.5
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "br/w150x13.0",
+        "values": {
+          "size": "150 × 13.0",
+          "h": 148,
+          "b": 100,
+          "tw": 4.3,
+          "tf": 4.9,
+          "r": 10,
+          "A": 16.601,
+          "mass": 13.032,
+          "Iy": 634.89,
+          "Iz": 81.95,
+          "Wy": 85.8,
+          "Wz": 16.39
+        },
+        "aliases": [
+          "W 150 x 13.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w150x18.0",
+        "values": {
+          "size": "150 × 18.0",
+          "h": 153,
+          "b": 102,
+          "tw": 5.8,
+          "tf": 7.1,
+          "r": 10,
+          "A": 23.393,
+          "mass": 18.363,
+          "Iy": 939.41,
+          "Iz": 126.06,
+          "Wy": 122.8,
+          "Wz": 24.72
+        },
+        "aliases": [
+          "W 150 x 18.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w150x22.5",
+        "values": {
+          "size": "150 × 22.5",
+          "h": 152,
+          "b": 152,
+          "tw": 5.8,
+          "tf": 6.6,
+          "r": 10,
+          "A": 28.973,
+          "mass": 22.744,
+          "Iy": 1229.17,
+          "Iz": 386.78,
+          "Wy": 161.73,
+          "Wz": 50.89
+        },
+        "aliases": [
+          "W 150 x 22.5"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w150x24.0",
+        "values": {
+          "size": "150 × 24.0",
+          "h": 160,
+          "b": 102,
+          "tw": 6.6,
+          "tf": 10.3,
+          "r": 12,
+          "A": 31.449,
+          "mass": 24.687,
+          "Iy": 1383.64,
+          "Iz": 183.01,
+          "Wy": 172.95,
+          "Wz": 35.88
+        },
+        "aliases": [
+          "W 150 x 24.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w150x29.8",
+        "values": {
+          "size": "150 × 29.8",
+          "h": 157,
+          "b": 153,
+          "tw": 6.6,
+          "tf": 9.3,
+          "r": 10,
+          "A": 38.451,
+          "mass": 30.184,
+          "Iy": 1738.43,
+          "Iz": 555.77,
+          "Wy": 221.46,
+          "Wz": 72.65
+        },
+        "aliases": [
+          "W 150 x 29.8"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w150x37.1",
+        "values": {
+          "size": "150 × 37.1",
+          "h": 162,
+          "b": 154,
+          "tw": 8.1,
+          "tf": 11.6,
+          "r": 10,
+          "A": 47.829,
+          "mass": 37.546,
+          "Iy": 2243.7,
+          "Iz": 707.09,
+          "Wy": 277,
+          "Wz": 91.83
+        },
+        "aliases": [
+          "W 150 x 37.1"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x15.0",
+        "values": {
+          "size": "200 × 15.0",
+          "h": 200,
+          "b": 100,
+          "tw": 4.3,
+          "tf": 5.2,
+          "r": 10,
+          "A": 19.411,
+          "mass": 15.238,
+          "Iy": 1304.68,
+          "Iz": 86.99,
+          "Wy": 130.47,
+          "Wz": 17.4
+        },
+        "aliases": [
+          "W 200 x 15.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x19.3",
+        "values": {
+          "size": "200 × 19.3",
+          "h": 203,
+          "b": 102,
+          "tw": 5.8,
+          "tf": 6.5,
+          "r": 10,
+          "A": 25.138,
+          "mass": 19.734,
+          "Iy": 1685.89,
+          "Iz": 115.53,
+          "Wy": 166.1,
+          "Wz": 22.65
+        },
+        "aliases": [
+          "W 200 x 19.3"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x22.5",
+        "values": {
+          "size": "200 × 22.5",
+          "h": 206,
+          "b": 102,
+          "tw": 6.2,
+          "tf": 8,
+          "r": 10,
+          "A": 28.958,
+          "mass": 22.732,
+          "Iy": 2028.68,
+          "Iz": 142.15,
+          "Wy": 196.96,
+          "Wz": 27.87
+        },
+        "aliases": [
+          "W 200 x 22.5"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x26.6",
+        "values": {
+          "size": "200 × 26.6",
+          "h": 207,
+          "b": 133,
+          "tw": 5.8,
+          "tf": 8.4,
+          "r": 10,
+          "A": 34.234,
+          "mass": 26.874,
+          "Iy": 2611.18,
+          "Iz": 329.93,
+          "Wy": 252.29,
+          "Wz": 49.61
+        },
+        "aliases": [
+          "W 200 x 26.6"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x31.3",
+        "values": {
+          "size": "200 × 31.3",
+          "h": 210,
+          "b": 134,
+          "tw": 6.4,
+          "tf": 10.2,
+          "r": 10,
+          "A": 40.329,
+          "mass": 31.658,
+          "Iy": 3167.6,
+          "Iz": 409.74,
+          "Wy": 301.68,
+          "Wz": 61.15
+        },
+        "aliases": [
+          "W 200 x 31.3"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x35.9",
+        "values": {
+          "size": "200 × 35.9",
+          "h": 201,
+          "b": 165,
+          "tw": 6.2,
+          "tf": 10.2,
+          "r": 10,
+          "A": 45.716,
+          "mass": 35.887,
+          "Iy": 3437.32,
+          "Iz": 764.29,
+          "Wy": 342.02,
+          "Wz": 92.64
+        },
+        "aliases": [
+          "W 200 x 35.9"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x41.7",
+        "values": {
+          "size": "200 × 41.7",
+          "h": 205,
+          "b": 166,
+          "tw": 7.2,
+          "tf": 11.8,
+          "r": 12,
+          "A": 53.473,
+          "mass": 41.976,
+          "Iy": 4114.26,
+          "Iz": 900.73,
+          "Wy": 401.39,
+          "Wz": 108.52
+        },
+        "aliases": [
+          "W 200 x 41.7"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x46.1",
+        "values": {
+          "size": "200 × 46.1",
+          "h": 203,
+          "b": 203,
+          "tw": 7.2,
+          "tf": 11,
+          "r": 10,
+          "A": 58.55,
+          "mass": 45.962,
+          "Iy": 4543.07,
+          "Iz": 1534.55,
+          "Wy": 447.59,
+          "Wz": 151.19
+        },
+        "aliases": [
+          "W 200 x 46.1"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x52.0",
+        "values": {
+          "size": "200 × 52.0",
+          "h": 206,
+          "b": 204,
+          "tw": 7.9,
+          "tf": 12.6,
+          "r": 12,
+          "A": 66.927,
+          "mass": 52.538,
+          "Iy": 5298.17,
+          "Iz": 1784.18,
+          "Wy": 514.39,
+          "Wz": 174.92
+        },
+        "aliases": [
+          "W 200 x 52.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x59.0",
+        "values": {
+          "size": "200 × 59.0",
+          "h": 210,
+          "b": 205,
+          "tw": 9.1,
+          "tf": 14.2,
+          "r": 12,
+          "A": 75.982,
+          "mass": 59.646,
+          "Iy": 6140.04,
+          "Iz": 2040.76,
+          "Wy": 584.77,
+          "Wz": 199.1
+        },
+        "aliases": [
+          "W 200 x 59.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x71.0",
+        "values": {
+          "size": "200 × 71.0",
+          "h": 216,
+          "b": 206,
+          "tw": 10.2,
+          "tf": 17.4,
+          "r": 10,
+          "A": 91.029,
+          "mass": 71.458,
+          "Iy": 7659.64,
+          "Iz": 2537.22,
+          "Wy": 709.23,
+          "Wz": 246.33
+        },
+        "aliases": [
+          "W 200 x 71.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w200x86.0",
+        "values": {
+          "size": "200 × 86.0",
+          "h": 222,
+          "b": 209,
+          "tw": 13,
+          "tf": 20.6,
+          "r": 12,
+          "A": 110.848,
+          "mass": 87.016,
+          "Iy": 9497.67,
+          "Iz": 3138.82,
+          "Wy": 855.65,
+          "Wz": 300.37
+        },
+        "aliases": [
+          "W 200 x 86.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x17.9",
+        "values": {
+          "size": "250 × 17.9",
+          "h": 251,
+          "b": 101,
+          "tw": 4.8,
+          "tf": 5.3,
+          "r": 10,
+          "A": 23.104,
+          "mass": 18.136,
+          "Iy": 2291.24,
+          "Iz": 91.45,
+          "Wy": 182.57,
+          "Wz": 18.11
+        },
+        "aliases": [
+          "W 250 x 17.9"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x22.3",
+        "values": {
+          "size": "250 × 22.3",
+          "h": 254,
+          "b": 102,
+          "tw": 5.8,
+          "tf": 6.9,
+          "r": 10,
+          "A": 28.866,
+          "mass": 22.66,
+          "Iy": 2938.33,
+          "Iz": 122.69,
+          "Wy": 231.36,
+          "Wz": 24.06
+        },
+        "aliases": [
+          "W 250 x 22.3"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x25.3",
+        "values": {
+          "size": "250 × 25.3",
+          "h": 257,
+          "b": 102,
+          "tw": 6.1,
+          "tf": 8.4,
+          "r": 10,
+          "A": 32.647,
+          "mass": 25.628,
+          "Iy": 3472.38,
+          "Iz": 149.29,
+          "Wy": 270.22,
+          "Wz": 29.27
+        },
+        "aliases": [
+          "W 250 x 25.3"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x28.4",
+        "values": {
+          "size": "250 × 28.4",
+          "h": 260,
+          "b": 102,
+          "tw": 6.4,
+          "tf": 10,
+          "r": 10,
+          "A": 36.618,
+          "mass": 28.746,
+          "Iy": 4045.57,
+          "Iz": 177.68,
+          "Wy": 311.2,
+          "Wz": 34.84
+        },
+        "aliases": [
+          "W 250 x 28.4"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x32.7",
+        "values": {
+          "size": "250 × 32.7",
+          "h": 258,
+          "b": 146,
+          "tw": 6.1,
+          "tf": 9.1,
+          "r": 10,
+          "A": 42.058,
+          "mass": 33.016,
+          "Iy": 4937.11,
+          "Iz": 472.73,
+          "Wy": 382.72,
+          "Wz": 64.76
+        },
+        "aliases": [
+          "W 250 x 32.7"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x38.5",
+        "values": {
+          "size": "250 × 38.5",
+          "h": 262,
+          "b": 147,
+          "tw": 6.6,
+          "tf": 11.2,
+          "r": 10,
+          "A": 49.6,
+          "mass": 38.936,
+          "Iy": 6056.64,
+          "Iz": 593.82,
+          "Wy": 462.34,
+          "Wz": 80.79
+        },
+        "aliases": [
+          "W 250 x 38.5"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x44.8",
+        "values": {
+          "size": "250 × 44.8",
+          "h": 266,
+          "b": 148,
+          "tw": 7.6,
+          "tf": 13,
+          "r": 10,
+          "A": 57.578,
+          "mass": 45.199,
+          "Iy": 7157.7,
+          "Iz": 703.61,
+          "Wy": 538.17,
+          "Wz": 95.08
+        },
+        "aliases": [
+          "W 250 x 44.8"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x73.0",
+        "values": {
+          "size": "250 × 73.0",
+          "h": 253,
+          "b": 254,
+          "tw": 8.6,
+          "tf": 14.2,
+          "r": 12,
+          "A": 92.688,
+          "mass": 72.76,
+          "Iy": 11256.68,
+          "Iz": 3880.13,
+          "Wy": 889.86,
+          "Wz": 305.52
+        },
+        "aliases": [
+          "W 250 x 73.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x80.0",
+        "values": {
+          "size": "250 × 80.0",
+          "h": 256,
+          "b": 255,
+          "tw": 9.4,
+          "tf": 15.6,
+          "r": 12,
+          "A": 101.927,
+          "mass": 80.013,
+          "Iy": 12549.77,
+          "Iz": 4313.45,
+          "Wy": 980.45,
+          "Wz": 338.31
+        },
+        "aliases": [
+          "W 250 x 80.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w250x89.0",
+        "values": {
+          "size": "250 × 89.0",
+          "h": 260,
+          "b": 256,
+          "tw": 10.7,
+          "tf": 17.3,
+          "r": 12,
+          "A": 113.93,
+          "mass": 89.435,
+          "Iy": 14236.42,
+          "Iz": 4840.59,
+          "Wy": 1095.11,
+          "Wz": 378.17
+        },
+        "aliases": [
+          "W 250 x 89.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w310x21.0",
+        "values": {
+          "size": "310 × 21.0",
+          "h": 303,
+          "b": 101,
+          "tw": 5.1,
+          "tf": 5.7,
+          "r": 10,
+          "A": 27.244,
+          "mass": 21.387,
+          "Iy": 3775.3,
+          "Iz": 98.43,
+          "Wy": 249.19,
+          "Wz": 19.49
+        },
+        "aliases": [
+          "W 310 x 21.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w310x23.8",
+        "values": {
+          "size": "310 × 23.8",
+          "h": 305,
+          "b": 101,
+          "tw": 5.6,
+          "tf": 6.7,
+          "r": 10,
+          "A": 30.722,
+          "mass": 24.117,
+          "Iy": 4345.31,
+          "Iz": 115.72,
+          "Wy": 284.94,
+          "Wz": 22.92
+        },
+        "aliases": [
+          "W 310 x 23.8"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w310x28.3",
+        "values": {
+          "size": "310 × 28.3",
+          "h": 309,
+          "b": 102,
+          "tw": 6,
+          "tf": 8.9,
+          "r": 10,
+          "A": 36.486,
+          "mass": 28.642,
+          "Iy": 5500.16,
+          "Iz": 158.2,
+          "Wy": 356,
+          "Wz": 31.02
+        },
+        "aliases": [
+          "W 310 x 28.3"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w310x32.7",
+        "values": {
+          "size": "310 × 32.7",
+          "h": 313,
+          "b": 102,
+          "tw": 6.6,
+          "tf": 10.8,
+          "r": 10,
+          "A": 42.123,
+          "mass": 33.066,
+          "Iy": 6569.96,
+          "Iz": 192.01,
+          "Wy": 419.81,
+          "Wz": 37.65
+        },
+        "aliases": [
+          "W 310 x 32.7"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w310x38.7",
+        "values": {
+          "size": "310 × 38.7",
+          "h": 310,
+          "b": 165,
+          "tw": 5.8,
+          "tf": 9.7,
+          "r": 10,
+          "A": 49.723,
+          "mass": 39.033,
+          "Iy": 8581.05,
+          "Iz": 726.96,
+          "Wy": 553.62,
+          "Wz": 88.12
+        },
+        "aliases": [
+          "W 310 x 38.7"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w310x44.5",
+        "values": {
+          "size": "310 × 44.5",
+          "h": 313,
+          "b": 166,
+          "tw": 6.6,
+          "tf": 11.2,
+          "r": 10,
+          "A": 57.222,
+          "mass": 44.919,
+          "Iy": 9996.47,
+          "Iz": 854.86,
+          "Wy": 638.75,
+          "Wz": 102.99
+        },
+        "aliases": [
+          "W 310 x 44.5"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w310x52.0",
+        "values": {
+          "size": "310 × 52.0",
+          "h": 317,
+          "b": 167,
+          "tw": 7.6,
+          "tf": 13.2,
+          "r": 10,
+          "A": 67.032,
+          "mass": 52.62,
+          "Iy": 11909.08,
+          "Iz": 1026.05,
+          "Wy": 751.36,
+          "Wz": 122.88
+        },
+        "aliases": [
+          "W 310 x 52.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w310x97.0",
+        "values": {
+          "size": "310 × 97.0",
+          "h": 308,
+          "b": 305,
+          "tw": 9.9,
+          "tf": 15.4,
+          "r": 16,
+          "A": 123.581,
+          "mass": 97.011,
+          "Iy": 22283.33,
+          "Iz": 7286.34,
+          "Wy": 1446.97,
+          "Wz": 477.79
+        },
+        "aliases": [
+          "W 310 x 97.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w360x32.9",
+        "values": {
+          "size": "360 × 32.9",
+          "h": 349,
+          "b": 127,
+          "tw": 5.8,
+          "tf": 8.5,
+          "r": 12,
+          "A": 42.082,
+          "mass": 33.035,
+          "Iy": 8357.71,
+          "Iz": 291.17,
+          "Wy": 478.95,
+          "Wz": 45.85
+        },
+        "aliases": [
+          "W 360 x 32.9"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w360x39.0",
+        "values": {
+          "size": "360 × 39.0",
+          "h": 353,
+          "b": 128,
+          "tw": 6.5,
+          "tf": 10.7,
+          "r": 12,
+          "A": 50.182,
+          "mass": 39.393,
+          "Iy": 10330.4,
+          "Iz": 375.25,
+          "Wy": 585.29,
+          "Wz": 58.63
+        },
+        "aliases": [
+          "W 360 x 39.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w360x44.6",
+        "values": {
+          "size": "360 × 44.6",
+          "h": 352,
+          "b": 171,
+          "tw": 6.9,
+          "tf": 9.8,
+          "r": 12,
+          "A": 57.688,
+          "mass": 45.285,
+          "Iy": 12256.96,
+          "Iz": 818.14,
+          "Wy": 696.42,
+          "Wz": 95.69
+        },
+        "aliases": [
+          "W 360 x 44.6"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w360x51.0",
+        "values": {
+          "size": "360 × 51.0",
+          "h": 355,
+          "b": 171,
+          "tw": 7.2,
+          "tf": 11.6,
+          "r": 12,
+          "A": 64.798,
+          "mass": 50.866,
+          "Iy": 14221.2,
+          "Iz": 968.29,
+          "Wy": 801.19,
+          "Wz": 113.25
+        },
+        "aliases": [
+          "W 360 x 51.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w360x58.0",
+        "values": {
+          "size": "360 × 58.0",
+          "h": 358,
+          "b": 172,
+          "tw": 7.9,
+          "tf": 13.1,
+          "r": 12,
+          "A": 72.512,
+          "mass": 56.922,
+          "Iy": 16142.21,
+          "Iz": 1112.95,
+          "Wy": 901.8,
+          "Wz": 129.41
+        },
+        "aliases": [
+          "W 360 x 58.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w360x64.0",
+        "values": {
+          "size": "360 × 64.0",
+          "h": 347,
+          "b": 203,
+          "tw": 7.7,
+          "tf": 13.5,
+          "r": 16,
+          "A": 81.648,
+          "mass": 64.093,
+          "Iy": 17889.13,
+          "Iz": 1884.85,
+          "Wy": 1031.07,
+          "Wz": 185.7
+        },
+        "aliases": [
+          "W 360 x 64.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w360x72.0",
+        "values": {
+          "size": "360 × 72.0",
+          "h": 350,
+          "b": 204,
+          "tw": 8.6,
+          "tf": 15.1,
+          "r": 16,
+          "A": 91.309,
+          "mass": 71.677,
+          "Iy": 20167.53,
+          "Iz": 2139.82,
+          "Wy": 1152.43,
+          "Wz": 209.79
+        },
+        "aliases": [
+          "W 360 x 72.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w360x79.0",
+        "values": {
+          "size": "360 × 79.0",
+          "h": 354,
+          "b": 205,
+          "tw": 9.4,
+          "tf": 16.8,
+          "r": 16,
+          "A": 101.195,
+          "mass": 79.438,
+          "Iy": 22711.8,
+          "Iz": 2416.16,
+          "Wy": 1283.15,
+          "Wz": 235.72
+        },
+        "aliases": [
+          "W 360 x 79.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w360x91.0",
+        "values": {
+          "size": "360 × 91.0",
+          "h": 353,
+          "b": 254,
+          "tw": 9.5,
+          "tf": 16.4,
+          "r": 16,
+          "A": 115.929,
+          "mass": 91.004,
+          "Iy": 26754.35,
+          "Iz": 4483.14,
+          "Wy": 1515.83,
+          "Wz": 353
+        },
+        "aliases": [
+          "W 360 x 91.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w410x38.8",
+        "values": {
+          "size": "410 × 38.8",
+          "h": 399,
+          "b": 140,
+          "tw": 6.4,
+          "tf": 8.8,
+          "r": 12,
+          "A": 50.286,
+          "mass": 39.474,
+          "Iy": 12776.62,
+          "Iz": 403.78,
+          "Wy": 640.43,
+          "Wz": 57.68
+        },
+        "aliases": [
+          "W 410 x 38.8"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w410x46.1",
+        "values": {
+          "size": "410 × 46.1",
+          "h": 403,
+          "b": 140,
+          "tw": 7,
+          "tf": 11.2,
+          "r": 12,
+          "A": 59.238,
+          "mass": 46.502,
+          "Iy": 15689.52,
+          "Iz": 513.84,
+          "Wy": 778.64,
+          "Wz": 73.41
+        },
+        "aliases": [
+          "W 410 x 46.1"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w410x53.0",
+        "values": {
+          "size": "410 × 53.0",
+          "h": 403,
+          "b": 177,
+          "tw": 7.5,
+          "tf": 10.9,
+          "r": 12,
+          "A": 68.412,
+          "mass": 53.704,
+          "Iy": 18733.29,
+          "Iz": 1009.3,
+          "Wy": 929.69,
+          "Wz": 114.04
+        },
+        "aliases": [
+          "W 410 x 53.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w410x60.0",
+        "values": {
+          "size": "410 × 60.0",
+          "h": 407,
+          "b": 178,
+          "tw": 7.7,
+          "tf": 12.8,
+          "r": 12,
+          "A": 76.172,
+          "mass": 59.795,
+          "Iy": 21705.76,
+          "Iz": 1205.19,
+          "Wy": 1066.62,
+          "Wz": 135.41
+        },
+        "aliases": [
+          "W 410 x 60.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w410x67.0",
+        "values": {
+          "size": "410 × 67.0",
+          "h": 410,
+          "b": 179,
+          "tw": 8.8,
+          "tf": 14.4,
+          "r": 12,
+          "A": 86.334,
+          "mass": 67.772,
+          "Iy": 24677.35,
+          "Iz": 1379.33,
+          "Wy": 1203.77,
+          "Wz": 154.11
+        },
+        "aliases": [
+          "W 410 x 67.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w410x75.0",
+        "values": {
+          "size": "410 × 75.0",
+          "h": 413,
+          "b": 180,
+          "tw": 9.7,
+          "tf": 16,
+          "r": 12,
+          "A": 95.793,
+          "mass": 75.198,
+          "Iy": 27614.73,
+          "Iz": 1558.86,
+          "Wy": 1337.28,
+          "Wz": 173.21
+        },
+        "aliases": [
+          "W 410 x 75.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w410x85.0",
+        "values": {
+          "size": "410 × 85.0",
+          "h": 417,
+          "b": 181,
+          "tw": 10.9,
+          "tf": 18.2,
+          "r": 12,
+          "A": 108.606,
+          "mass": 85.255,
+          "Iy": 31656.98,
+          "Iz": 1803.68,
+          "Wy": 1518.32,
+          "Wz": 199.3
+        },
+        "aliases": [
+          "W 410 x 85.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w460x52.0",
+        "values": {
+          "size": "460 × 52.0",
+          "h": 450,
+          "b": 152,
+          "tw": 7.6,
+          "tf": 10.8,
+          "r": 12,
+          "A": 66.627,
+          "mass": 52.302,
+          "Iy": 21368.74,
+          "Iz": 634.27,
+          "Wy": 949.72,
+          "Wz": 83.46
+        },
+        "aliases": [
+          "W 460 x 52.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w460x60.0",
+        "values": {
+          "size": "460 × 60.0",
+          "h": 455,
+          "b": 153,
+          "tw": 8,
+          "tf": 13.3,
+          "r": 12,
+          "A": 76.206,
+          "mass": 59.822,
+          "Iy": 25651.01,
+          "Iz": 796.36,
+          "Wy": 1127.52,
+          "Wz": 104.1
+        },
+        "aliases": [
+          "W 460 x 60.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w460x68.0",
+        "values": {
+          "size": "460 × 68.0",
+          "h": 459,
+          "b": 154,
+          "tw": 9.1,
+          "tf": 15.4,
+          "r": 12,
+          "A": 87.634,
+          "mass": 68.793,
+          "Iy": 29850.17,
+          "Iz": 940.81,
+          "Wy": 1300.66,
+          "Wz": 122.18
+        },
+        "aliases": [
+          "W 460 x 68.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w460x74.0",
+        "values": {
+          "size": "460 × 74.0",
+          "h": 457,
+          "b": 190,
+          "tw": 9,
+          "tf": 14.5,
+          "r": 12,
+          "A": 94.856,
+          "mass": 74.462,
+          "Iy": 33414.28,
+          "Iz": 1660.89,
+          "Wy": 1462.33,
+          "Wz": 174.83
+        },
+        "aliases": [
+          "W 460 x 74.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w460x82.0",
+        "values": {
+          "size": "460 × 82.0",
+          "h": 460,
+          "b": 191,
+          "tw": 9.9,
+          "tf": 16,
+          "r": 12,
+          "A": 104.728,
+          "mass": 82.212,
+          "Iy": 37155.75,
+          "Iz": 1862.34,
+          "Wy": 1615.47,
+          "Wz": 195.01
+        },
+        "aliases": [
+          "W 460 x 82.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w460x89.0",
+        "values": {
+          "size": "460 × 89.0",
+          "h": 463,
+          "b": 192,
+          "tw": 10.5,
+          "tf": 17.7,
+          "r": 12,
+          "A": 114.102,
+          "mass": 89.57,
+          "Iy": 41103.62,
+          "Iz": 2092.94,
+          "Wy": 1775.53,
+          "Wz": 218.01
+        },
+        "aliases": [
+          "W 460 x 89.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w460x97.0",
+        "values": {
+          "size": "460 × 97.0",
+          "h": 466,
+          "b": 193,
+          "tw": 11.4,
+          "tf": 19,
+          "r": 12,
+          "A": 123.368,
+          "mass": 96.844,
+          "Iy": 44657.41,
+          "Iz": 2282.75,
+          "Wy": 1916.63,
+          "Wz": 236.55
+        },
+        "aliases": [
+          "W 460 x 97.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w460x106.0",
+        "values": {
+          "size": "460 × 106.0",
+          "h": 469,
+          "b": 194,
+          "tw": 12.6,
+          "tf": 20.6,
+          "r": 12,
+          "A": 135.067,
+          "mass": 106.028,
+          "Iy": 48976.93,
+          "Iz": 2515,
+          "Wy": 2088.57,
+          "Wz": 259.28
+        },
+        "aliases": [
+          "W 460 x 106.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w530x66.0",
+        "values": {
+          "size": "530 × 66.0",
+          "h": 525,
+          "b": 165,
+          "tw": 8.9,
+          "tf": 11.4,
+          "r": 12,
+          "A": 83.552,
+          "mass": 65.588,
+          "Iy": 34969.76,
+          "Iz": 857.15,
+          "Wy": 1332.18,
+          "Wz": 103.9
+        },
+        "aliases": [
+          "W 530 x 66.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w530x72.0",
+        "values": {
+          "size": "530 × 72.0",
+          "h": 524,
+          "b": 207,
+          "tw": 9,
+          "tf": 10.9,
+          "r": 12,
+          "A": 91.56,
+          "mass": 71.875,
+          "Iy": 39967.71,
+          "Iz": 1615.09,
+          "Wy": 1525.49,
+          "Wz": 156.05
+        },
+        "aliases": [
+          "W 530 x 72.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w530x74.0",
+        "values": {
+          "size": "530 × 74.0",
+          "h": 529,
+          "b": 166,
+          "tw": 9.7,
+          "tf": 13.6,
+          "r": 12,
+          "A": 95.063,
+          "mass": 74.624,
+          "Iy": 40967.5,
+          "Iz": 1041.42,
+          "Wy": 1548.87,
+          "Wz": 125.47
+        },
+        "aliases": [
+          "W 530 x 74.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w530x82.0",
+        "values": {
+          "size": "530 × 82.0",
+          "h": 528,
+          "b": 209,
+          "tw": 9.5,
+          "tf": 13.3,
+          "r": 12,
+          "A": 104.463,
+          "mass": 82.004,
+          "Iy": 47567.26,
+          "Iz": 2028,
+          "Wy": 1801.79,
+          "Wz": 194.07
+        },
+        "aliases": [
+          "W 530 x 82.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w530x85.0",
+        "values": {
+          "size": "530 × 85.0",
+          "h": 535,
+          "b": 166,
+          "tw": 10.3,
+          "tf": 16.5,
+          "r": 12,
+          "A": 107.722,
+          "mass": 84.562,
+          "Iy": 48451.15,
+          "Iz": 1263.32,
+          "Wy": 1811.26,
+          "Wz": 152.21
+        },
+        "aliases": [
+          "W 530 x 85.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w530x92.0",
+        "values": {
+          "size": "530 × 92.0",
+          "h": 533,
+          "b": 209,
+          "tw": 10.2,
+          "tf": 15.6,
+          "r": 12,
+          "A": 117.628,
+          "mass": 92.338,
+          "Iy": 55156.03,
+          "Iz": 2378.87,
+          "Wy": 2069.64,
+          "Wz": 227.64
+        },
+        "aliases": [
+          "W 530 x 92.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w530x101.0",
+        "values": {
+          "size": "530 × 101.0",
+          "h": 537,
+          "b": 210,
+          "tw": 10.9,
+          "tf": 17.4,
+          "r": 16,
+          "A": 130.018,
+          "mass": 102.064,
+          "Iy": 62195.97,
+          "Iz": 2693.1,
+          "Wy": 2316.42,
+          "Wz": 256.49
+        },
+        "aliases": [
+          "W 530 x 101.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w530x109.0",
+        "values": {
+          "size": "530 × 109.0",
+          "h": 539,
+          "b": 211,
+          "tw": 11.6,
+          "tf": 18.8,
+          "r": 16,
+          "A": 139.696,
+          "mass": 109.661,
+          "Iy": 67223.26,
+          "Iz": 2952.08,
+          "Wy": 2494.37,
+          "Wz": 279.82
+        },
+        "aliases": [
+          "W 530 x 109.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w610x101.0",
+        "values": {
+          "size": "610 × 101.0",
+          "h": 603,
+          "b": 228,
+          "tw": 10.5,
+          "tf": 14.9,
+          "r": 16,
+          "A": 130.328,
+          "mass": 102.307,
+          "Iy": 77000.12,
+          "Iz": 2950.77,
+          "Wy": 2553.9,
+          "Wz": 258.84
+        },
+        "aliases": [
+          "W 610 x 101.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w610x113.0",
+        "values": {
+          "size": "610 × 113.0",
+          "h": 608,
+          "b": 228,
+          "tw": 11.2,
+          "tf": 17.3,
+          "r": 16,
+          "A": 145.307,
+          "mass": 114.066,
+          "Iy": 88192.69,
+          "Iz": 3426.19,
+          "Wy": 2901.08,
+          "Wz": 300.54
+        },
+        "aliases": [
+          "W 610 x 113.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w610x125.0",
+        "values": {
+          "size": "610 × 125.0",
+          "h": 612,
+          "b": 229,
+          "tw": 11.9,
+          "tf": 19.6,
+          "r": 16,
+          "A": 160.129,
+          "mass": 125.701,
+          "Iy": 99181.3,
+          "Iz": 3933.17,
+          "Wy": 3241.22,
+          "Wz": 343.51
+        },
+        "aliases": [
+          "W 610 x 125.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w610x140.0",
+        "values": {
+          "size": "610 × 140.0",
+          "h": 617,
+          "b": 230,
+          "tw": 13.1,
+          "tf": 22.2,
+          "r": 16,
+          "A": 179.328,
+          "mass": 140.773,
+          "Iy": 112615.52,
+          "Iz": 4514.97,
+          "Wy": 3650.42,
+          "Wz": 392.61
+        },
+        "aliases": [
+          "W 610 x 140.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w610x155.0",
+        "values": {
+          "size": "610 × 155.0",
+          "h": 611,
+          "b": 324,
+          "tw": 12.7,
+          "tf": 19,
+          "r": 16,
+          "A": 198.089,
+          "mass": 155.5,
+          "Iy": 129579.96,
+          "Iz": 10782.68,
+          "Wy": 4241.57,
+          "Wz": 665.6
+        },
+        "aliases": [
+          "W 610 x 155.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/w610x174.0",
+        "values": {
+          "size": "610 × 174.0",
+          "h": 616,
+          "b": 325,
+          "tw": 14,
+          "tf": 21.6,
+          "r": 16,
+          "A": 222.79,
+          "mass": 174.89,
+          "Iy": 147750.86,
+          "Iz": 12373.88,
+          "Wy": 4797.11,
+          "Wz": 761.47
+        },
+        "aliases": [
+          "W 610 x 174.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "ABNT NBR 15980",
+    "series": "W",
+    "group": "I and H",
+    "sources": {
+      "gerdau-perfis": "https://api.aecweb.com.br/cls/catalogos/28792/22314/catalogo-gerdau-perfis-estruturais.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:aa386aeb576122a1aff4dfce6a339a4a00795eb968329a6983e2b59953eb437e"
+}

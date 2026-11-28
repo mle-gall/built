@@ -913,6 +913,20 @@ fn role_misses(name: &str, m: &Member, crit: &Value, face: Option<&str>, end: &s
             out.push(miss("profile", Some(name), json!(m.profile), json!(profiles), json!(wider)));
         }
     }
+    // Types ticked in the rule (stored by id, so a corrected pack value
+    // never changes what the detail fits): a typed member fits by its type;
+    // a custom or drawn section is checked against the size range.
+    let ticked: Vec<&str> = crit["types"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    // A member's profile key is its type id when it was picked as a type
+    // (pack sizes always were: their key is the type id).
+    if !ticked.is_empty() && !m.profile.is_empty() && !profile::built_in(&m.profile) {
+        if !ticked.contains(&m.profile.as_str()) {
+            let mut wider: Vec<Value> = ticked.iter().map(|t| json!(t)).collect();
+            wider.push(json!(m.profile));
+            out.push(miss("types", Some(name), json!(m.profile), json!(ticked), json!(wider)));
+        }
+        return end_misses(name, m, crit, face, end, exact, out);
+    }
     for (dim, range) in crit["size"].as_object().into_iter().flatten() {
         let Some(v) = m.dims.get(dim) else { continue };
         let v = &v;
@@ -922,6 +936,9 @@ fn role_misses(name: &str, m: &Member, crit: &Value, face: Option<&str>, end: &s
             out.push(miss("size", Some(name), json!({dim: v}), json!({dim: range}), json!({dim: wider})));
         }
     }
+    end_misses(name, m, crit, face, end, exact, out)
+}
+fn end_misses(name: &str, _m: &Member, crit: &Value, face: Option<&str>, end: &str, exact: bool, out: &mut Vec<Miss>) {
     if let (Some(face), Some(allowed)) = (face, crit["face"].as_array().filter(|f| !f.is_empty())) {
         if !allowed.iter().any(|f| f == face) {
             let mut wider = allowed.clone();

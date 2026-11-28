@@ -103,3 +103,22 @@ listed values (limit 1 %, 2 % for sloped flanges).
 | ISA 100 x 75 x 6 | isa-unequal.csv | computed area 10.3 vs listed 10.1 (+1.93 %, limit 1 %). toes marked 'reasonably square' (no R2) are drawn square; the standard's areas imply a toe radius, so these sizes wait for the current edition |
 | ISA 100 x 75 x 8 | isa-unequal.csv | computed mass 10.61 vs listed 10.5 (+1.04 %, limit 1 %). toes marked 'reasonably square' (no R2) are drawn square; the standard's areas imply a toe radius, so these sizes wait for the current edition |
 | ISA 125 x 75 x 10 | isa-unequal.csv | computed mass 15.05 vs listed 14.9 (+1.02 %, limit 1 %). toes marked 'reasonably square' (no R2) are drawn square; the standard's areas imply a toe radius, so these sizes wait for the current edition |
+
+## Library items
+
+One Library item per series, its sizes as types: 12 items, 200 types.
+
+| Item | Group | Types | Default type |
+|---|---|---|---|
+| ISMB | I and H | 14 | ISMB 300 |
+| ISJB | I and H | 4 | ISJB 200 |
+| ISLB | I and H | 14 | ISLB 200 |
+| ISWB | I and H | 12 | ISWB 400 |
+| ISSC | I and H | 8 | ISSC 160 |
+| ISHB | I and H | 17 | ISHB 250 × 54.7 |
+| ISMC | Channels | 19 | ISMC 225 |
+| ISJC | Channels | 5 | ISJC 150 |
+| ISLC | Channels | 15 | ISLC 200 |
+| ISMCP | Channels | 20 | ISMCP 225 |
+| ISA equal | Angles | 38 | ISA 100 × 100 × 8 |
+| ISA unequal | Angles | 34 | ISA 125 × 95 × 8 |

@@ -29,11 +29,53 @@ addons/<pack-id>/
   update), `pack` (the pack's display name), `provenance` (`created_with`,
   and for catalogue data its `source` and `standard`), `depends` and its
   own `hash`.
-- A profile size row sets `profile_size: true` and stores the whole
-  section in `values.profile`: `library` key (`en/ipe240`), generic
-  `family` (`i`, `channel`, `angle`, `rhs`, `chs`, `rectangle`...) with its `params` in mm, and
+- A profile size row (hand-written packs: timber, ducts) sets
+  `profile_size: true` and stores the whole section in `values.profile`:
+  `library` key (`basic/timber`), generic `family` (`i`, `channel`,
+  `angle`, `rhs`, `chs`, `rectangle`...) with its `params` in mm, and
   `catalogue` (name and series). The family is a bundled parametric
   profile, so a placed member keeps its geometry without the pack.
+- A profile item row sets `profile_item: true`: one Library item per
+  series as the standard names it (HEA, IPE A, W, HSS rectangular), its
+  sizes as a **type table** in `types` (the serde form of
+  rust/built_types `Table`: `v`, `label`, `name`, `columns`, `rows`).
+  `values.profile` is the default type (the middle row of the sorted
+  table) as a member uses it: `library` (the type id), `family`, `params`,
+  `catalogue.name` and `type`, the placed object's `TypeRef` (`item` uid,
+  `id`, `name`, `item_name`, `label`, `values`, `drives`).
+  `provenance.group` is the heading the Library lists the item under
+  (`I and H`, `Channels`, `Angles`, `Tees`, `Hollow`, `Pipe`).
+- A type table's **columns** are the pick keys first (`size`; AISC
+  depth-weight shapes `depth` × `weight`; AISC Pipe `nps` × `schedule`),
+  then the dimensions, each naming the family param it `drives` (`h` →
+  `height`, `b` → `width`, `tw`/`t` → `web`, `tf` → `flange`, `r` →
+  `radius`, `r2` → `toe` or `inner`, `slope`, `flange_at`; a round tube's
+  `D` drives `height` and its copy `Dw` drives `width`), then the
+  `computed` section values from the drawing (`A` cm², `mass` kg/m, and
+  as `more` columns `Iy`, `Iz`, `Iu`, `Iv` for angles, `Wy`, `Wz`). A
+  type's driven values give exactly the params the generator drew and
+  checked. Listed area and mass stay in `source/report.md`.
+- A table **row** is one type: `id` (stable for its whole life; for the
+  steel packs the per-size row's old library key, `en/he200a`,
+  `aisc/w8x18`, so older files map to item + type), `values` by column
+  key, `aliases`, `source` (the source id of `source/sources.json`, with
+  `;column=id` for single columns from another source) and `provisional`.
+  The row stores no name: the table's `name` template (`{item}` and
+  column keys in braces) or `{item} {key}` makes it ("HEA 200",
+  "W12 × 26", "Pipe 2 · STD").
+- **Aliases** are other names a type is searched by: the old designation
+  ("HE 200 A" for HEA 200), spellings without spaces ("HEA200",
+  "HE200A"), German names (IPBl, IPB, IPBv for HEA, HEB, HEM), the
+  designation as the standard body writes it (W8X18, ISMB 300 → MB 300)
+  and for pipe the DN with the schedule its weight class equals
+  ("DN50 Sch 40" for NPS 2 STD).
+- A pack's table is read-only. A user's own types for a pack item (Save as
+  type…, a CSV import) are kept at their Library destination (`model`,
+  `project`, `mine`), beside the pack rows and marked by their `origin`;
+  updating the pack replaces its rows and never touches them.
+- Member presets in a profile pack (Steel column, Steel rafter) keep
+  `library`, `family`, `params` and `catalogue` and add the `type` they
+  use; their `depends` profile key is the type id.
 - A detail that uses another row (a plate, a bolt) ships that row in the
   same pack. Several packs may carry the same row: same uid, same content.
 
@@ -47,10 +89,16 @@ family is drawn), the converter's `crosscheck.md` and the generator's
 `report.md`. `scripts/build_steel_profiles.py` draws every size with the
 parametric families, computes area, mass (7850 kg/m³), second moments and
 elastic moduli, keeps a size only when its area and mass match the listed
-values within 1 % (2 % for sloped flanges), and writes `rows/` and
-`pack.json` (it keeps each key's uid and raises `rev` when a size changes).
-`addons/steel-profiles-PROVENANCE.md` sums up the sources; every size is
-`provisional` until checked against the purchased standard.
+values within 1 % (2 % for sloped flanges), and writes **one row per
+series item** (a family CSV's `series`, HE split by suffix into HEA, HEAA,
+HEB, HEC, HEM and HE heavy, IPE by variant into IPE, IPE A, IPE AA, IPE O,
+IPE V) with its sizes as types, and `pack.json`. An item's uid is
+`sha256("built/steel-profiles/item/<prefix>/<series slug>")[:16]`; its
+`rev` rises when its content changes. Per-size row files left from an
+older build are removed; the pack's other rows (member presets) are kept.
+`source/report.md` lists the items, and for AISC the DN aliases to
+confirm. `addons/steel-profiles-PROVENANCE.md` sums up the sources; every
+type is `provisional` until checked against the purchased standard.
 
 ```
 .venv/bin/python scripts/build_steel_profiles.py            # all steel profile packs

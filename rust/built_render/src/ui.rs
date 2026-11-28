@@ -3147,6 +3147,7 @@ impl Ui {
                         kit::identity_card(ui, &col.identity, &mut actions);
                         if col.mode.is_empty() {
                             self.panels.junction(ui, &mut cmds);
+                            self.panels.types(ui, &mut cmds);
                             self.panels.inspector(ui, &mut cmds);
                         }
                         let native_export = self.panels.has_records() && col.mode.is_empty();

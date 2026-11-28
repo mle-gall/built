@@ -241,6 +241,7 @@ version = "0.1.0"
 dependencies = [
  "built_draft2d",
  "built_python_bindings",
+ "built_types",
  "bytemuck",
  "core-foundation",
  "core-graphics",
@@ -269,6 +270,14 @@ dependencies = [
  "unicode-script",
  "wgpu",
  "windows",
+]
+
+[[package]]
+name = "built_types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,0 +1,990 @@
+{
+  "uid": "c63a6111d0b2007a",
+  "name": "HL / HLZ",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/hl1000m",
+      "family": "i",
+      "params": {
+        "height": 1008.0,
+        "width": 402.0,
+        "web": 21.1,
+        "flange": 40.0,
+        "radius": 30.0
+      },
+      "catalogue": {
+        "name": "HL 1000 M"
+      },
+      "type": {
+        "item": "c63a6111d0b2007a",
+        "id": "en/hl1000m",
+        "name": "HL 1000 M",
+        "item_name": "HL / HLZ",
+        "label": "HL 1000 M",
+        "values": {
+          "A": 525.134,
+          "Iy": 910478.36,
+          "Iz": 43407.96,
+          "Wy": 18065.05,
+          "Wz": 2159.6,
+          "b": 402,
+          "h": 1008,
+          "mass": 412.23,
+          "r": 30,
+          "size": "HL 1000 M",
+          "tf": 40,
+          "tw": 21.1
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "name": "{size}",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/hl920x344",
+        "values": {
+          "size": "HL 920 × 344",
+          "h": 927,
+          "b": 418,
+          "tw": 19.3,
+          "tf": 32,
+          "r": 19,
+          "A": 437.178,
+          "mass": 343.185,
+          "Iy": 644984.91,
+          "Iz": 39009.88,
+          "Wy": 13915.53,
+          "Wz": 1866.5
+        },
+        "aliases": [
+          "HL 920 x 344"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x368",
+        "values": {
+          "size": "HL 920 × 368",
+          "h": 931,
+          "b": 419,
+          "tw": 20.3,
+          "tf": 34.3,
+          "r": 19,
+          "A": 465.6,
+          "mass": 365.496,
+          "Iy": 692227.75,
+          "Iz": 42118.77,
+          "Wy": 14870.63,
+          "Wz": 2010.44
+        },
+        "aliases": [
+          "HL 920 x 368"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x390",
+        "values": {
+          "size": "HL 920 × 390",
+          "h": 936,
+          "b": 420,
+          "tw": 21.3,
+          "tf": 36.6,
+          "r": 19,
+          "A": 494.316,
+          "mass": 388.038,
+          "Iy": 741740.8,
+          "Iz": 45270.43,
+          "Wy": 15849.16,
+          "Wz": 2155.73
+        },
+        "aliases": [
+          "HL 920 x 390"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x420",
+        "values": {
+          "size": "HL 920 × 420",
+          "h": 943,
+          "b": 422,
+          "tw": 22.5,
+          "tf": 39.9,
+          "r": 19,
+          "A": 534.075,
+          "mass": 419.249,
+          "Iy": 813340.68,
+          "Iz": 50065.48,
+          "Wy": 17250.07,
+          "Wz": 2372.77
+        },
+        "aliases": [
+          "HL 920 x 420"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x449",
+        "values": {
+          "size": "HL 920 × 449",
+          "h": 948,
+          "b": 423,
+          "tw": 24,
+          "tf": 42.7,
+          "r": 19,
+          "A": 571.365,
+          "mass": 448.522,
+          "Iy": 874725.87,
+          "Iz": 53971.83,
+          "Wy": 18454.13,
+          "Wz": 2551.86
+        },
+        "aliases": [
+          "HL 920 x 449"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x491",
+        "values": {
+          "size": "HL 920 × 491",
+          "h": 957,
+          "b": 422,
+          "tw": 25.9,
+          "tf": 47,
+          "r": 19,
+          "A": 623.296,
+          "mass": 489.287,
+          "Iy": 966338.56,
+          "Iz": 59003.14,
+          "Wy": 20195.16,
+          "Wz": 2796.36
+        },
+        "aliases": [
+          "HL 920 x 491"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x537",
+        "values": {
+          "size": "HL 920 × 537",
+          "h": 965,
+          "b": 425,
+          "tw": 28.4,
+          "tf": 51.1,
+          "r": 19,
+          "A": 682.484,
+          "mass": 535.75,
+          "Iy": 1065545.8,
+          "Iz": 65554.36,
+          "Wy": 22083.85,
+          "Wz": 3084.91
+        },
+        "aliases": [
+          "HL 920 x 537"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x588",
+        "values": {
+          "size": "HL 920 × 588",
+          "h": 975,
+          "b": 427,
+          "tw": 31,
+          "tf": 55.9,
+          "r": 19,
+          "A": 748.077,
+          "mass": 587.241,
+          "Iy": 1181232.43,
+          "Iz": 72761.2,
+          "Wy": 24230.41,
+          "Wz": 3408.02
+        },
+        "aliases": [
+          "HL 920 x 588"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x656",
+        "values": {
+          "size": "HL 920 × 656",
+          "h": 987,
+          "b": 431,
+          "tw": 34.5,
+          "tf": 62,
+          "r": 19,
+          "A": 835.274,
+          "mass": 655.69,
+          "Iy": 1335356.84,
+          "Iz": 83041.78,
+          "Wy": 27058.9,
+          "Wz": 3853.45
+        },
+        "aliases": [
+          "HL 920 x 656"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x725",
+        "values": {
+          "size": "HL 920 × 725",
+          "h": 999,
+          "b": 434,
+          "tw": 38.1,
+          "tf": 68.1,
+          "r": 19,
+          "A": 922.934,
+          "mass": 724.503,
+          "Iy": 1492464.56,
+          "Iz": 93197.14,
+          "Wy": 29879.17,
+          "Wz": 4294.8
+        },
+        "aliases": [
+          "HL 920 x 725"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x787",
+        "values": {
+          "size": "HL 920 × 787",
+          "h": 1011,
+          "b": 437,
+          "tw": 40.9,
+          "tf": 73.9,
+          "r": 19,
+          "A": 1002.034,
+          "mass": 786.597,
+          "Iy": 1645790.27,
+          "Iz": 103298.28,
+          "Wy": 32557.67,
+          "Wz": 4727.61
+        },
+        "aliases": [
+          "HL 920 x 787"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x970",
+        "values": {
+          "size": "HL 920 × 970",
+          "h": 1043,
+          "b": 446,
+          "tw": 50,
+          "tf": 89.9,
+          "r": 19,
+          "A": 1236.607,
+          "mass": 970.737,
+          "Iy": 2100186.33,
+          "Iz": 133853.01,
+          "Wy": 40272.03,
+          "Wz": 6002.38
+        },
+        "aliases": [
+          "HL 920 x 970"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x1077",
+        "values": {
+          "size": "HL 920 × 1077",
+          "h": 1061,
+          "b": 451,
+          "tw": 55,
+          "tf": 99.1,
+          "r": 19,
+          "A": 1371.521,
+          "mass": 1076.644,
+          "Iy": 2375017.48,
+          "Iz": 152741.6,
+          "Wy": 44769.42,
+          "Wz": 6773.46
+        },
+        "aliases": [
+          "HL 920 x 1077"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x1194",
+        "values": {
+          "size": "HL 920 × 1194",
+          "h": 1081,
+          "b": 457,
+          "tw": 60.5,
+          "tf": 109,
+          "r": 19,
+          "A": 1521.474,
+          "mass": 1194.357,
+          "Iy": 2692693.75,
+          "Iz": 175019.75,
+          "Wy": 49818.57,
+          "Wz": 7659.51
+        },
+        "aliases": [
+          "HL 920 x 1194"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x1269",
+        "values": {
+          "size": "HL 920 × 1269",
+          "h": 1093,
+          "b": 461,
+          "tw": 64,
+          "tf": 115.1,
+          "r": 19,
+          "A": 1616.513,
+          "mass": 1268.963,
+          "Iy": 2897010.86,
+          "Iz": 189869.22,
+          "Wy": 53010.26,
+          "Wz": 8237.28
+        },
+        "aliases": [
+          "HL 920 x 1269"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl920x1377",
+        "values": {
+          "size": "HL 920 × 1377",
+          "h": 1093,
+          "b": 473,
+          "tw": 76.7,
+          "tf": 115.1,
+          "r": 19,
+          "A": 1753.713,
+          "mass": 1376.664,
+          "Iy": 3031332.68,
+          "Iz": 206306.23,
+          "Wy": 55468.12,
+          "Wz": 8723.31
+        },
+        "aliases": [
+          "HL 920 x 1377"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000a",
+        "values": {
+          "size": "HL 1000 A",
+          "h": 990,
+          "b": 400,
+          "tw": 16.5,
+          "tf": 31,
+          "r": 30,
+          "A": 408.846,
+          "mass": 320.944,
+          "Iy": 696447.9,
+          "Iz": 33121.12,
+          "Wy": 14069.65,
+          "Wz": 1656.06
+        },
+        "aliases": [
+          "HL1000A"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000aa",
+        "values": {
+          "size": "HL 1000 AA",
+          "h": 982,
+          "b": 400,
+          "tw": 16.5,
+          "tf": 27.1,
+          "r": 30,
+          "A": 377.613,
+          "mass": 296.426,
+          "Iy": 620315.69,
+          "Iz": 28961.12,
+          "Wy": 12633.72,
+          "Wz": 1448.06
+        },
+        "aliases": [
+          "HL1000AA"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000b",
+        "values": {
+          "size": "HL 1000 B",
+          "h": 1000,
+          "b": 400,
+          "tw": 19,
+          "tf": 36.1,
+          "r": 30,
+          "A": 472.808,
+          "mass": 371.155,
+          "Iy": 813733.93,
+          "Iz": 38582.42,
+          "Wy": 16274.68,
+          "Wz": 1929.12
+        },
+        "aliases": [
+          "HL1000B"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000m",
+        "values": {
+          "size": "HL 1000 M",
+          "h": 1008,
+          "b": 402,
+          "tw": 21.1,
+          "tf": 40,
+          "r": 30,
+          "A": 525.134,
+          "mass": 412.23,
+          "Iy": 910478.36,
+          "Iz": 43407.96,
+          "Wy": 18065.05,
+          "Wz": 2159.6
+        },
+        "aliases": [
+          "HL1000M"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000x443",
+        "values": {
+          "size": "HL 1000 × 443",
+          "h": 1012,
+          "b": 402,
+          "tw": 23.6,
+          "tf": 41.9,
+          "r": 30,
+          "A": 563.658,
+          "mass": 442.471,
+          "Iy": 966513.34,
+          "Iz": 45497.65,
+          "Wy": 19101.05,
+          "Wz": 2263.56
+        },
+        "aliases": [
+          "HL 1000 x 443"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000x483",
+        "values": {
+          "size": "HL 1000 × 483",
+          "h": 1020,
+          "b": 404,
+          "tw": 25.4,
+          "tf": 46,
+          "r": 30,
+          "A": 615.118,
+          "mass": 482.868,
+          "Iy": 1067484.63,
+          "Iz": 50711.69,
+          "Wy": 20931.07,
+          "Wz": 2510.48
+        },
+        "aliases": [
+          "HL 1000 x 483"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000x539",
+        "values": {
+          "size": "HL 1000 × 539",
+          "h": 1030,
+          "b": 407,
+          "tw": 28.4,
+          "tf": 51.1,
+          "r": 30,
+          "A": 687.176,
+          "mass": 539.433,
+          "Iy": 1202539.58,
+          "Iz": 57631.94,
+          "Wy": 23350.28,
+          "Wz": 2832.04
+        },
+        "aliases": [
+          "HL 1000 x 539"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000x554",
+        "values": {
+          "size": "HL 1000 × 554",
+          "h": 1032,
+          "b": 408,
+          "tw": 29.5,
+          "tf": 52,
+          "r": 30,
+          "A": 705.806,
+          "mass": 554.058,
+          "Iy": 1232373.23,
+          "Iz": 59098.2,
+          "Wy": 23883.2,
+          "Wz": 2896.97
+        },
+        "aliases": [
+          "HL 1000 x 554"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000x591",
+        "values": {
+          "size": "HL 1000 × 591",
+          "h": 1040,
+          "b": 409,
+          "tw": 31,
+          "tf": 55.9,
+          "r": 30,
+          "A": 752.73,
+          "mass": 590.893,
+          "Iy": 1331037.47,
+          "Iz": 64013.67,
+          "Wy": 25596.87,
+          "Wz": 3130.25
+        },
+        "aliases": [
+          "HL 1000 x 591"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000x642",
+        "values": {
+          "size": "HL 1000 × 642",
+          "h": 1048,
+          "b": 412,
+          "tw": 34,
+          "tf": 60,
+          "r": 30,
+          "A": 817.646,
+          "mass": 641.852,
+          "Iy": 1450591.16,
+          "Iz": 70284.33,
+          "Wy": 27683.04,
+          "Wz": 3411.86
+        },
+        "aliases": [
+          "HL 1000 x 642"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000x748",
+        "values": {
+          "size": "HL 1000 × 748",
+          "h": 1068,
+          "b": 417,
+          "tw": 39,
+          "tf": 70,
+          "r": 30,
+          "A": 953.446,
+          "mass": 748.455,
+          "Iy": 1731944.78,
+          "Iz": 85111.22,
+          "Wy": 32433.42,
+          "Wz": 4082.07
+        },
+        "aliases": [
+          "HL 1000 x 748"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000x883",
+        "values": {
+          "size": "HL 1000 × 883",
+          "h": 1092,
+          "b": 424,
+          "tw": 45.5,
+          "tf": 82,
+          "r": 30,
+          "A": 1125.326,
+          "mass": 883.381,
+          "Iy": 2096420.11,
+          "Iz": 104972.11,
+          "Wy": 38395.97,
+          "Wz": 4951.51
+        },
+        "aliases": [
+          "HL 1000 x 883"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1000x976",
+        "values": {
+          "size": "HL 1000 × 976",
+          "h": 1108,
+          "b": 428,
+          "tw": 50,
+          "tf": 89.9,
+          "r": 30,
+          "A": 1241.37,
+          "mass": 974.476,
+          "Iy": 2348690.45,
+          "Iz": 118520.43,
+          "Wy": 42395.13,
+          "Wz": 5538.34
+        },
+        "aliases": [
+          "HL 1000 x 976"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1100b",
+        "values": {
+          "size": "HL 1100 B",
+          "h": 1100,
+          "b": 400,
+          "tw": 20,
+          "tf": 36,
+          "r": 30,
+          "A": 501.326,
+          "mass": 393.541,
+          "Iy": 1016368.9,
+          "Iz": 38492.53,
+          "Wy": 18479.43,
+          "Wz": 1924.63
+        },
+        "aliases": [
+          "HL1100B"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1100m",
+        "values": {
+          "size": "HL 1100 M",
+          "h": 1108,
+          "b": 402,
+          "tw": 22,
+          "tf": 40,
+          "r": 30,
+          "A": 555.486,
+          "mass": 436.057,
+          "Iy": 1136545.47,
+          "Iz": 43427.75,
+          "Wy": 20515.26,
+          "Wz": 2160.58
+        },
+        "aliases": [
+          "HL1100M"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1100r",
+        "values": {
+          "size": "HL 1100 R",
+          "h": 1118,
+          "b": 405,
+          "tw": 26,
+          "tf": 45,
+          "r": 30,
+          "A": 639.506,
+          "mass": 502.013,
+          "Iy": 1305031.08,
+          "Iz": 50005.6,
+          "Wy": 23345.82,
+          "Wz": 2469.41
+        },
+        "aliases": [
+          "HL1100R"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1100x548",
+        "values": {
+          "size": "HL 1100 × 548",
+          "h": 1128,
+          "b": 407,
+          "tw": 28,
+          "tf": 50,
+          "r": 30,
+          "A": 702.566,
+          "mass": 551.515,
+          "Iy": 1456642.06,
+          "Iz": 56406.23,
+          "Wy": 25826.99,
+          "Wz": 2771.8
+        },
+        "aliases": [
+          "HL 1100 x 548"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hl1100x607",
+        "values": {
+          "size": "HL 1100 × 607",
+          "h": 1138,
+          "b": 410,
+          "tw": 31,
+          "tf": 55,
+          "r": 30,
+          "A": 777.406,
+          "mass": 610.264,
+          "Iy": 1624102.26,
+          "Iz": 63473.32,
+          "Wy": 28543.1,
+          "Wz": 3096.26
+        },
+        "aliases": [
+          "HL 1100 x 607"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hlz1100a",
+        "values": {
+          "size": "HLZ 1100 A",
+          "h": 1075.4,
+          "b": 458,
+          "tw": 20,
+          "tf": 31,
+          "r": 35,
+          "A": 497.156,
+          "mass": 390.268,
+          "Iy": 974201.03,
+          "Iz": 49742.63,
+          "Wy": 18117.93,
+          "Wz": 2172.17
+        },
+        "aliases": [
+          "HLZ1100A"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hlz1100b",
+        "values": {
+          "size": "HLZ 1100 B",
+          "h": 1079.4,
+          "b": 458,
+          "tw": 20,
+          "tf": 33,
+          "r": 35,
+          "A": 515.476,
+          "mass": 404.649,
+          "Iy": 1027365.31,
+          "Iz": 52945.03,
+          "Wy": 19035.86,
+          "Wz": 2312.01
+        },
+        "aliases": [
+          "HLZ1100B"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hlz1100c",
+        "values": {
+          "size": "HLZ 1100 C",
+          "h": 1083,
+          "b": 459,
+          "tw": 21,
+          "tf": 35,
+          "r": 35,
+          "A": 544.546,
+          "mass": 427.469,
+          "Iy": 1090612,
+          "Iz": 56527.84,
+          "Wy": 20140.57,
+          "Wz": 2463.09
+        },
+        "aliases": [
+          "HLZ1100C"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      },
+      {
+        "id": "en/hlz1100d",
+        "values": {
+          "size": "HLZ 1100 D",
+          "h": 1087,
+          "b": 460,
+          "tw": 22,
+          "tf": 37,
+          "r": 35,
+          "A": 573.776,
+          "mass": 450.415,
+          "Iy": 1155349.74,
+          "Iz": 60155.53,
+          "Wy": 21257.58,
+          "Wz": 2615.46
+        },
+        "aliases": [
+          "HLZ1100D"
+        ],
+        "source": "ob-hl",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "HL / HLZ",
+    "group": "I and H",
+    "sources": {
+      "ob-hl": "https://orangebook.arcelormittal.com/node/26"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:c09f43805bcc27b7bffd84febc19f9b2143a27c4a62912fee93ac5cb2875a1a3"
+}

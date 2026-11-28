@@ -26,6 +26,7 @@ mod sketch_scene;
 mod sweep;
 pub(crate) use file::{load, save, FileLive};
 mod table;
+pub(crate) mod types;
 use crate::{
     doc::{self, Data, Field, Op},
     element_ids as eid,
@@ -556,6 +557,12 @@ pub(crate) fn finish(
             seeds.extend(t.frames.get(key).into_iter().flatten().cloned());
         }
     }
+    // A hosted door or window whose type changed its size: the opening it
+    // cuts follows in the same step (docs/general-base.md, Types).
+    if types::refresh_hosted(scene, &t, &seeds)? {
+        t = current(py, document).unwrap_or(t);
+        seeds.extend(std::mem::take(&mut t.pending));
+    }
     if !moved.is_empty() && !t.junctions.is_empty() {
         // The complete transform transaction is visible here, including a
         // selection containing both the host and its fill in either order.
@@ -817,6 +824,8 @@ fn along_sync(scene: &Obj<'_>, t: &mut LiveTable) -> PyResult<()> {
 }
 #[derive(Clone)]
 enum Edit {
+    /// Host a door or window member in the wall it crosses (types.rs).
+    Host(String),
     Presets(Vec<presets::Preset>),
     DeletePreset(String),
     Create(Vec<sweep::Sweep>, bool),
@@ -940,6 +949,10 @@ impl Mutation {
     fn apply_edit(&self, scene: &Obj<'_>) -> PyResult<()> {
         let py = scene.py();
         let document = root(scene)?;
+        if let Edit::Host(owner) = &self.0 {
+            // The opening machinery keeps its own rows (hosted_openings.rs).
+            return types::host(scene, owner);
+        }
         if scene
             .getattr_opt("doc_ext")?
             .filter(|ext| !ext.is_none())
@@ -963,6 +976,7 @@ impl Mutation {
             return Err(PyValueError::new_err("Unrecognised preset extension"));
         }
         match &self.0 {
+            Edit::Host(_) => {}
             Edit::Presets(rows) => {
                 presets::update(scene, &mut t, rows)?;
                 // The view offers a review of similar meetings after the step
@@ -1018,6 +1032,14 @@ impl Mutation {
                     let parent = scene.getattr("edit_group")?;
                     let mut spec = spec.clone();
                     let mut destination = String::new();
+                    if let Some(item) = spec.type_item.take() {
+                        // Placed as a type with no preset: the item's record
+                        // (a door leaf is an IfcDoor) and its naming.
+                        if spec.preset_uid.is_none() {
+                            item.record(&g, false)?;
+                        }
+                        presets::embed(&mut t, &[item])?;
+                    }
                     if let Some(p) = presets::link(&mut t, &mut spec)? {
                         if spec.cut_definitions.is_empty() {
                             spec.cut_definitions = p
@@ -1170,6 +1192,7 @@ impl Mutation {
                         library: String::new(),
                         family: String::new(),
                         params: Default::default(),
+                        type_ref: None,
                     };
                     user.state.clear();
                     t.insert(user).map_err(PyValueError::new_err)?;
@@ -1435,6 +1458,20 @@ fn set_row(scene: &Obj<'_>, t: &mut LiveTable, request: &Row) -> PyResult<()> {
         row.sweep.as_deref_mut(),
     ) {
         if let Some(g) = group(py, t, &row.owner) {
+            // A member still named after its type follows a swap (HEA 200 →
+            // HEA 240); a name the user gave stays.
+            let (was, now) = (old.profile.name().map(str::to_owned), new.profile.name().map(str::to_owned));
+            if let (Some(was), Some(now)) = (was, now) {
+                if was != now && (old.profile.type_ref.is_some() || new.profile.type_ref.is_some()) && g.getattr("name")?.extract::<String>().ok().as_deref() == Some(was.as_str()) {
+                    g.setattr("name", &now)?;
+                    let record = g.getattr("ifc")?;
+                    if !record.is_none() && record.get_item("name").ok().and_then(|n| n.extract::<String>().ok()).as_deref() == Some(was.as_str()) {
+                        let record = record.call_method0("copy")?;
+                        record.set_item("name", &now)?;
+                        g.setattr("ifc", record)?;
+                    }
+                }
+            }
             if old.preset_uid != new.preset_uid {
                 if let Some(p) = presets::link(t, new)? {
                     p.record(&g, false)?;
@@ -1467,6 +1504,9 @@ fn set_row(scene: &Obj<'_>, t: &mut LiveTable, request: &Row) -> PyResult<()> {
     }
     if let Some(spec) = row.sweep.as_mut() {
         spec.preset_definition = None;
+        if let Some(item) = spec.type_item.take() {
+            presets::embed(t, &[item])?;
+        }
         bind_drawing(t, &mut spec.profile)?;
     }
     // Editing a member's frozen copy keeps it that member's.
@@ -1734,8 +1774,7 @@ fn sweep_thumbnail<'p>(
     let profile = if key.starts_with('{') {
         serde_json::from_str(&key).map_err(|e| PyValueError::new_err(format!("Invalid profile: {e}")))?
     } else {
-        profile::Profile { catalogue: None, sketch: None, drawing: None, library: key,
-                           family: String::new(), params: Default::default() }
+        profile::Profile { library: key, ..Default::default() }
     };
     let outline = profile.outline(48).map_err(PyValueError::new_err)?;
     let scale = pixels as f64 * 0.8 / outline.height.max(outline.width);
@@ -2054,6 +2093,7 @@ fn live_verify(scene: &Obj<'_>, budget_ms: f64) -> PyResult<(usize, bool)> {
 }
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     presets::register(m)?;
+    types::register(m)?;
     m.add_function(wrap_pyfunction!(live_verify, m)?)?;
     m.add_function(wrap_pyfunction!(junction::junction_markers, m)?)?;
     m.add_function(wrap_pyfunction!(junction_apply, m)?)?;

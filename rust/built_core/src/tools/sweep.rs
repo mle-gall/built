@@ -150,6 +150,9 @@ pub struct SweepTool {
     target: Json,
     /// The plane of the outline being drawn (its normal).
     normal: Option<P3>,
+    /// The Library item whose type the profile is (HEA › 200): its row with
+    /// the type table, for ↑↓, L and to embed with the first member.
+    type_item: Option<Json>,
 }
 impl Default for SweepTool {
     fn default() -> Self {
@@ -158,7 +161,7 @@ impl Default for SweepTool {
             start_anchor: None,
             start: None,
             hover: None,
-            profile: Profile {
+            profile: Profile { type_ref: None,
                 catalogue: None,
                 sketch: None,
                 drawing: None,
@@ -176,6 +179,7 @@ impl Default for SweepTool {
             fit: Json::Null,
             target: Json::Null,
             normal: None,
+            type_item: None,
         }
     }
 }
@@ -196,6 +200,11 @@ impl SweepTool {
         });
         if self.edge.is_object() {
             spec["edge"] = self.edge.clone();
+        }
+        if let (Some(item), Some(r)) = (&self.type_item, &self.profile.type_ref) {
+            if item["uid"] == r.item.as_str() {
+                spec["type_item"] = item.clone();
+            }
         }
         spec
     }
@@ -451,6 +460,11 @@ impl SweepTool {
     /// *preset · profile · attachment · rotation*; a profile size picked
     /// from the Library is its own preset, so its name shows once.
     fn chip(&self) -> String {
+        if let Some(r) = &self.profile.type_ref {
+            let ty = format!("{} {}", r.item_name, r.shown(&self.profile.params));
+            let named = if self.chosen.is_none() { ty } else { format!("{} · {ty}", self.preset()) };
+            return format!("{named} · {} · {}°{}", self.attachment_name(), self.rotation, if self.mirror { " · ↔" } else { "" });
+        }
         let (preset, profile) = (self.preset(), self.profile_name());
         let named = if preset == profile { preset.to_owned() } else { format!("{preset} · {profile}") };
         format!("{named} · {} · {}°{}", self.attachment_name(), self.rotation, if self.mirror { " · ↔" } else { "" })
@@ -576,7 +590,8 @@ impl Tool for SweepTool {
             self.chip()
         };
         json!({"section_inset":inset,"length":length,"start_point":if extruding { None } else { self.start },"corner_point":if extruding { self.start } else { None },"hover_point":self.hover,"profile":self.profile.library,"chip":chip,"attachment":self.attachment_name(),"rotation":self.rotation,"mirror":self.mirror,
-            "caption":if extruding { "Thickness" } else { "Length" },"depth":self.depth,"extruding":extruding,"sized":self.fit.is_object() && self.edit.is_none(),"target":if self.target["host"].is_object() && self.fit.is_object() { "host" } else if self.target["face"].is_object() { "face" } else { "" }})
+            "caption":if extruding { "Thickness" } else { "Length" },"depth":self.depth,
+            "type":self.profile.type_ref.as_ref().map(|r| json!({"item":r.item,"id":r.id,"item_name":r.item_name,"label":r.shown(&self.profile.params),"custom":r.custom(&self.profile.params),"steps":self.type_item.is_some()})),"extruding":extruding,"sized":self.fit.is_object() && self.edit.is_none(),"target":if self.target["host"].is_object() && self.fit.is_object() { "host" } else if self.target["face"].is_object() { "face" } else { "" }})
     }
     fn set(&mut self, key: &str, value: &Json) -> bool {
         match key {
@@ -590,6 +605,7 @@ impl Tool for SweepTool {
                     return false;
                 }
                 self.profile = profile;
+                self.type_item = None;
                 self.edit = None;
                 self.rotation = fields["rotation"].as_f64().unwrap_or(0.);
                 self.mirror = fields["mirror"] == true;
@@ -608,6 +624,32 @@ impl Tool for SweepTool {
                 self.normal = None;
                 self.target = Json::Null;
             }
+            // A type of a Library item (HEA › 200): the profile is the type's,
+            // the item rides along to step through and to embed.
+            "type" => {
+                let (item, id) = (&value["item"], value["id"].as_str().unwrap_or(""));
+                let mut profile = Profile::default();
+                if crate::live::types::apply_json(&mut profile, item, id, false).is_err() || profile.outline(24).is_err() {
+                    return false;
+                }
+                self.profile = profile;
+                self.type_item = Some(item.clone());
+                self.edit = None;
+                self.chosen = None;
+                (self.depth, self.edge, self.fit) = (None, Json::Null, Json::Null);
+                self.start = None;
+                self.normal = None;
+                self.target = Json::Null;
+            }
+            "type_step" => {
+                let (Some(item), Some(r)) = (&self.type_item, &self.profile.type_ref) else { return false };
+                let Some(next) = crate::live::types::step(item, &r.id, value.as_i64().unwrap_or(1)) else { return false };
+                let mut profile = self.profile.clone();
+                if crate::live::types::apply_json(&mut profile, item, &next, false).is_err() || profile.outline(24).is_err() {
+                    return false;
+                }
+                self.profile = profile;
+            }
             "depth" => {
                 let Some(depth) = value.as_f64().filter(|d| *d > 0.) else { return false };
                 if self.depth.is_none() {
@@ -621,7 +663,7 @@ impl Tool for SweepTool {
                 return self.edit.is_some();
             }
             "sketch" => {
-                let profile = Profile {
+                let profile = Profile { type_ref: None,
                     catalogue: None,
                     library: String::new(),
                     sketch: value["uid"].as_str().map(str::to_owned),
@@ -634,6 +676,7 @@ impl Tool for SweepTool {
                 }
                 self.edit = None;
                 self.chosen = None;
+                self.type_item = None;
                 (self.depth, self.edge, self.fit) = (None, Json::Null, Json::Null);
                 self.profile = profile;
                 let name = match value["attach"].as_str().unwrap_or("centre") {
@@ -656,6 +699,7 @@ impl Tool for SweepTool {
                 if profile.outline(24).is_err() { return false; }
                 self.edit = None;
                 self.chosen = None;
+                self.type_item = None;
                 self.attachment = if profile.library == "basic/wall" { 2 } else { 0 };
                 self.profile = profile;
             }
@@ -665,8 +709,9 @@ impl Tool for SweepTool {
                     return false;
                 };
                 self.chosen = None;
+                self.type_item = None;
                 (self.depth, self.edge, self.fit) = (None, Json::Null, Json::Null);
-                self.profile = Profile {
+                self.profile = Profile { type_ref: None,
                     catalogue: None,
                     library: k.into(),
                     sketch: None,
@@ -863,8 +908,20 @@ impl Tool for SweepTool {
                 }
                 "r" => self.rotation = (self.rotation + 90.) % 360.,
                 "f" => self.mirror = !self.mirror,
+                // L: the current item's types at the chip; L again (or with no
+                // typed profile) the presets and other items.
                 "l" => {
+                    if self.type_item.is_some() && host.call("sweep_types", self.state()) == json!(true) {
+                        return Reply::redraw();
+                    }
                     host.call("sweep_picker", Json::Null);
+                }
+                // ↑↓ before the first point: the next or previous type.
+                "arrowup" | "arrowdown" | "up" | "down" if self.start.is_none() && self.edit.is_none() && self.type_item.is_some() => {
+                    let delta = if key.to_lowercase().ends_with("up") { -1 } else { 1 };
+                    if !self.set("type_step", &json!(delta)) {
+                        return Reply::ignored();
+                    }
                 }
                 // Draw the profile now: the Sketch workspace, then back here
                 // with it in the chip (sketch_workspace.rs, `sketch:sweep`).

@@ -8,6 +8,8 @@
 mod bevel_curve;
 pub use bevel_curve::CurveEditor;
 pub mod view_gizmo;
+pub mod type_list;
+pub use type_list::{filter_chip, split_type, type_grid, type_list, GridEvent, TypeEvent, TypeGrid, TypeList};
 use super::tokens::*;
 use egui::{pos2, vec2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke};
 

@@ -1225,6 +1225,9 @@ pub fn read(files: &dyn Files, known: &Known) -> PyResult<Plan> {
         if row["profile_size"] == true {
             row["source"]["profile_size"] = json!(true);
         }
+        if row["profile_item"] == true {
+            row["source"]["profile_item"] = json!(true);
+        }
         for key in ["author", "licence"] {
             row["source"][key] = row.get(key).unwrap_or(&pack[key]).clone();
             if row.get(key).is_none() {
@@ -1301,6 +1304,13 @@ fn read_v1(manifest: &Value, known: &Known) -> PyResult<Plan> {
 fn presets_row_check(row: &Value) -> Result<(), String> {
     let p: presets::Preset = serde_json::from_value(row.clone()).map_err(|e| e.to_string())?;
     p.check().map_err(|e| e.to_string())?;
+    // A type table must read, and its rows must pass its own rules.
+    if let Some(types) = row.get("types").filter(|t| !t.is_null()) {
+        let table = built_types::Table::from_value(types)?;
+        if let Some(problem) = table.validate().into_iter().next() {
+            return Err(format!("{}: {}", p.name, problem.message));
+        }
+    }
     if p.primitive == "sweep" {
         let profile = &row["values"]["profile"];
         if let Some(key) = profile["library"].as_str().filter(|k| !k.is_empty()) {

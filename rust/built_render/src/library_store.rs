@@ -51,6 +51,9 @@ pub const KINDS: &[Kind] = &[
     Kind { id: "styles", label: "Styles", model_first: false },
     Kind { id: "scenes", label: "View templates", model_first: true },
     Kind { id: "title_blocks", label: "Title blocks", model_first: false },
+    // Types saved beside an item's own rows (docs/general-base.md, Types):
+    // `{"item": uid, "rows": [...], "hidden": [ids]}`, one entry per item.
+    Kind { id: "types", label: "Types", model_first: false },
 ];
 
 pub fn kind(id: &str) -> Option<&'static Kind> {

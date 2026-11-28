@@ -670,11 +670,22 @@ pub fn build<'py>(
     let f = read_facts(&scene, &sel, Some(win), view, locked_group, locked_image)?;
     let kind = verbs::kind(&f);
     let (title, subtitle) = verbs::header(&f, kind);
+    let mut rows = entries(verbs::menu_rows(&f, kind));
+    // Typed members: Type (the neighbouring types as segments, More… opens
+    // the inspector's list), Select same type, Select same item (board B5).
+    let groups: Vec<Bound<'py, PyAny>> = groups_of(&sel)?;
+    if !groups.is_empty() && groups.len() == sel.len() {
+        let typed = crate::library_host::types::menu_rows(&scene, &groups)?;
+        let at = rows.len().min(1);
+        for (i, (label, segs)) in typed.into_iter().enumerate() {
+            rows.insert(at + i, MenuRow { label, verbs: segs.into_iter().map(|(id, label, key, enabled, checked)| MenuVerb { id, label, key, enabled, checked }).collect() });
+        }
+    }
     Ok(ViewportMenu {
         kind: kind.to_owned(),
         title,
         subtitle,
-        rows: entries(verbs::menu_rows(&f, kind)),
+        rows,
         at: (0.0, 0.0),
         sel: sel.into_iter().map(Bound::unbind).collect(),
         repeat_station: None,
@@ -926,6 +937,10 @@ pub fn run(
     f: &Facts,
 ) -> PyResult<bool> {
     let py = win.py();
+    if let Some(rest) = vid.strip_prefix("types.") {
+        crate::library_host::types::menu_run(win, &groups_of(sel)?, rest)?;
+        return Ok(true);
+    }
     let (how, name, arg) = verbs::dispatch(kind, vid);
     match how {
         "slot" => {

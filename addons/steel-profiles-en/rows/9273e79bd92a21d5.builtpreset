@@ -1,0 +1,2862 @@
+{
+  "uid": "9273e79bd92a21d5",
+  "name": "SHS hot-finished",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/shs150x150x12.5-hf",
+      "family": "rhs",
+      "params": {
+        "height": 150.0,
+        "width": 150.0,
+        "web": 12.5,
+        "radius": 18.75,
+        "inner": 12.5
+      },
+      "catalogue": {
+        "name": "SHS 150 × 150 × 12.5 (hot-finished)"
+      },
+      "type": {
+        "item": "9273e79bd92a21d5",
+        "id": "en/shs150x150x12.5-hf",
+        "name": "SHS 150 × 150 × 12.5 (hot-finished)",
+        "item_name": "SHS hot-finished",
+        "label": "150 × 150 × 12.5",
+        "values": {
+          "A": 67.073,
+          "Iy": 2080.43,
+          "Iz": 2080.43,
+          "Wy": 277.39,
+          "Wz": 277.39,
+          "b": 150,
+          "h": 150,
+          "mass": 52.653,
+          "r": 18.75,
+          "r2": 12.5,
+          "size": "150 × 150 × 12.5",
+          "t": 12.5
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "r2": "inner",
+          "t": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "name": "SHS {size} (hot-finished)",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "t",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "inner",
+        "label": "r inner",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/shs40x40x3.2-hf",
+        "values": {
+          "size": "40 × 40 × 3.2",
+          "h": 40,
+          "b": 40,
+          "t": 3.2,
+          "r": 4.8,
+          "r2": 3.2,
+          "A": 4.601,
+          "mass": 3.611,
+          "Iy": 10.23,
+          "Iz": 10.23,
+          "Wy": 5.11,
+          "Wz": 5.11
+        },
+        "aliases": [
+          "SHS 40 x 40 x 3.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs40x40x3.6-hf",
+        "values": {
+          "size": "40 × 40 × 3.6",
+          "h": 40,
+          "b": 40,
+          "t": 3.6,
+          "r": 5.4,
+          "r2": 3.6,
+          "A": 5.103,
+          "mass": 4.005,
+          "Iy": 11.07,
+          "Iz": 11.07,
+          "Wy": 5.54,
+          "Wz": 5.54
+        },
+        "aliases": [
+          "SHS 40 x 40 x 3.6"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs40x40x4-hf",
+        "values": {
+          "size": "40 × 40 × 4",
+          "h": 40,
+          "b": 40,
+          "t": 4,
+          "r": 6,
+          "r2": 4,
+          "A": 5.588,
+          "mass": 4.387,
+          "Iy": 11.83,
+          "Iz": 11.83,
+          "Wy": 5.91,
+          "Wz": 5.91
+        },
+        "aliases": [
+          "SHS 40 x 40 x 4"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs40x40x5-hf",
+        "values": {
+          "size": "40 × 40 × 5",
+          "h": 40,
+          "b": 40,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 6.732,
+          "mass": 5.284,
+          "Iy": 13.37,
+          "Iz": 13.37,
+          "Wy": 6.68,
+          "Wz": 6.68
+        },
+        "aliases": [
+          "SHS 40 x 40 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs40x40x6.3-hf",
+        "values": {
+          "size": "40 × 40 × 6.3",
+          "h": 40,
+          "b": 40,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 8.066,
+          "mass": 6.332,
+          "Iy": 14.68,
+          "Iz": 14.68,
+          "Wy": 7.34,
+          "Wz": 7.34
+        },
+        "aliases": [
+          "SHS 40 x 40 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs50x50x3.2-hf",
+        "values": {
+          "size": "50 × 50 × 3.2",
+          "h": 50,
+          "b": 50,
+          "t": 3.2,
+          "r": 4.8,
+          "r2": 3.2,
+          "A": 5.881,
+          "mass": 4.616,
+          "Iy": 21.23,
+          "Iz": 21.23,
+          "Wy": 8.49,
+          "Wz": 8.49
+        },
+        "aliases": [
+          "SHS 50 x 50 x 3.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs50x50x3.6-hf",
+        "values": {
+          "size": "50 × 50 × 3.6",
+          "h": 50,
+          "b": 50,
+          "t": 3.6,
+          "r": 5.4,
+          "r2": 3.6,
+          "A": 6.543,
+          "mass": 5.136,
+          "Iy": 23.17,
+          "Iz": 23.17,
+          "Wy": 9.27,
+          "Wz": 9.27
+        },
+        "aliases": [
+          "SHS 50 x 50 x 3.6"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs50x50x4-hf",
+        "values": {
+          "size": "50 × 50 × 4",
+          "h": 50,
+          "b": 50,
+          "t": 4,
+          "r": 6,
+          "r2": 4,
+          "A": 7.188,
+          "mass": 5.643,
+          "Iy": 24.97,
+          "Iz": 24.97,
+          "Wy": 9.99,
+          "Wz": 9.99
+        },
+        "aliases": [
+          "SHS 50 x 50 x 4"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs50x50x5-hf",
+        "values": {
+          "size": "50 × 50 × 5",
+          "h": 50,
+          "b": 50,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 8.732,
+          "mass": 6.854,
+          "Iy": 28.88,
+          "Iz": 28.88,
+          "Wy": 11.55,
+          "Wz": 11.55
+        },
+        "aliases": [
+          "SHS 50 x 50 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs50x50x6.3-hf",
+        "values": {
+          "size": "50 × 50 × 6.3",
+          "h": 50,
+          "b": 50,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 10.586,
+          "mass": 8.31,
+          "Iy": 32.76,
+          "Iz": 32.76,
+          "Wy": 13.1,
+          "Wz": 13.1
+        },
+        "aliases": [
+          "SHS 50 x 50 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs50x50x8-hf",
+        "values": {
+          "size": "50 × 50 × 8",
+          "h": 50,
+          "b": 50,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 12.753,
+          "mass": 10.011,
+          "Iy": 36.01,
+          "Iz": 36.01,
+          "Wy": 14.4,
+          "Wz": 14.4
+        },
+        "aliases": [
+          "SHS 50 x 50 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs60x60x3.2-hf",
+        "values": {
+          "size": "60 × 60 × 3.2",
+          "h": 60,
+          "b": 60,
+          "t": 3.2,
+          "r": 4.8,
+          "r2": 3.2,
+          "A": 7.161,
+          "mass": 5.621,
+          "Iy": 38.16,
+          "Iz": 38.16,
+          "Wy": 12.72,
+          "Wz": 12.72
+        },
+        "aliases": [
+          "SHS 60 x 60 x 3.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs60x60x3.6-hf",
+        "values": {
+          "size": "60 × 60 × 3.6",
+          "h": 60,
+          "b": 60,
+          "t": 3.6,
+          "r": 5.4,
+          "r2": 3.6,
+          "A": 7.983,
+          "mass": 6.266,
+          "Iy": 41.88,
+          "Iz": 41.88,
+          "Wy": 13.96,
+          "Wz": 13.96
+        },
+        "aliases": [
+          "SHS 60 x 60 x 3.6"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs60x60x4-hf",
+        "values": {
+          "size": "60 × 60 × 4",
+          "h": 60,
+          "b": 60,
+          "t": 4,
+          "r": 6,
+          "r2": 4,
+          "A": 8.788,
+          "mass": 6.899,
+          "Iy": 45.39,
+          "Iz": 45.39,
+          "Wy": 15.13,
+          "Wz": 15.13
+        },
+        "aliases": [
+          "SHS 60 x 60 x 4"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs60x60x5-hf",
+        "values": {
+          "size": "60 × 60 × 5",
+          "h": 60,
+          "b": 60,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 10.732,
+          "mass": 8.424,
+          "Iy": 53.26,
+          "Iz": 53.26,
+          "Wy": 17.75,
+          "Wz": 17.75
+        },
+        "aliases": [
+          "SHS 60 x 60 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs60x60x6.3-hf",
+        "values": {
+          "size": "60 × 60 × 6.3",
+          "h": 60,
+          "b": 60,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 13.106,
+          "mass": 10.289,
+          "Iy": 61.64,
+          "Iz": 61.64,
+          "Wy": 20.55,
+          "Wz": 20.55
+        },
+        "aliases": [
+          "SHS 60 x 60 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs60x60x8-hf",
+        "values": {
+          "size": "60 × 60 × 8",
+          "h": 60,
+          "b": 60,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 15.953,
+          "mass": 12.523,
+          "Iy": 69.73,
+          "Iz": 69.73,
+          "Wy": 23.24,
+          "Wz": 23.24
+        },
+        "aliases": [
+          "SHS 60 x 60 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs70x70x3.2-hf",
+        "values": {
+          "size": "70 × 70 × 3.2",
+          "h": 70,
+          "b": 70,
+          "t": 3.2,
+          "r": 4.8,
+          "r2": 3.2,
+          "A": 8.441,
+          "mass": 6.626,
+          "Iy": 62.31,
+          "Iz": 62.31,
+          "Wy": 17.8,
+          "Wz": 17.8
+        },
+        "aliases": [
+          "SHS 70 x 70 x 3.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs70x70x3.6-hf",
+        "values": {
+          "size": "70 × 70 × 3.6",
+          "h": 70,
+          "b": 70,
+          "t": 3.6,
+          "r": 5.4,
+          "r2": 3.6,
+          "A": 9.423,
+          "mass": 7.397,
+          "Iy": 68.65,
+          "Iz": 68.65,
+          "Wy": 19.61,
+          "Wz": 19.61
+        },
+        "aliases": [
+          "SHS 70 x 70 x 3.6"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs70x70x4-hf",
+        "values": {
+          "size": "70 × 70 × 4",
+          "h": 70,
+          "b": 70,
+          "t": 4,
+          "r": 6,
+          "r2": 4,
+          "A": 10.388,
+          "mass": 8.155,
+          "Iy": 74.69,
+          "Iz": 74.69,
+          "Wy": 21.34,
+          "Wz": 21.34
+        },
+        "aliases": [
+          "SHS 70 x 70 x 4"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs70x70x5-hf",
+        "values": {
+          "size": "70 × 70 × 5",
+          "h": 70,
+          "b": 70,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 12.732,
+          "mass": 9.994,
+          "Iy": 88.5,
+          "Iz": 88.5,
+          "Wy": 25.29,
+          "Wz": 25.29
+        },
+        "aliases": [
+          "SHS 70 x 70 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs70x70x6.3-hf",
+        "values": {
+          "size": "70 × 70 × 6.3",
+          "h": 70,
+          "b": 70,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 15.626,
+          "mass": 12.267,
+          "Iy": 103.85,
+          "Iz": 103.85,
+          "Wy": 29.67,
+          "Wz": 29.67
+        },
+        "aliases": [
+          "SHS 70 x 70 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs70x70x8-hf",
+        "values": {
+          "size": "70 × 70 × 8",
+          "h": 70,
+          "b": 70,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 19.153,
+          "mass": 15.035,
+          "Iy": 119.75,
+          "Iz": 119.75,
+          "Wy": 34.22,
+          "Wz": 34.22
+        },
+        "aliases": [
+          "SHS 70 x 70 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs70x70x10-hf",
+        "values": {
+          "size": "70 × 70 × 10",
+          "h": 70,
+          "b": 70,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 22.927,
+          "mass": 17.998,
+          "Iy": 132.98,
+          "Iz": 132.98,
+          "Wy": 37.99,
+          "Wz": 37.99
+        },
+        "aliases": [
+          "SHS 70 x 70 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs80x80x3.2-hf",
+        "values": {
+          "size": "80 × 80 × 3.2",
+          "h": 80,
+          "b": 80,
+          "t": 3.2,
+          "r": 4.8,
+          "r2": 3.2,
+          "A": 9.721,
+          "mass": 7.631,
+          "Iy": 94.95,
+          "Iz": 94.95,
+          "Wy": 23.74,
+          "Wz": 23.74
+        },
+        "aliases": [
+          "SHS 80 x 80 x 3.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs80x80x3.6-hf",
+        "values": {
+          "size": "80 × 80 × 3.6",
+          "h": 80,
+          "b": 80,
+          "t": 3.6,
+          "r": 5.4,
+          "r2": 3.6,
+          "A": 10.863,
+          "mass": 8.527,
+          "Iy": 104.9,
+          "Iz": 104.9,
+          "Wy": 26.23,
+          "Wz": 26.23
+        },
+        "aliases": [
+          "SHS 80 x 80 x 3.6"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs80x80x4-hf",
+        "values": {
+          "size": "80 × 80 × 4",
+          "h": 80,
+          "b": 80,
+          "t": 4,
+          "r": 6,
+          "r2": 4,
+          "A": 11.988,
+          "mass": 9.411,
+          "Iy": 114.46,
+          "Iz": 114.46,
+          "Wy": 28.61,
+          "Wz": 28.61
+        },
+        "aliases": [
+          "SHS 80 x 80 x 4"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs80x80x5-hf",
+        "values": {
+          "size": "80 × 80 × 5",
+          "h": 80,
+          "b": 80,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 14.732,
+          "mass": 11.564,
+          "Iy": 136.61,
+          "Iz": 136.61,
+          "Wy": 34.15,
+          "Wz": 34.15
+        },
+        "aliases": [
+          "SHS 80 x 80 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs80x80x6.3-hf",
+        "values": {
+          "size": "80 × 80 × 6.3",
+          "h": 80,
+          "b": 80,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 18.146,
+          "mass": 14.245,
+          "Iy": 161.89,
+          "Iz": 161.89,
+          "Wy": 40.47,
+          "Wz": 40.47
+        },
+        "aliases": [
+          "SHS 80 x 80 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs80x80x8-hf",
+        "values": {
+          "size": "80 × 80 × 8",
+          "h": 80,
+          "b": 80,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 22.353,
+          "mass": 17.547,
+          "Iy": 189.27,
+          "Iz": 189.27,
+          "Wy": 47.32,
+          "Wz": 47.32
+        },
+        "aliases": [
+          "SHS 80 x 80 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs80x80x10-hf",
+        "values": {
+          "size": "80 × 80 × 10",
+          "h": 80,
+          "b": 80,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 26.927,
+          "mass": 21.138,
+          "Iy": 213.88,
+          "Iz": 213.88,
+          "Wy": 53.47,
+          "Wz": 53.47
+        },
+        "aliases": [
+          "SHS 80 x 80 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs90x90x3.6-hf",
+        "values": {
+          "size": "90 × 90 × 3.6",
+          "h": 90,
+          "b": 90,
+          "t": 3.6,
+          "r": 5.4,
+          "r2": 3.6,
+          "A": 12.303,
+          "mass": 9.657,
+          "Iy": 152.09,
+          "Iz": 152.09,
+          "Wy": 33.8,
+          "Wz": 33.8
+        },
+        "aliases": [
+          "SHS 90 x 90 x 3.6"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs90x90x4-hf",
+        "values": {
+          "size": "90 × 90 × 4",
+          "h": 90,
+          "b": 90,
+          "t": 4,
+          "r": 6,
+          "r2": 4,
+          "A": 13.588,
+          "mass": 10.667,
+          "Iy": 166.3,
+          "Iz": 166.3,
+          "Wy": 36.95,
+          "Wz": 36.95
+        },
+        "aliases": [
+          "SHS 90 x 90 x 4"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs90x90x5-hf",
+        "values": {
+          "size": "90 × 90 × 5",
+          "h": 90,
+          "b": 90,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 16.732,
+          "mass": 13.134,
+          "Iy": 199.59,
+          "Iz": 199.59,
+          "Wy": 44.35,
+          "Wz": 44.35
+        },
+        "aliases": [
+          "SHS 90 x 90 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs90x90x6.3-hf",
+        "values": {
+          "size": "90 × 90 × 6.3",
+          "h": 90,
+          "b": 90,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 20.666,
+          "mass": 16.223,
+          "Iy": 238.29,
+          "Iz": 238.29,
+          "Wy": 52.95,
+          "Wz": 52.95
+        },
+        "aliases": [
+          "SHS 90 x 90 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs90x90x8-hf",
+        "values": {
+          "size": "90 × 90 × 8",
+          "h": 90,
+          "b": 90,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 25.553,
+          "mass": 20.059,
+          "Iy": 281.48,
+          "Iz": 281.48,
+          "Wy": 62.55,
+          "Wz": 62.55
+        },
+        "aliases": [
+          "SHS 90 x 90 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs90x90x10-hf",
+        "values": {
+          "size": "90 × 90 × 10",
+          "h": 90,
+          "b": 90,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 30.927,
+          "mass": 24.278,
+          "Iy": 322.25,
+          "Iz": 322.25,
+          "Wy": 71.61,
+          "Wz": 71.61
+        },
+        "aliases": [
+          "SHS 90 x 90 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs100x100x3.6-hf",
+        "values": {
+          "size": "100 × 100 × 3.6",
+          "h": 100,
+          "b": 100,
+          "t": 3.6,
+          "r": 5.4,
+          "r2": 3.6,
+          "A": 13.743,
+          "mass": 10.788,
+          "Iy": 211.65,
+          "Iz": 211.65,
+          "Wy": 42.33,
+          "Wz": 42.33
+        },
+        "aliases": [
+          "SHS 100 x 100 x 3.6"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs100x100x4-hf",
+        "values": {
+          "size": "100 × 100 × 4",
+          "h": 100,
+          "b": 100,
+          "t": 4,
+          "r": 6,
+          "r2": 4,
+          "A": 15.188,
+          "mass": 11.923,
+          "Iy": 231.81,
+          "Iz": 231.81,
+          "Wy": 46.36,
+          "Wz": 46.36
+        },
+        "aliases": [
+          "SHS 100 x 100 x 4"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs100x100x5-hf",
+        "values": {
+          "size": "100 × 100 × 5",
+          "h": 100,
+          "b": 100,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 18.732,
+          "mass": 14.704,
+          "Iy": 279.43,
+          "Iz": 279.43,
+          "Wy": 55.89,
+          "Wz": 55.89
+        },
+        "aliases": [
+          "SHS 100 x 100 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs100x100x6.3-hf",
+        "values": {
+          "size": "100 × 100 × 6.3",
+          "h": 100,
+          "b": 100,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 23.186,
+          "mass": 18.201,
+          "Iy": 335.57,
+          "Iz": 335.57,
+          "Wy": 67.11,
+          "Wz": 67.11
+        },
+        "aliases": [
+          "SHS 100 x 100 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs100x100x8-hf",
+        "values": {
+          "size": "100 × 100 × 8",
+          "h": 100,
+          "b": 100,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 28.753,
+          "mass": 22.571,
+          "Iy": 399.59,
+          "Iz": 399.59,
+          "Wy": 79.92,
+          "Wz": 79.92
+        },
+        "aliases": [
+          "SHS 100 x 100 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs100x100x10-hf",
+        "values": {
+          "size": "100 × 100 × 10",
+          "h": 100,
+          "b": 100,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 34.927,
+          "mass": 27.418,
+          "Iy": 462.09,
+          "Iz": 462.09,
+          "Wy": 92.42,
+          "Wz": 92.42
+        },
+        "aliases": [
+          "SHS 100 x 100 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs120x120x4-hf",
+        "values": {
+          "size": "120 × 120 × 4",
+          "h": 120,
+          "b": 120,
+          "t": 4,
+          "r": 6,
+          "r2": 4,
+          "A": 18.388,
+          "mass": 14.435,
+          "Iy": 410.27,
+          "Iz": 410.27,
+          "Wy": 68.38,
+          "Wz": 68.38
+        },
+        "aliases": [
+          "SHS 120 x 120 x 4"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs120x120x5-hf",
+        "values": {
+          "size": "120 × 120 × 5",
+          "h": 120,
+          "b": 120,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 22.732,
+          "mass": 17.844,
+          "Iy": 497.71,
+          "Iz": 497.71,
+          "Wy": 82.95,
+          "Wz": 82.95
+        },
+        "aliases": [
+          "SHS 120 x 120 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs120x120x6.3-hf",
+        "values": {
+          "size": "120 × 120 × 6.3",
+          "h": 120,
+          "b": 120,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 28.226,
+          "mass": 22.158,
+          "Iy": 602.85,
+          "Iz": 602.85,
+          "Wy": 100.48,
+          "Wz": 100.48
+        },
+        "aliases": [
+          "SHS 120 x 120 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs120x120x8-hf",
+        "values": {
+          "size": "120 × 120 × 8",
+          "h": 120,
+          "b": 120,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 35.153,
+          "mass": 27.595,
+          "Iy": 726.3,
+          "Iz": 726.3,
+          "Wy": 121.05,
+          "Wz": 121.05
+        },
+        "aliases": [
+          "SHS 120 x 120 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs120x120x10-hf",
+        "values": {
+          "size": "120 × 120 × 10",
+          "h": 120,
+          "b": 120,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 42.927,
+          "mass": 33.698,
+          "Iy": 852.14,
+          "Iz": 852.14,
+          "Wy": 142.02,
+          "Wz": 142.02
+        },
+        "aliases": [
+          "SHS 120 x 120 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs120x120x12.5-hf",
+        "values": {
+          "size": "120 × 120 × 12.5",
+          "h": 120,
+          "b": 120,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 52.073,
+          "mass": 40.878,
+          "Iy": 981.74,
+          "Iz": 981.74,
+          "Wy": 163.62,
+          "Wz": 163.62
+        },
+        "aliases": [
+          "SHS 120 x 120 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs140x140x5-hf",
+        "values": {
+          "size": "140 × 140 × 5",
+          "h": 140,
+          "b": 140,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 26.732,
+          "mass": 20.984,
+          "Iy": 807.46,
+          "Iz": 807.46,
+          "Wy": 115.35,
+          "Wz": 115.35
+        },
+        "aliases": [
+          "SHS 140 x 140 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs140x140x6.3-hf",
+        "values": {
+          "size": "140 × 140 × 6.3",
+          "h": 140,
+          "b": 140,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 33.266,
+          "mass": 26.114,
+          "Iy": 983.89,
+          "Iz": 983.89,
+          "Wy": 140.56,
+          "Wz": 140.56
+        },
+        "aliases": [
+          "SHS 140 x 140 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs140x140x8-hf",
+        "values": {
+          "size": "140 × 140 × 8",
+          "h": 140,
+          "b": 140,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 41.553,
+          "mass": 32.619,
+          "Iy": 1195,
+          "Iz": 1195,
+          "Wy": 170.71,
+          "Wz": 170.71
+        },
+        "aliases": [
+          "SHS 140 x 140 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs140x140x10-hf",
+        "values": {
+          "size": "140 × 140 × 10",
+          "h": 140,
+          "b": 140,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 50.927,
+          "mass": 39.978,
+          "Iy": 1416.05,
+          "Iz": 1416.05,
+          "Wy": 202.29,
+          "Wz": 202.29
+        },
+        "aliases": [
+          "SHS 140 x 140 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs140x140x12.5-hf",
+        "values": {
+          "size": "140 × 140 × 12.5",
+          "h": 140,
+          "b": 140,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 62.073,
+          "mass": 48.728,
+          "Iy": 1652.96,
+          "Iz": 1652.96,
+          "Wy": 236.14,
+          "Wz": 236.14
+        },
+        "aliases": [
+          "SHS 140 x 140 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs140x140x14.2-hf",
+        "values": {
+          "size": "140 × 140 × 14.2",
+          "h": 140,
+          "b": 140,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 69.291,
+          "mass": 54.393,
+          "Iy": 1790.36,
+          "Iz": 1790.36,
+          "Wy": 255.77,
+          "Wz": 255.77
+        },
+        "aliases": [
+          "SHS 140 x 140 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs140x140x16-hf",
+        "values": {
+          "size": "140 × 140 × 16",
+          "h": 140,
+          "b": 140,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 76.613,
+          "mass": 60.141,
+          "Iy": 1916.07,
+          "Iz": 1916.07,
+          "Wy": 273.72,
+          "Wz": 273.72
+        },
+        "aliases": [
+          "SHS 140 x 140 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs150x150x4-hf",
+        "values": {
+          "size": "150 × 150 × 4",
+          "h": 150,
+          "b": 150,
+          "t": 4,
+          "r": 6,
+          "r2": 4,
+          "A": 23.188,
+          "mass": 18.203,
+          "Iy": 820.51,
+          "Iz": 820.51,
+          "Wy": 109.4,
+          "Wz": 109.4
+        },
+        "aliases": [
+          "SHS 150 x 150 x 4"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs150x150x5-hf",
+        "values": {
+          "size": "150 × 150 × 5",
+          "h": 150,
+          "b": 150,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 28.732,
+          "mass": 22.554,
+          "Iy": 1001.63,
+          "Iz": 1001.63,
+          "Wy": 133.55,
+          "Wz": 133.55
+        },
+        "aliases": [
+          "SHS 150 x 150 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs150x150x6.3-hf",
+        "values": {
+          "size": "150 × 150 × 6.3",
+          "h": 150,
+          "b": 150,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 35.786,
+          "mass": 28.092,
+          "Iy": 1223.37,
+          "Iz": 1223.37,
+          "Wy": 163.12,
+          "Wz": 163.12
+        },
+        "aliases": [
+          "SHS 150 x 150 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs150x150x8-hf",
+        "values": {
+          "size": "150 × 150 × 8",
+          "h": 150,
+          "b": 150,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 44.753,
+          "mass": 35.131,
+          "Iy": 1490.59,
+          "Iz": 1490.59,
+          "Wy": 198.75,
+          "Wz": 198.75
+        },
+        "aliases": [
+          "SHS 150 x 150 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs150x150x10-hf",
+        "values": {
+          "size": "150 × 150 × 10",
+          "h": 150,
+          "b": 150,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 54.927,
+          "mass": 43.118,
+          "Iy": 1773.2,
+          "Iz": 1773.2,
+          "Wy": 236.43,
+          "Wz": 236.43
+        },
+        "aliases": [
+          "SHS 150 x 150 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs150x150x12.5-hf",
+        "values": {
+          "size": "150 × 150 × 12.5",
+          "h": 150,
+          "b": 150,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 67.073,
+          "mass": 52.653,
+          "Iy": 2080.43,
+          "Iz": 2080.43,
+          "Wy": 277.39,
+          "Wz": 277.39
+        },
+        "aliases": [
+          "SHS 150 x 150 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs150x150x14.2-hf",
+        "values": {
+          "size": "150 × 150 × 14.2",
+          "h": 150,
+          "b": 150,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 74.971,
+          "mass": 58.852,
+          "Iy": 2261.55,
+          "Iz": 2261.55,
+          "Wy": 301.54,
+          "Wz": 301.54
+        },
+        "aliases": [
+          "SHS 150 x 150 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs150x150x16-hf",
+        "values": {
+          "size": "150 × 150 × 16",
+          "h": 150,
+          "b": 150,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 83.013,
+          "mass": 65.165,
+          "Iy": 2430.01,
+          "Iz": 2430.01,
+          "Wy": 324,
+          "Wz": 324
+        },
+        "aliases": [
+          "SHS 150 x 150 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs160x160x5-hf",
+        "values": {
+          "size": "160 × 160 × 5",
+          "h": 160,
+          "b": 160,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 30.732,
+          "mass": 24.124,
+          "Iy": 1224.67,
+          "Iz": 1224.67,
+          "Wy": 153.08,
+          "Wz": 153.08
+        },
+        "aliases": [
+          "SHS 160 x 160 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs160x160x6.3-hf",
+        "values": {
+          "size": "160 × 160 × 6.3",
+          "h": 160,
+          "b": 160,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 38.306,
+          "mass": 30.071,
+          "Iy": 1498.84,
+          "Iz": 1498.84,
+          "Wy": 187.36,
+          "Wz": 187.36
+        },
+        "aliases": [
+          "SHS 160 x 160 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs160x160x8-hf",
+        "values": {
+          "size": "160 × 160 × 8",
+          "h": 160,
+          "b": 160,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 47.953,
+          "mass": 37.643,
+          "Iy": 1831.28,
+          "Iz": 1831.28,
+          "Wy": 228.91,
+          "Wz": 228.91
+        },
+        "aliases": [
+          "SHS 160 x 160 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs160x160x10-hf",
+        "values": {
+          "size": "160 × 160 × 10",
+          "h": 160,
+          "b": 160,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 58.927,
+          "mass": 46.258,
+          "Iy": 2185.82,
+          "Iz": 2185.82,
+          "Wy": 273.23,
+          "Wz": 273.23
+        },
+        "aliases": [
+          "SHS 160 x 160 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs160x160x12.5-hf",
+        "values": {
+          "size": "160 × 160 × 12.5",
+          "h": 160,
+          "b": 160,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 72.073,
+          "mass": 56.578,
+          "Iy": 2575.81,
+          "Iz": 2575.81,
+          "Wy": 321.98,
+          "Wz": 321.98
+        },
+        "aliases": [
+          "SHS 160 x 160 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs160x160x14.2-hf",
+        "values": {
+          "size": "160 × 160 × 14.2",
+          "h": 160,
+          "b": 160,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 80.651,
+          "mass": 63.311,
+          "Iy": 2808.79,
+          "Iz": 2808.79,
+          "Wy": 351.1,
+          "Wz": 351.1
+        },
+        "aliases": [
+          "SHS 160 x 160 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs160x160x16-hf",
+        "values": {
+          "size": "160 × 160 × 16",
+          "h": 160,
+          "b": 160,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 89.413,
+          "mass": 70.189,
+          "Iy": 3028.34,
+          "Iz": 3028.34,
+          "Wy": 378.54,
+          "Wz": 378.54
+        },
+        "aliases": [
+          "SHS 160 x 160 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs180x180x6.3-hf",
+        "values": {
+          "size": "180 × 180 × 6.3",
+          "h": 180,
+          "b": 180,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 43.346,
+          "mass": 34.027,
+          "Iy": 2167.88,
+          "Iz": 2167.88,
+          "Wy": 240.88,
+          "Wz": 240.88
+        },
+        "aliases": [
+          "SHS 180 x 180 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs180x180x8-hf",
+        "values": {
+          "size": "180 × 180 × 8",
+          "h": 180,
+          "b": 180,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 54.353,
+          "mass": 42.667,
+          "Iy": 2660.75,
+          "Iz": 2660.75,
+          "Wy": 295.64,
+          "Wz": 295.64
+        },
+        "aliases": [
+          "SHS 180 x 180 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs180x180x10-hf",
+        "values": {
+          "size": "180 × 180 × 10",
+          "h": 180,
+          "b": 180,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 66.927,
+          "mass": 52.538,
+          "Iy": 3193.44,
+          "Iz": 3193.44,
+          "Wy": 354.83,
+          "Wz": 354.83
+        },
+        "aliases": [
+          "SHS 180 x 180 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs180x180x12.5-hf",
+        "values": {
+          "size": "180 × 180 × 12.5",
+          "h": 180,
+          "b": 180,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 82.073,
+          "mass": 64.428,
+          "Iy": 3790.32,
+          "Iz": 3790.32,
+          "Wy": 421.15,
+          "Wz": 421.15
+        },
+        "aliases": [
+          "SHS 180 x 180 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs180x180x14.2-hf",
+        "values": {
+          "size": "180 × 180 × 14.2",
+          "h": 180,
+          "b": 180,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 92.011,
+          "mass": 72.228,
+          "Iy": 4154.15,
+          "Iz": 4154.15,
+          "Wy": 461.57,
+          "Wz": 461.57
+        },
+        "aliases": [
+          "SHS 180 x 180 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs180x180x16-hf",
+        "values": {
+          "size": "180 × 180 × 16",
+          "h": 180,
+          "b": 180,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 102.213,
+          "mass": 80.237,
+          "Iy": 4503.75,
+          "Iz": 4503.75,
+          "Wy": 500.42,
+          "Wz": 500.42
+        },
+        "aliases": [
+          "SHS 180 x 180 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs200x200x5-hf",
+        "values": {
+          "size": "200 × 200 × 5",
+          "h": 200,
+          "b": 200,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 38.732,
+          "mass": 30.404,
+          "Iy": 2445.47,
+          "Iz": 2445.47,
+          "Wy": 244.55,
+          "Wz": 244.55
+        },
+        "aliases": [
+          "SHS 200 x 200 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs200x200x6.3-hf",
+        "values": {
+          "size": "200 × 200 × 6.3",
+          "h": 200,
+          "b": 200,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 48.386,
+          "mass": 37.983,
+          "Iy": 3011.15,
+          "Iz": 3011.15,
+          "Wy": 301.11,
+          "Wz": 301.11
+        },
+        "aliases": [
+          "SHS 200 x 200 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs200x200x8-hf",
+        "values": {
+          "size": "200 × 200 × 8",
+          "h": 200,
+          "b": 200,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 60.753,
+          "mass": 47.691,
+          "Iy": 3709.01,
+          "Iz": 3709.01,
+          "Wy": 370.9,
+          "Wz": 370.9
+        },
+        "aliases": [
+          "SHS 200 x 200 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs200x200x10-hf",
+        "values": {
+          "size": "200 × 200 × 10",
+          "h": 200,
+          "b": 200,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 74.927,
+          "mass": 58.818,
+          "Iy": 4470.91,
+          "Iz": 4470.91,
+          "Wy": 447.09,
+          "Wz": 447.09
+        },
+        "aliases": [
+          "SHS 200 x 200 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs200x200x12.5-hf",
+        "values": {
+          "size": "200 × 200 × 12.5",
+          "h": 200,
+          "b": 200,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 92.073,
+          "mass": 72.278,
+          "Iy": 5336.47,
+          "Iz": 5336.47,
+          "Wy": 533.65,
+          "Wz": 533.65
+        },
+        "aliases": [
+          "SHS 200 x 200 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs200x200x14.2-hf",
+        "values": {
+          "size": "200 × 200 × 14.2",
+          "h": 200,
+          "b": 200,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 103.371,
+          "mass": 81.146,
+          "Iy": 5871.88,
+          "Iz": 5871.88,
+          "Wy": 587.19,
+          "Wz": 587.19
+        },
+        "aliases": [
+          "SHS 200 x 200 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs200x200x16-hf",
+        "values": {
+          "size": "200 × 200 × 16",
+          "h": 200,
+          "b": 200,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 115.013,
+          "mass": 90.285,
+          "Iy": 6393.51,
+          "Iz": 6393.51,
+          "Wy": 639.35,
+          "Wz": 639.35
+        },
+        "aliases": [
+          "SHS 200 x 200 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs200x200x17.5-hf",
+        "values": {
+          "size": "200 × 200 × 17.5",
+          "h": 200,
+          "b": 200,
+          "t": 17.5,
+          "r": 26.25,
+          "r2": 17.5,
+          "A": 124.464,
+          "mass": 97.704,
+          "Iy": 6793.69,
+          "Iz": 6793.69,
+          "Wy": 679.37,
+          "Wz": 679.37
+        },
+        "aliases": [
+          "SHS 200 x 200 x 17.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs220x220x8-hf",
+        "values": {
+          "size": "220 × 220 × 8",
+          "h": 220,
+          "b": 220,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 67.153,
+          "mass": 52.715,
+          "Iy": 5001.65,
+          "Iz": 5001.65,
+          "Wy": 454.7,
+          "Wz": 454.7
+        },
+        "aliases": [
+          "SHS 220 x 220 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs220x220x10-hf",
+        "values": {
+          "size": "220 × 220 × 10",
+          "h": 220,
+          "b": 220,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 82.927,
+          "mass": 65.098,
+          "Iy": 6050.23,
+          "Iz": 6050.23,
+          "Wy": 550.02,
+          "Wz": 550.02
+        },
+        "aliases": [
+          "SHS 220 x 220 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs220x220x12.5-hf",
+        "values": {
+          "size": "220 × 220 × 12.5",
+          "h": 220,
+          "b": 220,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 102.073,
+          "mass": 80.128,
+          "Iy": 7254.27,
+          "Iz": 7254.27,
+          "Wy": 659.48,
+          "Wz": 659.48
+        },
+        "aliases": [
+          "SHS 220 x 220 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs220x220x14.2-hf",
+        "values": {
+          "size": "220 × 220 × 14.2",
+          "h": 220,
+          "b": 220,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 114.731,
+          "mass": 90.064,
+          "Iy": 8007.42,
+          "Iz": 8007.42,
+          "Wy": 727.95,
+          "Wz": 727.95
+        },
+        "aliases": [
+          "SHS 220 x 220 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs220x220x16-hf",
+        "values": {
+          "size": "220 × 220 × 16",
+          "h": 220,
+          "b": 220,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 127.813,
+          "mass": 100.333,
+          "Iy": 8748.82,
+          "Iz": 8748.82,
+          "Wy": 795.35,
+          "Wz": 795.35
+        },
+        "aliases": [
+          "SHS 220 x 220 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs220x220x17.5-hf",
+        "values": {
+          "size": "220 × 220 × 17.5",
+          "h": 220,
+          "b": 220,
+          "t": 17.5,
+          "r": 26.25,
+          "r2": 17.5,
+          "A": 138.464,
+          "mass": 108.694,
+          "Iy": 9323.77,
+          "Iz": 9323.77,
+          "Wy": 847.62,
+          "Wz": 847.62
+        },
+        "aliases": [
+          "SHS 220 x 220 x 17.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs250x250x5-hf",
+        "values": {
+          "size": "250 × 250 × 5",
+          "h": 250,
+          "b": 250,
+          "t": 5,
+          "r": 7.5,
+          "r2": 5,
+          "A": 48.732,
+          "mass": 38.254,
+          "Iy": 4860.96,
+          "Iz": 4860.96,
+          "Wy": 388.88,
+          "Wz": 388.88
+        },
+        "aliases": [
+          "SHS 250 x 250 x 5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs250x250x6.3-hf",
+        "values": {
+          "size": "250 × 250 × 6.3",
+          "h": 250,
+          "b": 250,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 60.986,
+          "mass": 47.874,
+          "Iy": 6013.91,
+          "Iz": 6013.91,
+          "Wy": 481.11,
+          "Wz": 481.11
+        },
+        "aliases": [
+          "SHS 250 x 250 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs250x250x8-hf",
+        "values": {
+          "size": "250 × 250 × 8",
+          "h": 250,
+          "b": 250,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 76.753,
+          "mass": 60.251,
+          "Iy": 7454.84,
+          "Iz": 7454.84,
+          "Wy": 596.39,
+          "Wz": 596.39
+        },
+        "aliases": [
+          "SHS 250 x 250 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs250x250x10-hf",
+        "values": {
+          "size": "250 × 250 × 10",
+          "h": 250,
+          "b": 250,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 94.927,
+          "mass": 74.518,
+          "Iy": 9055.2,
+          "Iz": 9055.2,
+          "Wy": 724.42,
+          "Wz": 724.42
+        },
+        "aliases": [
+          "SHS 250 x 250 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs250x250x12.5-hf",
+        "values": {
+          "size": "250 × 250 × 12.5",
+          "h": 250,
+          "b": 250,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 117.073,
+          "mass": 91.903,
+          "Iy": 10915.3,
+          "Iz": 10915.3,
+          "Wy": 873.22,
+          "Wz": 873.22
+        },
+        "aliases": [
+          "SHS 250 x 250 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs250x250x14.2-hf",
+        "values": {
+          "size": "250 × 250 × 14.2",
+          "h": 250,
+          "b": 250,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 131.771,
+          "mass": 103.44,
+          "Iy": 12093.53,
+          "Iz": 12093.53,
+          "Wy": 967.48,
+          "Wz": 967.48
+        },
+        "aliases": [
+          "SHS 250 x 250 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs250x250x16-hf",
+        "values": {
+          "size": "250 × 250 × 16",
+          "h": 250,
+          "b": 250,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 147.013,
+          "mass": 115.405,
+          "Iy": 13266.68,
+          "Iz": 13266.68,
+          "Wy": 1061.33,
+          "Wz": 1061.33
+        },
+        "aliases": [
+          "SHS 250 x 250 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs250x250x17.5-hf",
+        "values": {
+          "size": "250 × 250 × 17.5",
+          "h": 250,
+          "b": 250,
+          "t": 17.5,
+          "r": 26.25,
+          "r2": 17.5,
+          "A": 159.464,
+          "mass": 125.179,
+          "Iy": 14187.2,
+          "Iz": 14187.2,
+          "Wy": 1134.98,
+          "Wz": 1134.98
+        },
+        "aliases": [
+          "SHS 250 x 250 x 17.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs260x260x10-hf",
+        "values": {
+          "size": "260 × 260 × 10",
+          "h": 260,
+          "b": 260,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 98.927,
+          "mass": 77.658,
+          "Iy": 10242.44,
+          "Iz": 10242.44,
+          "Wy": 787.88,
+          "Wz": 787.88
+        },
+        "aliases": [
+          "SHS 260 x 260 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs260x260x12.5-hf",
+        "values": {
+          "size": "260 × 260 × 12.5",
+          "h": 260,
+          "b": 260,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 122.073,
+          "mass": 95.828,
+          "Iy": 12364.8,
+          "Iz": 12364.8,
+          "Wy": 951.14,
+          "Wz": 951.14
+        },
+        "aliases": [
+          "SHS 260 x 260 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs260x260x14.2-hf",
+        "values": {
+          "size": "260 × 260 × 14.2",
+          "h": 260,
+          "b": 260,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 137.451,
+          "mass": 107.899,
+          "Iy": 13713.7,
+          "Iz": 13713.7,
+          "Wy": 1054.9,
+          "Wz": 1054.9
+        },
+        "aliases": [
+          "SHS 260 x 260 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs260x260x16-hf",
+        "values": {
+          "size": "260 × 260 × 16",
+          "h": 260,
+          "b": 260,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 153.413,
+          "mass": 120.429,
+          "Iy": 15060.87,
+          "Iz": 15060.87,
+          "Wy": 1158.53,
+          "Wz": 1158.53
+        },
+        "aliases": [
+          "SHS 260 x 260 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs260x260x17.5-hf",
+        "values": {
+          "size": "260 × 260 × 17.5",
+          "h": 260,
+          "b": 260,
+          "t": 17.5,
+          "r": 26.25,
+          "r2": 17.5,
+          "A": 166.464,
+          "mass": 130.674,
+          "Iy": 16121.22,
+          "Iz": 16121.22,
+          "Wy": 1240.09,
+          "Wz": 1240.09
+        },
+        "aliases": [
+          "SHS 260 x 260 x 17.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs300x300x6.3-hf",
+        "values": {
+          "size": "300 × 300 × 6.3",
+          "h": 300,
+          "b": 300,
+          "t": 6.3,
+          "r": 9.45,
+          "r2": 6.3,
+          "A": 73.586,
+          "mass": 57.765,
+          "Iy": 10546.67,
+          "Iz": 10546.67,
+          "Wy": 703.11,
+          "Wz": 703.11
+        },
+        "aliases": [
+          "SHS 300 x 300 x 6.3"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs300x300x8-hf",
+        "values": {
+          "size": "300 × 300 × 8",
+          "h": 300,
+          "b": 300,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 92.753,
+          "mass": 72.811,
+          "Iy": 13128.08,
+          "Iz": 13128.08,
+          "Wy": 875.21,
+          "Wz": 875.21
+        },
+        "aliases": [
+          "SHS 300 x 300 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs300x300x10-hf",
+        "values": {
+          "size": "300 × 300 × 10",
+          "h": 300,
+          "b": 300,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 114.927,
+          "mass": 90.218,
+          "Iy": 16026.07,
+          "Iz": 16026.07,
+          "Wy": 1068.4,
+          "Wz": 1068.4
+        },
+        "aliases": [
+          "SHS 300 x 300 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs300x300x12.5-hf",
+        "values": {
+          "size": "300 × 300 × 12.5",
+          "h": 300,
+          "b": 300,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 142.073,
+          "mass": 111.528,
+          "Iy": 19441.92,
+          "Iz": 19441.92,
+          "Wy": 1296.13,
+          "Wz": 1296.13
+        },
+        "aliases": [
+          "SHS 300 x 300 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs300x300x14.2-hf",
+        "values": {
+          "size": "300 × 300 × 14.2",
+          "h": 300,
+          "b": 300,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 160.171,
+          "mass": 125.734,
+          "Iy": 21636.49,
+          "Iz": 21636.49,
+          "Wy": 1442.43,
+          "Wz": 1442.43
+        },
+        "aliases": [
+          "SHS 300 x 300 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs300x300x16-hf",
+        "values": {
+          "size": "300 × 300 × 16",
+          "h": 300,
+          "b": 300,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 179.013,
+          "mass": 140.525,
+          "Iy": 23849.5,
+          "Iz": 23849.5,
+          "Wy": 1589.97,
+          "Wz": 1589.97
+        },
+        "aliases": [
+          "SHS 300 x 300 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs300x300x17.5-hf",
+        "values": {
+          "size": "300 × 300 × 17.5",
+          "h": 300,
+          "b": 300,
+          "t": 17.5,
+          "r": 26.25,
+          "r2": 17.5,
+          "A": 194.464,
+          "mass": 152.654,
+          "Iy": 25608.37,
+          "Iz": 25608.37,
+          "Wy": 1707.22,
+          "Wz": 1707.22
+        },
+        "aliases": [
+          "SHS 300 x 300 x 17.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs350x350x8-hf",
+        "values": {
+          "size": "350 × 350 × 8",
+          "h": 350,
+          "b": 350,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 108.753,
+          "mass": 85.371,
+          "Iy": 21128.74,
+          "Iz": 21128.74,
+          "Wy": 1207.36,
+          "Wz": 1207.36
+        },
+        "aliases": [
+          "SHS 350 x 350 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs350x350x10-hf",
+        "values": {
+          "size": "350 × 350 × 10",
+          "h": 350,
+          "b": 350,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 134.927,
+          "mass": 105.918,
+          "Iy": 25883.53,
+          "Iz": 25883.53,
+          "Wy": 1479.06,
+          "Wz": 1479.06
+        },
+        "aliases": [
+          "SHS 350 x 350 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs350x350x12.5-hf",
+        "values": {
+          "size": "350 × 350 × 12.5",
+          "h": 350,
+          "b": 350,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 167.073,
+          "mass": 131.153,
+          "Iy": 31541.34,
+          "Iz": 31541.34,
+          "Wy": 1802.36,
+          "Wz": 1802.36
+        },
+        "aliases": [
+          "SHS 350 x 350 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs350x350x14.2-hf",
+        "values": {
+          "size": "350 × 350 × 14.2",
+          "h": 350,
+          "b": 350,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 188.571,
+          "mass": 148.028,
+          "Iy": 35210.76,
+          "Iz": 35210.76,
+          "Wy": 2012.04,
+          "Wz": 2012.04
+        },
+        "aliases": [
+          "SHS 350 x 350 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs350x350x16-hf",
+        "values": {
+          "size": "350 × 350 × 16",
+          "h": 350,
+          "b": 350,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 211.013,
+          "mass": 165.645,
+          "Iy": 38941.99,
+          "Iz": 38941.99,
+          "Wy": 2225.26,
+          "Wz": 2225.26
+        },
+        "aliases": [
+          "SHS 350 x 350 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs350x350x17.5-hf",
+        "values": {
+          "size": "350 × 350 × 17.5",
+          "h": 350,
+          "b": 350,
+          "t": 17.5,
+          "r": 26.25,
+          "r2": 17.5,
+          "A": 229.464,
+          "mass": 180.129,
+          "Iy": 41932.22,
+          "Iz": 41932.22,
+          "Wy": 2396.13,
+          "Wz": 2396.13
+        },
+        "aliases": [
+          "SHS 350 x 350 x 17.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs400x400x8-hf",
+        "values": {
+          "size": "400 × 400 × 8",
+          "h": 400,
+          "b": 400,
+          "t": 8,
+          "r": 12,
+          "r2": 8,
+          "A": 124.753,
+          "mass": 97.931,
+          "Iy": 31856.82,
+          "Iz": 31856.82,
+          "Wy": 1592.84,
+          "Wz": 1592.84
+        },
+        "aliases": [
+          "SHS 400 x 400 x 8"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs400x400x10-hf",
+        "values": {
+          "size": "400 × 400 × 10",
+          "h": 400,
+          "b": 400,
+          "t": 10,
+          "r": 15,
+          "r2": 10,
+          "A": 154.927,
+          "mass": 121.618,
+          "Iy": 39127.58,
+          "Iz": 39127.58,
+          "Wy": 1956.38,
+          "Wz": 1956.38
+        },
+        "aliases": [
+          "SHS 400 x 400 x 10"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs400x400x12.5-hf",
+        "values": {
+          "size": "400 × 400 × 12.5",
+          "h": 400,
+          "b": 400,
+          "t": 12.5,
+          "r": 18.75,
+          "r2": 12.5,
+          "A": 192.073,
+          "mass": 150.778,
+          "Iy": 47838.54,
+          "Iz": 47838.54,
+          "Wy": 2391.93,
+          "Wz": 2391.93
+        },
+        "aliases": [
+          "SHS 400 x 400 x 12.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs400x400x14.2-hf",
+        "values": {
+          "size": "400 × 400 × 14.2",
+          "h": 400,
+          "b": 400,
+          "t": 14.2,
+          "r": 21.3,
+          "r2": 14.2,
+          "A": 216.971,
+          "mass": 170.322,
+          "Iy": 53526.34,
+          "Iz": 53526.34,
+          "Wy": 2676.32,
+          "Wz": 2676.32
+        },
+        "aliases": [
+          "SHS 400 x 400 x 14.2"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs400x400x16-hf",
+        "values": {
+          "size": "400 × 400 × 16",
+          "h": 400,
+          "b": 400,
+          "t": 16,
+          "r": 24,
+          "r2": 16,
+          "A": 243.013,
+          "mass": 190.765,
+          "Iy": 59344.14,
+          "Iz": 59344.14,
+          "Wy": 2967.21,
+          "Wz": 2967.21
+        },
+        "aliases": [
+          "SHS 400 x 400 x 16"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      },
+      {
+        "id": "en/shs400x400x17.5-hf",
+        "values": {
+          "size": "400 × 400 × 17.5",
+          "h": 400,
+          "b": 400,
+          "t": 17.5,
+          "r": 26.25,
+          "r2": 17.5,
+          "A": 264.464,
+          "mass": 207.604,
+          "Iy": 64033.74,
+          "Iz": 64033.74,
+          "Wy": 3201.69,
+          "Wz": 3201.69
+        },
+        "aliases": [
+          "SHS 400 x 400 x 17.5"
+        ],
+        "source": "bb-hfshs",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10210-2",
+    "series": "SHS hot-finished",
+    "group": "Hollow",
+    "sources": {
+      "bb-hfshs": "https://www.steelforlifebluebook.co.uk/hfshs/ec3-ukna/section-properties-dimensions-properties"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:aa7ca4bdda3bac329c42a1f81f28da5947b9cd638c25d34c5ce34937c6ccf88b"
+}

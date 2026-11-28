@@ -128,6 +128,7 @@ dependencies = [
  "built_draft2d",
  "built_python_bindings",
  "built_step",
+ "built_types",
  "core-foundation",
  "core-foundation-sys",
  "crc32fast",
@@ -187,6 +188,14 @@ dependencies = [
  "ruststep",
  "step-io",
  "tempfile",
+]
+
+[[package]]
+name = "built_types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

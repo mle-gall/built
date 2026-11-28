@@ -156,6 +156,7 @@ def test_a_catalogue_member_keeps_its_designation_and_a_flat_bar_reads_by_its_si
     from tests.test_slab_footing_presets import column, slab
     h = History(Scene())
     member = column(h)
-    assert live.live_sweep(h.scene, member.uid)["profile_name"] == "HE 200 A"
+    # Its type's name (Types: HE 200 A is HEA › 200), never "HE 200 × 190".
+    assert live.live_sweep(h.scene, member.uid)["profile_name"] == "HEA 200"
     plate = slab(h, width=4000, height=3000)
     assert live.live_sweep(h.scene, plate.uid)["profile_name"].endswith("4000 × 3000")

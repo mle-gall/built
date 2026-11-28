@@ -1,0 +1,461 @@
+{
+  "uid": "3e1a181438e88850",
+  "name": "UPE",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/upe220",
+      "family": "channel",
+      "params": {
+        "height": 220.0,
+        "width": 85.0,
+        "web": 6.5,
+        "flange": 12.0,
+        "radius": 13.0
+      },
+      "catalogue": {
+        "name": "UPE 220"
+      },
+      "type": {
+        "item": "3e1a181438e88850",
+        "id": "en/upe220",
+        "name": "UPE 220",
+        "item_name": "UPE",
+        "label": "220",
+        "values": {
+          "A": 33.865,
+          "Iy": 2682.41,
+          "Iz": 246.44,
+          "Wy": 243.86,
+          "Wz": 42.51,
+          "b": 85,
+          "h": 220,
+          "mass": 26.584,
+          "r": 13,
+          "size": "220",
+          "tf": 12,
+          "tw": 6.5
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/upe80",
+        "values": {
+          "size": "80",
+          "h": 80,
+          "b": 50,
+          "tw": 4,
+          "tf": 7,
+          "r": 10,
+          "A": 10.069,
+          "mass": 7.904,
+          "Iy": 107.2,
+          "Iz": 25.41,
+          "Wy": 26.8,
+          "Wz": 7.98
+        },
+        "aliases": [
+          "UPE80"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe100",
+        "values": {
+          "size": "100",
+          "h": 100,
+          "b": 55,
+          "tw": 4.5,
+          "tf": 7.5,
+          "r": 10,
+          "A": 12.504,
+          "mass": 9.816,
+          "Iy": 206.86,
+          "Iz": 38.21,
+          "Wy": 41.37,
+          "Wz": 10.63
+        },
+        "aliases": [
+          "UPE100"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe120",
+        "values": {
+          "size": "120",
+          "h": 120,
+          "b": 60,
+          "tw": 5,
+          "tf": 8,
+          "r": 12,
+          "A": 15.418,
+          "mass": 12.103,
+          "Iy": 363.5,
+          "Iz": 55.4,
+          "Wy": 60.58,
+          "Wz": 13.79
+        },
+        "aliases": [
+          "UPE120"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe140",
+        "values": {
+          "size": "140",
+          "h": 140,
+          "b": 65,
+          "tw": 5,
+          "tf": 9,
+          "r": 12,
+          "A": 18.418,
+          "mass": 14.458,
+          "Iy": 599.46,
+          "Iz": 78.7,
+          "Wy": 85.64,
+          "Wz": 18.19
+        },
+        "aliases": [
+          "UPE140"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe160",
+        "values": {
+          "size": "160",
+          "h": 160,
+          "b": 70,
+          "tw": 5.5,
+          "tf": 9.5,
+          "r": 12,
+          "A": 21.673,
+          "mass": 17.013,
+          "Iy": 911.06,
+          "Iz": 106.82,
+          "Wy": 113.88,
+          "Wz": 22.58
+        },
+        "aliases": [
+          "UPE160"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe180",
+        "values": {
+          "size": "180",
+          "h": 180,
+          "b": 75,
+          "tw": 5.5,
+          "tf": 10.5,
+          "r": 12,
+          "A": 25.113,
+          "mass": 19.714,
+          "Iy": 1353.44,
+          "Iz": 143.7,
+          "Wy": 150.38,
+          "Wz": 28.56
+        },
+        "aliases": [
+          "UPE180"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe200",
+        "values": {
+          "size": "200",
+          "h": 200,
+          "b": 80,
+          "tw": 6,
+          "tf": 11,
+          "r": 13,
+          "A": 29.005,
+          "mass": 22.769,
+          "Iy": 1909.3,
+          "Iz": 187.3,
+          "Wy": 190.93,
+          "Wz": 34.43
+        },
+        "aliases": [
+          "UPE200"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe220",
+        "values": {
+          "size": "220",
+          "h": 220,
+          "b": 85,
+          "tw": 6.5,
+          "tf": 12,
+          "r": 13,
+          "A": 33.865,
+          "mass": 26.584,
+          "Iy": 2682.41,
+          "Iz": 246.44,
+          "Wy": 243.86,
+          "Wz": 42.51
+        },
+        "aliases": [
+          "UPE220"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe240",
+        "values": {
+          "size": "240",
+          "h": 240,
+          "b": 90,
+          "tw": 7,
+          "tf": 12.5,
+          "r": 15,
+          "A": 38.516,
+          "mass": 30.235,
+          "Iy": 3598.79,
+          "Iz": 310.93,
+          "Wy": 299.9,
+          "Wz": 50.08
+        },
+        "aliases": [
+          "UPE240"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe270",
+        "values": {
+          "size": "270",
+          "h": 270,
+          "b": 95,
+          "tw": 7.5,
+          "tf": 13.5,
+          "r": 15,
+          "A": 44.841,
+          "mass": 35.2,
+          "Iy": 5254.52,
+          "Iz": 401,
+          "Wy": 389.22,
+          "Wz": 60.69
+        },
+        "aliases": [
+          "UPE270"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe300",
+        "values": {
+          "size": "300",
+          "h": 300,
+          "b": 100,
+          "tw": 9.5,
+          "tf": 15,
+          "r": 15,
+          "A": 56.616,
+          "mass": 44.443,
+          "Iy": 7823.2,
+          "Iz": 537.65,
+          "Wy": 521.55,
+          "Wz": 75.58
+        },
+        "aliases": [
+          "UPE300"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe330",
+        "values": {
+          "size": "330",
+          "h": 330,
+          "b": 105,
+          "tw": 11,
+          "tf": 16,
+          "r": 18,
+          "A": 67.771,
+          "mass": 53.2,
+          "Iy": 11007.54,
+          "Iz": 681.47,
+          "Wy": 667.12,
+          "Wz": 89.66
+        },
+        "aliases": [
+          "UPE330"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe360",
+        "values": {
+          "size": "360",
+          "h": 360,
+          "b": 110,
+          "tw": 12,
+          "tf": 17,
+          "r": 18,
+          "A": 77.911,
+          "mass": 61.16,
+          "Iy": 14825.45,
+          "Iz": 843.7,
+          "Wy": 823.64,
+          "Wz": 105.07
+        },
+        "aliases": [
+          "UPE360"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      },
+      {
+        "id": "en/upe400",
+        "values": {
+          "size": "400",
+          "h": 400,
+          "b": 115,
+          "tw": 13.5,
+          "tf": 18,
+          "r": 18,
+          "A": 91.931,
+          "mass": 72.166,
+          "Iy": 20980.72,
+          "Iz": 1044.72,
+          "Wy": 1049.04,
+          "Wz": 122.57
+        },
+        "aliases": [
+          "UPE400"
+        ],
+        "source": "ob-upe",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "UPE",
+    "group": "Channels",
+    "sources": {
+      "ob-upe": "https://orangebook.arcelormittal.com/node/253"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:1970faaf2087d6ead4b092a7d9a66acbf2a3ab43ab3d458deafe86435fefd038"
+}

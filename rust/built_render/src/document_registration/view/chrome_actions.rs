@@ -768,6 +768,13 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
                                 "import"=>{render(py)?.getattr("shell_files")?.call_method1("command",(&win,"import:sweep_sketch"))?;}
                                 _=>{win.call_method1("notify",("info",crate::settings_rows::tr(py,"Alt-click a face in the model: its outline becomes the profile")?))?;}
                             }
+                        }else if let Ok(t)=action.get_item("type_pick"){
+                            // A type of the armed item, or another item (its last used type).
+                            if !machine.call_method1("set",("type",&t))?.is_truthy()? {
+                                win.call_method1("notify",("info",crate::settings_rows::tr(py,"This type cannot be drawn")?))?;
+                            }
+                        }else if action.get_item("other_items").is_ok(){
+                            view.getattr("renderer")?.call_method1("ui_open_commands",("", "Sweep presets"))?;
                         }else if let Ok(preset)=action.get_item("preset"){
                             machine.call_method1("set",("preset",preset))?;
                             py.import("built_render.wgpu_library")?.call_method1("_remember",(&view,action.get_item("key")?))?;
@@ -800,6 +807,9 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
     let (view, win, query) = (a.get_item(0)?, a.get_item(1)?, a.get_item(2)?);
     let cut=attr(&view,"_ui_command_scope")?.eq("Cut presets")?;
     let junction=attr(&view,"_ui_command_scope")?.eq("Junction details")?;
+    if attr(&view,"_ui_command_scope")?.eq("Sweep types")? {
+        return sweep_types(py, &view, &win, &query.extract::<String>()?);
+    }
     if cut || junction || attr(&view,"_ui_command_scope")?.eq("Sweep presets")? {
         let provider=py.import("built_render.wgpu_library")?.getattr("ProfilesProvider")?.call0()?;
         let ctx=py.import("types")?.getattr("SimpleNamespace")?.call((),Some(&fields!(py;"scene"=>win.getattr("viewport")?.getattr("scene")?)))?;
@@ -839,8 +849,30 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
             results.append((name,group,detail,true))?;
             actions.append(entry)?;
         }
-        if !cut && !junction { for profile in provider.call_method1("items",(ctx,))?.try_iter()?{
+        if !cut && !junction { for profile in provider.call_method1("items",(&ctx,))?.try_iter()?{
             let profile=profile?;
+            // A typed item: picked as its last used type (L then lists its types).
+            if let Ok(item)=profile.get_item("type_item"){
+                let name:String=profile.get_item("name")?.extract()?;
+                let pack:String=profile.get_item("category")?.extract()?;
+                let sub:String=profile.get_item("sub")?.extract().unwrap_or_default();
+                if format!("{name} {pack}").to_lowercase().contains(&needle) || built_types::norm(&name).starts_with(&built_types::norm(&needle)) {
+                    let uid:String=item.get_item("uid")?.extract()?;
+                    let table:built_types::Table=serde_json::from_str(&py.import("json")?.call_method1("dumps",(profile.get_item("types")?,))?.extract::<String>()?).unwrap_or_default();
+                    let item=py.import("builtins")?.getattr("dict")?.call1((&item,))?;
+                    item.set_item("types",profile.get_item("types")?)?;
+                    let last=crate::library_host::types::last_type(py,&uid)?;
+                    let sorted=table.sorted();
+                    let id=last.filter(|l|table.find(l).is_some()).or_else(||sorted.get(sorted.len()/2).map(|&i|table.rows[i].id.clone()));
+                    if let Some(id)=id{
+                        let pick=py.import("json")?.call_method1("loads",(serde_json::json!({"item":serde_json::Value::Null,"id":id}).to_string(),))?;
+                        pick.set_item("item",&item)?;
+                        results.append((name,pack,sub,true))?;
+                        actions.append(fields!(py;"type_pick"=>pick))?;
+                    }
+                }
+                continue;
+            }
             let name:String=profile.get_item("name")?.extract()?;
             let family:String=profile.get_item("category")?.extract()?;
             let class=if profile.get_item("key")?.eq("basic/wall")? {"IfcWall"} else {"IfcBeam"};
@@ -905,3 +937,41 @@ pub(super) const FUNCTIONS: &[Method] = &[
     ("_all_commands", Mode::Function, all_commands, &["win"], "", ""),
     ("command_action", Mode::Function, command_action, &["view", "win", "verb", "arg"], "", ""),
 ];
+
+/// Sweep › L: the armed item's types in the palette (board B6): typing
+/// filters at once ("2" keeps 200–280; sizes, ranges, aliases), the current
+/// type first in its place, then Other item… (L L).
+fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, PyAny>, query: &str) -> Reply<'py> {
+    let (actions, results) = (empty(py), empty(py));
+    let tool = win.getattr("_tools")?.get_item("sweep")?;
+    let state: serde_json::Value = serde_json::from_str(&py.import("json")?.call_method1("dumps", (tool.call_method1("_state", ("type",))?,))?.extract::<String>()?).unwrap_or_default();
+    let uid = state["item"].as_str().unwrap_or("").to_owned();
+    let ctx = py.import("types")?.getattr("SimpleNamespace")?.call((), Some(&fields!(py; "scene" => win.getattr("viewport")?.getattr("scene")?)))?;
+    if let Some(f) = crate::library_host::types::found(&ctx)?.into_iter().find(|f| f.row["uid"] == uid.as_str()) {
+        let name = f.row["name"].as_str().unwrap_or("").to_owned();
+        let rows = crate::library_view::types::visible(&f.table, &name, &Default::default(), query);
+        let rows: Vec<usize> = if query.trim().is_empty() { rows } else {
+            // "2" keeps the keys that start with it, as well as the search's hits.
+            let q = built_types::norm(query);
+            let mut keep: Vec<usize> = f.table.sorted().into_iter().filter(|&i| built_types::norm(&f.table.key_label(&f.table.rows[i])).starts_with(&q)).collect();
+            for i in rows { if !keep.contains(&i) { keep.push(i); } }
+            keep
+        };
+        let cols: Vec<&built_types::Column> = f.table.columns.iter().filter(|c| c.pick == 0 && !c.more && (!c.drives.is_empty() || c.key == "mass")).take(4).collect();
+        let item = py.import("json")?.call_method1("loads", (crate::library_host::types::merged_row(&f).to_string(),))?;
+        for i in rows.into_iter().filter(|&i| !f.table.rows[i].hidden) {
+            let r = &f.table.rows[i];
+            let values = cols.iter().filter_map(|c| Some(format!("{} {}", c.shown(), built_types::show(r.values.get(&c.key)?)))).collect::<Vec<_>>().join(" · ");
+            let current = r.id == state["id"].as_str().unwrap_or("");
+            results.append((f.table.type_name(&name, r), if current { "Current".to_owned() } else { name.clone() }, values, true))?;
+            let pick = py.import("json")?.call_method1("loads", (serde_json::json!({"id": r.id}).to_string(),))?;
+            pick.set_item("item", &item)?;
+            actions.append(fields!(py; "type_pick" => pick))?;
+        }
+    }
+    results.append((crate::settings_rows::tr(py, "Other item…")?, crate::settings_rows::tr(py, "Presets and other items")?, "L L".to_owned(), true))?;
+    actions.append(fields!(py; "other_items" => true))?;
+    view.setattr("_ui_cmd_hits", actions)?;
+    view.getattr("renderer")?.call_method1("ui_set_command_results", (results,))?;
+    Ok(none(py))
+}

@@ -875,6 +875,7 @@ pub(super) fn cutter_primitives<'py>(view: &Obj<'py>, scene: &Obj<'py>) -> Reply
     let py = view.py();
     let result = empty(py);
     crate::junction_review::primitives(view, scene, &result)?;
+    crate::library_host::types::preview_primitives(view, scene, &result)?;
     let all = attr_flag(scene, "show_all_cutters", false)?;
     if !all && !scene.getattr("selection")?.is_truthy()? {
         return Ok(result.into_any());

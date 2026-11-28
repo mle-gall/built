@@ -1,0 +1,410 @@
+{
+ "format": "built.presets",
+ "v": 2,
+ "pack": {
+  "id": "6f0d6c2b9e1a4f7c8d3b5a2e1c0f9e8d",
+  "name": "Generic examples",
+  "version": "1.0.0",
+  "author": {
+   "name": "Built"
+  },
+  "licence": "CC0-1.0",
+  "description": "Generic type tables that show how Types work on any item: a rectangular section by b × h and a door leaf by width × height.",
+  "units": {
+   "length": "mm",
+   "angle": "deg"
+  },
+  "requires": {
+   "built": ">= 1.0",
+   "features": []
+  }
+ },
+ "rows": [
+  {
+   "uid": "3e038ea496580641",
+   "name": "Rectangular section",
+   "pack": "Generic examples",
+   "primitive": "sweep",
+   "rev": 1,
+   "profile_item": true,
+   "record": {
+    "class": "IfcMember"
+   },
+   "locks": {},
+   "naming": "",
+   "node": "",
+   "values": {
+    "profile": {
+     "library": "basic/rectangle",
+     "family": "rectangle",
+     "params": {
+      "width": 45,
+      "height": 195
+     }
+    },
+    "attachment": "centre"
+   },
+   "types": {
+    "v": 1,
+    "label": "b × h",
+    "columns": [
+     {
+      "key": "b",
+      "label": "b",
+      "kind": "length",
+      "unit": "mm",
+      "pick": 1,
+      "drives": "width"
+     },
+     {
+      "key": "h",
+      "label": "h",
+      "kind": "length",
+      "unit": "mm",
+      "pick": 2,
+      "drives": "height"
+     },
+     {
+      "key": "grade",
+      "label": "Grade",
+      "kind": "choice",
+      "choices": [
+       "C16",
+       "C24",
+       "GL24h",
+       "GL28h"
+      ]
+     },
+     {
+      "key": "mass",
+      "label": "kg/m",
+      "kind": "number",
+      "unit": "kg/m",
+      "computed": true
+     }
+    ],
+    "rows": [
+     {
+      "id": "38x89",
+      "values": {
+       "b": 38,
+       "h": 89,
+       "grade": "C24",
+       "mass": 1.42
+      },
+      "aliases": [
+       "38x89",
+       "2x4"
+      ]
+     },
+     {
+      "id": "38x140",
+      "values": {
+       "b": 38,
+       "h": 140,
+       "grade": "C24",
+       "mass": 2.23
+      },
+      "aliases": [
+       "38x140",
+       "2x6"
+      ]
+     },
+     {
+      "id": "45x95",
+      "values": {
+       "b": 45,
+       "h": 95,
+       "grade": "C24",
+       "mass": 1.8
+      },
+      "aliases": [
+       "45x95"
+      ]
+     },
+     {
+      "id": "45x145",
+      "values": {
+       "b": 45,
+       "h": 145,
+       "grade": "C24",
+       "mass": 2.74
+      },
+      "aliases": [
+       "45x145"
+      ]
+     },
+     {
+      "id": "45x195",
+      "values": {
+       "b": 45,
+       "h": 195,
+       "grade": "C24",
+       "mass": 3.69
+      },
+      "aliases": [
+       "45x195"
+      ]
+     },
+     {
+      "id": "45x220",
+      "values": {
+       "b": 45,
+       "h": 220,
+       "grade": "C24",
+       "mass": 4.16
+      },
+      "aliases": [
+       "45x220"
+      ]
+     },
+     {
+      "id": "45x245",
+      "values": {
+       "b": 45,
+       "h": 245,
+       "grade": "C24",
+       "mass": 4.63
+      },
+      "aliases": [
+       "45x245"
+      ]
+     },
+     {
+      "id": "63x150",
+      "values": {
+       "b": 63,
+       "h": 150,
+       "grade": "C24",
+       "mass": 3.97
+      },
+      "aliases": [
+       "63x150"
+      ]
+     },
+     {
+      "id": "63x200",
+      "values": {
+       "b": 63,
+       "h": 200,
+       "grade": "C24",
+       "mass": 5.29
+      },
+      "aliases": [
+       "63x200"
+      ]
+     },
+     {
+      "id": "75x200",
+      "values": {
+       "b": 75,
+       "h": 200,
+       "grade": "C24",
+       "mass": 6.3
+      },
+      "aliases": [
+       "75x200"
+      ]
+     },
+     {
+      "id": "75x225",
+      "values": {
+       "b": 75,
+       "h": 225,
+       "grade": "C24",
+       "mass": 7.09
+      },
+      "aliases": [
+       "75x225"
+      ]
+     },
+     {
+      "id": "90x90",
+      "values": {
+       "b": 90,
+       "h": 90,
+       "grade": "C24",
+       "mass": 3.4
+      },
+      "aliases": [
+       "90x90"
+      ]
+     },
+     {
+      "id": "100x100",
+      "values": {
+       "b": 100,
+       "h": 100,
+       "grade": "C24",
+       "mass": 4.2
+      },
+      "aliases": [
+       "100x100"
+      ]
+     },
+     {
+      "id": "140x140",
+      "values": {
+       "b": 140,
+       "h": 140,
+       "grade": "C24",
+       "mass": 8.23
+      },
+      "aliases": [
+       "140x140"
+      ]
+     }
+    ]
+   },
+   "provenance": {
+    "created_with": "Built",
+    "group": "Generic",
+    "about": "An editable example: any rectangular section by b × h (timber joists, studs, battens)"
+   }
+  },
+  {
+   "uid": "e7b53d31276c9bd7",
+   "name": "Door leaf",
+   "pack": "Generic examples",
+   "primitive": "sweep",
+   "rev": 1,
+   "profile_item": true,
+   "record": {
+    "class": "IfcDoor",
+    "predefined_type": "DOOR"
+   },
+   "locks": {},
+   "naming": "DR-{n}",
+   "node": "",
+   "values": {
+    "profile": {
+     "library": "basic/rectangle",
+     "family": "rectangle",
+     "params": {
+      "width": 830,
+      "height": 2040
+     }
+    },
+    "attachment": "bottom_left"
+   },
+   "types": {
+    "v": 1,
+    "label": "W × H",
+    "name": "{item} {w} × {h}",
+    "columns": [
+     {
+      "key": "w",
+      "label": "W",
+      "kind": "length",
+      "unit": "mm",
+      "pick": 1,
+      "drives": "width"
+     },
+     {
+      "key": "h",
+      "label": "H",
+      "kind": "length",
+      "unit": "mm",
+      "pick": 2,
+      "drives": "height"
+     },
+     {
+      "key": "t",
+      "label": "Leaf",
+      "kind": "length",
+      "unit": "mm"
+     },
+     {
+      "key": "fire",
+      "label": "Fire rating",
+      "kind": "choice",
+      "choices": [
+       "none",
+       "FD30",
+       "FD60"
+      ]
+     }
+    ],
+    "rows": [
+     {
+      "id": "730x2040",
+      "values": {
+       "w": 730,
+       "h": 2040,
+       "t": 40,
+       "fire": "none"
+      }
+     },
+     {
+      "id": "730x2340",
+      "values": {
+       "w": 730,
+       "h": 2340,
+       "t": 40,
+       "fire": "none"
+      }
+     },
+     {
+      "id": "830x2040",
+      "values": {
+       "w": 830,
+       "h": 2040,
+       "t": 40,
+       "fire": "none"
+      }
+     },
+     {
+      "id": "830x2340",
+      "values": {
+       "w": 830,
+       "h": 2340,
+       "t": 40,
+       "fire": "none"
+      }
+     },
+     {
+      "id": "930x2040",
+      "values": {
+       "w": 930,
+       "h": 2040,
+       "t": 40,
+       "fire": "FD30"
+      }
+     },
+     {
+      "id": "930x2340",
+      "values": {
+       "w": 930,
+       "h": 2340,
+       "t": 40,
+       "fire": "FD30"
+      }
+     },
+     {
+      "id": "1030x2040",
+      "values": {
+       "w": 1030,
+       "h": 2040,
+       "t": 40,
+       "fire": "FD30"
+      }
+     },
+     {
+      "id": "1030x2340",
+      "values": {
+       "w": 1030,
+       "h": 2340,
+       "t": 40,
+       "fire": "FD30"
+      }
+     }
+    ]
+   },
+   "provenance": {
+    "created_with": "Built",
+    "group": "Generic",
+    "about": "An editable example: a door leaf by width × height, drawn through its thickness (the Sweep's length)"
+   }
+  }
+ ]
+}

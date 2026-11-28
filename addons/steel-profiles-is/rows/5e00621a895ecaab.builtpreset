@@ -1,0 +1,1005 @@
+{
+  "uid": "5e00621a895ecaab",
+  "name": "ISA unequal",
+  "rev": 1,
+  "pack": "Steel profiles · IS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "is/isa125x95x8",
+      "family": "angle",
+      "params": {
+        "height": 125.0,
+        "width": 95.0,
+        "web": 8.0,
+        "radius": 9.0,
+        "toe": 4.8
+      },
+      "catalogue": {
+        "name": "ISA 125 × 95 × 8"
+      },
+      "type": {
+        "item": "5e00621a895ecaab",
+        "id": "is/isa125x95x8",
+        "name": "ISA 125 × 95 × 8",
+        "item_name": "ISA unequal",
+        "label": "125 × 95 × 8",
+        "values": {
+          "A": 17.035,
+          "Iu": 331.57,
+          "Iv": 71.47,
+          "Iy": 268.3,
+          "Iz": 134.74,
+          "Wy": 30.86,
+          "Wz": 18.77,
+          "b": 95,
+          "h": 125,
+          "mass": 13.372,
+          "r": 9,
+          "r2": 4.8,
+          "size": "125 × 95 × 8",
+          "t": 8
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "r2": "toe",
+          "t": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "name": "ISA {size}",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "t",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "toe",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iu",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iv",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "is/isa40x25x6",
+        "values": {
+          "size": "40 × 25 × 6",
+          "h": 40,
+          "b": 25,
+          "t": 6,
+          "r": 5,
+          "A": 3.594,
+          "mass": 2.821,
+          "Iy": 5.5,
+          "Iz": 1.62,
+          "Iu": 6.1,
+          "Iv": 1.02,
+          "Wy": 2.15,
+          "Wz": 0.9
+        },
+        "aliases": [
+          "A 40 x 25 x 6",
+          "ISA 40 x 25 x 6"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa45x30x5",
+        "values": {
+          "size": "45 × 30 × 5",
+          "h": 45,
+          "b": 30,
+          "t": 5,
+          "r": 5,
+          "A": 3.554,
+          "mass": 2.79,
+          "Iy": 7.08,
+          "Iz": 2.51,
+          "Iu": 8.11,
+          "Iv": 1.48,
+          "Wy": 2.38,
+          "Wz": 1.13
+        },
+        "aliases": [
+          "A 45 x 30 x 5",
+          "ISA 45 x 30 x 5"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa45x30x6",
+        "values": {
+          "size": "45 × 30 × 6",
+          "h": 45,
+          "b": 30,
+          "t": 6,
+          "r": 5,
+          "A": 4.194,
+          "mass": 3.292,
+          "Iy": 8.21,
+          "Iz": 2.89,
+          "Iu": 9.37,
+          "Iv": 1.73,
+          "Wy": 2.79,
+          "Wz": 1.32
+        },
+        "aliases": [
+          "A 45 x 30 x 6",
+          "ISA 45 x 30 x 6"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa50x30x5",
+        "values": {
+          "size": "50 × 30 × 5",
+          "h": 50,
+          "b": 30,
+          "t": 5,
+          "r": 5.5,
+          "A": 3.815,
+          "mass": 2.995,
+          "Iy": 9.53,
+          "Iz": 2.58,
+          "Iu": 10.52,
+          "Iv": 1.59,
+          "Wy": 2.92,
+          "Wz": 1.15
+        },
+        "aliases": [
+          "A 50 x 30 x 5",
+          "ISA 50 x 30 x 5"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa60x40x8",
+        "values": {
+          "size": "60 × 40 × 8",
+          "h": 60,
+          "b": 40,
+          "t": 8,
+          "r": 6,
+          "A": 7.437,
+          "mass": 5.838,
+          "Iy": 25.93,
+          "Iz": 9.12,
+          "Iu": 29.6,
+          "Iv": 5.45,
+          "Wy": 6.62,
+          "Wz": 3.14
+        },
+        "aliases": [
+          "A 60 x 40 x 8",
+          "ISA 60 x 40 x 8"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa70x45x10",
+        "values": {
+          "size": "70 × 45 × 10",
+          "h": 70,
+          "b": 45,
+          "t": 10,
+          "r": 6.5,
+          "A": 10.591,
+          "mass": 8.314,
+          "Iy": 50.04,
+          "Iz": 15.97,
+          "Iu": 56.2,
+          "Iv": 9.81,
+          "Wy": 11.09,
+          "Wz": 4.91
+        },
+        "aliases": [
+          "A 70 x 45 x 10",
+          "ISA 70 x 45 x 10"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa75x50x8",
+        "values": {
+          "size": "75 × 50 × 8",
+          "h": 75,
+          "b": 50,
+          "t": 8,
+          "r": 6.5,
+          "A": 9.451,
+          "mass": 7.419,
+          "Iy": 52.71,
+          "Iz": 18.73,
+          "Iu": 60.46,
+          "Iv": 10.98,
+          "Wy": 10.61,
+          "Wz": 5.05
+        },
+        "aliases": [
+          "A 75 x 50 x 8",
+          "ISA 75 x 50 x 8"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa80x50x8",
+        "values": {
+          "size": "80 × 50 × 8",
+          "h": 80,
+          "b": 50,
+          "t": 8,
+          "r": 7,
+          "A": 9.865,
+          "mass": 7.744,
+          "Iy": 63.21,
+          "Iz": 19.06,
+          "Iu": 70.77,
+          "Iv": 11.5,
+          "Wy": 12.02,
+          "Wz": 5.09
+        },
+        "aliases": [
+          "A 80 x 50 x 8",
+          "ISA 80 x 50 x 8"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa90x60x10",
+        "values": {
+          "size": "90 × 60 × 10",
+          "h": 90,
+          "b": 60,
+          "t": 10,
+          "r": 7.5,
+          "A": 14.121,
+          "mass": 11.085,
+          "Iy": 113.03,
+          "Iz": 40.12,
+          "Iu": 129.58,
+          "Iv": 23.57,
+          "Wy": 19.01,
+          "Wz": 9.05
+        },
+        "aliases": [
+          "A 90 x 60 x 10",
+          "ISA 90 x 60 x 10"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa90x60x12",
+        "values": {
+          "size": "90 × 60 × 12",
+          "h": 90,
+          "b": 60,
+          "t": 12,
+          "r": 7.5,
+          "A": 16.681,
+          "mass": 13.094,
+          "Iy": 131.11,
+          "Iz": 46.18,
+          "Iu": 149.72,
+          "Iv": 27.57,
+          "Wy": 22.34,
+          "Wz": 10.59
+        },
+        "aliases": [
+          "A 90 x 60 x 12",
+          "ISA 90 x 60 x 12"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa100x65x8",
+        "values": {
+          "size": "100 × 65 × 8",
+          "h": 100,
+          "b": 65,
+          "t": 8,
+          "r": 8,
+          "A": 12.697,
+          "mass": 9.967,
+          "Iy": 129.12,
+          "Iz": 43.5,
+          "Iu": 147.15,
+          "Iv": 25.47,
+          "Wy": 19.28,
+          "Wz": 8.83
+        },
+        "aliases": [
+          "A 100 x 65 x 8",
+          "ISA 100 x 65 x 8"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa100x65x10",
+        "values": {
+          "size": "100 × 65 × 10",
+          "h": 100,
+          "b": 65,
+          "t": 10,
+          "r": 8,
+          "A": 15.637,
+          "mass": 12.275,
+          "Iy": 156.32,
+          "Iz": 52.21,
+          "Iu": 177.67,
+          "Iv": 30.86,
+          "Wy": 23.63,
+          "Wz": 10.76
+        },
+        "aliases": [
+          "A 100 x 65 x 10",
+          "ISA 100 x 65 x 10"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa100x75x10",
+        "values": {
+          "size": "100 × 75 × 10",
+          "h": 100,
+          "b": 75,
+          "t": 10,
+          "r": 8.5,
+          "A": 16.655,
+          "mass": 13.074,
+          "Iy": 164.29,
+          "Iz": 79.22,
+          "Iu": 200.47,
+          "Iv": 43.04,
+          "Wy": 24.19,
+          "Wz": 14.32
+        },
+        "aliases": [
+          "A 100 x 75 x 10",
+          "ISA 100 x 75 x 10"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa100x75x12",
+        "values": {
+          "size": "100 × 75 × 12",
+          "h": 100,
+          "b": 75,
+          "t": 12,
+          "r": 8.5,
+          "A": 19.715,
+          "mass": 15.476,
+          "Iy": 191.26,
+          "Iz": 91.74,
+          "Iu": 232.63,
+          "Iv": 50.38,
+          "Wy": 28.48,
+          "Wz": 16.81
+        },
+        "aliases": [
+          "A 100 x 75 x 12",
+          "ISA 100 x 75 x 12"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa125x75x6",
+        "values": {
+          "size": "125 × 75 × 6",
+          "h": 125,
+          "b": 75,
+          "t": 6,
+          "r": 9,
+          "A": 11.814,
+          "mass": 9.274,
+          "Iy": 194.12,
+          "Iz": 54.29,
+          "Iu": 215.72,
+          "Iv": 32.69,
+          "Wy": 23.07,
+          "Wz": 9.23
+        },
+        "aliases": [
+          "A 125 x 75 x 6",
+          "ISA 125 x 75 x 6"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa125x75x8",
+        "values": {
+          "size": "125 × 75 × 8",
+          "h": 125,
+          "b": 75,
+          "t": 8,
+          "r": 9,
+          "A": 15.534,
+          "mass": 12.194,
+          "Iy": 251.69,
+          "Iz": 69.75,
+          "Iu": 279.37,
+          "Iv": 42.07,
+          "Wy": 30.22,
+          "Wz": 12.03
+        },
+        "aliases": [
+          "A 125 x 75 x 8",
+          "ISA 125 x 75 x 8"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa125x95x6",
+        "values": {
+          "size": "125 × 95 × 6",
+          "h": 125,
+          "b": 95,
+          "t": 6,
+          "r": 9,
+          "r2": 4.8,
+          "A": 12.915,
+          "mass": 10.138,
+          "Iy": 205.53,
+          "Iz": 103.55,
+          "Iu": 254.1,
+          "Iv": 54.98,
+          "Wy": 23.4,
+          "Wz": 14.25
+        },
+        "aliases": [
+          "A 125 x 95 x 6",
+          "ISA 125 x 95 x 6"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa125x95x8",
+        "values": {
+          "size": "125 × 95 × 8",
+          "h": 125,
+          "b": 95,
+          "t": 8,
+          "r": 9,
+          "r2": 4.8,
+          "A": 17.035,
+          "mass": 13.372,
+          "Iy": 268.3,
+          "Iz": 134.74,
+          "Iu": 331.57,
+          "Iv": 71.47,
+          "Wy": 30.86,
+          "Wz": 18.77
+        },
+        "aliases": [
+          "A 125 x 95 x 8",
+          "ISA 125 x 95 x 8"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa125x95x10",
+        "values": {
+          "size": "125 × 95 × 10",
+          "h": 125,
+          "b": 95,
+          "t": 10,
+          "r": 9,
+          "r2": 4.8,
+          "A": 21.075,
+          "mass": 16.544,
+          "Iy": 328.01,
+          "Iz": 164.11,
+          "Iu": 404.8,
+          "Iv": 87.33,
+          "Wy": 38.09,
+          "Wz": 23.11
+        },
+        "aliases": [
+          "A 125 x 95 x 10",
+          "ISA 125 x 95 x 10"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa125x95x12",
+        "values": {
+          "size": "125 × 95 × 12",
+          "h": 125,
+          "b": 95,
+          "t": 12,
+          "r": 9,
+          "r2": 4.8,
+          "A": 25.035,
+          "mass": 19.652,
+          "Iy": 384.83,
+          "Iz": 191.78,
+          "Iu": 473.96,
+          "Iv": 102.65,
+          "Wy": 45.1,
+          "Wz": 27.31
+        },
+        "aliases": [
+          "A 125 x 95 x 12",
+          "ISA 125 x 95 x 12"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa150x75x8",
+        "values": {
+          "size": "150 × 75 × 8",
+          "h": 150,
+          "b": 75,
+          "t": 8,
+          "r": 10,
+          "r2": 4.8,
+          "A": 17.476,
+          "mass": 13.718,
+          "Iy": 410.33,
+          "Iz": 71.13,
+          "Iu": 435.83,
+          "Iv": 45.63,
+          "Wy": 42.05,
+          "Wz": 11.93
+        },
+        "aliases": [
+          "A 150 x 75 x 8",
+          "ISA 150 x 75 x 8"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa150x75x10",
+        "values": {
+          "size": "150 × 75 × 10",
+          "h": 150,
+          "b": 75,
+          "t": 10,
+          "r": 10,
+          "r2": 4.8,
+          "A": 21.616,
+          "mass": 16.968,
+          "Iy": 502.19,
+          "Iz": 86.28,
+          "Iu": 532.88,
+          "Iv": 55.59,
+          "Wy": 51.94,
+          "Wz": 14.67
+        },
+        "aliases": [
+          "A 150 x 75 x 10",
+          "ISA 150 x 75 x 10"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa150x75x12",
+        "values": {
+          "size": "150 × 75 × 12",
+          "h": 150,
+          "b": 75,
+          "t": 12,
+          "r": 10,
+          "r2": 4.8,
+          "A": 25.676,
+          "mass": 20.155,
+          "Iy": 589.99,
+          "Iz": 100.44,
+          "Iu": 625.24,
+          "Iv": 65.19,
+          "Wy": 61.56,
+          "Wz": 17.31
+        },
+        "aliases": [
+          "A 150 x 75 x 12",
+          "ISA 150 x 75 x 12"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa150x115x8",
+        "values": {
+          "size": "150 × 115 × 8",
+          "h": 150,
+          "b": 115,
+          "t": 8,
+          "r": 11,
+          "r2": 4.8,
+          "A": 20.721,
+          "mass": 16.266,
+          "Iy": 474.4,
+          "Iz": 244.39,
+          "Iu": 589.86,
+          "Iv": 128.93,
+          "Wy": 45.11,
+          "Wz": 27.95
+        },
+        "aliases": [
+          "A 150 x 115 x 8",
+          "ISA 150 x 115 x 8"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa150x115x10",
+        "values": {
+          "size": "150 × 115 × 10",
+          "h": 150,
+          "b": 115,
+          "t": 10,
+          "r": 11,
+          "r2": 4.8,
+          "A": 25.661,
+          "mass": 20.144,
+          "Iy": 581.77,
+          "Iz": 298.81,
+          "Iu": 722.91,
+          "Iv": 157.68,
+          "Wy": 55.78,
+          "Wz": 34.5
+        },
+        "aliases": [
+          "A 150 x 115 x 10",
+          "ISA 150 x 115 x 10"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa150x115x12",
+        "values": {
+          "size": "150 × 115 × 12",
+          "h": 150,
+          "b": 115,
+          "t": 12,
+          "r": 11,
+          "r2": 4.8,
+          "A": 30.521,
+          "mass": 23.959,
+          "Iy": 684.79,
+          "Iz": 350.59,
+          "Iu": 849.86,
+          "Iv": 185.52,
+          "Wy": 66.18,
+          "Wz": 40.85
+        },
+        "aliases": [
+          "A 150 x 115 x 12",
+          "ISA 150 x 115 x 12"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa150x115x16",
+        "values": {
+          "size": "150 × 115 × 16",
+          "h": 150,
+          "b": 115,
+          "t": 16,
+          "r": 11,
+          "r2": 4.8,
+          "A": 40.001,
+          "mass": 31.401,
+          "Iy": 878.48,
+          "Iz": 446.84,
+          "Iu": 1086.27,
+          "Iv": 239.05,
+          "Wy": 86.2,
+          "Wz": 53
+        },
+        "aliases": [
+          "A 150 x 115 x 16",
+          "ISA 150 x 115 x 16"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa200x100x10",
+        "values": {
+          "size": "200 × 100 × 10",
+          "h": 200,
+          "b": 100,
+          "t": 10,
+          "r": 12,
+          "r2": 4.8,
+          "A": 29.21,
+          "mass": 22.93,
+          "Iy": 1227.76,
+          "Iz": 214.68,
+          "Iu": 1305.07,
+          "Iv": 137.36,
+          "Wy": 94.29,
+          "Wz": 26.94
+        },
+        "aliases": [
+          "A 200 x 100 x 10",
+          "ISA 200 x 100 x 10"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa200x100x12",
+        "values": {
+          "size": "200 × 100 × 12",
+          "h": 200,
+          "b": 100,
+          "t": 12,
+          "r": 12,
+          "r2": 4.8,
+          "A": 34.77,
+          "mass": 27.295,
+          "Iy": 1449.17,
+          "Iz": 251.47,
+          "Iu": 1539.25,
+          "Iv": 161.39,
+          "Wy": 112.06,
+          "Wz": 31.88
+        },
+        "aliases": [
+          "A 200 x 100 x 12",
+          "ISA 200 x 100 x 12"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa200x100x16",
+        "values": {
+          "size": "200 × 100 × 16",
+          "h": 200,
+          "b": 100,
+          "t": 16,
+          "r": 12,
+          "r2": 4.8,
+          "A": 45.65,
+          "mass": 35.835,
+          "Iy": 1870.08,
+          "Iz": 319.64,
+          "Iu": 1982.35,
+          "Iv": 207.37,
+          "Wy": 146.5,
+          "Wz": 41.34
+        },
+        "aliases": [
+          "A 200 x 100 x 16",
+          "ISA 200 x 100 x 16"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa200x150x10",
+        "values": {
+          "size": "200 × 150 × 10",
+          "h": 200,
+          "b": 150,
+          "t": 10,
+          "r": 13.5,
+          "r2": 4.8,
+          "A": 34.292,
+          "mass": 26.919,
+          "Iy": 1409.14,
+          "Iz": 688.91,
+          "Iu": 1729.9,
+          "Iv": 368.15,
+          "Wy": 100.81,
+          "Wz": 60.17
+        },
+        "aliases": [
+          "A 200 x 150 x 10",
+          "ISA 200 x 150 x 10"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa200x150x12",
+        "values": {
+          "size": "200 × 150 × 12",
+          "h": 200,
+          "b": 150,
+          "t": 12,
+          "r": 13.5,
+          "r2": 4.8,
+          "A": 40.852,
+          "mass": 32.069,
+          "Iy": 1665.61,
+          "Iz": 812.12,
+          "Iu": 2043.72,
+          "Iv": 434.01,
+          "Wy": 119.89,
+          "Wz": 71.43
+        },
+        "aliases": [
+          "A 200 x 150 x 12",
+          "ISA 200 x 150 x 12"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa200x150x16",
+        "values": {
+          "size": "200 × 150 × 16",
+          "h": 200,
+          "b": 150,
+          "t": 16,
+          "r": 13.5,
+          "r2": 4.8,
+          "A": 53.732,
+          "mass": 42.18,
+          "Iy": 2155.14,
+          "Iz": 1044.88,
+          "Iu": 2639.14,
+          "Iv": 560.88,
+          "Wy": 156.95,
+          "Wz": 93.18
+        },
+        "aliases": [
+          "A 200 x 150 x 16",
+          "ISA 200 x 150 x 16"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isa200x150x20",
+        "values": {
+          "size": "200 × 150 × 20",
+          "h": 200,
+          "b": 150,
+          "t": 20,
+          "r": 13.5,
+          "r2": 4.8,
+          "A": 66.292,
+          "mass": 52.039,
+          "Iy": 2615.11,
+          "Iz": 1260.81,
+          "Iu": 3193.4,
+          "Iv": 682.52,
+          "Wy": 192.62,
+          "Wz": 113.98
+        },
+        "aliases": [
+          "A 200 x 150 x 20",
+          "ISA 200 x 150 x 20"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "IS 808",
+    "series": "ISA unequal",
+    "group": "Angles",
+    "sources": {
+      "is808-1989": "https://law.resource.org/pub/in/bis/S03/is.808.1989.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:5031d0958ba49216e5a38ff9dbd3920f6d263dee4feb4f31af93b3df11c7160f"
+}

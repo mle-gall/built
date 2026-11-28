@@ -219,12 +219,21 @@ fn place_group_tool_offset<'py>(a: &Args<'py>) -> Reply<'py> {
     tool.call_method1("_point", ("offset",))
 }
 fn sweep_key(code:i32)->Option<&'static str>{
-    match code{0x1000001=>Some("Tab"),82=>Some("R"),70=>Some("F"),76=>Some("L"),68=>Some("D"),0x1000004|0x1000005=>Some("Enter"),_=>None}
+    match code{0x1000001=>Some("Tab"),82=>Some("R"),70=>Some("F"),76=>Some("L"),68=>Some("D"),0x1000004|0x1000005=>Some("Enter"),0x1000013=>Some("ArrowUp"),0x1000015=>Some("ArrowDown"),_=>None}
 }
 fn sweep_caption<'p>(a:&Args<'p>)->Reply<'p>{a.get_item(0)?.call_method1("_state",("caption",))}
 fn sweep_claims<'p>(a:&Args<'p>)->Reply<'p>{
     let code=a.get_item(1)?.extract()?;
-    (a.get_item(2)?.extract::<i32>()?==0 && sweep_key(code).is_some_and(|key|key!="Enter")).into_bound_py_any(a.py())
+    let key=sweep_key(code);
+    // ↑↓ step through the armed item's types before the first point; else
+    // the arrows lock an axis as in every drawing tool.
+    let arrows=matches!(key,Some("ArrowUp"|"ArrowDown"));
+    let stepping=arrows && {
+        let t=a.get_item(0)?.call_method1("_state",("type",))?;
+        let start=a.get_item(0)?.call_method1("_state",("start_point",))?;
+        !t.is_none() && t.get_item("steps")?.is_truthy()? && start.is_none()
+    };
+    (a.get_item(2)?.extract::<i32>()?==0 && key.is_some_and(|key|key!="Enter") && (!arrows || stepping)).into_bound_py_any(a.py())
 }
 fn sweep_on_key<'p>(a:&Args<'p>)->Reply<'p>{
     if let Some(key)=sweep_key(a.get_item(2)?.extract()?){

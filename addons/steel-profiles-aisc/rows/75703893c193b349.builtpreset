@@ -1,0 +1,208 @@
+{
+  "uid": "75703893c193b349",
+  "name": "M",
+  "rev": 1,
+  "pack": "Steel profiles · AISC",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "aisc/m6x3.7",
+      "family": "i",
+      "params": {
+        "height": 150.368,
+        "width": 50.8,
+        "web": 2.489,
+        "flange": 3.277,
+        "radius": 4.67
+      },
+      "catalogue": {
+        "name": "M6 × 3.7"
+      },
+      "type": {
+        "item": "75703893c193b349",
+        "id": "aisc/m6x3.7",
+        "name": "M6 × 3.7",
+        "item_name": "M",
+        "label": "M6 × 3.7",
+        "values": {
+          "A": 7.096,
+          "Iy": 251.21,
+          "Iz": 7.19,
+          "Wy": 33.41,
+          "Wz": 2.83,
+          "b": 50.8,
+          "depth": "M6",
+          "h": 150.368,
+          "mass": 5.571,
+          "r": 4.67,
+          "tf": 3.277,
+          "tw": 2.489,
+          "weight": 3.7
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Depth × Weight",
+    "name": "{depth} × {weight}",
+    "columns": [
+      {
+        "key": "depth",
+        "label": "Depth",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "weight",
+        "label": "Weight",
+        "kind": "number",
+        "unit": "lb/ft",
+        "pick": 2
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "aisc/m5x18.9",
+        "values": {
+          "depth": "M5",
+          "weight": 18.9,
+          "h": 127,
+          "b": 127,
+          "tw": 8.026,
+          "tf": 10.566,
+          "r": 10.08,
+          "A": 36.207,
+          "mass": 28.422,
+          "Iy": 1013.88,
+          "Iz": 361.55,
+          "Wy": 159.67,
+          "Wz": 56.94
+        },
+        "aliases": [
+          "M5X18.9"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/m6x3.7",
+        "values": {
+          "depth": "M6",
+          "weight": 3.7,
+          "h": 150.368,
+          "b": 50.8,
+          "tw": 2.489,
+          "tf": 3.277,
+          "r": 4.67,
+          "A": 7.096,
+          "mass": 5.571,
+          "Iy": 251.21,
+          "Iz": 7.19,
+          "Wy": 33.41,
+          "Wz": 2.83
+        },
+        "aliases": [
+          "M6X3.7"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "ASTM A6/A6M (AISC Manual 16th ed.)",
+    "series": "M",
+    "group": "I and H",
+    "sources": {
+      "aisc-v16": "https://www.aisc.org/publications/steel-construction-manual-resources/16th-ed-steel-construction-manual/aisc-shapes-database-v16.0/"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:613937ad3ec4040f1fa0e4b65413937fd2ce01fc1bdce35273440ed1933149ec"
+}

@@ -1,0 +1,599 @@
+{
+  "uid": "03053b68caf781c7",
+  "name": "HP",
+  "rev": 1,
+  "pack": "Steel profiles · AISC",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "aisc/hp16x88",
+      "family": "i",
+      "params": {
+        "height": 388.62,
+        "width": 398.78,
+        "web": 13.716,
+        "flange": 13.716,
+        "radius": 29.97
+      },
+      "catalogue": {
+        "name": "HP16 × 88"
+      },
+      "type": {
+        "item": "03053b68caf781c7",
+        "id": "aisc/hp16x88",
+        "name": "HP16 × 88",
+        "item_name": "HP",
+        "label": "HP16 × 88",
+        "values": {
+          "A": 166.645,
+          "Iy": 46176.1,
+          "Iz": 14521.31,
+          "Wy": 2376.41,
+          "Wz": 728.29,
+          "b": 398.78,
+          "depth": "HP16",
+          "h": 388.62,
+          "mass": 130.816,
+          "r": 29.97,
+          "tf": 13.716,
+          "tw": 13.716,
+          "weight": 88
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Depth × Weight",
+    "name": "{depth} × {weight}",
+    "columns": [
+      {
+        "key": "depth",
+        "label": "Depth",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "weight",
+        "label": "Weight",
+        "kind": "number",
+        "unit": "lb/ft",
+        "pick": 2
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "aisc/hp12x53",
+        "values": {
+          "depth": "HP12",
+          "weight": 53,
+          "h": 299.72,
+          "b": 304.8,
+          "tw": 11.049,
+          "tf": 11.049,
+          "r": 17.65,
+          "A": 100.704,
+          "mass": 79.052,
+          "Iy": 16495.6,
+          "Iz": 5220.36,
+          "Wy": 1100.73,
+          "Wz": 342.54
+        },
+        "aliases": [
+          "HP12X53"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp12x63",
+        "values": {
+          "depth": "HP12",
+          "weight": 63,
+          "h": 302.26,
+          "b": 307.34,
+          "tw": 13.081,
+          "tf": 13.081,
+          "r": 18.67,
+          "A": 119.515,
+          "mass": 93.819,
+          "Iy": 19652.31,
+          "Iz": 6338.12,
+          "Wy": 1300.36,
+          "Wz": 412.45
+        },
+        "aliases": [
+          "HP12X63"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp12x74",
+        "values": {
+          "depth": "HP12",
+          "weight": 74,
+          "h": 307.34,
+          "b": 309.88,
+          "tw": 15.367,
+          "tf": 15.494,
+          "r": 17.78,
+          "A": 141.207,
+          "mass": 110.847,
+          "Iy": 23658.23,
+          "Iz": 7696.44,
+          "Wy": 1539.55,
+          "Wz": 496.74
+        },
+        "aliases": [
+          "HP12X74"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp12x84",
+        "values": {
+          "depth": "HP12",
+          "weight": 84,
+          "h": 312.42,
+          "b": 312.42,
+          "tw": 17.399,
+          "tf": 17.399,
+          "r": 17.65,
+          "A": 159.694,
+          "mass": 125.36,
+          "Iy": 27272.5,
+          "Iz": 8859.55,
+          "Wy": 1745.89,
+          "Wz": 567.16
+        },
+        "aliases": [
+          "HP12X84"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp12x89",
+        "values": {
+          "depth": "HP12",
+          "weight": 89,
+          "h": 314.96,
+          "b": 312.42,
+          "tw": 18.288,
+          "tf": 18.288,
+          "r": 15.24,
+          "A": 167.176,
+          "mass": 131.233,
+          "Iy": 28831.19,
+          "Iz": 9312.11,
+          "Wy": 1830.78,
+          "Wz": 596.13
+        },
+        "aliases": [
+          "HP12X89"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp14x73",
+        "values": {
+          "depth": "HP14",
+          "weight": 73,
+          "h": 345.44,
+          "b": 370.84,
+          "tw": 12.827,
+          "tf": 12.827,
+          "r": 17.4,
+          "A": 138.753,
+          "mass": 108.921,
+          "Iy": 30453.88,
+          "Iz": 10911.35,
+          "Wy": 1763.19,
+          "Wz": 588.47
+        },
+        "aliases": [
+          "HP14X73"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp14x89",
+        "values": {
+          "depth": "HP14",
+          "weight": 89,
+          "h": 350.52,
+          "b": 373.38,
+          "tw": 15.621,
+          "tf": 15.621,
+          "r": 17.65,
+          "A": 169.2,
+          "mass": 132.822,
+          "Iy": 37617.36,
+          "Iz": 13566.36,
+          "Wy": 2146.37,
+          "Wz": 726.68
+        },
+        "aliases": [
+          "HP14X89"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp14x102",
+        "values": {
+          "depth": "HP14",
+          "weight": 102,
+          "h": 355.6,
+          "b": 375.92,
+          "tw": 17.907,
+          "tf": 17.907,
+          "r": 17.14,
+          "A": 194.418,
+          "mass": 152.618,
+          "Iy": 43912.93,
+          "Iz": 15874.38,
+          "Wy": 2469.79,
+          "Wz": 844.56
+        },
+        "aliases": [
+          "HP14X102"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp14x117",
+        "values": {
+          "depth": "HP14",
+          "weight": 117,
+          "h": 360.68,
+          "b": 378.46,
+          "tw": 20.447,
+          "tf": 20.447,
+          "r": 17.65,
+          "A": 222.828,
+          "mass": 174.92,
+          "Iy": 51065.95,
+          "Iz": 18501.48,
+          "Wy": 2831.65,
+          "Wz": 977.72
+        },
+        "aliases": [
+          "HP14X117"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp16x88",
+        "values": {
+          "depth": "HP16",
+          "weight": 88,
+          "h": 388.62,
+          "b": 398.78,
+          "tw": 13.716,
+          "tf": 13.716,
+          "r": 29.97,
+          "A": 166.645,
+          "mass": 130.816,
+          "Iy": 46176.1,
+          "Iz": 14521.31,
+          "Wy": 2376.41,
+          "Wz": 728.29
+        },
+        "aliases": [
+          "HP16X88"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp16x101",
+        "values": {
+          "depth": "HP16",
+          "weight": 101,
+          "h": 393.7,
+          "b": 401.32,
+          "tw": 15.875,
+          "tf": 15.875,
+          "r": 30.1,
+          "A": 192.657,
+          "mass": 151.235,
+          "Iy": 54137.19,
+          "Iz": 17132.79,
+          "Wy": 2750.17,
+          "Wz": 853.82
+        },
+        "aliases": [
+          "HP16X101"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp16x121",
+        "values": {
+          "depth": "HP16",
+          "weight": 121,
+          "h": 401.32,
+          "b": 403.86,
+          "tw": 19.05,
+          "tf": 19.05,
+          "r": 29.97,
+          "A": 230.775,
+          "mass": 181.158,
+          "Iy": 66228.26,
+          "Iz": 20957.61,
+          "Wy": 3300.52,
+          "Wz": 1037.86
+        },
+        "aliases": [
+          "HP16X121"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp16x141",
+        "values": {
+          "depth": "HP16",
+          "weight": 141,
+          "h": 406.4,
+          "b": 406.4,
+          "tw": 22.225,
+          "tf": 22.225,
+          "r": 30.1,
+          "A": 268.866,
+          "mass": 211.06,
+          "Iy": 77874.37,
+          "Iz": 24923.23,
+          "Wy": 3832.4,
+          "Wz": 1226.54
+        },
+        "aliases": [
+          "HP16X141"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp16x162",
+        "values": {
+          "depth": "HP16",
+          "weight": 162,
+          "h": 414.02,
+          "b": 408.94,
+          "tw": 25.4,
+          "tf": 25.4,
+          "r": 29.97,
+          "A": 307.71,
+          "mass": 241.553,
+          "Iy": 91051.87,
+          "Iz": 29031.89,
+          "Wy": 4398.43,
+          "Wz": 1419.86
+        },
+        "aliases": [
+          "HP16X162"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp16x183",
+        "values": {
+          "depth": "HP16",
+          "weight": 183,
+          "h": 419.1,
+          "b": 414.02,
+          "tw": 28.702,
+          "tf": 28.702,
+          "r": 29.97,
+          "A": 349.189,
+          "mass": 274.113,
+          "Iy": 104378.37,
+          "Iz": 34056.69,
+          "Wy": 4981.07,
+          "Wz": 1645.17
+        },
+        "aliases": [
+          "HP16X183"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp18x135",
+        "values": {
+          "depth": "HP18",
+          "weight": 135,
+          "h": 444.5,
+          "b": 452.12,
+          "tw": 19.05,
+          "tf": 19.05,
+          "r": 29.97,
+          "A": 257.388,
+          "mass": 202.049,
+          "Iy": 91637.51,
+          "Iz": 29389.16,
+          "Wy": 4123.17,
+          "Wz": 1300.06
+        },
+        "aliases": [
+          "HP18X135"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp18x157",
+        "values": {
+          "depth": "HP18",
+          "weight": 157,
+          "h": 449.58,
+          "b": 454.66,
+          "tw": 22.098,
+          "tf": 22.098,
+          "r": 29.97,
+          "A": 298.234,
+          "mass": 234.114,
+          "Iy": 107114.86,
+          "Iz": 34677.98,
+          "Wy": 4765.11,
+          "Wz": 1525.45
+        },
+        "aliases": [
+          "HP18X157"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp18x181",
+        "values": {
+          "depth": "HP18",
+          "weight": 181,
+          "h": 457.2,
+          "b": 457.2,
+          "tw": 25.4,
+          "tf": 25.4,
+          "r": 29.97,
+          "A": 343.194,
+          "mass": 269.407,
+          "Iy": 125573.99,
+          "Iz": 40544.63,
+          "Wy": 5493.18,
+          "Wz": 1773.61
+        },
+        "aliases": [
+          "HP18X181"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/hp18x204",
+        "values": {
+          "depth": "HP18",
+          "weight": 204,
+          "h": 464.82,
+          "b": 459.74,
+          "tw": 28.702,
+          "tf": 28.702,
+          "r": 29.97,
+          "A": 388.557,
+          "mass": 305.017,
+          "Iy": 144839.66,
+          "Iz": 46600.26,
+          "Wy": 6232.08,
+          "Wz": 2027.24
+        },
+        "aliases": [
+          "HP18X204"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "ASTM A6/A6M (AISC Manual 16th ed.)",
+    "series": "HP",
+    "group": "I and H",
+    "sources": {
+      "aisc-v16": "https://www.aisc.org/publications/steel-construction-manual-resources/16th-ed-steel-construction-manual/aisc-shapes-database-v16.0/"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:bcda84e411233af9b6d66bf7da2aa6cf93f1eba2621051690f92661fac83a228"
+}

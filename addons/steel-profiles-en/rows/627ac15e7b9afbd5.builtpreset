@@ -1,0 +1,241 @@
+{
+  "uid": "627ac15e7b9afbd5",
+  "name": "IPE V",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/ipev550",
+      "family": "i",
+      "params": {
+        "height": 566.0,
+        "width": 216.0,
+        "web": 17.1,
+        "flange": 25.2,
+        "radius": 24.0
+      },
+      "catalogue": {
+        "name": "IPE V 550"
+      },
+      "type": {
+        "item": "627ac15e7b9afbd5",
+        "id": "en/ipev550",
+        "name": "IPE V 550",
+        "item_name": "IPE V",
+        "label": "550",
+        "values": {
+          "A": 201.976,
+          "Iy": 102339.24,
+          "Iz": 4264.69,
+          "Wy": 3616.23,
+          "Wz": 394.88,
+          "b": 216,
+          "h": 566,
+          "mass": 158.552,
+          "r": 24,
+          "size": "550",
+          "tf": 25.2,
+          "tw": 17.1
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/ipev400",
+        "values": {
+          "size": "400",
+          "h": 408,
+          "b": 182,
+          "tw": 10.6,
+          "tf": 17.5,
+          "r": 21,
+          "A": 107.024,
+          "mass": 84.014,
+          "Iy": 30136.4,
+          "Iz": 1766.4,
+          "Wy": 1477.27,
+          "Wz": 194.11
+        },
+        "aliases": [
+          "IPEV400"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipev500",
+        "values": {
+          "size": "500",
+          "h": 514,
+          "b": 204,
+          "tw": 14.2,
+          "tf": 23,
+          "r": 21,
+          "A": 164.082,
+          "mass": 128.804,
+          "Iy": 70719.84,
+          "Iz": 3271.39,
+          "Wy": 2751.74,
+          "Wz": 320.72
+        },
+        "aliases": [
+          "IPEV500"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipev550",
+        "values": {
+          "size": "550",
+          "h": 566,
+          "b": 216,
+          "tw": 17.1,
+          "tf": 25.2,
+          "r": 24,
+          "A": 201.976,
+          "mass": 158.552,
+          "Iy": 102339.24,
+          "Iz": 4264.69,
+          "Wy": 3616.23,
+          "Wz": 394.88
+        },
+        "aliases": [
+          "IPEV550"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipev600",
+        "values": {
+          "size": "600",
+          "h": 618,
+          "b": 228,
+          "tw": 18,
+          "tf": 28,
+          "r": 24,
+          "A": 233.785,
+          "mass": 183.521,
+          "Iy": 141580.55,
+          "Iz": 5569.61,
+          "Wy": 4581.89,
+          "Wz": 488.56
+        },
+        "aliases": [
+          "IPEV600"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "IPE V",
+    "group": "I and H",
+    "sources": {
+      "ob-ipe": "https://orangebook.arcelormittal.com/node/6"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:bef741ebf042eb76bcf013cb571fe2dd26e1e1cef57730a3f13d790c1304a683"
+}

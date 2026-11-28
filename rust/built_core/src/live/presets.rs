@@ -22,6 +22,20 @@ pub struct Preset {
     /// kept with the document so the Library can offer its updates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Value>,
+    /// A Library item with a type table (docs/general-base.md, Types): its
+    /// columns and rows, as `built_types::Table`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub types: Option<Value>,
+    /// A profile series of a pack (HEA): listed in Library › Profiles, not
+    /// in Presets; its types are the sizes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub profile_item: bool,
+}
+impl Preset {
+    /// The item's type table, when it has one.
+    pub fn table(&self) -> Option<built_types::Table> {
+        self.types.as_ref().and_then(|t| built_types::Table::from_value(t).ok())
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RepeatPreset {
@@ -102,6 +116,8 @@ struct Pack {
 pub const PACK_FILES: &[&str] = &[
     include_str!("../../../../resources/presets/starter.builtpreset"),
     include_str!("../../../../resources/presets/packs/generic.builtpreset"),
+    // Generic type tables (docs/general-base.md, Types): no trade content.
+    include_str!("../../../../resources/presets/packs/types-examples.builtpreset"),
 ];
 #[derive(Deserialize)]
 struct PackFile {

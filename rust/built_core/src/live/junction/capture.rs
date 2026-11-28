@@ -804,7 +804,7 @@ pub(in crate::live) fn draft(scene: &Obj<'_>, t: &LiveTable, seed: &Value, opts:
         .map(|p| json!({"key": p.key, "name": p.name, "group": p.group, "expr": p.expr, "unit": p.unit}))
         .collect();
     let uid = opts.uid.clone().unwrap_or_else(eid::new_uid);
-    let detail = presets::Preset {
+    let detail = presets::Preset { types: None, profile_item: false,
         uid,
         name,
         pack: "Project".into(),

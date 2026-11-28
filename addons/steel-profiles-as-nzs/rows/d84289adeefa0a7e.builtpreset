@@ -1,0 +1,1251 @@
+{
+  "uid": "d84289adeefa0a7e",
+  "name": "EA",
+  "rev": 1,
+  "pack": "Steel profiles · AS/NZS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "as-nzs/75x75x6ea",
+      "family": "angle",
+      "params": {
+        "height": 75.0,
+        "width": 75.0,
+        "web": 6.0,
+        "radius": 8.0,
+        "toe": 5.0
+      },
+      "catalogue": {
+        "name": "75 × 75 × 6 EA"
+      },
+      "type": {
+        "item": "d84289adeefa0a7e",
+        "id": "as-nzs/75x75x6ea",
+        "name": "75 × 75 × 6 EA",
+        "item_name": "EA",
+        "label": "75 × 75 × 6",
+        "values": {
+          "A": 8.67,
+          "Iu": 72.23,
+          "Iv": 18.7,
+          "Iy": 45.47,
+          "Iz": 45.47,
+          "Wy": 8.35,
+          "Wz": 8.35,
+          "b": 75,
+          "h": 75,
+          "mass": 6.806,
+          "r": 8,
+          "r2": 5,
+          "size": "75 × 75 × 6",
+          "t": 6
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "r2": "toe",
+          "t": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "name": "{size} EA",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "t",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "toe",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iu",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iv",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "as-nzs/25x25x3ea",
+        "values": {
+          "size": "25 × 25 × 3",
+          "h": 25,
+          "b": 25,
+          "t": 3,
+          "r": 5,
+          "r2": 3,
+          "A": 1.425,
+          "mass": 1.119,
+          "Iy": 0.76,
+          "Iz": 0.76,
+          "Iu": 1.21,
+          "Iv": 0.32,
+          "Wy": 0.43,
+          "Wz": 0.43
+        },
+        "aliases": [
+          "25 x 25 x 3 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/25x25x5ea",
+        "values": {
+          "size": "25 × 25 × 5",
+          "h": 25,
+          "b": 25,
+          "t": 4.6,
+          "r": 5,
+          "r2": 3,
+          "A": 2.103,
+          "mass": 1.651,
+          "Iy": 1.1,
+          "Iz": 1.1,
+          "Iu": 1.73,
+          "Iv": 0.47,
+          "Wy": 0.64,
+          "Wz": 0.64
+        },
+        "aliases": [
+          "25 x 25 x 5 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/25x25x6ea",
+        "values": {
+          "size": "25 × 25 × 6",
+          "h": 25,
+          "b": 25,
+          "t": 6,
+          "r": 5,
+          "r2": 3,
+          "A": 2.655,
+          "mass": 2.084,
+          "Iy": 1.35,
+          "Iz": 1.35,
+          "Iu": 2.1,
+          "Iv": 0.6,
+          "Wy": 0.81,
+          "Wz": 0.81
+        },
+        "aliases": [
+          "25 x 25 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/30x30x3ea",
+        "values": {
+          "size": "30 × 30 × 3",
+          "h": 30,
+          "b": 30,
+          "t": 3,
+          "r": 5,
+          "r2": 3,
+          "A": 1.725,
+          "mass": 1.354,
+          "Iy": 1.38,
+          "Iz": 1.38,
+          "Iu": 2.18,
+          "Iv": 0.57,
+          "Wy": 0.63,
+          "Wz": 0.63
+        },
+        "aliases": [
+          "30 x 30 x 3 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/30x30x5ea",
+        "values": {
+          "size": "30 × 30 × 5",
+          "h": 30,
+          "b": 30,
+          "t": 4.6,
+          "r": 5,
+          "r2": 3,
+          "A": 2.563,
+          "mass": 2.012,
+          "Iy": 2,
+          "Iz": 2,
+          "Iu": 3.16,
+          "Iv": 0.84,
+          "Wy": 0.95,
+          "Wz": 0.95
+        },
+        "aliases": [
+          "30 x 30 x 5 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/30x30x6ea",
+        "values": {
+          "size": "30 × 30 × 6",
+          "h": 30,
+          "b": 30,
+          "t": 6,
+          "r": 5,
+          "r2": 3,
+          "A": 3.255,
+          "mass": 2.555,
+          "Iy": 2.47,
+          "Iz": 2.47,
+          "Iu": 3.87,
+          "Iv": 1.07,
+          "Wy": 1.21,
+          "Wz": 1.21
+        },
+        "aliases": [
+          "30 x 30 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/40x40x3ea",
+        "values": {
+          "size": "40 × 40 × 3",
+          "h": 40,
+          "b": 40,
+          "t": 3,
+          "r": 5,
+          "r2": 3,
+          "A": 2.325,
+          "mass": 1.825,
+          "Iy": 3.44,
+          "Iz": 3.44,
+          "Iu": 5.45,
+          "Iv": 1.42,
+          "Wy": 1.18,
+          "Wz": 1.18
+        },
+        "aliases": [
+          "40 x 40 x 3 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/40x40x5ea",
+        "values": {
+          "size": "40 × 40 × 5",
+          "h": 40,
+          "b": 40,
+          "t": 4.6,
+          "r": 5,
+          "r2": 3,
+          "A": 3.483,
+          "mass": 2.734,
+          "Iy": 5.05,
+          "Iz": 5.05,
+          "Iu": 8.01,
+          "Iv": 2.09,
+          "Wy": 1.77,
+          "Wz": 1.77
+        },
+        "aliases": [
+          "40 x 40 x 5 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/40x40x6ea",
+        "values": {
+          "size": "40 × 40 × 6",
+          "h": 40,
+          "b": 40,
+          "t": 6,
+          "r": 5,
+          "r2": 3,
+          "A": 4.455,
+          "mass": 3.497,
+          "Iy": 6.31,
+          "Iz": 6.31,
+          "Iu": 9.97,
+          "Iv": 2.65,
+          "Wy": 2.26,
+          "Wz": 2.26
+        },
+        "aliases": [
+          "40 x 40 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/45x45x3ea",
+        "values": {
+          "size": "45 × 45 × 3",
+          "h": 45,
+          "b": 45,
+          "t": 3,
+          "r": 5,
+          "r2": 3,
+          "A": 2.625,
+          "mass": 2.061,
+          "Iy": 4.98,
+          "Iz": 4.98,
+          "Iu": 7.9,
+          "Iv": 2.06,
+          "Wy": 1.51,
+          "Wz": 1.51
+        },
+        "aliases": [
+          "45 x 45 x 3 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/45x45x5ea",
+        "values": {
+          "size": "45 × 45 × 5",
+          "h": 45,
+          "b": 45,
+          "t": 4.6,
+          "r": 5,
+          "r2": 3,
+          "A": 3.943,
+          "mass": 3.096,
+          "Iy": 7.34,
+          "Iz": 7.34,
+          "Iu": 11.66,
+          "Iv": 3.03,
+          "Wy": 2.28,
+          "Wz": 2.28
+        },
+        "aliases": [
+          "45 x 45 x 5 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/45x45x6ea",
+        "values": {
+          "size": "45 × 45 × 6",
+          "h": 45,
+          "b": 45,
+          "t": 6,
+          "r": 5,
+          "r2": 3,
+          "A": 5.055,
+          "mass": 3.968,
+          "Iy": 9.22,
+          "Iz": 9.22,
+          "Iu": 14.6,
+          "Iv": 3.83,
+          "Wy": 2.91,
+          "Wz": 2.91
+        },
+        "aliases": [
+          "45 x 45 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/50x50x3ea",
+        "values": {
+          "size": "50 × 50 × 3",
+          "h": 50,
+          "b": 50,
+          "t": 3,
+          "r": 6,
+          "r2": 3,
+          "A": 2.949,
+          "mass": 2.315,
+          "Iy": 6.94,
+          "Iz": 6.94,
+          "Iu": 10.99,
+          "Iv": 2.89,
+          "Wy": 1.89,
+          "Wz": 1.89
+        },
+        "aliases": [
+          "50 x 50 x 3 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/50x50x5ea",
+        "values": {
+          "size": "50 × 50 × 5",
+          "h": 50,
+          "b": 50,
+          "t": 4.6,
+          "r": 6,
+          "r2": 3,
+          "A": 4.427,
+          "mass": 3.475,
+          "Iy": 10.26,
+          "Iz": 10.26,
+          "Iu": 16.28,
+          "Iv": 4.24,
+          "Wy": 2.85,
+          "Wz": 2.85
+        },
+        "aliases": [
+          "50 x 50 x 5 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/50x50x6ea",
+        "values": {
+          "size": "50 × 50 × 6",
+          "h": 50,
+          "b": 50,
+          "t": 6,
+          "r": 6,
+          "r2": 3,
+          "A": 5.679,
+          "mass": 4.458,
+          "Iy": 12.92,
+          "Iz": 12.92,
+          "Iu": 20.48,
+          "Iv": 5.36,
+          "Wy": 3.64,
+          "Wz": 3.64
+        },
+        "aliases": [
+          "50 x 50 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/50x50x8ea",
+        "values": {
+          "size": "50 × 50 × 8",
+          "h": 50,
+          "b": 50,
+          "t": 7.8,
+          "r": 6,
+          "r2": 3,
+          "A": 7.23,
+          "mass": 5.676,
+          "Iy": 16.03,
+          "Iz": 16.03,
+          "Iu": 25.31,
+          "Iv": 6.75,
+          "Wy": 4.61,
+          "Wz": 4.61
+        },
+        "aliases": [
+          "50 x 50 x 8 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/55x55x5ea",
+        "values": {
+          "size": "55 × 55 × 5",
+          "h": 55,
+          "b": 55,
+          "t": 4.6,
+          "r": 6,
+          "r2": 3,
+          "A": 4.887,
+          "mass": 3.836,
+          "Iy": 13.85,
+          "Iz": 13.85,
+          "Iu": 22,
+          "Iv": 5.71,
+          "Wy": 3.48,
+          "Wz": 3.48
+        },
+        "aliases": [
+          "55 x 55 x 5 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/55x55x6ea",
+        "values": {
+          "size": "55 × 55 × 6",
+          "h": 55,
+          "b": 55,
+          "t": 6,
+          "r": 6,
+          "r2": 3,
+          "A": 6.279,
+          "mass": 4.929,
+          "Iy": 17.49,
+          "Iz": 17.49,
+          "Iu": 27.75,
+          "Iv": 7.23,
+          "Wy": 4.46,
+          "Wz": 4.46
+        },
+        "aliases": [
+          "55 x 55 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/65x65x5ea",
+        "values": {
+          "size": "65 × 65 × 5",
+          "h": 65,
+          "b": 65,
+          "t": 4.6,
+          "r": 6,
+          "r2": 3,
+          "A": 5.807,
+          "mass": 4.559,
+          "Iy": 23.37,
+          "Iz": 23.37,
+          "Iu": 37.14,
+          "Iv": 9.59,
+          "Wy": 4.94,
+          "Wz": 4.94
+        },
+        "aliases": [
+          "65 x 65 x 5 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/65x65x6ea",
+        "values": {
+          "size": "65 × 65 × 6",
+          "h": 65,
+          "b": 65,
+          "t": 6,
+          "r": 6,
+          "r2": 3,
+          "A": 7.479,
+          "mass": 5.871,
+          "Iy": 29.64,
+          "Iz": 29.64,
+          "Iu": 47.11,
+          "Iv": 12.17,
+          "Wy": 6.34,
+          "Wz": 6.34
+        },
+        "aliases": [
+          "65 x 65 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/65x65x8ea",
+        "values": {
+          "size": "65 × 65 × 8",
+          "h": 65,
+          "b": 65,
+          "t": 7.8,
+          "r": 6,
+          "r2": 3,
+          "A": 9.57,
+          "mass": 7.513,
+          "Iy": 37.14,
+          "Iz": 37.14,
+          "Iu": 58.92,
+          "Iv": 15.37,
+          "Wy": 8.07,
+          "Wz": 8.07
+        },
+        "aliases": [
+          "65 x 65 x 8 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/65x65x10ea",
+        "values": {
+          "size": "65 × 65 × 10",
+          "h": 65,
+          "b": 65,
+          "t": 9.5,
+          "r": 6,
+          "r2": 3,
+          "A": 11.486,
+          "mass": 9.017,
+          "Iy": 43.69,
+          "Iz": 43.69,
+          "Iu": 69.1,
+          "Iv": 18.29,
+          "Wy": 9.62,
+          "Wz": 9.62
+        },
+        "aliases": [
+          "65 x 65 x 10 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/75x75x6ea",
+        "values": {
+          "size": "75 × 75 × 6",
+          "h": 75,
+          "b": 75,
+          "t": 6,
+          "r": 8,
+          "r2": 5,
+          "A": 8.67,
+          "mass": 6.806,
+          "Iy": 45.47,
+          "Iz": 45.47,
+          "Iu": 72.23,
+          "Iv": 18.7,
+          "Wy": 8.35,
+          "Wz": 8.35
+        },
+        "aliases": [
+          "75 x 75 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/75x75x8ea",
+        "values": {
+          "size": "75 × 75 × 8",
+          "h": 75,
+          "b": 75,
+          "t": 7.8,
+          "r": 8,
+          "r2": 5,
+          "A": 11.122,
+          "mass": 8.73,
+          "Iy": 57.5,
+          "Iz": 57.5,
+          "Iu": 91.31,
+          "Iv": 23.69,
+          "Wy": 10.71,
+          "Wz": 10.71
+        },
+        "aliases": [
+          "75 x 75 x 8 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/75x75x10ea",
+        "values": {
+          "size": "75 × 75 × 10",
+          "h": 75,
+          "b": 75,
+          "t": 9.5,
+          "r": 8,
+          "r2": 5,
+          "A": 13.378,
+          "mass": 10.501,
+          "Iy": 68.12,
+          "Iz": 68.12,
+          "Iu": 107.99,
+          "Iv": 28.24,
+          "Wy": 12.84,
+          "Wz": 12.84
+        },
+        "aliases": [
+          "75 x 75 x 10 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/90x90x6ea",
+        "values": {
+          "size": "90 × 90 × 6",
+          "h": 90,
+          "b": 90,
+          "t": 6,
+          "r": 8,
+          "r2": 5,
+          "A": 10.47,
+          "mass": 8.219,
+          "Iy": 80.54,
+          "Iz": 80.54,
+          "Iu": 128.07,
+          "Iv": 33.01,
+          "Wy": 12.25,
+          "Wz": 12.25
+        },
+        "aliases": [
+          "90 x 90 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/90x90x8ea",
+        "values": {
+          "size": "90 × 90 × 8",
+          "h": 90,
+          "b": 90,
+          "t": 7.8,
+          "r": 8,
+          "r2": 5,
+          "A": 13.462,
+          "mass": 10.567,
+          "Iy": 102.29,
+          "Iz": 102.29,
+          "Iu": 162.67,
+          "Iv": 41.92,
+          "Wy": 15.75,
+          "Wz": 15.75
+        },
+        "aliases": [
+          "90 x 90 x 8 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/90x90x10ea",
+        "values": {
+          "size": "90 × 90 × 10",
+          "h": 90,
+          "b": 90,
+          "t": 9.5,
+          "r": 8,
+          "r2": 5,
+          "A": 16.228,
+          "mass": 12.739,
+          "Iy": 121.69,
+          "Iz": 121.69,
+          "Iu": 193.33,
+          "Iv": 50.04,
+          "Wy": 18.93,
+          "Wz": 18.93
+        },
+        "aliases": [
+          "90 x 90 x 10 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/100x100x6ea",
+        "values": {
+          "size": "100 × 100 × 6",
+          "h": 100,
+          "b": 100,
+          "t": 6,
+          "r": 8,
+          "r2": 5,
+          "A": 11.67,
+          "mass": 9.161,
+          "Iy": 111.86,
+          "Iz": 111.86,
+          "Iu": 177.97,
+          "Iv": 45.76,
+          "Wy": 15.28,
+          "Wz": 15.28
+        },
+        "aliases": [
+          "100 x 100 x 6 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/100x100x8ea",
+        "values": {
+          "size": "100 × 100 × 8",
+          "h": 100,
+          "b": 100,
+          "t": 7.8,
+          "r": 8,
+          "r2": 5,
+          "A": 15.022,
+          "mass": 11.792,
+          "Iy": 142.38,
+          "Iz": 142.38,
+          "Iu": 226.57,
+          "Iv": 58.19,
+          "Wy": 19.65,
+          "Wz": 19.65
+        },
+        "aliases": [
+          "100 x 100 x 8 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/100x100x10ea",
+        "values": {
+          "size": "100 × 100 × 10",
+          "h": 100,
+          "b": 100,
+          "t": 9.5,
+          "r": 8,
+          "r2": 5,
+          "A": 18.128,
+          "mass": 14.23,
+          "Iy": 169.74,
+          "Iz": 169.74,
+          "Iu": 269.94,
+          "Iv": 69.54,
+          "Wy": 23.65,
+          "Wz": 23.65
+        },
+        "aliases": [
+          "100 x 100 x 10 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/100x100x12ea",
+        "values": {
+          "size": "100 × 100 × 12",
+          "h": 100,
+          "b": 100,
+          "t": 12,
+          "r": 8,
+          "r2": 5,
+          "A": 22.59,
+          "mass": 17.733,
+          "Iy": 207.57,
+          "Iz": 207.57,
+          "Iu": 329.44,
+          "Iv": 85.69,
+          "Wy": 29.31,
+          "Wz": 29.31
+        },
+        "aliases": [
+          "100 x 100 x 12 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/125x125x8ea",
+        "values": {
+          "size": "125 × 125 × 8",
+          "h": 125,
+          "b": 125,
+          "t": 7.8,
+          "r": 10,
+          "r2": 5,
+          "A": 18.999,
+          "mass": 14.914,
+          "Iy": 285.92,
+          "Iz": 285.92,
+          "Iu": 454.87,
+          "Iv": 116.97,
+          "Wy": 31.32,
+          "Wz": 31.32
+        },
+        "aliases": [
+          "125 x 125 x 8 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/125x125x10ea",
+        "values": {
+          "size": "125 × 125 × 10",
+          "h": 125,
+          "b": 125,
+          "t": 9.5,
+          "r": 10,
+          "r2": 5,
+          "A": 22.955,
+          "mass": 18.02,
+          "Iy": 342.13,
+          "Iz": 342.13,
+          "Iu": 544.34,
+          "Iv": 139.91,
+          "Wy": 37.76,
+          "Wz": 37.76
+        },
+        "aliases": [
+          "125 x 125 x 10 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/125x125x12ea",
+        "values": {
+          "size": "125 × 125 × 12",
+          "h": 125,
+          "b": 125,
+          "t": 12,
+          "r": 10,
+          "r2": 5,
+          "A": 28.667,
+          "mass": 22.504,
+          "Iy": 420.75,
+          "Iz": 420.75,
+          "Iu": 668.94,
+          "Iv": 172.57,
+          "Wy": 46.96,
+          "Wz": 46.96
+        },
+        "aliases": [
+          "125 x 125 x 12 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/125x125x16ea",
+        "values": {
+          "size": "125 × 125 × 16",
+          "h": 125,
+          "b": 125,
+          "t": 15.8,
+          "r": 10,
+          "r2": 5,
+          "A": 37.111,
+          "mass": 29.132,
+          "Iy": 531.73,
+          "Iz": 531.73,
+          "Iu": 843.14,
+          "Iv": 220.32,
+          "Wy": 60.31,
+          "Wz": 60.31
+        },
+        "aliases": [
+          "125 x 125 x 16 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/150x150x10ea",
+        "values": {
+          "size": "150 × 150 × 10",
+          "h": 150,
+          "b": 150,
+          "t": 9.5,
+          "r": 13,
+          "r2": 5,
+          "A": 27.853,
+          "mass": 21.865,
+          "Iy": 604.42,
+          "Iz": 604.42,
+          "Iu": 960.88,
+          "Iv": 247.96,
+          "Wy": 55.2,
+          "Wz": 55.2
+        },
+        "aliases": [
+          "150 x 150 x 10 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/150x150x12ea",
+        "values": {
+          "size": "150 × 150 × 12",
+          "h": 150,
+          "b": 150,
+          "t": 12,
+          "r": 13,
+          "r2": 5,
+          "A": 34.815,
+          "mass": 27.33,
+          "Iy": 746.09,
+          "Iz": 746.09,
+          "Iu": 1186.28,
+          "Iv": 305.89,
+          "Wy": 68.79,
+          "Wz": 68.79
+        },
+        "aliases": [
+          "150 x 150 x 12 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/150x150x16ea",
+        "values": {
+          "size": "150 × 150 × 16",
+          "h": 150,
+          "b": 150,
+          "t": 15.8,
+          "r": 13,
+          "r2": 5,
+          "A": 45.159,
+          "mass": 35.45,
+          "Iy": 948.42,
+          "Iz": 948.42,
+          "Iu": 1506.23,
+          "Iv": 390.61,
+          "Wy": 88.66,
+          "Wz": 88.66
+        },
+        "aliases": [
+          "150 x 150 x 16 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/150x150x19ea",
+        "values": {
+          "size": "150 × 150 × 19",
+          "h": 150,
+          "b": 150,
+          "t": 19,
+          "r": 13,
+          "r2": 5,
+          "A": 53.645,
+          "mass": 42.112,
+          "Iy": 1107.49,
+          "Iz": 1107.49,
+          "Iu": 1755.41,
+          "Iv": 459.58,
+          "Wy": 104.71,
+          "Wz": 104.71
+        },
+        "aliases": [
+          "150 x 150 x 19 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/200x200x13ea",
+        "values": {
+          "size": "200 × 200 × 13",
+          "h": 200,
+          "b": 200,
+          "t": 13,
+          "r": 18,
+          "r2": 5,
+          "A": 50.898,
+          "mass": 39.955,
+          "Iy": 1966.1,
+          "Iz": 1966.1,
+          "Iu": 3124.44,
+          "Iv": 807.76,
+          "Wy": 134.85,
+          "Wz": 134.85
+        },
+        "aliases": [
+          "200 x 200 x 13 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/200x200x16ea",
+        "values": {
+          "size": "200 × 200 × 16",
+          "h": 200,
+          "b": 200,
+          "t": 16,
+          "r": 18,
+          "r2": 5,
+          "A": 62.028,
+          "mass": 48.692,
+          "Iy": 2367.78,
+          "Iz": 2367.78,
+          "Iu": 3763.39,
+          "Iv": 972.17,
+          "Wy": 163.78,
+          "Wz": 163.78
+        },
+        "aliases": [
+          "200 x 200 x 16 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/200x200x18ea",
+        "values": {
+          "size": "200 × 200 × 18",
+          "h": 200,
+          "b": 200,
+          "t": 18,
+          "r": 18,
+          "r2": 5,
+          "A": 69.348,
+          "mass": 54.438,
+          "Iy": 2625.77,
+          "Iz": 2625.77,
+          "Iu": 4172.36,
+          "Iv": 1079.19,
+          "Wy": 182.62,
+          "Wz": 182.62
+        },
+        "aliases": [
+          "200 x 200 x 18 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/200x200x20ea",
+        "values": {
+          "size": "200 × 200 × 20",
+          "h": 200,
+          "b": 200,
+          "t": 20,
+          "r": 18,
+          "r2": 5,
+          "A": 76.588,
+          "mass": 60.122,
+          "Iy": 2876.23,
+          "Iz": 2876.23,
+          "Iu": 4568.07,
+          "Iv": 1184.39,
+          "Wy": 201.13,
+          "Wz": 201.13
+        },
+        "aliases": [
+          "200 x 200 x 20 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/200x200x26ea",
+        "values": {
+          "size": "200 × 200 × 26",
+          "h": 200,
+          "b": 200,
+          "t": 26,
+          "r": 18,
+          "r2": 5,
+          "A": 97.828,
+          "mass": 76.795,
+          "Iy": 3584.95,
+          "Iz": 3584.95,
+          "Iu": 5678.58,
+          "Iv": 1491.32,
+          "Wy": 254.72,
+          "Wz": 254.72
+        },
+        "aliases": [
+          "200 x 200 x 26 EA"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "AS/NZS 3679.1",
+    "series": "EA",
+    "group": "Angles",
+    "sources": {
+      "ib-hrssp9": "https://www.infrabuild.com/wp-content/uploads/sites/8/2022/02/Hot20Rolled20Cat_Edition9_2019.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:91bbd5fdc85fb6b668ff7e5bcc4751a20a3f0e444060e0888a20a4aa94412460"
+}

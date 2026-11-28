@@ -1,0 +1,835 @@
+{
+  "uid": "df0a773603edbfa7",
+  "name": "HP",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/hp320x103",
+      "family": "i",
+      "params": {
+        "height": 307.0,
+        "width": 306.0,
+        "web": 14.0,
+        "flange": 14.0,
+        "radius": 27.0
+      },
+      "catalogue": {
+        "name": "HP 320 × 103"
+      },
+      "type": {
+        "item": "df0a773603edbfa7",
+        "id": "en/hp320x103",
+        "name": "HP 320 × 103",
+        "item_name": "HP",
+        "label": "320 × 103",
+        "values": {
+          "A": 130.998,
+          "Iy": 22053.04,
+          "Iz": 6704.22,
+          "Wy": 1436.68,
+          "Wz": 438.18,
+          "b": 306,
+          "h": 307,
+          "mass": 102.834,
+          "r": 27,
+          "size": "320 × 103",
+          "tf": 14,
+          "tw": 14
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/hp200x43",
+        "values": {
+          "size": "200 × 43",
+          "h": 200,
+          "b": 205,
+          "tw": 9,
+          "tf": 9,
+          "r": 10,
+          "A": 54.138,
+          "mass": 42.499,
+          "Iy": 3887.68,
+          "Iz": 1293.79,
+          "Wy": 388.77,
+          "Wz": 126.22
+        },
+        "aliases": [
+          "HP 200 x 43"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp200x53",
+        "values": {
+          "size": "200 × 53",
+          "h": 204,
+          "b": 207,
+          "tw": 11.3,
+          "tf": 11.3,
+          "r": 10,
+          "A": 68.139,
+          "mass": 53.489,
+          "Iy": 4977.21,
+          "Iz": 1673.21,
+          "Wy": 487.96,
+          "Wz": 161.66
+        },
+        "aliases": [
+          "HP 200 x 53"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp220x57",
+        "values": {
+          "size": "220 × 57",
+          "h": 210,
+          "b": 224.5,
+          "tw": 11,
+          "tf": 11,
+          "r": 18,
+          "A": 72.851,
+          "mass": 57.188,
+          "Iy": 5729.32,
+          "Iz": 2079.31,
+          "Wy": 545.65,
+          "Wz": 185.24
+        },
+        "aliases": [
+          "HP 220 x 57"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp260x75",
+        "values": {
+          "size": "260 × 75",
+          "h": 249,
+          "b": 265,
+          "tw": 12,
+          "tf": 12,
+          "r": 24,
+          "A": 95.545,
+          "mass": 75.003,
+          "Iy": 10646.18,
+          "Iz": 3732.55,
+          "Wy": 855.11,
+          "Wz": 281.7
+        },
+        "aliases": [
+          "HP 260 x 75"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp260x87",
+        "values": {
+          "size": "260 × 87",
+          "h": 253,
+          "b": 267,
+          "tw": 14,
+          "tf": 14,
+          "r": 24,
+          "A": 111.205,
+          "mass": 87.296,
+          "Iy": 12585.64,
+          "Iz": 4455.01,
+          "Wy": 994.91,
+          "Wz": 333.71
+        },
+        "aliases": [
+          "HP 260 x 87"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp305x79",
+        "values": {
+          "size": "305 × 79",
+          "h": 299.3,
+          "b": 306.4,
+          "tw": 11,
+          "tf": 11.1,
+          "r": 15.2,
+          "A": 100.485,
+          "mass": 78.881,
+          "Iy": 16444.23,
+          "Iz": 5326.35,
+          "Wy": 1098.85,
+          "Wz": 347.67
+        },
+        "aliases": [
+          "HP 305 x 79"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp305x88",
+        "values": {
+          "size": "305 × 88",
+          "h": 301.7,
+          "b": 307.8,
+          "tw": 12.4,
+          "tf": 12.3,
+          "r": 15.2,
+          "A": 112.063,
+          "mass": 87.969,
+          "Iy": 18424.71,
+          "Iz": 5984.44,
+          "Wy": 1221.39,
+          "Wz": 388.85
+        },
+        "aliases": [
+          "HP 305 x 88"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp305x95",
+        "values": {
+          "size": "305 × 95",
+          "h": 303.7,
+          "b": 308.7,
+          "tw": 13.3,
+          "tf": 13.3,
+          "r": 15.2,
+          "A": 120.952,
+          "mass": 94.947,
+          "Iy": 20044.94,
+          "Iz": 6528.54,
+          "Wy": 1320.05,
+          "Wz": 422.97
+        },
+        "aliases": [
+          "HP 305 x 95"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp305x110",
+        "values": {
+          "size": "305 × 110",
+          "h": 307.9,
+          "b": 310.7,
+          "tw": 15.3,
+          "tf": 15.4,
+          "r": 15.2,
+          "A": 140.075,
+          "mass": 109.959,
+          "Iy": 23562.59,
+          "Iz": 7709.12,
+          "Wy": 1530.54,
+          "Wz": 496.24
+        },
+        "aliases": [
+          "HP 305 x 110"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp305x126",
+        "values": {
+          "size": "305 × 126",
+          "h": 312.3,
+          "b": 312.9,
+          "tw": 17.5,
+          "tf": 17.6,
+          "r": 15.2,
+          "A": 160.617,
+          "mass": 126.084,
+          "Iy": 27407.59,
+          "Iz": 9001.7,
+          "Wy": 1755.21,
+          "Wz": 575.37
+        },
+        "aliases": [
+          "HP 305 x 126"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp305x149",
+        "values": {
+          "size": "305 × 149",
+          "h": 318.5,
+          "b": 316,
+          "tw": 20.6,
+          "tf": 20.7,
+          "r": 15.2,
+          "A": 189.89,
+          "mass": 149.064,
+          "Iy": 33067,
+          "Iz": 10910.37,
+          "Wy": 2076.42,
+          "Wz": 690.53
+        },
+        "aliases": [
+          "HP 305 x 149"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp305x180",
+        "values": {
+          "size": "305 × 180",
+          "h": 326.7,
+          "b": 319.7,
+          "tw": 24.8,
+          "tf": 24.8,
+          "r": 15.2,
+          "A": 229.275,
+          "mass": 179.981,
+          "Iy": 40972.86,
+          "Iz": 13546.38,
+          "Wy": 2508.29,
+          "Wz": 847.44
+        },
+        "aliases": [
+          "HP 305 x 180"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp305x186",
+        "values": {
+          "size": "305 × 186",
+          "h": 328.3,
+          "b": 320.9,
+          "tw": 25.5,
+          "tf": 25.6,
+          "r": 15.2,
+          "A": 236.945,
+          "mass": 186.002,
+          "Iy": 42609.65,
+          "Iz": 14142.93,
+          "Wy": 2595.78,
+          "Wz": 881.45
+        },
+        "aliases": [
+          "HP 305 x 186"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp305x223",
+        "values": {
+          "size": "305 × 223",
+          "h": 337.9,
+          "b": 325.7,
+          "tw": 30.3,
+          "tf": 30.4,
+          "r": 15.2,
+          "A": 283.97,
+          "mass": 222.917,
+          "Iy": 52698.81,
+          "Iz": 17576.76,
+          "Wy": 3119.2,
+          "Wz": 1079.32
+        },
+        "aliases": [
+          "HP 305 x 223"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp320x88",
+        "values": {
+          "size": "320 × 88",
+          "h": 303,
+          "b": 304,
+          "tw": 12,
+          "tf": 12,
+          "r": 27,
+          "A": 112.698,
+          "mass": 88.468,
+          "Iy": 18742.8,
+          "Iz": 5633.57,
+          "Wy": 1237.15,
+          "Wz": 370.63
+        },
+        "aliases": [
+          "HP 320 x 88"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp320x103",
+        "values": {
+          "size": "320 × 103",
+          "h": 307,
+          "b": 306,
+          "tw": 14,
+          "tf": 14,
+          "r": 27,
+          "A": 130.998,
+          "mass": 102.834,
+          "Iy": 22053.04,
+          "Iz": 6704.22,
+          "Wy": 1436.68,
+          "Wz": 438.18
+        },
+        "aliases": [
+          "HP 320 x 103"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp320x117",
+        "values": {
+          "size": "320 × 117",
+          "h": 311,
+          "b": 308,
+          "tw": 16,
+          "tf": 16,
+          "r": 27,
+          "A": 149.458,
+          "mass": 117.325,
+          "Iy": 25476.13,
+          "Iz": 7814.95,
+          "Wy": 1638.34,
+          "Wz": 507.46
+        },
+        "aliases": [
+          "HP 320 x 117"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp320x147",
+        "values": {
+          "size": "320 × 147",
+          "h": 319,
+          "b": 312,
+          "tw": 20,
+          "tf": 20,
+          "r": 27,
+          "A": 186.858,
+          "mass": 146.684,
+          "Iy": 32670.78,
+          "Iz": 10160.06,
+          "Wy": 2048.32,
+          "Wz": 651.29
+        },
+        "aliases": [
+          "HP 320 x 147"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp320x184",
+        "values": {
+          "size": "320 × 184",
+          "h": 329,
+          "b": 317,
+          "tw": 25,
+          "tf": 25,
+          "r": 27,
+          "A": 234.508,
+          "mass": 184.089,
+          "Iy": 42343.36,
+          "Iz": 13332.35,
+          "Wy": 2574.06,
+          "Wz": 841.16
+        },
+        "aliases": [
+          "HP 320 x 184"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp360x109",
+        "values": {
+          "size": "360 × 109",
+          "h": 346.4,
+          "b": 371,
+          "tw": 12.8,
+          "tf": 12.9,
+          "r": 15.2,
+          "A": 138.738,
+          "mass": 108.91,
+          "Iy": 30631.62,
+          "Iz": 10986.6,
+          "Wy": 1768.57,
+          "Wz": 592.27
+        },
+        "aliases": [
+          "HP 360 x 109"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp360x133",
+        "values": {
+          "size": "360 × 133",
+          "h": 352,
+          "b": 373.8,
+          "tw": 15.6,
+          "tf": 15.7,
+          "r": 15.2,
+          "A": 169.37,
+          "mass": 132.956,
+          "Iy": 37983.02,
+          "Iz": 13679.57,
+          "Wy": 2158.13,
+          "Wz": 731.92
+        },
+        "aliases": [
+          "HP 360 x 133"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp360x152",
+        "values": {
+          "size": "360 × 152",
+          "h": 356.4,
+          "b": 376,
+          "tw": 17.8,
+          "tf": 17.9,
+          "r": 15.2,
+          "A": 193.658,
+          "mass": 152.022,
+          "Iy": 43971.61,
+          "Iz": 15876.84,
+          "Wy": 2467.54,
+          "Wz": 844.51
+        },
+        "aliases": [
+          "HP 360 x 152"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp360x174",
+        "values": {
+          "size": "360 × 174",
+          "h": 361.4,
+          "b": 378.5,
+          "tw": 20.3,
+          "tf": 20.4,
+          "r": 15.2,
+          "A": 221.493,
+          "mass": 173.872,
+          "Iy": 51009.12,
+          "Iz": 18462.57,
+          "Wy": 2822.86,
+          "Wz": 975.57
+        },
+        "aliases": [
+          "HP 360 x 174"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp360x180",
+        "values": {
+          "size": "360 × 180",
+          "h": 362.9,
+          "b": 378.8,
+          "tw": 21.1,
+          "tf": 21.1,
+          "r": 15.2,
+          "A": 229.505,
+          "mass": 180.161,
+          "Iy": 53035.82,
+          "Iz": 19143.54,
+          "Wy": 2922.89,
+          "Wz": 1010.75
+        },
+        "aliases": [
+          "HP 360 x 180"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp400x122",
+        "values": {
+          "size": "400 × 122",
+          "h": 348,
+          "b": 390,
+          "tw": 14,
+          "tf": 14,
+          "r": 15,
+          "A": 155.932,
+          "mass": 122.406,
+          "Iy": 34769.7,
+          "Iz": 13850.64,
+          "Wy": 1998.26,
+          "Wz": 710.29
+        },
+        "aliases": [
+          "HP 400 x 122"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp400x140",
+        "values": {
+          "size": "400 × 140",
+          "h": 352,
+          "b": 392,
+          "tw": 16,
+          "tf": 16,
+          "r": 15,
+          "A": 178.572,
+          "mass": 140.179,
+          "Iy": 40274.16,
+          "Iz": 16076.57,
+          "Wy": 2288.3,
+          "Wz": 820.23
+        },
+        "aliases": [
+          "HP 400 x 140"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp400x158",
+        "values": {
+          "size": "400 × 158",
+          "h": 356,
+          "b": 394,
+          "tw": 18,
+          "tf": 18,
+          "r": 15,
+          "A": 201.372,
+          "mass": 158.077,
+          "Iy": 45938.57,
+          "Iz": 18367.55,
+          "Wy": 2580.82,
+          "Wz": 932.36
+        },
+        "aliases": [
+          "HP 400 x 158"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp400x176",
+        "values": {
+          "size": "400 × 176",
+          "h": 360,
+          "b": 396,
+          "tw": 20,
+          "tf": 20,
+          "r": 15,
+          "A": 224.332,
+          "mass": 176.1,
+          "Iy": 51765.88,
+          "Iz": 20724.64,
+          "Wy": 2875.88,
+          "Wz": 1046.7
+        },
+        "aliases": [
+          "HP 400 x 176"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp400x194",
+        "values": {
+          "size": "400 × 194",
+          "h": 364,
+          "b": 398,
+          "tw": 22,
+          "tf": 22,
+          "r": 15,
+          "A": 247.452,
+          "mass": 194.25,
+          "Iy": 57759.08,
+          "Iz": 23148.95,
+          "Wy": 3173.58,
+          "Wz": 1163.26
+        },
+        "aliases": [
+          "HP 400 x 194"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp400x213",
+        "values": {
+          "size": "400 × 213",
+          "h": 368,
+          "b": 400,
+          "tw": 24,
+          "tf": 24,
+          "r": 15,
+          "A": 270.732,
+          "mass": 212.524,
+          "Iy": 63921.19,
+          "Iz": 25641.57,
+          "Wy": 3473.98,
+          "Wz": 1282.08
+        },
+        "aliases": [
+          "HP 400 x 213"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      },
+      {
+        "id": "en/hp400x231",
+        "values": {
+          "size": "400 × 231",
+          "h": 372,
+          "b": 402,
+          "tw": 26,
+          "tf": 26,
+          "r": 15,
+          "A": 294.172,
+          "mass": 230.925,
+          "Iy": 70255.22,
+          "Iz": 28203.6,
+          "Wy": 3777.16,
+          "Wz": 1403.16
+        },
+        "aliases": [
+          "HP 400 x 231"
+        ],
+        "source": "ob-hp",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "HP",
+    "group": "I and H",
+    "sources": {
+      "ob-hp": "https://orangebook.arcelormittal.com/node/200"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:410fbb6a017b12bacc54e762f6cfd5a16f9fe7c4648c9e64d78d4c973230f040"
+}

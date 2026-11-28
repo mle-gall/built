@@ -3,7 +3,7 @@
   "name": "Steel column",
   "pack": "Steel EN 10365",
   "primitive": "sweep",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "profile": {
       "library": "en/he200a",
@@ -23,6 +23,34 @@
             190
           ]
         ]
+      },
+      "type": {
+        "item": "becb44a6833bbf09",
+        "id": "en/he200a",
+        "name": "HEA 200",
+        "item_name": "HEA",
+        "label": "200",
+        "values": {
+          "A": 53.831,
+          "Iy": 3692.17,
+          "Iz": 1335.51,
+          "Wy": 388.65,
+          "Wz": 133.55,
+          "b": 200,
+          "h": 190,
+          "mass": 42.258,
+          "r": 18,
+          "size": "200",
+          "tf": 10,
+          "tw": 6.5
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
       }
     },
     "attachment": "centre",
@@ -58,5 +86,5 @@
       "bundled": null
     }
   ],
-  "hash": "sha256:a75b471bd59acc408551ab43a9dfe953a9fd39ac07273c79aef53b84e7082ca3"
+  "hash": "sha256:4b457899fe1d8485b8e7408658065e2c81135eb8c052142892d610c119a88d86"
 }

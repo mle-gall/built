@@ -15,6 +15,7 @@ mod bulk;
 pub(crate) mod destinations;
 mod packs;
 mod presets;
+pub(crate) mod types;
 pub(crate) mod views;
 use presets::PresetsProvider;
 use views::{TitleBlocksProvider, ViewTemplatesProvider};
@@ -1611,9 +1612,8 @@ impl ProfilesProvider {
             }
         }
         let mut catalog = presets::listed(ctx)?;
-        for entry in destinations::entries(py,scene.as_ref(), &["presets"])? {
-            catalog.push((entry.entry.data, entry.dest.key));
-        }
+        // Older packs' single sizes (Types items are listed below, once).
+        catalog.extend(types::saved_presets(py, scene.as_ref())?.into_iter().filter(|(p, _)| p["profile_size"] == true || p["source"]["profile_size"] == true));
         for (preset, source) in catalog {
             if preset["source"]["profile_size"] == true {
                 let profile = &preset["values"]["profile"];
@@ -1628,6 +1628,8 @@ impl ProfilesProvider {
         for row in destinations::items(py,scene.as_ref(),&["profiles"])? {
             items.push(row);
         }
+        // One item per series with its types (docs/general-base.md, Types).
+        items.extend(types::library_items(py, ctx)?);
         json(py)?.call_method1("loads",(serde_json::to_string(&items).unwrap(),))
     }
     /// The header's New profile… and Import drawing… (sketch_workspace.rs).
@@ -1639,6 +1641,16 @@ impl ProfilesProvider {
     fn run(&self,ctx:&Bound<'_,PyAny>,verb:&str,item:&Bound<'_,PyAny>,_arg:&str)->PyResult<()> {
         if verb == "size" {
             return profile_dimensions(ctx, item);
+        }
+        if verb=="apply" && item.contains("type_item")? {
+            let key:String=item.get_item("key")?.extract()?;
+            if let Some(f)=types::find_item(ctx,&key)? {
+                let sorted=f.table.sorted();
+                let last:Option<String>=settings_json(ctx.py(),"library/type_last",PyDict::new(ctx.py()).into_any())?.call_method1("get",(f.row["uid"].as_str().unwrap_or(""),))?.extract().ok();
+                let id=last.filter(|l|f.table.find(l).is_some()).or_else(||sorted.get(sorted.len()/2).map(|&i|f.table.rows[i].id.clone()));
+                match id { Some(id)=>types::place(ctx,&f,&id)?, None=>{let win=ctx.getattr("win")?;win.call_method1("_activate_tool",("sweep",))?;} }
+            }
+            return Ok(());
         }
         if verb=="apply" {
             let win=ctx.getattr("win")?;
@@ -2086,6 +2098,9 @@ fn browse(st: &Bound<'_, PyAny>) -> PyResult<String> {
     d.set_item("fold", py.import("builtins")?.getattr("sorted")?.call1((st.call_method1("get", ("fold", PyTuple::empty(py)))?,))?)?;
     d.set_item("recent", py.import("builtins")?.getattr("list")?.call1((st.call_method1("get", ("recent", PyTuple::empty(py)))?,))?)?;
     d.set_item("cursor", st.call_method1("get", ("cursor",))?)?;
+    if st.get_item("type").is_ok_and(|t| t.eq("profiles").unwrap_or(false)) {
+        d.set_item("types", types::state(st)?)?;
+    }
     json(py)?.call_method1("dumps", (d,))?.extract()
 }
 
@@ -2634,7 +2649,7 @@ impl LibrarySheet {
         } else if !e.is_none() && prov_id == "components" {
             slf.call_method1("_component_detail", (&detail, &prov, ctx, &e))?;
         }
-        let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false))) { "More profiles and details come as packs: Import pack…" } else if matches!(prov_id.as_str(), "components" | "families") { "Click or drag to place · … for actions · Esc back to the model" } else { "Click to use · … for actions · Esc back to the model" };
+        let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false) || (r.contains("type_item").unwrap_or(false) && !r.get_item("source").is_ok_and(|s| s.eq("bundled").unwrap_or(false))))) { "More profiles and details come as packs: Import pack…" } else if prov_id == "profiles" { "Click an item to see its types · double-click, Enter or drag a type to place · Esc back to the model" } else if matches!(prov_id.as_str(), "components" | "families") { "Click or drag to place · … for actions · Esc back to the model" } else { "Click to use · … for actions · Esc back to the model" };
         let links = PyList::empty(py);
         if prov_id == "profiles" {
             for (id, label) in [("typeact:new", "New profile…"), ("typeact:import", "Import drawing…")] {
@@ -2859,6 +2874,9 @@ impl LibrarySheet {
             }
 
         }
+        if (verb.starts_with("type") || verb == "undo") && types::act(&lctx, &st, verb, &args)? {
+            return Ok(());
+        }
         match verb {
             "search" => st.set_item("filter", &arg)?,
             "tab" => {
@@ -2952,6 +2970,14 @@ impl LibrarySheet {
                 st.set_item("cursor", key)?;
             }
             _ => {}
+        }
+        if let Ok(k) = key.extract::<String>() {
+            if k.starts_with("type:") && types::run(&lctx, &st, verb, &k)? {
+                return Ok(());
+            }
+            if verb.starts_with("rule") && types::rule_run(&lctx, &st, verb, &k, &e)? {
+                return Ok(());
+            }
         }
         if destinations::run(&lctx, verb, &e)? {
             if verb == "apply" {
@@ -3539,6 +3565,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sub.add("item", sub.getattr("item_of")?)?;
     destinations::register(&sub)?;
     packs::register(&sub)?;
+    types::register(&sub)?;
     m.add_submodule(&sub)?;
     py.import("sys")?.getattr("modules")?.set_item("built_render.wgpu_library", &sub)?;
     Ok(())

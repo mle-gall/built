@@ -1,0 +1,473 @@
+{
+  "uid": "17b5fcd5b8570ba6",
+  "name": "ISWB",
+  "rev": 1,
+  "pack": "Steel profiles · IS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "is/iswb400",
+      "family": "i",
+      "params": {
+        "height": 400.0,
+        "width": 200.0,
+        "web": 8.6,
+        "flange": 13.0,
+        "radius": 13.0,
+        "toe": 6.5,
+        "slope": 10.51
+      },
+      "catalogue": {
+        "name": "ISWB 400"
+      },
+      "type": {
+        "item": "17b5fcd5b8570ba6",
+        "id": "is/iswb400",
+        "name": "ISWB 400",
+        "item_name": "ISWB",
+        "label": "400",
+        "values": {
+          "A": 85.013,
+          "Iy": 23425.82,
+          "Iz": 1388.07,
+          "Wy": 1171.29,
+          "Wz": 138.81,
+          "b": 200,
+          "h": 400,
+          "mass": 66.735,
+          "r": 13,
+          "r2": 6.5,
+          "size": "400",
+          "slope": 10.51,
+          "tf": 13,
+          "tw": 8.6
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "r2": "toe",
+          "slope": "slope",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "toe",
+        "more": true
+      },
+      {
+        "key": "slope",
+        "kind": "number",
+        "unit": "%",
+        "drives": "slope",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "is/iswb150",
+        "values": {
+          "size": "150",
+          "h": 150,
+          "b": 100,
+          "tw": 5.4,
+          "tf": 7,
+          "r": 8,
+          "r2": 4,
+          "slope": 10.51,
+          "A": 21.665,
+          "mass": 17.007,
+          "Iy": 839.01,
+          "Iz": 94.8,
+          "Wy": 111.87,
+          "Wz": 18.96
+        },
+        "aliases": [
+          "WB 150",
+          "ISWB150"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb175",
+        "values": {
+          "size": "175",
+          "h": 175,
+          "b": 125,
+          "tw": 5.8,
+          "tf": 7.4,
+          "r": 8,
+          "r2": 4,
+          "slope": 10.51,
+          "A": 28.113,
+          "mass": 22.069,
+          "Iy": 1509.39,
+          "Iz": 188.65,
+          "Wy": 172.5,
+          "Wz": 30.18
+        },
+        "aliases": [
+          "WB 175",
+          "ISWB175"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb200",
+        "values": {
+          "size": "200",
+          "h": 200,
+          "b": 140,
+          "tw": 6.1,
+          "tf": 9,
+          "r": 9,
+          "r2": 4.5,
+          "slope": 10.51,
+          "A": 36.709,
+          "mass": 28.816,
+          "Iy": 2624.1,
+          "Iz": 328.81,
+          "Wy": 262.41,
+          "Wz": 46.97
+        },
+        "aliases": [
+          "WB 200",
+          "ISWB200"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb200x52",
+        "values": {
+          "size": "200 × 52",
+          "h": 203,
+          "b": 152,
+          "tw": 8.9,
+          "tf": 16.5,
+          "r": 15.5,
+          "r2": 7.6,
+          "slope": 14.05,
+          "A": 66.412,
+          "mass": 52.134,
+          "Iy": 4776.06,
+          "Iz": 809.88,
+          "Wy": 470.55,
+          "Wz": 106.56
+        },
+        "aliases": [
+          "WB 200 x 52",
+          "ISWB 200 x 52"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb225",
+        "values": {
+          "size": "225",
+          "h": 225,
+          "b": 150,
+          "tw": 6.4,
+          "tf": 9.9,
+          "r": 9,
+          "r2": 4.5,
+          "slope": 10.51,
+          "A": 43.24,
+          "mass": 33.943,
+          "Iy": 3920.37,
+          "Iz": 448.62,
+          "Wy": 348.48,
+          "Wz": 59.82
+        },
+        "aliases": [
+          "WB 225",
+          "ISWB225"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb350",
+        "values": {
+          "size": "350",
+          "h": 350,
+          "b": 200,
+          "tw": 8,
+          "tf": 11.4,
+          "r": 12,
+          "r2": 6,
+          "slope": 10.51,
+          "A": 72.499,
+          "mass": 56.912,
+          "Iy": 15523.61,
+          "Iz": 1175.94,
+          "Wy": 887.06,
+          "Wz": 117.59
+        },
+        "aliases": [
+          "WB 350",
+          "ISWB350"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb400",
+        "values": {
+          "size": "400",
+          "h": 400,
+          "b": 200,
+          "tw": 8.6,
+          "tf": 13,
+          "r": 13,
+          "r2": 6.5,
+          "slope": 10.51,
+          "A": 85.013,
+          "mass": 66.735,
+          "Iy": 23425.82,
+          "Iz": 1388.07,
+          "Wy": 1171.29,
+          "Wz": 138.81
+        },
+        "aliases": [
+          "WB 400",
+          "ISWB400"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb450",
+        "values": {
+          "size": "450",
+          "h": 450,
+          "b": 200,
+          "tw": 9.2,
+          "tf": 15.4,
+          "r": 15,
+          "r2": 7,
+          "slope": 10.51,
+          "A": 101.345,
+          "mass": 79.556,
+          "Iy": 35141.42,
+          "Iz": 1706.93,
+          "Wy": 1561.84,
+          "Wz": 170.69
+        },
+        "aliases": [
+          "WB 450",
+          "ISWB450"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb500",
+        "values": {
+          "size": "500",
+          "h": 500,
+          "b": 250,
+          "tw": 9.9,
+          "tf": 14.7,
+          "r": 15,
+          "r2": 7.5,
+          "slope": 10.51,
+          "A": 121.219,
+          "mass": 95.157,
+          "Iy": 52287.18,
+          "Iz": 2987.83,
+          "Wy": 2091.49,
+          "Wz": 239.03
+        },
+        "aliases": [
+          "WB 500",
+          "ISWB500"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb550",
+        "values": {
+          "size": "550",
+          "h": 550,
+          "b": 250,
+          "tw": 10.5,
+          "tf": 17.6,
+          "r": 16,
+          "r2": 8,
+          "slope": 10.51,
+          "A": 143.34,
+          "mass": 112.522,
+          "Iy": 74912.13,
+          "Iz": 3740.76,
+          "Wy": 2724.08,
+          "Wz": 299.26
+        },
+        "aliases": [
+          "WB 550",
+          "ISWB550"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb600",
+        "values": {
+          "size": "600",
+          "h": 600,
+          "b": 250,
+          "tw": 11.2,
+          "tf": 21.3,
+          "r": 17,
+          "r2": 8.5,
+          "slope": 10.51,
+          "A": 170.38,
+          "mass": 133.748,
+          "Iy": 106202.19,
+          "Iz": 4702.7,
+          "Wy": 3540.07,
+          "Wz": 376.22
+        },
+        "aliases": [
+          "WB 600",
+          "ISWB600"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/iswb600x145",
+        "values": {
+          "size": "600 × 145",
+          "h": 600,
+          "b": 250,
+          "tw": 11.8,
+          "tf": 23.6,
+          "r": 18,
+          "r2": 9,
+          "slope": 10.51,
+          "A": 184.857,
+          "mass": 145.113,
+          "Iy": 115611.96,
+          "Iz": 5298.43,
+          "Wy": 3853.73,
+          "Wz": 423.87
+        },
+        "aliases": [
+          "WB 600 x 145",
+          "ISWB 600 x 145"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "IS 808",
+    "series": "ISWB",
+    "group": "I and H",
+    "sources": {
+      "is808-1989": "https://law.resource.org/pub/in/bis/S03/is.808.1989.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:714b26373a7a785a944d9b01c720341011cbebd8094e60fa7d0468cd98d3a232"
+}

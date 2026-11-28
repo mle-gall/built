@@ -2,6 +2,7 @@
 pub(crate) mod bevel;
 mod parts;
 mod records;
+mod types;
 mod record_editor;
 mod rule;
 mod terrain;
@@ -20,6 +21,7 @@ pub struct Panels {
     bevel_curve: Option<bevel::Curve>,
     bevel_outline: Vec<[f64; 2]>,
     records: records::Records,
+    types: types::Types,
     rule: rule::Rule,
     pub terrain: Terrain,
 }
@@ -149,6 +151,7 @@ impl Panels {
                 data["selection_count"].as_u64().unwrap_or_default() as usize,
             );
             self.records.editor = record_editor::Editor::load(&data);
+            self.types.set(&data["types"]);
         }
         if key == "bevel" {
             if data.is_null()
@@ -287,6 +290,11 @@ impl Panels {
 
     pub fn export(&mut self, ui: &mut Ui, out: &mut Vec<String>, measured: &[(String,String)]) {
         self.records.draw(ui, out, &mut self.popup_layers, measured);
+    }
+    /// The selected members' type (Profile = item | type), under the
+    /// identity card (docs/general-base.md, Types).
+    pub fn types(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
+        self.types.draw(ui, out, &mut self.popup_layers);
     }
     /// A selected junction's record, first in the inspector (§11).
     pub fn junction(&mut self, ui: &mut Ui, out: &mut Vec<String>) {

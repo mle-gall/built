@@ -1,0 +1,15 @@
+[package]
+name = "built_types"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Types: key/value type tables on any parametric Library item (a profile
+# series, a component, a preset, a junction detail). Shared by the live core
+# (built_core: placed objects store item + type id, swaps, junction role
+# dimensions) and the renderer (built_render: the Library's type list, the
+# picker, the table editor, CSV). Plain data and pure functions only.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
