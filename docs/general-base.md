@@ -886,3 +886,65 @@ frozen copy and removes the shared row (§4.4). It is offered when
 something uses the sketch, and refused with the reason when the drawing is
 not closed. Scripts use the window command `sketch:release`.
 
+
+## Types (feat/types)
+
+Any parametric Library item (a profile series, a component, a preset, a
+junction detail) may carry a **type table**: named sets of values for its
+parameters. HEA is one item; 200 is one of its types. The model is in
+`rust/built_types` (shared by the core and the renderer), stored on the
+item row as `"types": {"v": 1, "label", "name", "columns", "rows"}`.
+
+| Part | Fields |
+|---|---|
+| Column | `key` (expressions, CSV), `label`, `kind` (`length`, `count`, `number`, `text`, `choice`, `material`), `unit`, `pick` (0, or its order among the pick keys), `drives` (the item parameter it sets: `height`, `width`, `flange`…; empty for data such as a grade or a part number), `choices`, `min`/`max`/`step`, `computed` (derived: grey, never typed, ignored from CSV), `more` (behind Show all columns) |
+| Row | `id` (stable for the type's life; steel packs use the old catalogue key, `en/he200a`), `values` by column key, `aliases`, `source`, `provisional`, `hidden` (kept out of pickers, placed objects stay valid), `origin` (an addition's destination; empty for the item's own rows) |
+| Table | `label` (the key column's header: Size, NPS × Sch, W × H, b × h), `name` (how a type is named: `{item}` and column keys in braces; default `{item} <key>`, "HEA 200"; W uses `{depth} × {weight}`) |
+
+**Placed objects.** A sweep's profile keeps `"type": {"item", "id",
+"name", "item_name", "label", "values", "drives"}`: the item uid, the type
+id and a copy of the type's values, so the member reads, schedules and
+sizes junctions without the Library. A driven value that differs from the
+copy makes the member **Custom** ("from 200"): `TypeRef::edits` lists
+them, Revert writes the type's values back (`type_revert`).
+
+**Swap.** `type_swap(history, owners, item, type_id, keep=False)` writes a
+type of an item onto one or many members in one History step and embeds
+the item (with its table) in the model's preset table, so the file opens
+anywhere with its types. `keep` keeps each member's edits on the new type
+(the question asked once when a Custom member is swapped; the default is
+the new type as listed). A member whose preset was only its size (an older
+file's pack size row, or the item itself) leaves that preset. Cuts and
+junctions on the members re-evaluate in the same step; a junction the new
+size takes outside its detail turns `outside` (amber, last good parts
+kept) and the swap's status line counts them.
+
+**Junctions.** Every numeric column of a member's type is a role dimension
+of its junctions (`joining.b`, `main.tf`, a door's `hosted.W`), the driven
+ones read from the member's own parameters; geometric dimensions of the
+same name are not replaced. A match rule may tick types by id
+(`"types": ["en/he160a", …]` per role): a typed member fits by its type
+(a corrected pack value never changes what a detail fits), a custom or
+drawn section is checked against the `size` range. Rules saved with mm
+ranges stay as ranges.
+
+**Older files.** A member saved with a per-size profile (`library:
+"en/he200a"`, no `type`) is shown with the item and type whose row has
+that id (or whose name or alias is its catalogue name) once the pack is in
+the Library; the first swap writes the reference.
+
+**Placing.** The Sweep tool takes `set("type", {"item", "id"})`; its chip
+reads `HEA 200 · centre · 0°`, ↑↓ before the first point steps to the
+neighbouring type, L lists the item's types in the picker (typing filters:
+"2" keeps 200–280; sizes, ranges, aliases), and Other item… returns to the
+presets and the other items.
+
+Bundled generic examples (`resources/presets/packs/types-examples.builtpreset`,
+no trade content): **Rectangular section** (b × h, grade, kg/m) and
+**Door leaf** (W × H, fire rating). Trade tables ship as packs
+(addons/README.md).
+
+Not done in this lane: the hover preview ghost of a type on the model, the
+Type ▸ submenu in the right-click menu, the hosted door opening re-cut
+from a door leaf's new size (a body cut on the wall follows it), the
+junction capture's type ticks (rules are written by hand or widened).

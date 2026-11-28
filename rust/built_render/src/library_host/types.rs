@@ -183,8 +183,15 @@ pub(crate) fn state<'py>(st: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> 
     d.set_item("last", settings_json(py, "library/type_last", PyDict::new(py).into_any())?)?;
     d.set_item("all", false)?;
     d.set_item("reveal", false)?;
+    d.set_item("editing", "")?;
+    d.set_item("column", "")?;
     st.set_item("types", &d)?;
     Ok(d.into_any())
+}
+
+/// The last type placed from an item, if any.
+pub(crate) fn last_type(py: Python<'_>, item_uid: &str) -> PyResult<Option<String>> {
+    settings_json(py, "library/type_last", PyDict::new(py).into_any())?.call_method1("get", (item_uid,))?.extract()
 }
 
 /// Remember the last type placed from an item (preselected next time).
@@ -246,6 +253,41 @@ pub(crate) fn act(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, arg
             }
             ts.set_item("reveal", true)?;
         }
+        "typecell" | "typerow" | "typecolset" => {
+            let Some(k) = &cursor_key else { return Ok(true) };
+            let Some(f) = find_item(ctx, k)?.filter(|f| f.writable) else { return Ok(true) };
+            let mut t = Table::from_value(&f.row["types"]).map_err(err)?;
+            let a1 = args.get(1).cloned().unwrap_or_default();
+            let a2 = args.get(2).cloned().unwrap_or_default();
+            match verb {
+                "typecell" => {
+                    let Some(c) = t.column(&a1).cloned() else { return Ok(true) };
+                    if let Some(r) = t.rows.iter_mut().find(|r| r.id == arg) {
+                        if a2.trim().is_empty() {
+                            r.values.remove(&a1);
+                        } else if c.kind.numeric() {
+                            r.values.insert(a1, a2.trim().replace(',', ".").parse::<f64>().map(|n| json!(n)).unwrap_or(json!(a2.trim())));
+                        } else {
+                            r.values.insert(a1, json!(a2.trim()));
+                        }
+                    }
+                }
+                "typerow" => edit_row(&mut t, &arg, &a1),
+                _ => {
+                    if a1.is_empty() {
+                        // A header click opens (or closes) the column's settings.
+                        let open = ts.get_item("column")?.extract::<String>().ok().as_deref() == Some(arg.as_str());
+                        ts.set_item("column", if open { "" } else { arg.as_str() })?;
+                        return Ok(true);
+                    }
+                    edit_column(&mut t, &arg, &a1, &a2).map_err(err)?;
+                    if a1 == "key" {
+                        ts.set_item("column", &a2)?;
+                    }
+                }
+            }
+            write_table(ctx, &f, t)?;
+        }
         "typemore" => {
             let all = ts.get_item("all")?.is_truthy()?;
             ts.set_item("all", !all)?;
@@ -273,7 +315,7 @@ fn highlighted(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, f: &Found) -> PyRe
 /// The detail's verbs on a typed item.
 pub(crate) fn run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key: &str) -> PyResult<bool> {
     let py = ctx.py();
-    if !matches!(verb, "typeplace" | "typedup" | "typecsv" | "typehide" | "typeedit" | "typeimport" | "typenew") {
+    if !matches!(verb, "typeplace" | "typedup" | "typecsv" | "typehide" | "typeedit" | "typeimport" | "typenew" | "typerowadd" | "typerowdup" | "typecoladd" | "typedone") {
         return Ok(false);
     }
     let Some(f) = find_item(ctx, key)? else { return Ok(true) };
@@ -303,8 +345,40 @@ pub(crate) fn run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key
                 flash(ctx, &if hidden { format!("{tn} is back in the pickers") } else { format!("{tn} is hidden in pickers · placed members keep it") })?;
             }
         }
-        "typeedit" | "typenew" => {
+        "typeedit" => {
             state(st)?.set_item("editing", key)?;
+        }
+        "typenew" => {
+            // A typed copy of a generic item, editable in My library.
+            let copy = duplicate(&f);
+            let id = save(ctx, "mine", "presets", copy["name"].as_str().unwrap_or(""), &copy, copy["uid"].as_str())?;
+            let k = format!("type:mine:{id}");
+            st.set_item("cursor", &k)?;
+            st.set_item("force_focus", true)?;
+            state(st)?.set_item("editing", k)?;
+        }
+        "typedone" => {
+            state(st)?.set_item("editing", "")?;
+            state(st)?.set_item("column", "")?;
+        }
+        "typerowadd" | "typerowdup" | "typecoladd" if f.writable => {
+            let mut t = Table::from_value(&f.row["types"]).map_err(err)?;
+            match verb {
+                "typerowadd" => edit_row(&mut t, "add", ""),
+                "typerowdup" => {
+                    let id = highlighted(ctx, st, &f)?.unwrap_or_default();
+                    edit_row(&mut t, "dup", &id)
+                }
+                _ => {
+                    let mut n = t.columns.len() + 1;
+                    while t.column(&format!("c{n}")).is_some() {
+                        n += 1;
+                    }
+                    t.columns.push(built_types::Column { key: format!("c{n}"), label: format!("Column {n}"), ..Default::default() });
+                    state(st)?.set_item("column", format!("c{n}"))?;
+                }
+            }
+            write_table(ctx, &f, t)?;
         }
         _ => {}
     }
@@ -453,6 +527,73 @@ pub(crate) fn import_csv(ctx: &Bound<'_, PyAny>, f: &Found, path: &str, replace:
     data["rev"] = json!(f.row["rev"].as_u64().unwrap_or(1) + 1);
     save(ctx, &f.source, "presets", f.row["name"].as_str().unwrap_or(""), &data, f.row["uid"].as_str())?;
     Ok(words)
+}
+
+/// A row added (empty key), duplicated (" 2" after its key) or deleted.
+fn edit_row(t: &mut Table, op: &str, id: &str) {
+    match op {
+        "del" => t.rows.retain(|r| r.id != id),
+        "dup" | "add" => {
+            let mut row = if op == "dup" { t.find(id).map(|(_, r)| r.clone()).unwrap_or_default() } else { TypeRow::default() };
+            row.origin.clear();
+            row.aliases.clear();
+            if let Some(c) = t.picks().first().map(|c| c.key.clone()) {
+                let v = row.values.get(&c).map(built_types::show).unwrap_or_default();
+                row.values.insert(c, json!(if op == "dup" { format!("{v} copy") } else { "new".into() }));
+            }
+            row.id = t.make_id(&row);
+            t.rows.push(row);
+        }
+        _ => {}
+    }
+}
+
+/// A column setting changed (D2): key (renames its values), label, unit,
+/// kind, pick, drives; or the column deleted.
+fn edit_column(t: &mut Table, key: &str, field: &str, value: &str) -> Result<(), String> {
+    if field == "delete" {
+        t.columns.retain(|c| c.key != key);
+        for r in &mut t.rows {
+            r.values.remove(key);
+        }
+        return Ok(());
+    }
+    if field == "key" && (value.trim().is_empty() || t.column(value.trim()).is_some()) {
+        return Err(format!("“{value}” is not a new column key"));
+    }
+    let next_pick = t.columns.iter().map(|c| c.pick).max().unwrap_or(0) + 1;
+    let Some(c) = t.columns.iter_mut().find(|c| c.key == key) else { return Ok(()) };
+    match field {
+        "key" => {
+            let new = value.trim().to_owned();
+            c.key = new.clone();
+            for r in &mut t.rows {
+                if let Some(v) = r.values.remove(key) {
+                    r.values.insert(new.clone(), v);
+                }
+            }
+        }
+        "label" => c.label = value.to_owned(),
+        "unit" => c.unit = value.to_owned(),
+        "kind" => c.kind = built_types::Kind::parse(value).ok_or("Unknown kind")?,
+        "pick" => c.pick = if value == "1" { next_pick } else { 0 },
+        "drives" => c.drives = value.to_owned(),
+        "choices" => c.choices = value.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect(),
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A writable item's table saved where it lives (a new revision).
+fn write_table(ctx: &Bound<'_, PyAny>, f: &Found, t: Table) -> PyResult<()> {
+    let mut data = f.row.clone();
+    // The item's own rows only: additions stay in their own entries.
+    let mut t = t;
+    t.rows.retain(|r| r.origin.is_empty());
+    data["types"] = t.to_value();
+    data["rev"] = json!(f.row["rev"].as_u64().unwrap_or(1) + 1);
+    save(ctx, &f.source, "presets", f.row["name"].as_str().unwrap_or(""), &data, f.row["uid"].as_str())?;
+    Ok(())
 }
 
 /// Scripts and tests: the typed items as the Library lists them.

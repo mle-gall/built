@@ -45,9 +45,10 @@ pub(crate) fn apply(profile: &mut profile::Profile, item: &presets::Preset, tabl
         catalogue: Some(profile::CatalogueEntry { name: new_ref.name.clone(), series }),
         sketch: None,
         drawing: None,
-        // A built-in family key (basic/timber, basic/flat) keeps its outline;
-        // a pack size is drawn from its family and parameters.
-        library: if profile::built_in(&base.library) { base.library.clone() } else { row.id.clone() },
+        // The type id names the section (meetings and rules read it); it is
+        // drawn from its family and parameters, or from a built-in key when
+        // the item names no family.
+        library: if family.is_empty() && profile::built_in(&base.library) { base.library.clone() } else { row.id.clone() },
         family,
         params,
         type_ref: Some(new_ref),

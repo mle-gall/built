@@ -116,6 +116,8 @@ struct Pack {
 pub const PACK_FILES: &[&str] = &[
     include_str!("../../../../resources/presets/starter.builtpreset"),
     include_str!("../../../../resources/presets/packs/generic.builtpreset"),
+    // Generic type tables (docs/general-base.md, Types): no trade content.
+    include_str!("../../../../resources/presets/packs/types-examples.builtpreset"),
 ];
 #[derive(Deserialize)]
 struct PackFile {

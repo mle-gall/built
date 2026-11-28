@@ -315,3 +315,187 @@ pub fn split_type(ui: &mut egui::Ui, item: &str, ty: &str, custom: bool, enabled
     let b = part(ui, ty, if custom { WARN } else { INK }, enabled_type, false);
     (a, b)
 }
+
+// ---- the table editor (board D) -------------------------------------------------------------
+
+#[derive(Deserialize, Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct GridCol {
+    pub key: String,
+    pub label: String,
+    /// "length · mm", "choice", "computed".
+    pub sub: String,
+    pub kind: String,
+    pub unit: String,
+    pub pick: u32,
+    pub drives: String,
+    pub computed: bool,
+}
+#[derive(Deserialize, Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct GridRow {
+    pub id: String,
+    pub cells: Vec<String>,
+    /// Cells with a problem (column keys).
+    pub bad: Vec<String>,
+}
+#[derive(Deserialize, Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct TypeGrid {
+    pub item: String,
+    pub columns: Vec<GridCol>,
+    pub rows: Vec<GridRow>,
+    pub problems: Vec<String>,
+    /// The column whose settings are open.
+    pub column: String,
+    /// What a column may drive (the item's parameters).
+    pub drives: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum GridEvent {
+    Cell(String, String, String),
+    Row(String, String),
+    Column(String),
+    Setting(String, String, String),
+}
+
+/// The type table as an editable grid: a cell commits on Enter or when it
+/// loses focus; a header click opens the column's settings below.
+pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<GridEvent>) {
+    let n = spec.columns.len();
+    let w = ui.available_width();
+    let id_w = 26.0;
+    let cw = ((w - id_w - 30.0) / n.max(1) as f32).clamp(54.0, 120.0);
+    // Header: key (and pick mark), kind · unit.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.add_space(id_w);
+        for c in &spec.columns {
+            let (r, resp) = ui.allocate_exact_size(vec2(cw, PROP_H * 2.0), Sense::click());
+            let on = spec.column == c.key;
+            if on || resp.hovered() {
+                ui.painter().rect_filled(r, CornerRadius::same(R_INSET), if on { ACTIVE } else { HOVER });
+            }
+            let title = if c.pick > 0 { format!("⚿ {}", c.label) } else { c.label.clone() };
+            let top = Rect::from_min_size(r.min, vec2(cw, PROP_H));
+            let g = super::fit(ui, &title, body(), INK, cw - 6.0, 1);
+            leading(ui.painter(), top, r.min.x + 4.0, g, INK);
+            let bottom = Rect::from_min_size(r.min + vec2(0.0, PROP_H), vec2(cw, PROP_H));
+            let g = super::fit(ui, &c.sub, meta(), FAINT, cw - 6.0, 1);
+            leading(ui.painter(), bottom, r.min.x + 4.0, g, FAINT);
+            if resp.clicked() {
+                out.push(GridEvent::Setting(c.key.clone(), String::new(), String::new()));
+            }
+        }
+    });
+    egui::ScrollArea::vertical().id_salt((salt, "grid")).max_height(PROP_H * 16.0).auto_shrink([false, true]).show(ui, |ui| {
+        for (k, r) in spec.rows.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let (nr, resp) = ui.allocate_exact_size(vec2(id_w, PROP_H + 2.0), Sense::click());
+                let g = ui.painter().layout_no_wrap((k + 1).to_string(), meta(), FAINT);
+                leading(ui.painter(), nr, nr.min.x + 2.0, g, FAINT);
+                resp.context_menu(|ui| {
+                    if ui.button("Duplicate row").clicked() {
+                        out.push(GridEvent::Row("dup".into(), r.id.clone()));
+                        ui.close_menu();
+                    }
+                    if ui.button(egui::RichText::new("Delete row").color(ERROR)).clicked() {
+                        out.push(GridEvent::Row("del".into(), r.id.clone()));
+                        ui.close_menu();
+                    }
+                });
+                for (i, c) in spec.columns.iter().enumerate() {
+                    let cell = r.cells.get(i).cloned().unwrap_or_default();
+                    if c.computed {
+                        let (cr, _) = ui.allocate_exact_size(vec2(cw, PROP_H + 2.0), Sense::hover());
+                        let mut job = egui::text::LayoutJob::single_section(cell, egui::TextFormat { font_id: body(), color: FAINT, italics: true, ..Default::default() });
+                        job.wrap.max_rows = 1;
+                        let g = ui.painter().layout_job(job);
+                        leading(ui.painter(), cr, cr.min.x + 4.0, g, FAINT);
+                        continue;
+                    }
+                    let id = ui.make_persistent_id((salt, &r.id, &c.key));
+                    let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cell.clone());
+                    let bad = r.bad.contains(&c.key);
+                    let resp = ui.add(egui::TextEdit::singleline(&mut text).id(id).desired_width(cw - 8.0).font(body())
+                        .text_color(if bad { ERROR } else { INK }));
+                    if resp.changed() {
+                        ui.data_mut(|d| d.insert_temp(id, text.clone()));
+                    }
+                    if resp.lost_focus() {
+                        ui.data_mut(|d| d.remove::<String>(id));
+                        if text != cell {
+                            out.push(GridEvent::Cell(r.id.clone(), c.key.clone(), text));
+                        }
+                    }
+                }
+            });
+        }
+    });
+    if !spec.problems.is_empty() {
+        egui::Frame::NONE.fill(WARN_FILL).corner_radius(CornerRadius::same(R_ROW)).inner_margin(egui::Margin::same(SPACE_S as i8)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new(format!("{} to fix", spec.problems.len())).font(body()).color(WARN));
+            for p in spec.problems.iter().take(8) {
+                ui.label(egui::RichText::new(p).font(meta()).color(INK_2));
+            }
+        });
+    }
+    // The open column's settings (D2).
+    if let Some(c) = spec.columns.iter().find(|c| c.key == spec.column) {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.label(egui::RichText::new(format!("Column {}", c.label)).font(title()));
+            let mut field = |ui: &mut egui::Ui, name: &str, key: &str, value: &str| {
+                property_control(ui, name, |ui| {
+                    let id = ui.make_persistent_id((salt, "col", &c.key, key));
+                    let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.to_owned());
+                    let r = ui.add(egui::TextEdit::singleline(&mut text).id(id).desired_width(140.0));
+                    if r.changed() {
+                        ui.data_mut(|d| d.insert_temp(id, text.clone()));
+                    }
+                    if r.lost_focus() {
+                        ui.data_mut(|d| d.remove::<String>(id));
+                        if text != value {
+                            out.push(GridEvent::Setting(c.key.clone(), key.to_owned(), text));
+                        }
+                    }
+                });
+            };
+            field(ui, "Key", "key", &c.key);
+            field(ui, "Label", "label", &c.label);
+            field(ui, "Unit", "unit", &c.unit);
+            property_control(ui, "Kind", |ui| {
+                let kinds = ["length", "count", "number", "text", "choice", "material"];
+                let at = kinds.iter().position(|k| *k == c.kind).unwrap_or(3);
+                let (pick, _) = select(ui, (salt, "kind", &c.key), kinds[at], &kinds);
+                if let Some(i) = pick {
+                    out.push(GridEvent::Setting(c.key.clone(), "kind".into(), kinds[i].into()));
+                }
+            });
+            property_control(ui, "Pick key", |ui| {
+                let mut on = c.pick > 0;
+                if toggle(ui, &mut on, if c.pick > 0 { "on" } else { "off" }).clicked() {
+                    out.push(GridEvent::Setting(c.key.clone(), "pick".into(), if on { "1".into() } else { "0".into() }));
+                }
+            });
+            property_control(ui, "Drives", |ui| {
+                let mut names: Vec<&str> = vec!["nothing (data)"];
+                names.extend(spec.drives.iter().map(String::as_str));
+                let current = if c.drives.is_empty() { "nothing (data)" } else { c.drives.as_str() };
+                let (pick, _) = select(ui, (salt, "drives", &c.key), current, &names);
+                if let Some(i) = pick {
+                    out.push(GridEvent::Setting(c.key.clone(), "drives".into(), if i == 0 { String::new() } else { names[i].to_owned() }));
+                }
+            });
+            ui.horizontal(|ui| {
+                if quiet(ui, "Delete column").clicked() {
+                    out.push(GridEvent::Setting(c.key.clone(), "delete".into(), String::new()));
+                }
+                if quiet(ui, "Done").clicked() {
+                    out.push(GridEvent::Setting(String::new(), String::new(), String::new()));
+                }
+            });
+        });
+    }
+}

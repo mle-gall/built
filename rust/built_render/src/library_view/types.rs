@@ -25,6 +25,9 @@ pub struct State {
     pub all: bool,
     /// Scroll the highlighted row into view on the next draw.
     pub reveal: bool,
+    /// The item whose table is being edited (board D), and its open column.
+    pub editing: String,
+    pub column: String,
 }
 
 pub(crate) fn thousands(n: usize) -> String {
@@ -184,6 +187,9 @@ pub(crate) fn origin_words(origin: &str) -> String {
 pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
     let Some(t) = e.types.as_ref() else { return out };
     let st = &inp.st.types;
+    if st.editing == e.key && e.verbs.iter().any(|v| v == "typeedit") {
+        return editor(e, t, st, out);
+    }
     let filters = st.filters.get(&e.key).cloned().unwrap_or_default();
     let field = st.field.get(&e.key).cloned().unwrap_or_default();
     let rows = visible(t, e.shown(), &filters, &field);
@@ -252,6 +258,33 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
         out.push(block("text", json!({"text": format!("Also searched as {}", r.aliases.join(", ")), "tone": "faint"})));
     }
     out.push(block("text", json!({"text": "Double-click, Enter or Place arms the tool with the type · ↑↓ steps · Esc back to the model", "tone": "faint"})));
+    out
+}
+
+/// The table editor (board D1–D2): a toolbar, the grid, every problem in
+/// one bar, a column's settings on a header click.
+fn editor(e: &Item, t: &Table, st: &State, mut out: Vec<Value>) -> Vec<Value> {
+    use crate::ui::kit::type_list::{GridCol, GridRow, TypeGrid};
+    out.push(block("heading", json!({"text": e.shown(), "right": format!("{} · editing", e.place())})));
+    let drives: Vec<String> = t.columns.iter().filter(|c| !c.drives.is_empty()).map(|c| format!("{} = {}", c.drives, c.key)).collect();
+    out.push(block("text", json!({"text": format!("{} types · {} pick key{} · drives {}", t.rows.len(), t.picks().len(), if t.picks().len() == 1 { "" } else { "s" }, if drives.is_empty() { "nothing yet".into() } else { drives.join(", ") }), "tone": "faint"})));
+    out.push(block("buttons", json!({"buttons": [verb("typerowadd", "Row", "", 0), verb("typerowdup", "Duplicate", "⌘D", 0), verb("typecoladd", "Column", "", 0),
+        verb("typeimport", "Import CSV…", "", 0), verb("typecsv", "Export CSV…", "", 0), verb("typedone", "Done", "↩", PRIMARY)], "align": "left"})));
+    let problems = t.validate();
+    let columns: Vec<GridCol> = t.picks().into_iter().chain(t.columns.iter().filter(|c| c.pick == 0)).map(|c| GridCol {
+        key: c.key.clone(), label: c.shown().to_owned(),
+        sub: if c.computed { "computed".into() } else if c.unit.is_empty() { c.kind.word().into() } else { format!("{} · {}", c.kind.word(), c.unit) },
+        kind: c.kind.word().into(), unit: c.unit.clone(), pick: c.pick, drives: c.drives.clone(), computed: c.computed,
+    }).collect();
+    let rows = t.sorted().into_iter().enumerate().map(|(n, i)| {
+        let r = &t.rows[i];
+        GridRow { id: r.id.clone(), cells: columns.iter().map(|c| r.values.get(&c.key).map(show).unwrap_or_default()).collect(),
+                  bad: problems.iter().filter(|p| p.row == Some(i)).map(|p| p.column.clone()).collect::<Vec<_>>().into_iter().chain((n == usize::MAX).then(String::new)).collect() }
+    }).collect();
+    let grid = TypeGrid { item: e.key.clone(), columns, rows, problems: problems.iter().map(|p| p.message.clone()).collect(), column: st.column.clone(),
+        drives: ["width", "height", "web", "flange", "radius", "toe"].iter().map(|s| s.to_string()).collect() };
+    out.push(json!({"kind": "type_grid", "grid": grid}));
+    out.push(block("text", json!({"text": "Tab next cell · a header opens its settings · right-click a row number to duplicate or delete it · saved as you go", "tone": "faint"})));
     out
 }
 

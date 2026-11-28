@@ -36,7 +36,7 @@ def test_preset_edit_is_one_step_and_roundtrips(tmp_path):
     assert a.ifc["material"] == b.ifc["material"] == "S275"
     assert all_ids(a.mesh) == ids
     assert live.live_sweep(scene, b.uid)["rotation"] == 90
-    assert live.live_sweep(scene, a.uid)["preset_rev"] == 2
+    assert live.live_sweep(scene, a.uid)["preset_rev"] == steel()["rev"] + 1
     apply(h, "undo")
     assert a.mesh is meshes[0] and b.mesh is meshes[1]
     assert a.ifc["material"] == "S355"
@@ -46,7 +46,7 @@ def test_preset_edit_is_one_step_and_roundtrips(tmp_path):
     opened = Scene()
     igz.load_into(opened, path)
     assert live.live_sweep(opened, b.uid)["preset_uid"] == uid
-    assert next(p for p, src in live.preset_catalog(opened) if src == "model")["rev"] == 2
+    assert next(p for p, src in live.preset_catalog(opened) if src == "model")["rev"] == steel()["rev"] + 1
     assert all_ids(opened.groups[0].mesh) == ids
 
 
@@ -68,7 +68,7 @@ def test_fixed_edit_detaches_and_invalid_pack_rolls_back():
     invalid = deepcopy(p)
     invalid["locks"]["rotation"] = "bad"
     assert not commands.run(h, "preset_update", rows=[dict(p, name="Changed"), invalid])["ok"]
-    assert live.live_sweep(scene, g.uid)["preset_rev"] == 1
+    assert live.live_sweep(scene, g.uid)["preset_rev"] == p["rev"]
 
 
 def test_future_primitive_slots_and_unused_preset_save(tmp_path):

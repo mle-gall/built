@@ -148,6 +148,17 @@ fn installed_profiles(scene: &Obj<'_>) -> PyResult<HashMap<String, profile::Prof
         if preset.call_method1("get", ("profile_size", false))?.is_truthy()? {
             let size: profile::Profile = json(&preset.get_item("values")?.get_item("profile")?)?;
             sizes.entry(size.library.clone()).or_insert(size);
+        } else if preset.call_method1("get", ("profile_item", false))?.is_truthy()? {
+            // A series with its sizes as types: the old key is the type id,
+            // so the member comes back as item + type (docs/general-base.md, Types).
+            let item: serde_json::Value = json(&preset)?;
+            for r in item["types"]["rows"].as_array().into_iter().flatten() {
+                let Some(id) = r["id"].as_str() else { continue };
+                let mut size = profile::Profile::default();
+                if super::types::apply_json(&mut size, &item, id, false).is_ok() {
+                    sizes.entry(id.to_owned()).or_insert(size);
+                }
+            }
         }
     }
     Ok(sizes)

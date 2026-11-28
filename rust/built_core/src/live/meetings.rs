@@ -69,7 +69,6 @@ struct Template {
     half: [f64; 2],
     profile: String,
     profile_label: String,
-    type_id: String,
     family: String,
     dims: Dims,
     wall: bool,
@@ -144,7 +143,6 @@ impl Template {
             half: [o.width / 2000., o.height / 2000.],
             profile: s.profile.library.clone(),
             profile_label: s.profile.name().unwrap_or(&s.profile.library).into(),
-            type_id: s.profile.type_ref.as_ref().map(|r| r.id.clone()).unwrap_or_default(),
             family: o.family.clone(),
             dims,
             wall: WALL_CLASSES.contains(&class) || s.profile.library == "basic/wall",
@@ -170,7 +168,6 @@ impl Template {
                     shape: if self.wall { Shape::Wall } else { Shape::Bar },
                     profile: self.profile.clone(),
                     profile_label: self.profile_label.clone(),
-                    type_id: self.type_id.clone(),
                     family: self.family.clone(),
                     dims,
                     ..base.clone()
@@ -338,7 +335,6 @@ impl Walk<'_> {
                 class: class.to_string(),
                 profile: String::new(),
                 profile_label: String::new(),
-                type_id: String::new(),
                 family: String::new(),
                 dims: Dims::default(),
             };
@@ -921,11 +917,13 @@ fn role_misses(name: &str, m: &Member, crit: &Value, face: Option<&str>, end: &s
     // never changes what the detail fits): a typed member fits by its type;
     // a custom or drawn section is checked against the size range.
     let ticked: Vec<&str> = crit["types"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    if !ticked.is_empty() && !m.type_id.is_empty() {
-        if !ticked.contains(&m.type_id.as_str()) {
+    // A member's profile key is its type id when it was picked as a type
+    // (pack sizes always were: their key is the type id).
+    if !ticked.is_empty() && !m.profile.is_empty() && !profile::built_in(&m.profile) {
+        if !ticked.contains(&m.profile.as_str()) {
             let mut wider: Vec<Value> = ticked.iter().map(|t| json!(t)).collect();
-            wider.push(json!(m.type_id));
-            out.push(miss("type", Some(name), json!(m.type_id), json!(ticked), json!(wider)));
+            wider.push(json!(m.profile));
+            out.push(miss("types", Some(name), json!(m.profile), json!(ticked), json!(wider)));
         }
         return end_misses(name, m, crit, face, end, exact, out);
     }

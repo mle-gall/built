@@ -12,10 +12,12 @@ pub(super) fn profile_thumb(profile: &Value) -> Option<String> {
     }
 }
 
-/// A profile series (a Types item) or an older pack's single size: listed
-/// in Library › Profiles, never among the presets.
+/// A profile series (a Types item) or an older steel pack's catalogue size:
+/// listed in Library › Profiles, never among the presets.
 pub(crate) fn is_profile_size(p: &Value) -> bool {
-    p["profile_item"] == true || p["profile_size"] == true || p["source"]["profile_size"] == true || p["source"]["profile_item"] == true
+    let size = p["profile_size"] == true || p["source"]["profile_size"] == true;
+    // A trade preset that carries its own section (Timber stud, Duct) stays.
+    p["profile_item"] == true || p["source"]["profile_item"] == true || (size && p["values"]["profile"]["catalogue"].is_object())
 }
 
 pub(super) fn listed(ctx: &Bound<'_, PyAny>) -> PyResult<Vec<(Value, String)>> {

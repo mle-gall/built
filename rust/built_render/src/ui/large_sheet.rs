@@ -152,6 +152,8 @@ pub struct Block {
     pub align: String,
     /// types: an item's type list (ui/kit/type_list.rs).
     pub types: Option<kit::TypeList>,
+    /// type_grid: a writable item's table editor.
+    pub grid: Option<kit::TypeGrid>,
 }
 
 /// A tile, a row, a side entry.
@@ -661,6 +663,20 @@ impl Draw<'_> {
                                 kit::TypeEvent::Action(id) => format!("verb{SEP}{id}"),
                                 kit::TypeEvent::More => format!("typemore{SEP}"),
                                 kit::TypeEvent::Hover(_) => continue,
+                            });
+                        }
+                    }
+                }
+                "type_grid" => {
+                    if let Some(grid) = &b.grid {
+                        let mut events = Vec::new();
+                        kit::type_grid(ui, &format!("{}{i}", self.pane), grid, &mut events);
+                        for e in events {
+                            self.out.push(match e {
+                                kit::GridEvent::Cell(row, col, v) => format!("typecell{SEP}{row}{SEP}{col}{SEP}{v}"),
+                                kit::GridEvent::Row(op, id) => format!("typerow{SEP}{op}{SEP}{id}"),
+                                kit::GridEvent::Column(op) => format!("typerow{SEP}{op}{SEP}"),
+                                kit::GridEvent::Setting(key, field, v) => format!("typecolset{SEP}{key}{SEP}{field}{SEP}{v}"),
                             });
                         }
                     }

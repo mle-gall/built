@@ -2650,7 +2650,7 @@ impl LibrarySheet {
         } else if !e.is_none() && prov_id == "components" {
             slf.call_method1("_component_detail", (&detail, &prov, ctx, &e))?;
         }
-        let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false))) { "More profiles and details come as packs: Import pack…" } else if matches!(prov_id.as_str(), "components" | "families") { "Click or drag to place · … for actions · Esc back to the model" } else { "Click to use · … for actions · Esc back to the model" };
+        let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false) || (r.contains("type_item").unwrap_or(false) && !r.get_item("source").is_ok_and(|s| s.eq("bundled").unwrap_or(false))))) { "More profiles and details come as packs: Import pack…" } else if matches!(prov_id.as_str(), "components" | "families") { "Click or drag to place · … for actions · Esc back to the model" } else { "Click to use · … for actions · Esc back to the model" };
         let links = PyList::empty(py);
         if prov_id == "profiles" {
             for (id, label) in [("typeact:new", "New profile…"), ("typeact:import", "Import drawing…")] {

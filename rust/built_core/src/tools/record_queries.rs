@@ -507,6 +507,13 @@ impl ViewportToolHost {
                 let win = view.call_method0("window")?;
                 json!(py.import("built_render.sketch_workspace")?.call_method1("enter", (win, "member", uid))?.is_truthy()?)
             }
+            // Sweep › L with a typed profile: its item's types (chrome_actions.rs).
+            "sweep_types" => {
+                let canvas=view.call_method0("window")?.getattr("_host")?.getattr("view")?;
+                canvas.getattr("renderer")?.call_method1("ui_open_commands",("", "Sweep types"))?;
+                canvas.call_method0("update")?;
+                json!(true)
+            }
             "sweep_picker" => {
                 let canvas=view.call_method0("window")?.getattr("_host")?.getattr("view")?;
                 canvas.getattr("renderer")?.call_method1("ui_open_commands",("", "Sweep presets"))?;

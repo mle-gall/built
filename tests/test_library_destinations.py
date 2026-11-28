@@ -30,6 +30,7 @@ DATA = {
     "styles": {"name": "Clay", "face_mode": "shaded"},
     "scenes": {"camera": {}},
     "title_blocks": {"fields": []},
+    "types": {"item": "0123456789abcdef", "rows": [], "hidden": []},
 }
 
 

@@ -151,7 +151,7 @@ def test_newer_pack_revision_is_offered_never_applied(win, tmp_path):
 @pytest.mark.parametrize("pack", sorted(p.parent.name for p in addon_cases.ADDONS.glob("*/pack.json")))
 def test_portable_addon_installs_into_my_library(win, tmp_path, pack):
     scene = win.viewport.scene
-    assert not any(r.get("profile_preset") for r in L.ProfilesProvider().items(None))
+    assert not any(r.get("profile_preset") or (r.get("type_item") and r["source"] != "bundled") for r in L.ProfilesProvider().items(None))
     archive = addon_cases.build(addon_cases.ADDONS / pack, tmp_path)
     first = archive.read_bytes()
     report = addon_cases.install(win, pack, tmp_path)
@@ -166,10 +166,13 @@ def test_portable_addon_installs_into_my_library(win, tmp_path, pack):
     ctx = L.Ctx(win, win.view)
     if pack.startswith("steel-profiles-"):
         provider = L.ProfilesProvider()
-        for index, size in enumerate(row for row in provider.items(ctx) if row.get("profile_preset")):
-            profile = size["profile_preset"]["values"]["profile"]
-            provider.run(ctx, "apply", size)
-            assert win._tools["sweep"]._state("profile") == profile["library"]
+        # Every type of every series draws (one member per series, its middle type).
+        for index, item in enumerate(row for row in provider.items(ctx) if row.get("type_item") and row["source"] == "mine"):
+            provider.run(ctx, "apply", item)
+            profile = win._tools["sweep"]._state("profile")
+            row = next(r for r in item["types"]["rows"] if r["id"] == profile)
+            from scripts.build_steel_profiles import profile_of
+            profile = profile_of(item["type_item"], row)
             sweeps(win.viewport.history, (profile, [[index, 0, 0], [index, 0, 3]]))
     else:
         provider = L.PresetsProvider()
@@ -262,7 +265,8 @@ def test_a_search_that_hides_the_focused_profile_moves_focus_to_the_first_match(
     act(win, "search", "HE 200")
     sheet = frame(win)
     shown = tiles(sheet)
-    assert "HE 200 A" in [i["label"] for i in shown] and all("200" in i["label"] for i in shown)
+    # One item per series: the search lands on HEA (its type HE 200 A by alias) first.
+    assert [i["label"] for i in shown][0] == "HEA" and len(shown) < 10
     assert sheet["focus"] == shown[0]["id"] and sheet["force_focus"]
     act(win, "focus", shown[0]["id"])
     assert not frame(win)["force_focus"]

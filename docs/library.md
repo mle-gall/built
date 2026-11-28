@@ -31,6 +31,7 @@ title blocks).
 | `presets` | A live member › Save as preset | The preset row (`uid` is the item's id) | Use in Sweep or Cut |
 | `styles` | Display panel › Save style… | The style's dictionary | Use this style (also listed in the Display panel's Style choice) |
 | `scenes` (View templates) | View ▸ Scenes ▸ Save View as Template…, or Library › View templates › Save current view… | `{"format": "built.view_template", "v": 1, "camera", "style", "hidden_tags", "hidden_folders", "section"}` (below) | Apply to this view |
+| `types` | Save as type… on a member whose type was edited | `{"item": "<item uid>", "rows": [type rows], "hidden": [type ids]}`: types added beside an item's own rows, and the types hidden in pickers (docs/general-base.md, Types) | Listed inside the item, marked with where they live |
 | `title_blocks` | On a sheet: right-click the title block › Save to Library…, or Library › Title blocks › Save title block… | `{"format": "built.title_block", "v": 1, "fields": {…}}`: the title block's rows, columns, layout, lines and colours, never its place on the sheet | Use on this sheet |
 
 A drawn sketch is saved as a profile or a section, by its use.
@@ -192,6 +193,36 @@ shortcut is shown only where it does not print over the placeholder. At
 still (1000 wide), the title and the usual spacing stay and the tabs that
 do not fit fold into a More menu after the ones that do; the current tab
 always shows.
+
+## Types
+
+Library › Profiles lists one item per series (HEA, IPE, W, UB…), grouped
+by pack and by the pack's shape families (I and H, Channels, Angles,
+Hollow, Pipe), with its type count and depth range. The detail holds the
+item's type list: a filter per pick key (chips from the key's own values,
+and one field that takes a value, a range `200–300`, a bound `≥ 240`, or
+a name or alias), the last used type preselected (blue dot), Place
+<type> as the one primary (Enter or double-click; it arms Sweep with the
+type), Duplicate to edit, Export CSV…, Hide types in pickers…. Search
+ignores spaces, case and ×, and reads aliases: "hea200", "HE 200 A",
+"IPBl 200" and "W8X18" land on the type row.
+
+**Pack tables are read-only.** Duplicate to edit makes a My library item
+"HEA (copy)" that keeps the rows' ids. A single type saved with Save as
+type… is an *addition*: a `types` entry at the chosen destination, listed
+inside the item with its source, never merged into the pack, so a pack
+update cannot overwrite it. Hide types in pickers… is also kept in that
+entry (per destination); placed members keep the type.
+
+**The table editor** (Edit table on a writable item): Row, Duplicate,
+Column, Import CSV…, Export CSV…, Done; a header opens the column's key,
+label, kind, unit, pick key and what it drives; every problem is named in
+one bar. CSV headers are `key##kind##unit` (key first); known headers map
+by key or label, computed columns are ignored, unknown ones become new
+columns, and every bad row is named ("row 5: h “36O” is not a length",
+"“GL30x” is not a Grade (GL24h, GL28h, GL32h)", "140 × 360 already
+exists (row 4)"). Rows with problems are skipped; nothing is written when
+none is ready. Presets no longer list pack sizes.
 
 ## Trade add-ons
 
