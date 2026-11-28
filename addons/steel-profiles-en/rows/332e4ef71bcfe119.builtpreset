@@ -1,0 +1,329 @@
+{
+  "uid": "332e4ef71bcfe119",
+  "name": "IPE AA",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/ipeaa180",
+      "family": "i",
+      "params": {
+        "height": 176.4,
+        "width": 91.0,
+        "web": 4.3,
+        "flange": 6.2,
+        "radius": 9.0
+      },
+      "catalogue": {
+        "name": "IPE AA 180"
+      },
+      "type": {
+        "item": "332e4ef71bcfe119",
+        "id": "en/ipeaa180",
+        "name": "IPE AA 180",
+        "item_name": "IPE AA",
+        "label": "180",
+        "values": {
+          "A": 19.031,
+          "Iy": 1020.12,
+          "Iz": 78.12,
+          "Wy": 115.66,
+          "Wz": 17.17,
+          "b": 91,
+          "h": 176.4,
+          "mass": 14.94,
+          "r": 9,
+          "size": "180",
+          "tf": 6.2,
+          "tw": 4.3
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/ipeaa100",
+        "values": {
+          "size": "100",
+          "h": 97.6,
+          "b": 55,
+          "tw": 3.6,
+          "tf": 4.5,
+          "r": 7,
+          "A": 8.56,
+          "mass": 6.72,
+          "Iy": 135.9,
+          "Iz": 12.57,
+          "Wy": 27.85,
+          "Wz": 4.57
+        },
+        "aliases": [
+          "IPEAA100"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeaa120",
+        "values": {
+          "size": "120",
+          "h": 117,
+          "b": 64,
+          "tw": 3.8,
+          "tf": 4.8,
+          "r": 7,
+          "A": 10.646,
+          "mass": 8.357,
+          "Iy": 244.15,
+          "Iz": 21.08,
+          "Wy": 41.74,
+          "Wz": 6.59
+        },
+        "aliases": [
+          "IPEAA120"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeaa140",
+        "values": {
+          "size": "140",
+          "h": 136.6,
+          "b": 73,
+          "tw": 3.8,
+          "tf": 5.2,
+          "r": 7,
+          "A": 12.808,
+          "mass": 10.054,
+          "Iy": 407.46,
+          "Iz": 33.83,
+          "Wy": 59.66,
+          "Wz": 9.27
+        },
+        "aliases": [
+          "IPEAA140"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeaa160",
+        "values": {
+          "size": "160",
+          "h": 156.4,
+          "b": 82,
+          "tw": 4,
+          "tf": 5.6,
+          "r": 9,
+          "A": 15.687,
+          "mass": 12.315,
+          "Iy": 659.08,
+          "Iz": 51.67,
+          "Wy": 84.28,
+          "Wz": 12.6
+        },
+        "aliases": [
+          "IPEAA160"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeaa180",
+        "values": {
+          "size": "180",
+          "h": 176.4,
+          "b": 91,
+          "tw": 4.3,
+          "tf": 6.2,
+          "r": 9,
+          "A": 19.031,
+          "mass": 14.94,
+          "Iy": 1020.12,
+          "Iz": 78.12,
+          "Wy": 115.66,
+          "Wz": 17.17
+        },
+        "aliases": [
+          "IPEAA180"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeaa200",
+        "values": {
+          "size": "200",
+          "h": 196.4,
+          "b": 100,
+          "tw": 4.5,
+          "tf": 6.7,
+          "r": 12,
+          "A": 22.871,
+          "mass": 17.954,
+          "Iy": 1533.44,
+          "Iz": 112.17,
+          "Wy": 156.15,
+          "Wz": 22.43
+        },
+        "aliases": [
+          "IPEAA200"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeaa220",
+        "values": {
+          "size": "220",
+          "h": 216.4,
+          "b": 110,
+          "tw": 4.7,
+          "tf": 7.4,
+          "r": 12,
+          "A": 26.991,
+          "mass": 21.188,
+          "Iy": 2218.55,
+          "Iz": 164.71,
+          "Wy": 205.04,
+          "Wz": 29.95
+        },
+        "aliases": [
+          "IPEAA220"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeaa240",
+        "values": {
+          "size": "240",
+          "h": 236.4,
+          "b": 120,
+          "tw": 4.8,
+          "tf": 8,
+          "r": 15,
+          "A": 31.711,
+          "mass": 24.893,
+          "Iy": 3153.94,
+          "Iz": 231.39,
+          "Wy": 266.83,
+          "Wz": 38.57
+        },
+        "aliases": [
+          "IPEAA240"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "IPE AA",
+    "group": "I and H",
+    "sources": {
+      "ob-ipe": "https://orangebook.arcelormittal.com/node/6"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:3f3b775618debaaee59cfe980b9f36933f9af7f54d84a37b0f99a0928362d88e"
+}

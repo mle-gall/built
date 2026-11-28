@@ -1,0 +1,263 @@
+{
+  "uid": "de75329f00344b7b",
+  "name": "HP",
+  "rev": 1,
+  "pack": "Steel profiles · BR",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "br/hp250x85.0",
+      "family": "i",
+      "params": {
+        "height": 254.0,
+        "width": 260.0,
+        "web": 14.4,
+        "flange": 14.4,
+        "radius": 12.0
+      },
+      "catalogue": {
+        "name": "HP 250 × 85.0"
+      },
+      "type": {
+        "item": "de75329f00344b7b",
+        "id": "br/hp250x85.0",
+        "name": "HP 250 × 85.0",
+        "item_name": "HP",
+        "label": "250 × 85.0",
+        "values": {
+          "A": 108.545,
+          "Iy": 12279.7,
+          "Iz": 4225.11,
+          "Wy": 966.91,
+          "Wz": 325.01,
+          "b": 260,
+          "h": 254,
+          "mass": 85.208,
+          "r": 12,
+          "size": "250 × 85.0",
+          "tf": 14.4,
+          "tw": 14.4
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "br/hp200x53.0",
+        "values": {
+          "size": "200 × 53.0",
+          "h": 204,
+          "b": 207,
+          "tw": 11.3,
+          "tf": 11.3,
+          "r": 10,
+          "A": 68.139,
+          "mass": 53.489,
+          "Iy": 4977.21,
+          "Iz": 1673.21,
+          "Wy": 487.96,
+          "Wz": 161.66
+        },
+        "aliases": [
+          "HP 200 x 53.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/hp250x62.0",
+        "values": {
+          "size": "250 × 62.0",
+          "h": 246,
+          "b": 256,
+          "tw": 10.5,
+          "tf": 10.7,
+          "r": 12,
+          "A": 79.603,
+          "mass": 62.489,
+          "Iy": 8728.15,
+          "Iz": 2994.94,
+          "Wy": 709.61,
+          "Wz": 233.98
+        },
+        "aliases": [
+          "HP 250 x 62.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/hp250x85.0",
+        "values": {
+          "size": "250 × 85.0",
+          "h": 254,
+          "b": 260,
+          "tw": 14.4,
+          "tf": 14.4,
+          "r": 12,
+          "A": 108.545,
+          "mass": 85.208,
+          "Iy": 12279.7,
+          "Iz": 4225.11,
+          "Wy": 966.91,
+          "Wz": 325.01
+        },
+        "aliases": [
+          "HP 250 x 85.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/hp310x79.0",
+        "values": {
+          "size": "310 × 79.0",
+          "h": 299,
+          "b": 306,
+          "tw": 11,
+          "tf": 11,
+          "r": 16,
+          "A": 99.988,
+          "mass": 78.49,
+          "Iy": 16314.83,
+          "Iz": 5258.06,
+          "Wy": 1091.29,
+          "Wz": 343.66
+        },
+        "aliases": [
+          "HP 310 x 79.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      },
+      {
+        "id": "br/hp310x93.0",
+        "values": {
+          "size": "310 × 93.0",
+          "h": 303,
+          "b": 308,
+          "tw": 13.1,
+          "tf": 13.1,
+          "r": 16,
+          "A": 119.155,
+          "mass": 93.536,
+          "Iy": 19681.07,
+          "Iz": 6386.92,
+          "Wy": 1299.08,
+          "Wz": 414.74
+        },
+        "aliases": [
+          "HP 310 x 93.0"
+        ],
+        "source": "gerdau-perfis",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "ABNT NBR 15980",
+    "series": "HP",
+    "group": "I and H",
+    "sources": {
+      "gerdau-perfis": "https://api.aecweb.com.br/cls/catalogos/28792/22314/catalogo-gerdau-perfis-estruturais.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:c22259758a4cd3f14800e52127e85ba6aed97a8a939840566a9f3aad7ef9d111"
+}

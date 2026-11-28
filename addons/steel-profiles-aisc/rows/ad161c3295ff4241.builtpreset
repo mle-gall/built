@@ -1,0 +1,208 @@
+{
+  "uid": "ad161c3295ff4241",
+  "name": "MT",
+  "rev": 1,
+  "pack": "Steel profiles · AISC",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "aisc/mt3x1.85",
+      "family": "tee",
+      "params": {
+        "height": 75.184,
+        "width": 50.8,
+        "web": 2.489,
+        "flange": 3.277,
+        "radius": 4.67
+      },
+      "catalogue": {
+        "name": "MT3 × 1.85"
+      },
+      "type": {
+        "item": "ad161c3295ff4241",
+        "id": "aisc/mt3x1.85",
+        "name": "MT3 × 1.85",
+        "item_name": "MT",
+        "label": "MT3 × 1.85",
+        "values": {
+          "A": 3.548,
+          "Iy": 20.17,
+          "Iz": 3.59,
+          "Wy": 3.7,
+          "Wz": 1.42,
+          "b": 50.8,
+          "depth": "MT3",
+          "h": 75.184,
+          "mass": 2.785,
+          "r": 4.67,
+          "tf": 3.277,
+          "tw": 2.489,
+          "weight": 1.85
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Depth × Weight",
+    "name": "{depth} × {weight}",
+    "columns": [
+      {
+        "key": "depth",
+        "label": "Depth",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "weight",
+        "label": "Weight",
+        "kind": "number",
+        "unit": "lb/ft",
+        "pick": 2
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "aisc/mt2.5x9.45",
+        "values": {
+          "depth": "MT2.5",
+          "weight": 9.45,
+          "h": 63.5,
+          "b": 127,
+          "tw": 8.026,
+          "tf": 10.566,
+          "r": 10.08,
+          "A": 18.103,
+          "mass": 14.211,
+          "Iy": 43.71,
+          "Iz": 180.77,
+          "Wy": 8.64,
+          "Wz": 28.47
+        },
+        "aliases": [
+          "MT2.5X9.45"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/mt3x1.85",
+        "values": {
+          "depth": "MT3",
+          "weight": 1.85,
+          "h": 75.184,
+          "b": 50.8,
+          "tw": 2.489,
+          "tf": 3.277,
+          "r": 4.67,
+          "A": 3.548,
+          "mass": 2.785,
+          "Iy": 20.17,
+          "Iz": 3.59,
+          "Wy": 3.7,
+          "Wz": 1.42
+        },
+        "aliases": [
+          "MT3X1.85"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "ASTM A6/A6M (AISC Manual 16th ed.)",
+    "series": "MT",
+    "group": "Tees",
+    "sources": {
+      "aisc-v16": "https://www.aisc.org/publications/steel-construction-manual-resources/16th-ed-steel-construction-manual/aisc-shapes-database-v16.0/"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:2ecd0a8c493fba96cc4fd3c01fe0391cf87395d1c9d1cefddf8f3d9eee37e6c6"
+}

@@ -1,0 +1,523 @@
+{
+  "uid": "dc49a61fe8d64ce3",
+  "name": "ISMB",
+  "rev": 1,
+  "pack": "Steel profiles · IS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "is/ismb300",
+      "family": "i",
+      "params": {
+        "height": 300.0,
+        "width": 140.0,
+        "web": 7.7,
+        "flange": 13.1,
+        "radius": 14.0,
+        "toe": 7.0,
+        "slope": 14.05
+      },
+      "catalogue": {
+        "name": "ISMB 300"
+      },
+      "type": {
+        "item": "dc49a61fe8d64ce3",
+        "id": "is/ismb300",
+        "name": "ISMB 300",
+        "item_name": "ISMB",
+        "label": "300",
+        "values": {
+          "A": 58.667,
+          "Iy": 8986.49,
+          "Iz": 486.39,
+          "Wy": 599.1,
+          "Wz": 69.48,
+          "b": 140,
+          "h": 300,
+          "mass": 46.053,
+          "r": 14,
+          "r2": 7,
+          "size": "300",
+          "slope": 14.05,
+          "tf": 13.1,
+          "tw": 7.7
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "r2": "toe",
+          "slope": "slope",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "toe",
+        "more": true
+      },
+      {
+        "key": "slope",
+        "kind": "number",
+        "unit": "%",
+        "drives": "slope",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "is/ismb100",
+        "values": {
+          "size": "100",
+          "h": 100,
+          "b": 50,
+          "tw": 4.7,
+          "tf": 7,
+          "r": 9,
+          "r2": 4.5,
+          "slope": 14.05,
+          "A": 11.416,
+          "mass": 8.961,
+          "Iy": 181.62,
+          "Iz": 12.53,
+          "Wy": 36.32,
+          "Wz": 5.01
+        },
+        "aliases": [
+          "MB 100",
+          "ISMB100"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb125",
+        "values": {
+          "size": "125",
+          "h": 125,
+          "b": 70,
+          "tw": 5,
+          "tf": 8,
+          "r": 9,
+          "r2": 4.5,
+          "slope": 14.05,
+          "A": 17.024,
+          "mass": 13.364,
+          "Iy": 445.33,
+          "Iz": 38.46,
+          "Wy": 71.25,
+          "Wz": 10.99
+        },
+        "aliases": [
+          "MB 125",
+          "ISMB125"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb150",
+        "values": {
+          "size": "150",
+          "h": 150,
+          "b": 75,
+          "tw": 5,
+          "tf": 8,
+          "r": 9,
+          "r2": 4.5,
+          "slope": 14.05,
+          "A": 19.074,
+          "mass": 14.973,
+          "Iy": 717.61,
+          "Iz": 46.78,
+          "Wy": 95.68,
+          "Wz": 12.48
+        },
+        "aliases": [
+          "MB 150",
+          "ISMB150"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb175",
+        "values": {
+          "size": "175",
+          "h": 175,
+          "b": 85,
+          "tw": 5.8,
+          "tf": 9,
+          "r": 10,
+          "r2": 5,
+          "slope": 14.05,
+          "A": 24.867,
+          "mass": 19.521,
+          "Iy": 1262.29,
+          "Iz": 76.67,
+          "Wy": 144.26,
+          "Wz": 18.04
+        },
+        "aliases": [
+          "MB 175",
+          "ISMB175"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb200",
+        "values": {
+          "size": "200",
+          "h": 200,
+          "b": 100,
+          "tw": 5.7,
+          "tf": 10,
+          "r": 11,
+          "r2": 5.5,
+          "slope": 14.05,
+          "A": 30.818,
+          "mass": 24.192,
+          "Iy": 2114.61,
+          "Iz": 136.74,
+          "Wy": 211.46,
+          "Wz": 27.35
+        },
+        "aliases": [
+          "MB 200",
+          "ISMB200"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb225",
+        "values": {
+          "size": "225",
+          "h": 225,
+          "b": 110,
+          "tw": 6.5,
+          "tf": 11.8,
+          "r": 12,
+          "r2": 6,
+          "slope": 14.05,
+          "A": 39.715,
+          "mass": 31.176,
+          "Iy": 3441.87,
+          "Iz": 218.29,
+          "Wy": 305.94,
+          "Wz": 39.69
+        },
+        "aliases": [
+          "MB 225",
+          "ISMB225"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb250",
+        "values": {
+          "size": "250",
+          "h": 250,
+          "b": 125,
+          "tw": 6.9,
+          "tf": 12.5,
+          "r": 13,
+          "r2": 6.5,
+          "slope": 14.05,
+          "A": 47.554,
+          "mass": 37.33,
+          "Iy": 5131.83,
+          "Iz": 334.57,
+          "Wy": 410.55,
+          "Wz": 53.53
+        },
+        "aliases": [
+          "MB 250",
+          "ISMB250"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb300",
+        "values": {
+          "size": "300",
+          "h": 300,
+          "b": 140,
+          "tw": 7.7,
+          "tf": 13.1,
+          "r": 14,
+          "r2": 7,
+          "slope": 14.05,
+          "A": 58.667,
+          "mass": 46.053,
+          "Iy": 8986.49,
+          "Iz": 486.39,
+          "Wy": 599.1,
+          "Wz": 69.48
+        },
+        "aliases": [
+          "MB 300",
+          "ISMB300"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb350",
+        "values": {
+          "size": "350",
+          "h": 350,
+          "b": 140,
+          "tw": 8.1,
+          "tf": 14.2,
+          "r": 14,
+          "r2": 7,
+          "slope": 14.05,
+          "A": 66.714,
+          "mass": 52.37,
+          "Iy": 13631.84,
+          "Iz": 537.74,
+          "Wy": 778.96,
+          "Wz": 76.82
+        },
+        "aliases": [
+          "MB 350",
+          "ISMB350"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb400",
+        "values": {
+          "size": "400",
+          "h": 400,
+          "b": 140,
+          "tw": 8.9,
+          "tf": 16,
+          "r": 14,
+          "r2": 7,
+          "slope": 14.05,
+          "A": 78.456,
+          "mass": 61.588,
+          "Iy": 20456.3,
+          "Iz": 622.14,
+          "Wy": 1022.82,
+          "Wz": 88.88
+        },
+        "aliases": [
+          "MB 400",
+          "ISMB400"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb450",
+        "values": {
+          "size": "450",
+          "h": 450,
+          "b": 150,
+          "tw": 9.4,
+          "tf": 17.4,
+          "r": 15,
+          "r2": 7.5,
+          "slope": 14.05,
+          "A": 92.267,
+          "mass": 72.429,
+          "Iy": 30391.27,
+          "Iz": 834.07,
+          "Wy": 1350.72,
+          "Wz": 111.21
+        },
+        "aliases": [
+          "MB 450",
+          "ISMB450"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb500",
+        "values": {
+          "size": "500",
+          "h": 500,
+          "b": 180,
+          "tw": 10.2,
+          "tf": 17.2,
+          "r": 17,
+          "r2": 8.5,
+          "slope": 14.05,
+          "A": 110.744,
+          "mass": 86.934,
+          "Iy": 45220.18,
+          "Iz": 1370.03,
+          "Wy": 1808.81,
+          "Wz": 152.23
+        },
+        "aliases": [
+          "MB 500",
+          "ISMB500"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb550",
+        "values": {
+          "size": "550",
+          "h": 550,
+          "b": 190,
+          "tw": 11.2,
+          "tf": 19.3,
+          "r": 18,
+          "r2": 9,
+          "slope": 14.05,
+          "A": 132.111,
+          "mass": 103.707,
+          "Iy": 64889.47,
+          "Iz": 1834.06,
+          "Wy": 2359.62,
+          "Wz": 193.06
+        },
+        "aliases": [
+          "MB 550",
+          "ISMB550"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismb600",
+        "values": {
+          "size": "600",
+          "h": 600,
+          "b": 210,
+          "tw": 12,
+          "tf": 20.3,
+          "r": 20,
+          "r2": 10,
+          "slope": 14.05,
+          "A": 154.233,
+          "mass": 121.073,
+          "Iy": 90260.68,
+          "Iz": 2574.15,
+          "Wy": 3008.69,
+          "Wz": 245.16
+        },
+        "aliases": [
+          "MB 600",
+          "ISMB600"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "IS 808",
+    "series": "ISMB",
+    "group": "I and H",
+    "sources": {
+      "is808-1989": "https://law.resource.org/pub/in/bis/S03/is.808.1989.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:15b729cd41986fd850accec56036db038be74adba8ce44c6bbcd0af3fa7d8c52"
+}

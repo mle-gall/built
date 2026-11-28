@@ -1,0 +1,1054 @@
+{
+  "uid": "0f5978ce02524c09",
+  "name": "Pipe",
+  "rev": 1,
+  "pack": "Steel profiles · AISC",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "aisc/pipe4xs",
+      "family": "chs",
+      "params": {
+        "height": 114.3,
+        "web": 8.56,
+        "width": 114.3
+      },
+      "catalogue": {
+        "name": "Pipe 4 · XS"
+      },
+      "type": {
+        "item": "0f5978ce02524c09",
+        "id": "aisc/pipe4xs",
+        "name": "Pipe 4 · XS",
+        "item_name": "Pipe",
+        "label": "4 × XS",
+        "values": {
+          "A": 28.435,
+          "D": 114.3,
+          "Dw": 114.3,
+          "Iy": 400.01,
+          "Iz": 400.01,
+          "Wy": 69.99,
+          "Wz": 69.99,
+          "mass": 22.321,
+          "nps": "4",
+          "schedule": "XS",
+          "t": 8.56
+        },
+        "drives": {
+          "D": "height",
+          "Dw": "width",
+          "t": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "NPS × Sch",
+    "name": "Pipe {nps} · {schedule}",
+    "columns": [
+      {
+        "key": "nps",
+        "label": "NPS",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "schedule",
+        "label": "Sch",
+        "kind": "choice",
+        "pick": 2,
+        "choices": [
+          "STD",
+          "XS",
+          "XXS"
+        ]
+      },
+      {
+        "key": "D",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "t",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "Dw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width",
+        "label": "D (width)",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "aisc/pipe1-1_2std",
+        "values": {
+          "nps": "1-1/2",
+          "schedule": "STD",
+          "D": 48.26,
+          "Dw": 48.26,
+          "t": 3.683,
+          "A": 5.158,
+          "mass": 4.049,
+          "Iy": 12.9,
+          "Iz": 12.9,
+          "Wy": 5.35,
+          "Wz": 5.35
+        },
+        "aliases": [
+          "Pipe1-1/2STD",
+          "Pipe1-1/2·STD",
+          "DN40 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe1-1_2xs",
+        "values": {
+          "nps": "1-1/2",
+          "schedule": "XS",
+          "D": 48.26,
+          "Dw": 48.26,
+          "t": 5.08,
+          "A": 6.891,
+          "mass": 5.409,
+          "Iy": 16.28,
+          "Iz": 16.28,
+          "Wy": 6.75,
+          "Wz": 6.75
+        },
+        "aliases": [
+          "Pipe1-1/2XS",
+          "Pipe1-1/2·XS",
+          "DN40 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe1-1_4std",
+        "values": {
+          "nps": "1-1/4",
+          "schedule": "STD",
+          "D": 42.164,
+          "Dw": 42.164,
+          "t": 3.556,
+          "A": 4.313,
+          "mass": 3.386,
+          "Iy": 8.1,
+          "Iz": 8.1,
+          "Wy": 3.84,
+          "Wz": 3.84
+        },
+        "aliases": [
+          "Pipe1-1/4STD",
+          "Pipe1-1/4·STD",
+          "DN32 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe1-1_4xs",
+        "values": {
+          "nps": "1-1/4",
+          "schedule": "XS",
+          "D": 42.164,
+          "Dw": 42.164,
+          "t": 4.851,
+          "A": 5.686,
+          "mass": 4.464,
+          "Iy": 10.06,
+          "Iz": 10.06,
+          "Wy": 4.77,
+          "Wz": 4.77
+        },
+        "aliases": [
+          "Pipe1-1/4XS",
+          "Pipe1-1/4·XS",
+          "DN32 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe1_2std",
+        "values": {
+          "nps": "1/2",
+          "schedule": "STD",
+          "D": 21.336,
+          "Dw": 21.336,
+          "t": 2.769,
+          "A": 1.615,
+          "mass": 1.268,
+          "Iy": 0.71,
+          "Iz": 0.71,
+          "Wy": 0.67,
+          "Wz": 0.67
+        },
+        "aliases": [
+          "Pipe1/2STD",
+          "Pipe1/2·STD",
+          "DN15 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe1_2xs",
+        "values": {
+          "nps": "1/2",
+          "schedule": "XS",
+          "D": 21.336,
+          "Dw": 21.336,
+          "t": 3.734,
+          "A": 2.065,
+          "mass": 1.621,
+          "Iy": 0.84,
+          "Iz": 0.84,
+          "Wy": 0.78,
+          "Wz": 0.78
+        },
+        "aliases": [
+          "Pipe1/2XS",
+          "Pipe1/2·XS",
+          "DN15 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe1xs",
+        "values": {
+          "nps": "1",
+          "schedule": "XS",
+          "D": 33.401,
+          "Dw": 33.401,
+          "t": 4.547,
+          "A": 4.122,
+          "mass": 3.235,
+          "Iy": 4.4,
+          "Iz": 4.4,
+          "Wy": 2.63,
+          "Wz": 2.63
+        },
+        "aliases": [
+          "Pipe1XS",
+          "Pipe1·XS",
+          "DN25 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe2-1_2std",
+        "values": {
+          "nps": "2-1/2",
+          "schedule": "STD",
+          "D": 73.025,
+          "Dw": 73.025,
+          "t": 5.156,
+          "A": 10.993,
+          "mass": 8.63,
+          "Iy": 63.66,
+          "Iz": 63.66,
+          "Wy": 17.44,
+          "Wz": 17.44
+        },
+        "aliases": [
+          "Pipe2-1/2STD",
+          "Pipe2-1/2·STD",
+          "DN65 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe2-1_2xs",
+        "values": {
+          "nps": "2-1/2",
+          "schedule": "XS",
+          "D": 73.025,
+          "Dw": 73.025,
+          "t": 7.01,
+          "A": 14.538,
+          "mass": 11.412,
+          "Iy": 80.09,
+          "Iz": 80.09,
+          "Wy": 21.93,
+          "Wz": 21.93
+        },
+        "aliases": [
+          "Pipe2-1/2XS",
+          "Pipe2-1/2·XS",
+          "DN65 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe2-1_2xxs",
+        "values": {
+          "nps": "2-1/2",
+          "schedule": "XXS",
+          "D": 73.025,
+          "Dw": 73.025,
+          "t": 14.021,
+          "A": 25.99,
+          "mass": 20.402,
+          "Iy": 119.49,
+          "Iz": 119.49,
+          "Wy": 32.72,
+          "Wz": 32.72
+        },
+        "aliases": [
+          "Pipe2-1/2XXS",
+          "Pipe2-1/2·XXS"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe2xs",
+        "values": {
+          "nps": "2",
+          "schedule": "XS",
+          "D": 60.325,
+          "Dw": 60.325,
+          "t": 5.537,
+          "A": 9.53,
+          "mass": 7.481,
+          "Iy": 36.12,
+          "Iz": 36.12,
+          "Wy": 11.98,
+          "Wz": 11.98
+        },
+        "aliases": [
+          "Pipe2XS",
+          "Pipe2·XS",
+          "DN50 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe2xxs",
+        "values": {
+          "nps": "2",
+          "schedule": "XXS",
+          "D": 60.325,
+          "Dw": 60.325,
+          "t": 11.074,
+          "A": 17.134,
+          "mass": 13.45,
+          "Iy": 54.58,
+          "Iz": 54.58,
+          "Wy": 18.09,
+          "Wz": 18.09
+        },
+        "aliases": [
+          "Pipe2XXS",
+          "Pipe2·XXS"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe3-1_2std",
+        "values": {
+          "nps": "3-1/2",
+          "schedule": "STD",
+          "D": 101.6,
+          "Dw": 101.6,
+          "t": 5.74,
+          "A": 17.286,
+          "mass": 13.569,
+          "Iy": 199.26,
+          "Iz": 199.26,
+          "Wy": 39.22,
+          "Wz": 39.22
+        },
+        "aliases": [
+          "Pipe3-1/2STD",
+          "Pipe3-1/2·STD",
+          "DN90 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe3-1_2xs",
+        "values": {
+          "nps": "3-1/2",
+          "schedule": "XS",
+          "D": 101.6,
+          "Dw": 101.6,
+          "t": 8.077,
+          "A": 23.731,
+          "mass": 18.628,
+          "Iy": 261.38,
+          "Iz": 261.38,
+          "Wy": 51.45,
+          "Wz": 51.45
+        },
+        "aliases": [
+          "Pipe3-1/2XS",
+          "Pipe3-1/2·XS",
+          "DN90 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe3_4std",
+        "values": {
+          "nps": "3/4",
+          "schedule": "STD",
+          "D": 26.67,
+          "Dw": 26.67,
+          "t": 2.87,
+          "A": 2.146,
+          "mass": 1.684,
+          "Iy": 1.54,
+          "Iz": 1.54,
+          "Wy": 1.16,
+          "Wz": 1.16
+        },
+        "aliases": [
+          "Pipe3/4STD",
+          "Pipe3/4·STD",
+          "DN20 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe3_4xs",
+        "values": {
+          "nps": "3/4",
+          "schedule": "XS",
+          "D": 26.67,
+          "Dw": 26.67,
+          "t": 3.912,
+          "A": 2.797,
+          "mass": 2.196,
+          "Iy": 1.86,
+          "Iz": 1.86,
+          "Wy": 1.4,
+          "Wz": 1.4
+        },
+        "aliases": [
+          "Pipe3/4XS",
+          "Pipe3/4·XS",
+          "DN20 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe3std",
+        "values": {
+          "nps": "3",
+          "schedule": "STD",
+          "D": 88.9,
+          "Dw": 88.9,
+          "t": 5.486,
+          "A": 14.376,
+          "mass": 11.285,
+          "Iy": 125.57,
+          "Iz": 125.57,
+          "Wy": 28.25,
+          "Wz": 28.25
+        },
+        "aliases": [
+          "Pipe3STD",
+          "Pipe3·STD",
+          "DN80 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe3xs",
+        "values": {
+          "nps": "3",
+          "schedule": "XS",
+          "D": 88.9,
+          "Dw": 88.9,
+          "t": 7.62,
+          "A": 19.457,
+          "mass": 15.274,
+          "Iy": 162.09,
+          "Iz": 162.09,
+          "Wy": 36.46,
+          "Wz": 36.46
+        },
+        "aliases": [
+          "Pipe3XS",
+          "Pipe3·XS",
+          "DN80 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe3xxs",
+        "values": {
+          "nps": "3",
+          "schedule": "XXS",
+          "D": 88.9,
+          "Dw": 88.9,
+          "t": 15.24,
+          "A": 35.266,
+          "mass": 27.684,
+          "Iy": 249.41,
+          "Iz": 249.41,
+          "Wy": 56.11,
+          "Wz": 56.11
+        },
+        "aliases": [
+          "Pipe3XXS",
+          "Pipe3·XXS"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe4std",
+        "values": {
+          "nps": "4",
+          "schedule": "STD",
+          "D": 114.3,
+          "Dw": 114.3,
+          "t": 6.02,
+          "A": 20.478,
+          "mass": 16.075,
+          "Iy": 301.04,
+          "Iz": 301.04,
+          "Wy": 52.67,
+          "Wz": 52.67
+        },
+        "aliases": [
+          "Pipe4STD",
+          "Pipe4·STD",
+          "DN100 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe4xs",
+        "values": {
+          "nps": "4",
+          "schedule": "XS",
+          "D": 114.3,
+          "Dw": 114.3,
+          "t": 8.56,
+          "A": 28.435,
+          "mass": 22.321,
+          "Iy": 400.01,
+          "Iz": 400.01,
+          "Wy": 69.99,
+          "Wz": 69.99
+        },
+        "aliases": [
+          "Pipe4XS",
+          "Pipe4·XS",
+          "DN100 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe4xxs",
+        "values": {
+          "nps": "4",
+          "schedule": "XXS",
+          "D": 114.3,
+          "Dw": 114.3,
+          "t": 17.12,
+          "A": 52.266,
+          "mass": 41.029,
+          "Iy": 636.13,
+          "Iz": 636.13,
+          "Wy": 111.31,
+          "Wz": 111.31
+        },
+        "aliases": [
+          "Pipe4XXS",
+          "Pipe4·XXS"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe5std",
+        "values": {
+          "nps": "5",
+          "schedule": "STD",
+          "D": 141.3,
+          "Dw": 141.3,
+          "t": 6.553,
+          "A": 27.739,
+          "mass": 21.775,
+          "Iy": 631.05,
+          "Iz": 631.05,
+          "Wy": 89.32,
+          "Wz": 89.32
+        },
+        "aliases": [
+          "Pipe5STD",
+          "Pipe5·STD",
+          "DN125 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe5xs",
+        "values": {
+          "nps": "5",
+          "schedule": "XS",
+          "D": 141.3,
+          "Dw": 141.3,
+          "t": 9.525,
+          "A": 39.431,
+          "mass": 30.953,
+          "Iy": 860.33,
+          "Iz": 860.33,
+          "Wy": 121.77,
+          "Wz": 121.77
+        },
+        "aliases": [
+          "Pipe5XS",
+          "Pipe5·XS",
+          "DN125 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe5xxs",
+        "values": {
+          "nps": "5",
+          "schedule": "XXS",
+          "D": 141.3,
+          "Dw": 141.3,
+          "t": 19.05,
+          "A": 73.162,
+          "mass": 57.432,
+          "Iy": 1399.91,
+          "Iz": 1399.91,
+          "Wy": 198.15,
+          "Wz": 198.15
+        },
+        "aliases": [
+          "Pipe5XXS",
+          "Pipe5·XXS"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe6std",
+        "values": {
+          "nps": "6",
+          "schedule": "STD",
+          "D": 168.275,
+          "Dw": 168.275,
+          "t": 7.112,
+          "A": 36.008,
+          "mass": 28.266,
+          "Iy": 1171.31,
+          "Iz": 1171.31,
+          "Wy": 139.21,
+          "Wz": 139.21
+        },
+        "aliases": [
+          "Pipe6STD",
+          "Pipe6·STD",
+          "DN150 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe6xs",
+        "values": {
+          "nps": "6",
+          "schedule": "XS",
+          "D": 168.275,
+          "Dw": 168.275,
+          "t": 10.973,
+          "A": 54.225,
+          "mass": 42.567,
+          "Iy": 1685.29,
+          "Iz": 1685.29,
+          "Wy": 200.3,
+          "Wz": 200.3
+        },
+        "aliases": [
+          "Pipe6XS",
+          "Pipe6·XS",
+          "DN150 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe6xxs",
+        "values": {
+          "nps": "6",
+          "schedule": "XXS",
+          "D": 168.275,
+          "Dw": 168.275,
+          "t": 21.946,
+          "A": 100.885,
+          "mass": 79.194,
+          "Iy": 2760.86,
+          "Iz": 2760.86,
+          "Wy": 328.14,
+          "Wz": 328.14
+        },
+        "aliases": [
+          "Pipe6XXS",
+          "Pipe6·XXS"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe8std",
+        "values": {
+          "nps": "8",
+          "schedule": "STD",
+          "D": 219.075,
+          "Dw": 219.075,
+          "t": 8.179,
+          "A": 54.189,
+          "mass": 42.538,
+          "Iy": 3017.14,
+          "Iz": 3017.14,
+          "Wy": 275.44,
+          "Wz": 275.44
+        },
+        "aliases": [
+          "Pipe8STD",
+          "Pipe8·STD",
+          "DN200 Sch 40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe8xs",
+        "values": {
+          "nps": "8",
+          "schedule": "XS",
+          "D": 219.075,
+          "Dw": 219.075,
+          "t": 12.7,
+          "A": 82.338,
+          "mass": 64.635,
+          "Iy": 4400.02,
+          "Iz": 4400.02,
+          "Wy": 401.69,
+          "Wz": 401.69
+        },
+        "aliases": [
+          "Pipe8XS",
+          "Pipe8·XS",
+          "DN200 Sch 80"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe8xxs",
+        "values": {
+          "nps": "8",
+          "schedule": "XXS",
+          "D": 219.075,
+          "Dw": 219.075,
+          "t": 22.225,
+          "A": 137.441,
+          "mass": 107.891,
+          "Iy": 6741.97,
+          "Iz": 6741.97,
+          "Wy": 615.49,
+          "Wz": 615.49
+        },
+        "aliases": [
+          "Pipe8XXS",
+          "Pipe8·XXS"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe10xs",
+        "values": {
+          "nps": "10",
+          "schedule": "XS",
+          "D": 273.05,
+          "Dw": 273.05,
+          "t": 12.7,
+          "A": 103.872,
+          "mass": 81.54,
+          "Iy": 8821.59,
+          "Iz": 8821.59,
+          "Wy": 646.15,
+          "Wz": 646.15
+        },
+        "aliases": [
+          "Pipe10XS",
+          "Pipe10·XS"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe10xxs",
+        "values": {
+          "nps": "10",
+          "schedule": "XXS",
+          "D": 273.05,
+          "Dw": 273.05,
+          "t": 25.4,
+          "A": 197.611,
+          "mass": 155.125,
+          "Iy": 15308.46,
+          "Iz": 15308.46,
+          "Wy": 1121.29,
+          "Wz": 1121.29
+        },
+        "aliases": [
+          "Pipe10XXS",
+          "Pipe10·XXS"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe12std",
+        "values": {
+          "nps": "12",
+          "schedule": "STD",
+          "D": 323.85,
+          "Dw": 323.85,
+          "t": 9.525,
+          "A": 94.055,
+          "mass": 73.833,
+          "Iy": 11626.22,
+          "Iz": 11626.22,
+          "Wy": 718,
+          "Wz": 718
+        },
+        "aliases": [
+          "Pipe12STD",
+          "Pipe12·STD"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe14std",
+        "values": {
+          "nps": "14",
+          "schedule": "STD",
+          "D": 355.6,
+          "Dw": 355.6,
+          "t": 9.525,
+          "A": 103.556,
+          "mass": 81.291,
+          "Iy": 15514.67,
+          "Iz": 15514.67,
+          "Wy": 872.59,
+          "Wz": 872.59
+        },
+        "aliases": [
+          "Pipe14STD",
+          "Pipe14·STD"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe16std",
+        "values": {
+          "nps": "16",
+          "schedule": "STD",
+          "D": 406.4,
+          "Dw": 406.4,
+          "t": 9.525,
+          "A": 118.757,
+          "mass": 93.224,
+          "Iy": 23394.53,
+          "Iz": 23394.53,
+          "Wy": 1151.31,
+          "Wz": 1151.31
+        },
+        "aliases": [
+          "Pipe16STD",
+          "Pipe16·STD"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe18std",
+        "values": {
+          "nps": "18",
+          "schedule": "STD",
+          "D": 457.2,
+          "Dw": 457.2,
+          "t": 9.525,
+          "A": 133.957,
+          "mass": 105.157,
+          "Iy": 33572.85,
+          "Iz": 33572.85,
+          "Wy": 1468.63,
+          "Wz": 1468.63
+        },
+        "aliases": [
+          "Pipe18STD",
+          "Pipe18·STD"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe20std",
+        "values": {
+          "nps": "20",
+          "schedule": "STD",
+          "D": 508,
+          "Dw": 508,
+          "t": 9.525,
+          "A": 149.158,
+          "mass": 117.089,
+          "Iy": 46343.81,
+          "Iz": 46343.81,
+          "Wy": 1824.56,
+          "Wz": 1824.56
+        },
+        "aliases": [
+          "Pipe20STD",
+          "Pipe20·STD"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe24std",
+        "values": {
+          "nps": "24",
+          "schedule": "STD",
+          "D": 609.6,
+          "Dw": 609.6,
+          "t": 9.525,
+          "A": 179.56,
+          "mass": 140.955,
+          "Iy": 80840.52,
+          "Iz": 80840.52,
+          "Wy": 2652.25,
+          "Wz": 2652.25
+        },
+        "aliases": [
+          "Pipe24STD",
+          "Pipe24·STD"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/pipe26std",
+        "values": {
+          "nps": "26",
+          "schedule": "STD",
+          "D": 660.4,
+          "Dw": 660.4,
+          "t": 9.525,
+          "A": 194.761,
+          "mass": 152.887,
+          "Iy": 103154.66,
+          "Iz": 103154.66,
+          "Wy": 3124.01,
+          "Wz": 3124.01
+        },
+        "aliases": [
+          "Pipe26STD",
+          "Pipe26·STD"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "ASTM A53 (AISC Manual 16th ed.)",
+    "series": "Pipe",
+    "group": "Pipe",
+    "sources": {
+      "aisc-v16": "https://www.aisc.org/publications/steel-construction-manual-resources/16th-ed-steel-construction-manual/aisc-shapes-database-v16.0/"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:503c1390115f16c7231461d5fb24190e0b502122112ea744e05582755b382856"
+}

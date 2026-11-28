@@ -3,7 +3,7 @@
   "name": "Wide flange beam",
   "pack": "Steel AISC",
   "primitive": "sweep",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "profile": {
       "library": "aisc/w8x18",
@@ -23,6 +23,35 @@
             206.756
           ]
         ]
+      },
+      "type": {
+        "item": "88bb4999a7f7213f",
+        "id": "aisc/w8x18",
+        "name": "W8 × 18",
+        "item_name": "W",
+        "label": "W8 × 18",
+        "values": {
+          "A": 33.953,
+          "Iy": 2577.86,
+          "Iz": 331.7,
+          "Wy": 249.36,
+          "Wz": 49.75,
+          "b": 133.35,
+          "depth": "W8",
+          "h": 206.756,
+          "mass": 26.653,
+          "r": 7.62,
+          "tf": 8.382,
+          "tw": 5.842,
+          "weight": 18
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
       }
     },
     "attachment": "centre",
@@ -58,5 +87,5 @@
       "bundled": null
     }
   ],
-  "hash": "sha256:a2bc792bd07d66c5bd8f776f3c7c418153e58c3c8ee2d33ab3893d0ac9489884"
+  "hash": "sha256:e4a0069f5b98ae1c1939781787a9b2579daf048251a63620155b173d2b32b6c9"
 }

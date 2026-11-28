@@ -1,0 +1,4587 @@
+{
+  "uid": "63e76d4e8e8f436f",
+  "name": "L equal",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/l130x130x8",
+      "family": "angle",
+      "params": {
+        "height": 130.0,
+        "width": 130.0,
+        "web": 8.0,
+        "radius": 14.0,
+        "toe": 7.0
+      },
+      "catalogue": {
+        "name": "L 130 × 130 × 8"
+      },
+      "type": {
+        "item": "63e76d4e8e8f436f",
+        "id": "en/l130x130x8",
+        "name": "L 130 × 130 × 8",
+        "item_name": "L equal",
+        "label": "130 × 130 × 8",
+        "values": {
+          "A": 20.37,
+          "Iu": 518.36,
+          "Iv": 135.12,
+          "Iy": 326.74,
+          "Iz": 326.74,
+          "Wy": 34.26,
+          "Wz": 34.26,
+          "b": 130,
+          "h": 130,
+          "mass": 15.991,
+          "r": 14,
+          "r2": 7,
+          "size": "130 × 130 × 8",
+          "t": 8
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "r2": "toe",
+          "t": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "name": "L {size}",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "t",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "toe",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iu",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iv",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/l25x25x3",
+        "values": {
+          "size": "25 × 25 × 3",
+          "h": 25,
+          "b": 25,
+          "t": 3,
+          "r": 3.5,
+          "r2": 1.75,
+          "A": 1.423,
+          "mass": 1.117,
+          "Iy": 0.8,
+          "Iz": 0.8,
+          "Iu": 1.27,
+          "Iv": 0.33,
+          "Wy": 0.45,
+          "Wz": 0.45
+        },
+        "aliases": [
+          "L 25 x 25 x 3"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l25x25x4",
+        "values": {
+          "size": "25 × 25 × 4",
+          "h": 25,
+          "b": 25,
+          "t": 4,
+          "r": 3.5,
+          "r2": 1.75,
+          "A": 1.853,
+          "mass": 1.455,
+          "Iy": 1.02,
+          "Iz": 1.02,
+          "Iu": 1.61,
+          "Iv": 0.43,
+          "Wy": 0.59,
+          "Wz": 0.59
+        },
+        "aliases": [
+          "L 25 x 25 x 4"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l30x30x3",
+        "values": {
+          "size": "30 × 30 × 3",
+          "h": 30,
+          "b": 30,
+          "t": 3,
+          "r": 5,
+          "r2": 2.5,
+          "A": 1.737,
+          "mass": 1.363,
+          "Iy": 1.4,
+          "Iz": 1.4,
+          "Iu": 2.22,
+          "Iv": 0.59,
+          "Wy": 0.65,
+          "Wz": 0.65
+        },
+        "aliases": [
+          "L 30 x 30 x 3"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l30x30x4",
+        "values": {
+          "size": "30 × 30 × 4",
+          "h": 30,
+          "b": 30,
+          "t": 4,
+          "r": 5,
+          "r2": 2.5,
+          "A": 2.267,
+          "mass": 1.779,
+          "Iy": 1.8,
+          "Iz": 1.8,
+          "Iu": 2.85,
+          "Iv": 0.75,
+          "Wy": 0.85,
+          "Wz": 0.85
+        },
+        "aliases": [
+          "L 30 x 30 x 4"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l35x35x4",
+        "values": {
+          "size": "35 × 35 × 4",
+          "h": 35,
+          "b": 35,
+          "t": 4,
+          "r": 5,
+          "r2": 2.5,
+          "A": 2.667,
+          "mass": 2.093,
+          "Iy": 2.95,
+          "Iz": 2.95,
+          "Iu": 4.68,
+          "Iv": 1.23,
+          "Wy": 1.18,
+          "Wz": 1.18
+        },
+        "aliases": [
+          "L 35 x 35 x 4"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l35x35x5",
+        "values": {
+          "size": "35 × 35 × 5",
+          "h": 35,
+          "b": 35,
+          "t": 5,
+          "r": 5,
+          "r2": 2.5,
+          "A": 3.277,
+          "mass": 2.572,
+          "Iy": 3.56,
+          "Iz": 3.56,
+          "Iu": 5.64,
+          "Iv": 1.49,
+          "Wy": 1.45,
+          "Wz": 1.45
+        },
+        "aliases": [
+          "L 35 x 35 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l40x40x4",
+        "values": {
+          "size": "40 × 40 × 4",
+          "h": 40,
+          "b": 40,
+          "t": 4,
+          "r": 6,
+          "r2": 3,
+          "A": 3.079,
+          "mass": 2.417,
+          "Iy": 4.47,
+          "Iz": 4.47,
+          "Iu": 7.09,
+          "Iv": 1.86,
+          "Wy": 1.55,
+          "Wz": 1.55
+        },
+        "aliases": [
+          "L 40 x 40 x 4"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l40x40x5",
+        "values": {
+          "size": "40 × 40 × 5",
+          "h": 40,
+          "b": 40,
+          "t": 5,
+          "r": 6,
+          "r2": 3,
+          "A": 3.789,
+          "mass": 2.974,
+          "Iy": 5.43,
+          "Iz": 5.43,
+          "Iu": 8.59,
+          "Iv": 2.26,
+          "Wy": 1.91,
+          "Wz": 1.91
+        },
+        "aliases": [
+          "L 40 x 40 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l40x40x6",
+        "values": {
+          "size": "40 × 40 × 6",
+          "h": 40,
+          "b": 40,
+          "t": 6,
+          "r": 6,
+          "r2": 3,
+          "A": 4.479,
+          "mass": 3.516,
+          "Iy": 6.31,
+          "Iz": 6.31,
+          "Iu": 9.98,
+          "Iv": 2.65,
+          "Wy": 2.26,
+          "Wz": 2.26
+        },
+        "aliases": [
+          "L 40 x 40 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l45x45x4",
+        "values": {
+          "size": "45 × 45 × 4",
+          "h": 45,
+          "b": 45,
+          "t": 4,
+          "r": 7,
+          "r2": 3.5,
+          "A": 3.493,
+          "mass": 2.742,
+          "Iy": 6.43,
+          "Iz": 6.43,
+          "Iu": 10.18,
+          "Iv": 2.68,
+          "Wy": 1.97,
+          "Wz": 1.97
+        },
+        "aliases": [
+          "L 45 x 45 x 4"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l45x45x4.5",
+        "values": {
+          "size": "45 × 45 × 4.5",
+          "h": 45,
+          "b": 45,
+          "t": 4.5,
+          "r": 7,
+          "r2": 3.5,
+          "A": 3.9,
+          "mass": 3.062,
+          "Iy": 7.15,
+          "Iz": 7.15,
+          "Iu": 11.32,
+          "Iv": 2.97,
+          "Wy": 2.2,
+          "Wz": 2.2
+        },
+        "aliases": [
+          "L 45 x 45 x 4.5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l45x45x5",
+        "values": {
+          "size": "45 × 45 × 5",
+          "h": 45,
+          "b": 45,
+          "t": 5,
+          "r": 7,
+          "r2": 3.5,
+          "A": 4.303,
+          "mass": 3.378,
+          "Iy": 7.84,
+          "Iz": 7.84,
+          "Iu": 12.42,
+          "Iv": 3.26,
+          "Wy": 2.43,
+          "Wz": 2.43
+        },
+        "aliases": [
+          "L 45 x 45 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l45x45x6",
+        "values": {
+          "size": "45 × 45 × 6",
+          "h": 45,
+          "b": 45,
+          "t": 6,
+          "r": 7,
+          "r2": 3.5,
+          "A": 5.093,
+          "mass": 3.998,
+          "Iy": 9.16,
+          "Iz": 9.16,
+          "Iu": 14.5,
+          "Iv": 3.83,
+          "Wy": 2.88,
+          "Wz": 2.88
+        },
+        "aliases": [
+          "L 45 x 45 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l45x45x7",
+        "values": {
+          "size": "45 × 45 × 7",
+          "h": 45,
+          "b": 45,
+          "t": 7,
+          "r": 7,
+          "r2": 3.5,
+          "A": 5.863,
+          "mass": 4.602,
+          "Iy": 10.4,
+          "Iz": 10.4,
+          "Iu": 16.42,
+          "Iv": 4.38,
+          "Wy": 3.31,
+          "Wz": 3.31
+        },
+        "aliases": [
+          "L 45 x 45 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l50x50x4",
+        "values": {
+          "size": "50 × 50 × 4",
+          "h": 50,
+          "b": 50,
+          "t": 4,
+          "r": 7,
+          "r2": 3.5,
+          "A": 3.893,
+          "mass": 3.056,
+          "Iy": 8.97,
+          "Iz": 8.97,
+          "Iu": 14.22,
+          "Iv": 3.73,
+          "Wy": 2.46,
+          "Wz": 2.46
+        },
+        "aliases": [
+          "L 50 x 50 x 4"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l50x5",
+        "values": {
+          "size": "50 × 50 × 5",
+          "h": 50,
+          "b": 50,
+          "t": 5,
+          "r": 7,
+          "r2": 3.5,
+          "A": 4.803,
+          "mass": 3.77,
+          "Iy": 10.96,
+          "Iz": 10.96,
+          "Iu": 17.38,
+          "Iv": 4.55,
+          "Wy": 3.05,
+          "Wz": 3.05
+        },
+        "aliases": [
+          "L 50 x 50 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l50x50x6",
+        "values": {
+          "size": "50 × 50 × 6",
+          "h": 50,
+          "b": 50,
+          "t": 6,
+          "r": 7,
+          "r2": 3.5,
+          "A": 5.693,
+          "mass": 4.469,
+          "Iy": 12.84,
+          "Iz": 12.84,
+          "Iu": 20.34,
+          "Iv": 5.34,
+          "Wy": 3.61,
+          "Wz": 3.61
+        },
+        "aliases": [
+          "L 50 x 50 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l50x50x7",
+        "values": {
+          "size": "50 × 50 × 7",
+          "h": 50,
+          "b": 50,
+          "t": 7,
+          "r": 7,
+          "r2": 3.5,
+          "A": 6.563,
+          "mass": 5.152,
+          "Iy": 14.61,
+          "Iz": 14.61,
+          "Iu": 23.11,
+          "Iv": 6.11,
+          "Wy": 4.16,
+          "Wz": 4.16
+        },
+        "aliases": [
+          "L 50 x 50 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l50x50x8",
+        "values": {
+          "size": "50 × 50 × 8",
+          "h": 50,
+          "b": 50,
+          "t": 8,
+          "r": 7,
+          "r2": 3.5,
+          "A": 7.413,
+          "mass": 5.819,
+          "Iy": 16.28,
+          "Iz": 16.28,
+          "Iu": 25.69,
+          "Iv": 6.87,
+          "Wy": 4.68,
+          "Wz": 4.68
+        },
+        "aliases": [
+          "L 50 x 50 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l50x50x9",
+        "values": {
+          "size": "50 × 50 × 9",
+          "h": 50,
+          "b": 50,
+          "t": 9,
+          "r": 7,
+          "r2": 3.5,
+          "A": 8.243,
+          "mass": 6.47,
+          "Iy": 17.86,
+          "Iz": 17.86,
+          "Iu": 28.1,
+          "Iv": 7.63,
+          "Wy": 5.2,
+          "Wz": 5.2
+        },
+        "aliases": [
+          "L 50 x 50 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l55x55x4",
+        "values": {
+          "size": "55 × 55 × 4",
+          "h": 55,
+          "b": 55,
+          "t": 4,
+          "r": 8,
+          "r2": 4,
+          "A": 4.309,
+          "mass": 3.382,
+          "Iy": 12,
+          "Iz": 12,
+          "Iu": 18.99,
+          "Iv": 5.01,
+          "Wy": 2.98,
+          "Wz": 2.98
+        },
+        "aliases": [
+          "L 55 x 55 x 4"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l55x55x5",
+        "values": {
+          "size": "55 × 55 × 5",
+          "h": 55,
+          "b": 55,
+          "t": 5,
+          "r": 8,
+          "r2": 4,
+          "A": 5.319,
+          "mass": 4.175,
+          "Iy": 14.71,
+          "Iz": 14.71,
+          "Iu": 23.32,
+          "Iv": 6.11,
+          "Wy": 3.7,
+          "Wz": 3.7
+        },
+        "aliases": [
+          "L 55 x 55 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l55x55x6",
+        "values": {
+          "size": "55 × 55 × 6",
+          "h": 55,
+          "b": 55,
+          "t": 6,
+          "r": 8,
+          "r2": 4,
+          "A": 6.309,
+          "mass": 4.952,
+          "Iy": 17.29,
+          "Iz": 17.29,
+          "Iu": 27.4,
+          "Iv": 7.18,
+          "Wy": 4.39,
+          "Wz": 4.39
+        },
+        "aliases": [
+          "L 55 x 55 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l60x60x4",
+        "values": {
+          "size": "60 × 60 × 4",
+          "h": 60,
+          "b": 60,
+          "t": 4,
+          "r": 8,
+          "r2": 4,
+          "A": 4.709,
+          "mass": 3.696,
+          "Iy": 15.77,
+          "Iz": 15.77,
+          "Iu": 24.97,
+          "Iv": 6.58,
+          "Wy": 3.58,
+          "Wz": 3.58
+        },
+        "aliases": [
+          "L 60 x 60 x 4"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l60x60x5",
+        "values": {
+          "size": "60 × 60 × 5",
+          "h": 60,
+          "b": 60,
+          "t": 5,
+          "r": 8,
+          "r2": 4,
+          "A": 5.819,
+          "mass": 4.568,
+          "Iy": 19.37,
+          "Iz": 19.37,
+          "Iu": 30.71,
+          "Iv": 8.03,
+          "Wy": 4.45,
+          "Wz": 4.45
+        },
+        "aliases": [
+          "L 60 x 60 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l60x60x6",
+        "values": {
+          "size": "60 × 60 × 6",
+          "h": 60,
+          "b": 60,
+          "t": 6,
+          "r": 8,
+          "r2": 4,
+          "A": 6.909,
+          "mass": 5.423,
+          "Iy": 22.79,
+          "Iz": 22.79,
+          "Iu": 36.14,
+          "Iv": 9.44,
+          "Wy": 5.29,
+          "Wz": 5.29
+        },
+        "aliases": [
+          "L 60 x 60 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l60x60x7",
+        "values": {
+          "size": "60 × 60 × 7",
+          "h": 60,
+          "b": 60,
+          "t": 7,
+          "r": 8,
+          "r2": 4,
+          "A": 7.979,
+          "mass": 6.263,
+          "Iy": 26.05,
+          "Iz": 26.05,
+          "Iu": 41.29,
+          "Iv": 10.81,
+          "Wy": 6.1,
+          "Wz": 6.1
+        },
+        "aliases": [
+          "L 60 x 60 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l60x60x8",
+        "values": {
+          "size": "60 × 60 × 8",
+          "h": 60,
+          "b": 60,
+          "t": 8,
+          "r": 8,
+          "r2": 4,
+          "A": 9.029,
+          "mass": 7.088,
+          "Iy": 29.15,
+          "Iz": 29.15,
+          "Iu": 46.15,
+          "Iv": 12.16,
+          "Wy": 6.89,
+          "Wz": 6.89
+        },
+        "aliases": [
+          "L 60 x 60 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l60x60x10",
+        "values": {
+          "size": "60 × 60 × 10",
+          "h": 60,
+          "b": 60,
+          "t": 10,
+          "r": 8,
+          "r2": 4,
+          "A": 11.069,
+          "mass": 8.689,
+          "Iy": 34.93,
+          "Iz": 34.93,
+          "Iu": 55.06,
+          "Iv": 14.8,
+          "Wy": 8.41,
+          "Wz": 8.41
+        },
+        "aliases": [
+          "L 60 x 60 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l63x63x5",
+        "values": {
+          "size": "63 × 63 × 5",
+          "h": 63,
+          "b": 63,
+          "t": 5,
+          "r": 9,
+          "r2": 4.5,
+          "A": 6.137,
+          "mass": 4.817,
+          "Iy": 22.42,
+          "Iz": 22.42,
+          "Iu": 35.52,
+          "Iv": 9.33,
+          "Wy": 4.88,
+          "Wz": 4.88
+        },
+        "aliases": [
+          "L 63 x 63 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l63x63x6",
+        "values": {
+          "size": "63 × 63 × 6",
+          "h": 63,
+          "b": 63,
+          "t": 6,
+          "r": 9,
+          "r2": 4.5,
+          "A": 7.287,
+          "mass": 5.72,
+          "Iy": 26.44,
+          "Iz": 26.44,
+          "Iu": 41.9,
+          "Iv": 10.97,
+          "Wy": 5.82,
+          "Wz": 5.82
+        },
+        "aliases": [
+          "L 63 x 63 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l63x63x6.5",
+        "values": {
+          "size": "63 × 63 × 6.5",
+          "h": 63,
+          "b": 63,
+          "t": 6.5,
+          "r": 9,
+          "r2": 4.5,
+          "A": 7.854,
+          "mass": 6.166,
+          "Iy": 28.37,
+          "Iz": 28.37,
+          "Iu": 44.97,
+          "Iv": 11.77,
+          "Wy": 6.27,
+          "Wz": 6.27
+        },
+        "aliases": [
+          "L 63 x 63 x 6.5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l65x65x5",
+        "values": {
+          "size": "65 × 65 × 5",
+          "h": 65,
+          "b": 65,
+          "t": 5,
+          "r": 9,
+          "r2": 4.5,
+          "A": 6.337,
+          "mass": 4.974,
+          "Iy": 24.74,
+          "Iz": 24.74,
+          "Iu": 39.2,
+          "Iv": 10.29,
+          "Wy": 5.22,
+          "Wz": 5.22
+        },
+        "aliases": [
+          "L 65 x 65 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l65x65x6",
+        "values": {
+          "size": "65 × 65 × 6",
+          "h": 65,
+          "b": 65,
+          "t": 6,
+          "r": 9,
+          "r2": 4.5,
+          "A": 7.527,
+          "mass": 5.909,
+          "Iy": 29.19,
+          "Iz": 29.19,
+          "Iu": 46.27,
+          "Iv": 12.1,
+          "Wy": 6.21,
+          "Wz": 6.21
+        },
+        "aliases": [
+          "L 65 x 65 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l65x65x7",
+        "values": {
+          "size": "65 × 65 × 7",
+          "h": 65,
+          "b": 65,
+          "t": 7,
+          "r": 9,
+          "r2": 4.5,
+          "A": 8.697,
+          "mass": 6.827,
+          "Iy": 33.43,
+          "Iz": 33.43,
+          "Iu": 53,
+          "Iv": 13.87,
+          "Wy": 7.18,
+          "Wz": 7.18
+        },
+        "aliases": [
+          "L 65 x 65 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l65x65x8",
+        "values": {
+          "size": "65 × 65 × 8",
+          "h": 65,
+          "b": 65,
+          "t": 8,
+          "r": 9,
+          "r2": 4.5,
+          "A": 9.847,
+          "mass": 7.73,
+          "Iy": 37.49,
+          "Iz": 37.49,
+          "Iu": 59.38,
+          "Iv": 15.6,
+          "Wy": 8.13,
+          "Wz": 8.13
+        },
+        "aliases": [
+          "L 65 x 65 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l65x65x9",
+        "values": {
+          "size": "65 × 65 × 9",
+          "h": 65,
+          "b": 65,
+          "t": 9,
+          "r": 9,
+          "r2": 4.5,
+          "A": 10.977,
+          "mass": 8.617,
+          "Iy": 41.37,
+          "Iz": 41.37,
+          "Iu": 65.45,
+          "Iv": 17.29,
+          "Wy": 9.05,
+          "Wz": 9.05
+        },
+        "aliases": [
+          "L 65 x 65 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l65x65x10",
+        "values": {
+          "size": "65 × 65 × 10",
+          "h": 65,
+          "b": 65,
+          "t": 10,
+          "r": 9,
+          "r2": 4.5,
+          "A": 12.087,
+          "mass": 9.488,
+          "Iy": 45.08,
+          "Iz": 45.08,
+          "Iu": 71.19,
+          "Iv": 18.97,
+          "Wy": 9.94,
+          "Wz": 9.94
+        },
+        "aliases": [
+          "L 65 x 65 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l65x65x11",
+        "values": {
+          "size": "65 × 65 × 11",
+          "h": 65,
+          "b": 65,
+          "t": 11,
+          "r": 9,
+          "r2": 4.5,
+          "A": 13.177,
+          "mass": 10.344,
+          "Iy": 48.64,
+          "Iz": 48.64,
+          "Iu": 76.64,
+          "Iv": 20.64,
+          "Wy": 10.82,
+          "Wz": 10.82
+        },
+        "aliases": [
+          "L 65 x 65 x 11"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l70x70x5",
+        "values": {
+          "size": "70 × 70 × 5",
+          "h": 70,
+          "b": 70,
+          "t": 5,
+          "r": 9,
+          "r2": 4.5,
+          "A": 6.837,
+          "mass": 5.367,
+          "Iy": 31.24,
+          "Iz": 31.24,
+          "Iu": 49.5,
+          "Iv": 12.97,
+          "Wy": 6.1,
+          "Wz": 6.1
+        },
+        "aliases": [
+          "L 70 x 70 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l70x70x6",
+        "values": {
+          "size": "70 × 70 × 6",
+          "h": 70,
+          "b": 70,
+          "t": 6,
+          "r": 9,
+          "r2": 4.5,
+          "A": 8.127,
+          "mass": 6.38,
+          "Iy": 36.88,
+          "Iz": 36.88,
+          "Iu": 58.5,
+          "Iv": 15.27,
+          "Wy": 7.27,
+          "Wz": 7.27
+        },
+        "aliases": [
+          "L 70 x 70 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l70x70x7",
+        "values": {
+          "size": "70 × 70 × 7",
+          "h": 70,
+          "b": 70,
+          "t": 7,
+          "r": 9,
+          "r2": 4.5,
+          "A": 9.397,
+          "mass": 7.377,
+          "Iy": 42.3,
+          "Iz": 42.3,
+          "Iu": 67.09,
+          "Iv": 17.5,
+          "Wy": 8.41,
+          "Wz": 8.41
+        },
+        "aliases": [
+          "L 70 x 70 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l70x70x8",
+        "values": {
+          "size": "70 × 70 × 8",
+          "h": 70,
+          "b": 70,
+          "t": 8,
+          "r": 10,
+          "r2": 5,
+          "A": 10.667,
+          "mass": 8.374,
+          "Iy": 47.27,
+          "Iz": 47.27,
+          "Iu": 74.9,
+          "Iv": 19.64,
+          "Wy": 9.46,
+          "Wz": 9.46
+        },
+        "aliases": [
+          "L 70 x 70 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l70x70x9",
+        "values": {
+          "size": "70 × 70 × 9",
+          "h": 70,
+          "b": 70,
+          "t": 9,
+          "r": 9,
+          "r2": 4.5,
+          "A": 11.877,
+          "mass": 9.323,
+          "Iy": 52.47,
+          "Iz": 52.47,
+          "Iu": 83.09,
+          "Iv": 21.84,
+          "Wy": 10.6,
+          "Wz": 10.6
+        },
+        "aliases": [
+          "L 70 x 70 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l70x70x10",
+        "values": {
+          "size": "70 × 70 × 10",
+          "h": 70,
+          "b": 70,
+          "t": 10,
+          "r": 9,
+          "r2": 4.5,
+          "A": 13.087,
+          "mass": 10.273,
+          "Iy": 57.24,
+          "Iz": 57.24,
+          "Iu": 90.53,
+          "Iv": 23.96,
+          "Wy": 11.66,
+          "Wz": 11.66
+        },
+        "aliases": [
+          "L 70 x 70 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l75x75x5",
+        "values": {
+          "size": "75 × 75 × 5",
+          "h": 75,
+          "b": 75,
+          "t": 5,
+          "r": 9,
+          "r2": 4.5,
+          "A": 7.337,
+          "mass": 5.759,
+          "Iy": 38.77,
+          "Iz": 38.77,
+          "Iu": 61.47,
+          "Iv": 16.08,
+          "Wy": 7.06,
+          "Wz": 7.06
+        },
+        "aliases": [
+          "L 75 x 75 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l75x75x6",
+        "values": {
+          "size": "75 × 75 × 6",
+          "h": 75,
+          "b": 75,
+          "t": 6,
+          "r": 9,
+          "r2": 4.5,
+          "A": 8.727,
+          "mass": 6.851,
+          "Iy": 45.83,
+          "Iz": 45.83,
+          "Iu": 72.72,
+          "Iv": 18.94,
+          "Wy": 8.41,
+          "Wz": 8.41
+        },
+        "aliases": [
+          "L 75 x 75 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l75x75x7",
+        "values": {
+          "size": "75 × 75 × 7",
+          "h": 75,
+          "b": 75,
+          "t": 7,
+          "r": 9,
+          "r2": 4.5,
+          "A": 10.097,
+          "mass": 7.926,
+          "Iy": 52.61,
+          "Iz": 52.61,
+          "Iu": 83.49,
+          "Iv": 21.73,
+          "Wy": 9.74,
+          "Wz": 9.74
+        },
+        "aliases": [
+          "L 75 x 75 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l75x75x8",
+        "values": {
+          "size": "75 × 75 × 8",
+          "h": 75,
+          "b": 75,
+          "t": 8,
+          "r": 9,
+          "r2": 4.5,
+          "A": 11.447,
+          "mass": 8.986,
+          "Iy": 59.13,
+          "Iz": 59.13,
+          "Iu": 93.8,
+          "Iv": 24.46,
+          "Wy": 11.03,
+          "Wz": 11.03
+        },
+        "aliases": [
+          "L 75 x 75 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l75x75x9",
+        "values": {
+          "size": "75 × 75 × 9",
+          "h": 75,
+          "b": 75,
+          "t": 9,
+          "r": 9,
+          "r2": 4.5,
+          "A": 12.777,
+          "mass": 10.03,
+          "Iy": 65.4,
+          "Iz": 65.4,
+          "Iu": 103.66,
+          "Iv": 27.13,
+          "Wy": 12.29,
+          "Wz": 12.29
+        },
+        "aliases": [
+          "L 75 x 75 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l75x75x10",
+        "values": {
+          "size": "75 × 75 × 10",
+          "h": 75,
+          "b": 75,
+          "t": 10,
+          "r": 9,
+          "r2": 4.5,
+          "A": 14.087,
+          "mass": 11.058,
+          "Iy": 71.43,
+          "Iz": 71.43,
+          "Iu": 113.09,
+          "Iv": 29.77,
+          "Wy": 13.52,
+          "Wz": 13.52
+        },
+        "aliases": [
+          "L 75 x 75 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l80x80x5",
+        "values": {
+          "size": "80 × 80 × 5",
+          "h": 80,
+          "b": 80,
+          "t": 5,
+          "r": 10,
+          "r2": 5,
+          "A": 7.857,
+          "mass": 6.168,
+          "Iy": 47.14,
+          "Iz": 47.14,
+          "Iu": 74.65,
+          "Iv": 19.63,
+          "Wy": 8.02,
+          "Wz": 8.02
+        },
+        "aliases": [
+          "L 80 x 80 x 5"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l80x80x6",
+        "values": {
+          "size": "80 × 80 × 6",
+          "h": 80,
+          "b": 80,
+          "t": 6,
+          "r": 10,
+          "r2": 5,
+          "A": 9.347,
+          "mass": 7.338,
+          "Iy": 55.82,
+          "Iz": 55.82,
+          "Iu": 88.52,
+          "Iv": 23.13,
+          "Wy": 9.57,
+          "Wz": 9.57
+        },
+        "aliases": [
+          "L 80 x 80 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l80x80x7",
+        "values": {
+          "size": "80 × 80 × 7",
+          "h": 80,
+          "b": 80,
+          "t": 7,
+          "r": 10,
+          "r2": 5,
+          "A": 10.817,
+          "mass": 8.492,
+          "Iy": 64.19,
+          "Iz": 64.19,
+          "Iu": 101.83,
+          "Iv": 26.54,
+          "Wy": 11.09,
+          "Wz": 11.09
+        },
+        "aliases": [
+          "L 80 x 80 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l80x80x8",
+        "values": {
+          "size": "80 × 80 × 8",
+          "h": 80,
+          "b": 80,
+          "t": 8,
+          "r": 10,
+          "r2": 5,
+          "A": 12.267,
+          "mass": 9.63,
+          "Iy": 72.25,
+          "Iz": 72.25,
+          "Iu": 114.61,
+          "Iv": 29.88,
+          "Wy": 12.58,
+          "Wz": 12.58
+        },
+        "aliases": [
+          "L 80 x 80 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l80x80x9",
+        "values": {
+          "size": "80 × 80 × 9",
+          "h": 80,
+          "b": 80,
+          "t": 9,
+          "r": 10,
+          "r2": 5,
+          "A": 13.697,
+          "mass": 10.752,
+          "Iy": 80.01,
+          "Iz": 80.01,
+          "Iu": 126.88,
+          "Iv": 33.15,
+          "Wy": 14.03,
+          "Wz": 14.03
+        },
+        "aliases": [
+          "L 80 x 80 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l80x80x10",
+        "values": {
+          "size": "80 × 80 × 10",
+          "h": 80,
+          "b": 80,
+          "t": 10,
+          "r": 10,
+          "r2": 5,
+          "A": 15.107,
+          "mass": 11.859,
+          "Iy": 87.5,
+          "Iz": 87.5,
+          "Iu": 138.63,
+          "Iv": 36.37,
+          "Wy": 15.45,
+          "Wz": 15.45
+        },
+        "aliases": [
+          "L 80 x 80 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l90x90x6",
+        "values": {
+          "size": "90 × 90 × 6",
+          "h": 90,
+          "b": 90,
+          "t": 6,
+          "r": 11,
+          "r2": 5.5,
+          "A": 10.57,
+          "mass": 8.297,
+          "Iy": 80.31,
+          "Iz": 80.31,
+          "Iu": 127.29,
+          "Iv": 33.34,
+          "Wy": 12.18,
+          "Wz": 12.18
+        },
+        "aliases": [
+          "L 90 x 90 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l90x90x7",
+        "values": {
+          "size": "90 × 90 × 7",
+          "h": 90,
+          "b": 90,
+          "t": 7,
+          "r": 11,
+          "r2": 5.5,
+          "A": 12.24,
+          "mass": 9.608,
+          "Iy": 92.55,
+          "Iz": 92.55,
+          "Iu": 146.81,
+          "Iv": 38.29,
+          "Wy": 14.13,
+          "Wz": 14.13
+        },
+        "aliases": [
+          "L 90 x 90 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l90x90x8",
+        "values": {
+          "size": "90 × 90 × 8",
+          "h": 90,
+          "b": 90,
+          "t": 8,
+          "r": 11,
+          "r2": 5.5,
+          "A": 13.89,
+          "mass": 10.904,
+          "Iy": 104.38,
+          "Iz": 104.38,
+          "Iu": 165.63,
+          "Iv": 43.13,
+          "Wy": 16.05,
+          "Wz": 16.05
+        },
+        "aliases": [
+          "L 90 x 90 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l90x90x9",
+        "values": {
+          "size": "90 × 90 × 9",
+          "h": 90,
+          "b": 90,
+          "t": 9,
+          "r": 11,
+          "r2": 5.5,
+          "A": 15.52,
+          "mass": 12.183,
+          "Iy": 115.83,
+          "Iz": 115.83,
+          "Iu": 183.78,
+          "Iv": 47.88,
+          "Wy": 17.93,
+          "Wz": 17.93
+        },
+        "aliases": [
+          "L 90 x 90 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l90x90x10",
+        "values": {
+          "size": "90 × 90 × 10",
+          "h": 90,
+          "b": 90,
+          "t": 10,
+          "r": 11,
+          "r2": 5.5,
+          "A": 17.13,
+          "mass": 13.447,
+          "Iy": 126.91,
+          "Iz": 126.91,
+          "Iu": 201.28,
+          "Iv": 52.55,
+          "Wy": 19.77,
+          "Wz": 19.77
+        },
+        "aliases": [
+          "L 90 x 90 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l90x90x11",
+        "values": {
+          "size": "90 × 90 × 11",
+          "h": 90,
+          "b": 90,
+          "t": 11,
+          "r": 11,
+          "r2": 5.5,
+          "A": 18.72,
+          "mass": 14.695,
+          "Iy": 137.64,
+          "Iz": 137.64,
+          "Iu": 218.13,
+          "Iv": 57.15,
+          "Wy": 21.57,
+          "Wz": 21.57
+        },
+        "aliases": [
+          "L 90 x 90 x 11"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l90x90x16",
+        "values": {
+          "size": "90 × 90 × 16",
+          "h": 90,
+          "b": 90,
+          "t": 16,
+          "r": 11,
+          "r2": 5.5,
+          "A": 26.37,
+          "mass": 20.7,
+          "Iy": 186.43,
+          "Iz": 186.43,
+          "Iu": 293.32,
+          "Iv": 79.55,
+          "Wy": 30.11,
+          "Wz": 30.11
+        },
+        "aliases": [
+          "L 90 x 90 x 16"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x6",
+        "values": {
+          "size": "100 × 100 × 6",
+          "h": 100,
+          "b": 100,
+          "t": 6,
+          "r": 12,
+          "r2": 6,
+          "A": 11.795,
+          "mass": 9.259,
+          "Iy": 111.05,
+          "Iz": 111.05,
+          "Iu": 175.9,
+          "Iv": 46.2,
+          "Wy": 15.09,
+          "Wz": 15.09
+        },
+        "aliases": [
+          "L 100 x 100 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x7",
+        "values": {
+          "size": "100 × 100 × 7",
+          "h": 100,
+          "b": 100,
+          "t": 7,
+          "r": 12,
+          "r2": 6,
+          "A": 13.665,
+          "mass": 10.727,
+          "Iy": 128.2,
+          "Iz": 128.2,
+          "Iu": 203.3,
+          "Iv": 53.11,
+          "Wy": 17.54,
+          "Wz": 17.54
+        },
+        "aliases": [
+          "L 100 x 100 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x8",
+        "values": {
+          "size": "100 × 100 × 8",
+          "h": 100,
+          "b": 100,
+          "t": 8,
+          "r": 12,
+          "r2": 6,
+          "A": 15.515,
+          "mass": 12.179,
+          "Iy": 144.84,
+          "Iz": 144.84,
+          "Iu": 229.82,
+          "Iv": 59.86,
+          "Wy": 19.94,
+          "Wz": 19.94
+        },
+        "aliases": [
+          "L 100 x 100 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x9",
+        "values": {
+          "size": "100 × 100 × 9",
+          "h": 100,
+          "b": 100,
+          "t": 9,
+          "r": 12,
+          "r2": 6,
+          "A": 17.345,
+          "mass": 13.615,
+          "Iy": 160.99,
+          "Iz": 160.99,
+          "Iu": 255.5,
+          "Iv": 66.49,
+          "Wy": 22.3,
+          "Wz": 22.3
+        },
+        "aliases": [
+          "L 100 x 100 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x10",
+        "values": {
+          "size": "100 × 100 × 10",
+          "h": 100,
+          "b": 100,
+          "t": 10,
+          "r": 12,
+          "r2": 6,
+          "A": 19.155,
+          "mass": 15.036,
+          "Iy": 176.68,
+          "Iz": 176.68,
+          "Iu": 280.35,
+          "Iv": 73.01,
+          "Wy": 24.62,
+          "Wz": 24.62
+        },
+        "aliases": [
+          "L 100 x 100 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x11",
+        "values": {
+          "size": "100 × 100 × 11",
+          "h": 100,
+          "b": 100,
+          "t": 11,
+          "r": 12,
+          "r2": 6,
+          "A": 20.945,
+          "mass": 16.441,
+          "Iy": 191.9,
+          "Iz": 191.9,
+          "Iu": 304.38,
+          "Iv": 79.42,
+          "Wy": 26.89,
+          "Wz": 26.89
+        },
+        "aliases": [
+          "L 100 x 100 x 11"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x12",
+        "values": {
+          "size": "100 × 100 × 12",
+          "h": 100,
+          "b": 100,
+          "t": 12,
+          "r": 12,
+          "r2": 6,
+          "A": 22.715,
+          "mass": 17.831,
+          "Iy": 206.69,
+          "Iz": 206.69,
+          "Iu": 327.63,
+          "Iv": 85.75,
+          "Wy": 29.12,
+          "Wz": 29.12
+        },
+        "aliases": [
+          "L 100 x 100 x 12"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x13",
+        "values": {
+          "size": "100 × 100 × 13",
+          "h": 100,
+          "b": 100,
+          "t": 13,
+          "r": 12,
+          "r2": 6,
+          "A": 24.465,
+          "mass": 19.205,
+          "Iy": 221.05,
+          "Iz": 221.05,
+          "Iu": 350.09,
+          "Iv": 92.01,
+          "Wy": 31.32,
+          "Wz": 31.32
+        },
+        "aliases": [
+          "L 100 x 100 x 13"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x14",
+        "values": {
+          "size": "100 × 100 × 14",
+          "h": 100,
+          "b": 100,
+          "t": 14,
+          "r": 12,
+          "r2": 6,
+          "A": 26.195,
+          "mass": 20.563,
+          "Iy": 235,
+          "Iz": 235,
+          "Iu": 371.8,
+          "Iv": 98.2,
+          "Wy": 33.48,
+          "Wz": 33.48
+        },
+        "aliases": [
+          "L 100 x 100 x 14"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x15",
+        "values": {
+          "size": "100 × 100 × 15",
+          "h": 100,
+          "b": 100,
+          "t": 15,
+          "r": 12,
+          "r2": 6,
+          "A": 27.905,
+          "mass": 21.905,
+          "Iy": 248.56,
+          "Iz": 248.56,
+          "Iu": 392.77,
+          "Iv": 104.36,
+          "Wy": 35.6,
+          "Wz": 35.6
+        },
+        "aliases": [
+          "L 100 x 100 x 15"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l100x100x16",
+        "values": {
+          "size": "100 × 100 × 16",
+          "h": 100,
+          "b": 100,
+          "t": 16,
+          "r": 12,
+          "r2": 6,
+          "A": 29.595,
+          "mass": 23.232,
+          "Iy": 261.74,
+          "Iz": 261.74,
+          "Iu": 413.01,
+          "Iv": 110.47,
+          "Wy": 37.7,
+          "Wz": 37.7
+        },
+        "aliases": [
+          "L 100 x 100 x 16"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l110x110x6",
+        "values": {
+          "size": "110 × 110 × 6",
+          "h": 110,
+          "b": 110,
+          "t": 6,
+          "r": 12,
+          "r2": 6,
+          "A": 12.995,
+          "mass": 10.201,
+          "Iy": 149.46,
+          "Iz": 149.46,
+          "Iu": 236.87,
+          "Iv": 62.06,
+          "Wy": 18.43,
+          "Wz": 18.43
+        },
+        "aliases": [
+          "L 110 x 110 x 6"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l110x110x7",
+        "values": {
+          "size": "110 × 110 × 7",
+          "h": 110,
+          "b": 110,
+          "t": 7,
+          "r": 12,
+          "r2": 6,
+          "A": 15.065,
+          "mass": 11.826,
+          "Iy": 172.69,
+          "Iz": 172.69,
+          "Iu": 273.98,
+          "Iv": 71.4,
+          "Wy": 21.43,
+          "Wz": 21.43
+        },
+        "aliases": [
+          "L 110 x 110 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l110x110x8",
+        "values": {
+          "size": "110 × 110 × 8",
+          "h": 110,
+          "b": 110,
+          "t": 8,
+          "r": 12,
+          "r2": 6,
+          "A": 17.115,
+          "mass": 13.435,
+          "Iy": 195.29,
+          "Iz": 195.29,
+          "Iu": 310.04,
+          "Iv": 80.55,
+          "Wy": 24.37,
+          "Wz": 24.37
+        },
+        "aliases": [
+          "L 110 x 110 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l110x110x9",
+        "values": {
+          "size": "110 × 110 × 9",
+          "h": 110,
+          "b": 110,
+          "t": 9,
+          "r": 12,
+          "r2": 6,
+          "A": 19.145,
+          "mass": 15.028,
+          "Iy": 217.29,
+          "Iz": 217.29,
+          "Iu": 345.05,
+          "Iv": 89.52,
+          "Wy": 27.26,
+          "Wz": 27.26
+        },
+        "aliases": [
+          "L 110 x 110 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l110x110x10",
+        "values": {
+          "size": "110 × 110 × 10",
+          "h": 110,
+          "b": 110,
+          "t": 10,
+          "r": 13,
+          "r2": 6.5,
+          "A": 21.181,
+          "mass": 16.627,
+          "Iy": 237.98,
+          "Iz": 237.98,
+          "Iu": 377.71,
+          "Iv": 98.25,
+          "Wy": 29.99,
+          "Wz": 29.99
+        },
+        "aliases": [
+          "L 110 x 110 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l110x110x11",
+        "values": {
+          "size": "110 × 110 × 11",
+          "h": 110,
+          "b": 110,
+          "t": 11,
+          "r": 13,
+          "r2": 6.5,
+          "A": 23.171,
+          "mass": 18.19,
+          "Iy": 258.82,
+          "Iz": 258.82,
+          "Iu": 410.73,
+          "Iv": 106.92,
+          "Wy": 32.79,
+          "Wz": 32.79
+        },
+        "aliases": [
+          "L 110 x 110 x 11"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l110x110x12",
+        "values": {
+          "size": "110 × 110 × 12",
+          "h": 110,
+          "b": 110,
+          "t": 12,
+          "r": 13,
+          "r2": 6.5,
+          "A": 25.141,
+          "mass": 19.736,
+          "Iy": 279.11,
+          "Iz": 279.11,
+          "Iu": 442.76,
+          "Iv": 115.46,
+          "Wy": 35.54,
+          "Wz": 35.54
+        },
+        "aliases": [
+          "L 110 x 110 x 12"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x7",
+        "values": {
+          "size": "120 × 120 × 7",
+          "h": 120,
+          "b": 120,
+          "t": 7,
+          "r": 13,
+          "r2": 6.5,
+          "A": 16.491,
+          "mass": 12.946,
+          "Iy": 225.58,
+          "Iz": 225.58,
+          "Iu": 357.72,
+          "Iv": 93.44,
+          "Wy": 25.57,
+          "Wz": 25.57
+        },
+        "aliases": [
+          "L 120 x 120 x 7"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x8",
+        "values": {
+          "size": "120 × 120 × 8",
+          "h": 120,
+          "b": 120,
+          "t": 8,
+          "r": 13,
+          "r2": 6.5,
+          "A": 18.741,
+          "mass": 14.712,
+          "Iy": 255.43,
+          "Iz": 255.43,
+          "Iu": 405.39,
+          "Iv": 105.47,
+          "Wy": 29.11,
+          "Wz": 29.11
+        },
+        "aliases": [
+          "L 120 x 120 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x9",
+        "values": {
+          "size": "120 × 120 × 9",
+          "h": 120,
+          "b": 120,
+          "t": 9,
+          "r": 13,
+          "r2": 6.5,
+          "A": 20.971,
+          "mass": 16.463,
+          "Iy": 284.54,
+          "Iz": 284.54,
+          "Iu": 451.8,
+          "Iv": 117.28,
+          "Wy": 32.59,
+          "Wz": 32.59
+        },
+        "aliases": [
+          "L 120 x 120 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x10",
+        "values": {
+          "size": "120 × 120 × 10",
+          "h": 120,
+          "b": 120,
+          "t": 10,
+          "r": 13,
+          "r2": 6.5,
+          "A": 23.181,
+          "mass": 18.197,
+          "Iy": 312.94,
+          "Iz": 312.94,
+          "Iu": 496.97,
+          "Iv": 128.9,
+          "Wy": 36.03,
+          "Wz": 36.03
+        },
+        "aliases": [
+          "L 120 x 120 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x11",
+        "values": {
+          "size": "120 × 120 × 11",
+          "h": 120,
+          "b": 120,
+          "t": 11,
+          "r": 13,
+          "r2": 6.5,
+          "A": 25.371,
+          "mass": 19.917,
+          "Iy": 340.64,
+          "Iz": 340.64,
+          "Iu": 540.94,
+          "Iv": 140.34,
+          "Wy": 39.41,
+          "Wz": 39.41
+        },
+        "aliases": [
+          "L 120 x 120 x 11"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x12",
+        "values": {
+          "size": "120 × 120 × 12",
+          "h": 120,
+          "b": 120,
+          "t": 12,
+          "r": 13,
+          "r2": 6.5,
+          "A": 27.541,
+          "mass": 21.62,
+          "Iy": 367.67,
+          "Iz": 367.67,
+          "Iu": 583.71,
+          "Iv": 151.62,
+          "Wy": 42.73,
+          "Wz": 42.73
+        },
+        "aliases": [
+          "L 120 x 120 x 12"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x13",
+        "values": {
+          "size": "120 × 120 × 13",
+          "h": 120,
+          "b": 120,
+          "t": 13,
+          "r": 13,
+          "r2": 6.5,
+          "A": 29.691,
+          "mass": 23.308,
+          "Iy": 394.04,
+          "Iz": 394.04,
+          "Iu": 625.32,
+          "Iv": 162.76,
+          "Wy": 46.01,
+          "Wz": 46.01
+        },
+        "aliases": [
+          "L 120 x 120 x 13"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x14",
+        "values": {
+          "size": "120 × 120 × 14",
+          "h": 120,
+          "b": 120,
+          "t": 14,
+          "r": 13,
+          "r2": 6.5,
+          "A": 31.821,
+          "mass": 24.98,
+          "Iy": 419.77,
+          "Iz": 419.77,
+          "Iu": 665.78,
+          "Iv": 173.77,
+          "Wy": 49.25,
+          "Wz": 49.25
+        },
+        "aliases": [
+          "L 120 x 120 x 14"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x15",
+        "values": {
+          "size": "120 × 120 × 15",
+          "h": 120,
+          "b": 120,
+          "t": 15,
+          "r": 13,
+          "r2": 6.5,
+          "A": 33.931,
+          "mass": 26.636,
+          "Iy": 444.89,
+          "Iz": 444.89,
+          "Iu": 705.11,
+          "Iv": 184.66,
+          "Wy": 52.43,
+          "Wz": 52.43
+        },
+        "aliases": [
+          "L 120 x 120 x 15"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l120x120x16",
+        "values": {
+          "size": "120 × 120 × 16",
+          "h": 120,
+          "b": 120,
+          "t": 16,
+          "r": 13,
+          "r2": 6.5,
+          "A": 36.021,
+          "mass": 28.277,
+          "Iy": 469.4,
+          "Iz": 469.4,
+          "Iu": 743.34,
+          "Iv": 195.47,
+          "Wy": 55.57,
+          "Wz": 55.57
+        },
+        "aliases": [
+          "L 120 x 120 x 16"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l130x130x8",
+        "values": {
+          "size": "130 × 130 × 8",
+          "h": 130,
+          "b": 130,
+          "t": 8,
+          "r": 14,
+          "r2": 7,
+          "A": 20.37,
+          "mass": 15.991,
+          "Iy": 326.74,
+          "Iz": 326.74,
+          "Iu": 518.36,
+          "Iv": 135.12,
+          "Wy": 34.26,
+          "Wz": 34.26
+        },
+        "aliases": [
+          "L 130 x 130 x 8"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l130x130x9",
+        "values": {
+          "size": "130 × 130 × 9",
+          "h": 130,
+          "b": 130,
+          "t": 9,
+          "r": 14,
+          "r2": 7,
+          "A": 22.8,
+          "mass": 17.898,
+          "Iy": 364.36,
+          "Iz": 364.36,
+          "Iu": 578.4,
+          "Iv": 150.31,
+          "Wy": 38.39,
+          "Wz": 38.39
+        },
+        "aliases": [
+          "L 130 x 130 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l130x130x10",
+        "values": {
+          "size": "130 × 130 × 10",
+          "h": 130,
+          "b": 130,
+          "t": 10,
+          "r": 14,
+          "r2": 7,
+          "A": 25.21,
+          "mass": 19.79,
+          "Iy": 401.12,
+          "Iz": 401.12,
+          "Iu": 636.98,
+          "Iv": 165.27,
+          "Wy": 42.47,
+          "Wz": 42.47
+        },
+        "aliases": [
+          "L 130 x 130 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l130x130x11",
+        "values": {
+          "size": "130 × 130 × 11",
+          "h": 130,
+          "b": 130,
+          "t": 11,
+          "r": 14,
+          "r2": 7,
+          "A": 27.6,
+          "mass": 21.666,
+          "Iy": 437.05,
+          "Iz": 437.05,
+          "Iu": 694.12,
+          "Iv": 179.99,
+          "Wy": 46.48,
+          "Wz": 46.48
+        },
+        "aliases": [
+          "L 130 x 130 x 11"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l130x130x12",
+        "values": {
+          "size": "130 × 130 × 12",
+          "h": 130,
+          "b": 130,
+          "t": 12,
+          "r": 14,
+          "r2": 7,
+          "A": 29.97,
+          "mass": 23.527,
+          "Iy": 472.17,
+          "Iz": 472.17,
+          "Iu": 749.83,
+          "Iv": 194.52,
+          "Wy": 50.44,
+          "Wz": 50.44
+        },
+        "aliases": [
+          "L 130 x 130 x 12"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l130x130x13",
+        "values": {
+          "size": "130 × 130 × 13",
+          "h": 130,
+          "b": 130,
+          "t": 13,
+          "r": 14,
+          "r2": 7,
+          "A": 32.32,
+          "mass": 25.371,
+          "Iy": 506.5,
+          "Iz": 506.5,
+          "Iu": 804.15,
+          "Iv": 208.85,
+          "Wy": 54.35,
+          "Wz": 54.35
+        },
+        "aliases": [
+          "L 130 x 130 x 13"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l130x130x14",
+        "values": {
+          "size": "130 × 130 × 14",
+          "h": 130,
+          "b": 130,
+          "t": 14,
+          "r": 14,
+          "r2": 7,
+          "A": 34.65,
+          "mass": 27.201,
+          "Iy": 540.06,
+          "Iz": 540.06,
+          "Iu": 857.11,
+          "Iv": 223.02,
+          "Wy": 58.2,
+          "Wz": 58.2
+        },
+        "aliases": [
+          "L 130 x 130 x 14"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l130x130x15",
+        "values": {
+          "size": "130 × 130 × 15",
+          "h": 130,
+          "b": 130,
+          "t": 15,
+          "r": 14,
+          "r2": 7,
+          "A": 36.96,
+          "mass": 29.014,
+          "Iy": 572.87,
+          "Iz": 572.87,
+          "Iu": 908.71,
+          "Iv": 237.04,
+          "Wy": 62,
+          "Wz": 62
+        },
+        "aliases": [
+          "L 130 x 130 x 15"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l130x130x16",
+        "values": {
+          "size": "130 × 130 × 16",
+          "h": 130,
+          "b": 130,
+          "t": 16,
+          "r": 14,
+          "r2": 7,
+          "A": 39.25,
+          "mass": 30.812,
+          "Iy": 604.96,
+          "Iz": 604.96,
+          "Iu": 958.99,
+          "Iv": 250.92,
+          "Wy": 65.75,
+          "Wz": 65.75
+        },
+        "aliases": [
+          "L 130 x 130 x 16"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l140x140x9",
+        "values": {
+          "size": "140 × 140 × 9",
+          "h": 140,
+          "b": 140,
+          "t": 9,
+          "r": 15,
+          "r2": 7.5,
+          "A": 24.631,
+          "mass": 19.336,
+          "Iy": 457.79,
+          "Iz": 457.79,
+          "Iu": 726.5,
+          "Iv": 189.08,
+          "Wy": 44.66,
+          "Wz": 44.66
+        },
+        "aliases": [
+          "L 140 x 140 x 9"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l140x140x10",
+        "values": {
+          "size": "140 × 140 × 10",
+          "h": 140,
+          "b": 140,
+          "t": 10,
+          "r": 15,
+          "r2": 7.5,
+          "A": 27.241,
+          "mass": 21.385,
+          "Iy": 504.43,
+          "Iz": 504.43,
+          "Iu": 800.9,
+          "Iv": 207.96,
+          "Wy": 49.43,
+          "Wz": 49.43
+        },
+        "aliases": [
+          "L 140 x 140 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l140x140x11",
+        "values": {
+          "size": "140 × 140 × 11",
+          "h": 140,
+          "b": 140,
+          "t": 11,
+          "r": 15,
+          "r2": 7.5,
+          "A": 29.831,
+          "mass": 23.418,
+          "Iy": 550.09,
+          "Iz": 550.09,
+          "Iu": 873.61,
+          "Iv": 226.57,
+          "Wy": 54.14,
+          "Wz": 54.14
+        },
+        "aliases": [
+          "L 140 x 140 x 11"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l140x140x12",
+        "values": {
+          "size": "140 × 140 × 12",
+          "h": 140,
+          "b": 140,
+          "t": 12,
+          "r": 15,
+          "r2": 7.5,
+          "A": 32.401,
+          "mass": 25.435,
+          "Iy": 594.78,
+          "Iz": 594.78,
+          "Iu": 944.64,
+          "Iv": 244.92,
+          "Wy": 58.78,
+          "Wz": 58.78
+        },
+        "aliases": [
+          "L 140 x 140 x 12"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l140x140x13",
+        "values": {
+          "size": "140 × 140 × 13",
+          "h": 140,
+          "b": 140,
+          "t": 13,
+          "r": 15,
+          "r2": 7.5,
+          "A": 34.951,
+          "mass": 27.437,
+          "Iy": 638.54,
+          "Iz": 638.54,
+          "Iu": 1014.04,
+          "Iv": 263.03,
+          "Wy": 63.37,
+          "Wz": 63.37
+        },
+        "aliases": [
+          "L 140 x 140 x 13"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l140x140x14",
+        "values": {
+          "size": "140 × 140 × 14",
+          "h": 140,
+          "b": 140,
+          "t": 14,
+          "r": 15,
+          "r2": 7.5,
+          "A": 37.481,
+          "mass": 29.423,
+          "Iy": 681.38,
+          "Iz": 681.38,
+          "Iu": 1081.83,
+          "Iv": 280.93,
+          "Wy": 67.89,
+          "Wz": 67.89
+        },
+        "aliases": [
+          "L 140 x 140 x 14"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l140x140x15",
+        "values": {
+          "size": "140 × 140 × 15",
+          "h": 140,
+          "b": 140,
+          "t": 15,
+          "r": 15,
+          "r2": 7.5,
+          "A": 39.991,
+          "mass": 31.393,
+          "Iy": 723.33,
+          "Iz": 723.33,
+          "Iu": 1148.02,
+          "Iv": 298.64,
+          "Wy": 72.36,
+          "Wz": 72.36
+        },
+        "aliases": [
+          "L 140 x 140 x 15"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l140x140x16",
+        "values": {
+          "size": "140 × 140 × 16",
+          "h": 140,
+          "b": 140,
+          "t": 16,
+          "r": 15,
+          "r2": 7.5,
+          "A": 42.481,
+          "mass": 33.348,
+          "Iy": 764.41,
+          "Iz": 764.41,
+          "Iu": 1212.65,
+          "Iv": 316.17,
+          "Wy": 76.77,
+          "Wz": 76.77
+        },
+        "aliases": [
+          "L 140 x 140 x 16"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l140x140x18",
+        "values": {
+          "size": "140 × 140 × 18",
+          "h": 140,
+          "b": 140,
+          "t": 18,
+          "r": 15,
+          "r2": 7.5,
+          "A": 47.401,
+          "mass": 37.21,
+          "Iy": 844.04,
+          "Iz": 844.04,
+          "Iu": 1337.31,
+          "Iv": 350.77,
+          "Wy": 85.44,
+          "Wz": 85.44
+        },
+        "aliases": [
+          "L 140 x 140 x 18"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x10",
+        "values": {
+          "size": "150 × 150 × 10",
+          "h": 150,
+          "b": 150,
+          "t": 10,
+          "r": 16,
+          "r2": 8,
+          "A": 29.275,
+          "mass": 22.981,
+          "Iy": 624.04,
+          "Iz": 624.04,
+          "Iu": 990.56,
+          "Iv": 257.52,
+          "Wy": 56.91,
+          "Wz": 56.91
+        },
+        "aliases": [
+          "L 150 x 150 x 10"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x11",
+        "values": {
+          "size": "150 × 150 × 11",
+          "h": 150,
+          "b": 150,
+          "t": 11,
+          "r": 16,
+          "r2": 8,
+          "A": 32.065,
+          "mass": 25.171,
+          "Iy": 681.04,
+          "Iz": 681.04,
+          "Iu": 1081.44,
+          "Iv": 280.64,
+          "Wy": 62.36,
+          "Wz": 62.36
+        },
+        "aliases": [
+          "L 150 x 150 x 11"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x12",
+        "values": {
+          "size": "150 × 150 × 12",
+          "h": 150,
+          "b": 150,
+          "t": 12,
+          "r": 16,
+          "r2": 8,
+          "A": 34.835,
+          "mass": 27.345,
+          "Iy": 736.91,
+          "Iz": 736.91,
+          "Iu": 1170.38,
+          "Iv": 303.45,
+          "Wy": 67.75,
+          "Wz": 67.75
+        },
+        "aliases": [
+          "L 150 x 150 x 12"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x13",
+        "values": {
+          "size": "150 × 150 × 13",
+          "h": 150,
+          "b": 150,
+          "t": 13,
+          "r": 16,
+          "r2": 8,
+          "A": 37.585,
+          "mass": 29.504,
+          "Iy": 791.69,
+          "Iz": 791.69,
+          "Iu": 1257.41,
+          "Iv": 325.97,
+          "Wy": 73.07,
+          "Wz": 73.07
+        },
+        "aliases": [
+          "L 150 x 150 x 13"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x14",
+        "values": {
+          "size": "150 × 150 × 14",
+          "h": 150,
+          "b": 150,
+          "t": 14,
+          "r": 16,
+          "r2": 8,
+          "A": 40.315,
+          "mass": 31.647,
+          "Iy": 845.4,
+          "Iz": 845.4,
+          "Iu": 1342.56,
+          "Iv": 348.23,
+          "Wy": 78.33,
+          "Wz": 78.33
+        },
+        "aliases": [
+          "L 150 x 150 x 14"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x15",
+        "values": {
+          "size": "150 × 150 × 15",
+          "h": 150,
+          "b": 150,
+          "t": 15,
+          "r": 16,
+          "r2": 8,
+          "A": 43.025,
+          "mass": 33.774,
+          "Iy": 898.05,
+          "Iz": 898.05,
+          "Iu": 1425.86,
+          "Iv": 370.24,
+          "Wy": 83.52,
+          "Wz": 83.52
+        },
+        "aliases": [
+          "L 150 x 150 x 15"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x16",
+        "values": {
+          "size": "150 × 150 × 16",
+          "h": 150,
+          "b": 150,
+          "t": 16,
+          "r": 16,
+          "r2": 8,
+          "A": 45.715,
+          "mass": 35.886,
+          "Iy": 949.68,
+          "Iz": 949.68,
+          "Iu": 1507.34,
+          "Iv": 392.02,
+          "Wy": 88.65,
+          "Wz": 88.65
+        },
+        "aliases": [
+          "L 150 x 150 x 16"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x17",
+        "values": {
+          "size": "150 × 150 × 17",
+          "h": 150,
+          "b": 150,
+          "t": 17,
+          "r": 16,
+          "r2": 8,
+          "A": 48.385,
+          "mass": 37.982,
+          "Iy": 1000.31,
+          "Iz": 1000.31,
+          "Iu": 1587.02,
+          "Iv": 413.61,
+          "Wy": 93.72,
+          "Wz": 93.72
+        },
+        "aliases": [
+          "L 150 x 150 x 17"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x18",
+        "values": {
+          "size": "150 × 150 × 18",
+          "h": 150,
+          "b": 150,
+          "t": 18,
+          "r": 16,
+          "r2": 8,
+          "A": 51.035,
+          "mass": 40.062,
+          "Iy": 1049.96,
+          "Iz": 1049.96,
+          "Iu": 1664.92,
+          "Iv": 435.01,
+          "Wy": 98.74,
+          "Wz": 98.74
+        },
+        "aliases": [
+          "L 150 x 150 x 18"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x19",
+        "values": {
+          "size": "150 × 150 × 19",
+          "h": 150,
+          "b": 150,
+          "t": 19,
+          "r": 16,
+          "r2": 8,
+          "A": 53.665,
+          "mass": 42.127,
+          "Iy": 1098.66,
+          "Iz": 1098.66,
+          "Iu": 1741.08,
+          "Iv": 456.24,
+          "Wy": 103.69,
+          "Wz": 103.69
+        },
+        "aliases": [
+          "L 150 x 150 x 19"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l150x150x20",
+        "values": {
+          "size": "150 × 150 × 20",
+          "h": 150,
+          "b": 150,
+          "t": 20,
+          "r": 16,
+          "r2": 8,
+          "A": 56.275,
+          "mass": 44.176,
+          "Iy": 1146.43,
+          "Iz": 1146.43,
+          "Iu": 1815.52,
+          "Iv": 477.34,
+          "Wy": 108.59,
+          "Wz": 108.59
+        },
+        "aliases": [
+          "L 150 x 150 x 20"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l160x160x12",
+        "values": {
+          "size": "160 × 160 × 12",
+          "h": 160,
+          "b": 160,
+          "t": 12,
+          "r": 17,
+          "r2": 8.5,
+          "A": 37.27,
+          "mass": 29.257,
+          "Iy": 899.99,
+          "Iz": 899.99,
+          "Iu": 1429.25,
+          "Iv": 370.73,
+          "Wy": 77.34,
+          "Wz": 77.34
+        },
+        "aliases": [
+          "L 160 x 160 x 12"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l160x160x13",
+        "values": {
+          "size": "160 × 160 × 13",
+          "h": 160,
+          "b": 160,
+          "t": 13,
+          "r": 17,
+          "r2": 8.5,
+          "A": 40.22,
+          "mass": 31.573,
+          "Iy": 967.5,
+          "Iz": 967.5,
+          "Iu": 1536.67,
+          "Iv": 398.34,
+          "Wy": 83.45,
+          "Wz": 83.45
+        },
+        "aliases": [
+          "L 160 x 160 x 13"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l160x160x14",
+        "values": {
+          "size": "160 × 160 × 14",
+          "h": 160,
+          "b": 160,
+          "t": 14,
+          "r": 17,
+          "r2": 8.5,
+          "A": 43.15,
+          "mass": 33.873,
+          "Iy": 1033.78,
+          "Iz": 1033.78,
+          "Iu": 1641.94,
+          "Iv": 425.62,
+          "Wy": 89.5,
+          "Wz": 89.5
+        },
+        "aliases": [
+          "L 160 x 160 x 14"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l160x160x15",
+        "values": {
+          "size": "160 × 160 × 15",
+          "h": 160,
+          "b": 160,
+          "t": 15,
+          "r": 17,
+          "r2": 8.5,
+          "A": 46.06,
+          "mass": 36.157,
+          "Iy": 1098.83,
+          "Iz": 1098.83,
+          "Iu": 1745.06,
+          "Iv": 452.6,
+          "Wy": 95.47,
+          "Wz": 95.47
+        },
+        "aliases": [
+          "L 160 x 160 x 15"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l160x160x16",
+        "values": {
+          "size": "160 × 160 × 16",
+          "h": 160,
+          "b": 160,
+          "t": 16,
+          "r": 17,
+          "r2": 8.5,
+          "A": 48.95,
+          "mass": 38.426,
+          "Iy": 1162.7,
+          "Iz": 1162.7,
+          "Iu": 1846.09,
+          "Iv": 479.31,
+          "Wy": 101.38,
+          "Wz": 101.38
+        },
+        "aliases": [
+          "L 160 x 160 x 16"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l160x160x17",
+        "values": {
+          "size": "160 × 160 × 17",
+          "h": 160,
+          "b": 160,
+          "t": 17,
+          "r": 17,
+          "r2": 8.5,
+          "A": 51.82,
+          "mass": 40.679,
+          "Iy": 1225.4,
+          "Iz": 1225.4,
+          "Iu": 1945.03,
+          "Iv": 505.76,
+          "Wy": 107.22,
+          "Wz": 107.22
+        },
+        "aliases": [
+          "L 160 x 160 x 17"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l160x160x18",
+        "values": {
+          "size": "160 × 160 × 18",
+          "h": 160,
+          "b": 160,
+          "t": 18,
+          "r": 17,
+          "r2": 8.5,
+          "A": 54.67,
+          "mass": 42.916,
+          "Iy": 1286.96,
+          "Iz": 1286.96,
+          "Iu": 2041.93,
+          "Iv": 531.98,
+          "Wy": 112.99,
+          "Wz": 112.99
+        },
+        "aliases": [
+          "L 160 x 160 x 18"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l160x160x19",
+        "values": {
+          "size": "160 × 160 × 19",
+          "h": 160,
+          "b": 160,
+          "t": 19,
+          "r": 17,
+          "r2": 8.5,
+          "A": 57.5,
+          "mass": 45.138,
+          "Iy": 1347.4,
+          "Iz": 1347.4,
+          "Iu": 2136.81,
+          "Iv": 557.99,
+          "Wy": 118.71,
+          "Wz": 118.71
+        },
+        "aliases": [
+          "L 160 x 160 x 19"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l160x160x20",
+        "values": {
+          "size": "160 × 160 × 20",
+          "h": 160,
+          "b": 160,
+          "t": 20,
+          "r": 17,
+          "r2": 8.5,
+          "A": 60.31,
+          "mass": 47.343,
+          "Iy": 1406.75,
+          "Iz": 1406.75,
+          "Iu": 2229.7,
+          "Iv": 583.81,
+          "Wy": 124.36,
+          "Wz": 124.36
+        },
+        "aliases": [
+          "L 160 x 160 x 20"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l180x180x13",
+        "values": {
+          "size": "180 × 180 × 13",
+          "h": 180,
+          "b": 180,
+          "t": 13,
+          "r": 18,
+          "r2": 9,
+          "A": 45.458,
+          "mass": 35.684,
+          "Iy": 1396.09,
+          "Iz": 1396.09,
+          "Iu": 2217.99,
+          "Iv": 574.19,
+          "Wy": 106.55,
+          "Wz": 106.55
+        },
+        "aliases": [
+          "L 180 x 180 x 13"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l180x180x14",
+        "values": {
+          "size": "180 × 180 × 14",
+          "h": 180,
+          "b": 180,
+          "t": 14,
+          "r": 18,
+          "r2": 9,
+          "A": 48.788,
+          "mass": 38.298,
+          "Iy": 1493.12,
+          "Iz": 1493.12,
+          "Iu": 2372.43,
+          "Iv": 613.81,
+          "Wy": 114.33,
+          "Wz": 114.33
+        },
+        "aliases": [
+          "L 180 x 180 x 14"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l180x180x15",
+        "values": {
+          "size": "180 × 180 × 15",
+          "h": 180,
+          "b": 180,
+          "t": 15,
+          "r": 18,
+          "r2": 9,
+          "A": 52.098,
+          "mass": 40.897,
+          "Iy": 1588.55,
+          "Iz": 1588.55,
+          "Iu": 2524.11,
+          "Iv": 653,
+          "Wy": 122.03,
+          "Wz": 122.03
+        },
+        "aliases": [
+          "L 180 x 180 x 15"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l180x180x16",
+        "values": {
+          "size": "180 × 180 × 16",
+          "h": 180,
+          "b": 180,
+          "t": 16,
+          "r": 18,
+          "r2": 9,
+          "A": 55.388,
+          "mass": 43.479,
+          "Iy": 1682.43,
+          "Iz": 1682.43,
+          "Iu": 2673.06,
+          "Iv": 691.79,
+          "Wy": 129.65,
+          "Wz": 129.65
+        },
+        "aliases": [
+          "L 180 x 180 x 16"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l180x180x17",
+        "values": {
+          "size": "180 × 180 × 17",
+          "h": 180,
+          "b": 180,
+          "t": 17,
+          "r": 18,
+          "r2": 9,
+          "A": 58.658,
+          "mass": 46.046,
+          "Iy": 1774.77,
+          "Iz": 1774.77,
+          "Iu": 2819.32,
+          "Iv": 730.21,
+          "Wy": 137.2,
+          "Wz": 137.2
+        },
+        "aliases": [
+          "L 180 x 180 x 17"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l180x180x18",
+        "values": {
+          "size": "180 × 180 × 18",
+          "h": 180,
+          "b": 180,
+          "t": 18,
+          "r": 18,
+          "r2": 9,
+          "A": 61.908,
+          "mass": 48.598,
+          "Iy": 1865.6,
+          "Iz": 1865.6,
+          "Iu": 2962.92,
+          "Iv": 768.28,
+          "Wy": 144.67,
+          "Wz": 144.67
+        },
+        "aliases": [
+          "L 180 x 180 x 18"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l180x180x19",
+        "values": {
+          "size": "180 × 180 × 19",
+          "h": 180,
+          "b": 180,
+          "t": 19,
+          "r": 18,
+          "r2": 9,
+          "A": 65.138,
+          "mass": 51.133,
+          "Iy": 1954.96,
+          "Iz": 1954.96,
+          "Iu": 3103.9,
+          "Iv": 806.03,
+          "Wy": 152.07,
+          "Wz": 152.07
+        },
+        "aliases": [
+          "L 180 x 180 x 19"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l180x180x20",
+        "values": {
+          "size": "180 × 180 × 20",
+          "h": 180,
+          "b": 180,
+          "t": 20,
+          "r": 18,
+          "r2": 9,
+          "A": 68.348,
+          "mass": 53.653,
+          "Iy": 2042.87,
+          "Iz": 2042.87,
+          "Iu": 3242.27,
+          "Iv": 843.48,
+          "Wy": 159.39,
+          "Wz": 159.39
+        },
+        "aliases": [
+          "L 180 x 180 x 20"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l180x180x22",
+        "values": {
+          "size": "180 × 180 × 22",
+          "h": 180,
+          "b": 180,
+          "t": 22,
+          "r": 18,
+          "r2": 9,
+          "A": 74.708,
+          "mass": 58.646,
+          "Iy": 2214.47,
+          "Iz": 2214.47,
+          "Iu": 3511.37,
+          "Iv": 917.58,
+          "Wy": 173.83,
+          "Wz": 173.83
+        },
+        "aliases": [
+          "L 180 x 180 x 22"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x12",
+        "values": {
+          "size": "200 × 200 × 12",
+          "h": 200,
+          "b": 200,
+          "t": 12,
+          "r": 18,
+          "r2": 9,
+          "A": 46.908,
+          "mass": 36.823,
+          "Iy": 1800.91,
+          "Iz": 1800.91,
+          "Iu": 2862.01,
+          "Iv": 739.8,
+          "Wy": 122.94,
+          "Wz": 122.94
+        },
+        "aliases": [
+          "L 200 x 200 x 12"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x13",
+        "values": {
+          "size": "200 × 200 × 13",
+          "h": 200,
+          "b": 200,
+          "t": 13,
+          "r": 18,
+          "r2": 9,
+          "A": 50.658,
+          "mass": 39.766,
+          "Iy": 1939.06,
+          "Iz": 1939.06,
+          "Iu": 3082.39,
+          "Iv": 795.73,
+          "Wy": 132.78,
+          "Wz": 132.78
+        },
+        "aliases": [
+          "L 200 x 200 x 13"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x14",
+        "values": {
+          "size": "200 × 200 × 14",
+          "h": 200,
+          "b": 200,
+          "t": 14,
+          "r": 18,
+          "r2": 9,
+          "A": 54.388,
+          "mass": 42.694,
+          "Iy": 2075.17,
+          "Iz": 2075.17,
+          "Iu": 3299.27,
+          "Iv": 851.06,
+          "Wy": 142.52,
+          "Wz": 142.52
+        },
+        "aliases": [
+          "L 200 x 200 x 14"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x15",
+        "values": {
+          "size": "200 × 200 × 15",
+          "h": 200,
+          "b": 200,
+          "t": 15,
+          "r": 18,
+          "r2": 9,
+          "A": 58.098,
+          "mass": 45.607,
+          "Iy": 2209.25,
+          "Iz": 2209.25,
+          "Iu": 3512.69,
+          "Iv": 905.81,
+          "Wy": 152.17,
+          "Wz": 152.17
+        },
+        "aliases": [
+          "L 200 x 200 x 15"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x16",
+        "values": {
+          "size": "200 × 200 × 16",
+          "h": 200,
+          "b": 200,
+          "t": 16,
+          "r": 18,
+          "r2": 9,
+          "A": 61.788,
+          "mass": 48.503,
+          "Iy": 2341.35,
+          "Iz": 2341.35,
+          "Iu": 3722.68,
+          "Iv": 960.03,
+          "Wy": 161.73,
+          "Wz": 161.73
+        },
+        "aliases": [
+          "L 200 x 200 x 16"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x17",
+        "values": {
+          "size": "200 × 200 × 17",
+          "h": 200,
+          "b": 200,
+          "t": 17,
+          "r": 18,
+          "r2": 9,
+          "A": 65.458,
+          "mass": 51.384,
+          "Iy": 2471.5,
+          "Iz": 2471.5,
+          "Iu": 3929.28,
+          "Iv": 1013.73,
+          "Wy": 171.2,
+          "Wz": 171.2
+        },
+        "aliases": [
+          "L 200 x 200 x 17"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x18",
+        "values": {
+          "size": "200 × 200 × 18",
+          "h": 200,
+          "b": 200,
+          "t": 18,
+          "r": 18,
+          "r2": 9,
+          "A": 69.108,
+          "mass": 54.25,
+          "Iy": 2599.74,
+          "Iz": 2599.74,
+          "Iu": 4132.53,
+          "Iv": 1066.95,
+          "Wy": 180.59,
+          "Wz": 180.59
+        },
+        "aliases": [
+          "L 200 x 200 x 18"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x19",
+        "values": {
+          "size": "200 × 200 × 19",
+          "h": 200,
+          "b": 200,
+          "t": 19,
+          "r": 18,
+          "r2": 9,
+          "A": 72.738,
+          "mass": 57.099,
+          "Iy": 2726.09,
+          "Iz": 2726.09,
+          "Iu": 4332.46,
+          "Iv": 1119.71,
+          "Wy": 189.89,
+          "Wz": 189.89
+        },
+        "aliases": [
+          "L 200 x 200 x 19"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x20",
+        "values": {
+          "size": "200 × 200 × 20",
+          "h": 200,
+          "b": 200,
+          "t": 20,
+          "r": 18,
+          "r2": 9,
+          "A": 76.348,
+          "mass": 59.933,
+          "Iy": 2850.58,
+          "Iz": 2850.58,
+          "Iu": 4529.12,
+          "Iv": 1172.05,
+          "Wy": 199.11,
+          "Wz": 199.11
+        },
+        "aliases": [
+          "L 200 x 200 x 20"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x21",
+        "values": {
+          "size": "200 × 200 × 21",
+          "h": 200,
+          "b": 200,
+          "t": 21,
+          "r": 18,
+          "r2": 9,
+          "A": 79.938,
+          "mass": 62.751,
+          "Iy": 2973.26,
+          "Iz": 2973.26,
+          "Iu": 4722.53,
+          "Iv": 1223.98,
+          "Wy": 208.25,
+          "Wz": 208.25
+        },
+        "aliases": [
+          "L 200 x 200 x 21"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x22",
+        "values": {
+          "size": "200 × 200 × 22",
+          "h": 200,
+          "b": 200,
+          "t": 22,
+          "r": 18,
+          "r2": 9,
+          "A": 83.508,
+          "mass": 65.554,
+          "Iy": 3094.14,
+          "Iz": 3094.14,
+          "Iu": 4912.73,
+          "Iv": 1275.55,
+          "Wy": 217.3,
+          "Wz": 217.3
+        },
+        "aliases": [
+          "L 200 x 200 x 22"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x23",
+        "values": {
+          "size": "200 × 200 × 23",
+          "h": 200,
+          "b": 200,
+          "t": 23,
+          "r": 18,
+          "r2": 9,
+          "A": 87.058,
+          "mass": 68.34,
+          "Iy": 3213.26,
+          "Iz": 3213.26,
+          "Iu": 5099.76,
+          "Iv": 1326.77,
+          "Wy": 226.28,
+          "Wz": 226.28
+        },
+        "aliases": [
+          "L 200 x 200 x 23"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x24",
+        "values": {
+          "size": "200 × 200 × 24",
+          "h": 200,
+          "b": 200,
+          "t": 24,
+          "r": 18,
+          "r2": 9,
+          "A": 90.588,
+          "mass": 71.111,
+          "Iy": 3330.66,
+          "Iz": 3330.66,
+          "Iu": 5283.66,
+          "Iv": 1377.67,
+          "Wy": 235.18,
+          "Wz": 235.18
+        },
+        "aliases": [
+          "L 200 x 200 x 24"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x25",
+        "values": {
+          "size": "200 × 200 × 25",
+          "h": 200,
+          "b": 200,
+          "t": 25,
+          "r": 18,
+          "r2": 9,
+          "A": 94.098,
+          "mass": 73.867,
+          "Iy": 3446.36,
+          "Iz": 3446.36,
+          "Iu": 5464.45,
+          "Iv": 1428.28,
+          "Wy": 244,
+          "Wz": 244
+        },
+        "aliases": [
+          "L 200 x 200 x 25"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x26",
+        "values": {
+          "size": "200 × 200 × 26",
+          "h": 200,
+          "b": 200,
+          "t": 26,
+          "r": 18,
+          "r2": 9,
+          "A": 97.588,
+          "mass": 76.606,
+          "Iy": 3560.4,
+          "Iz": 3560.4,
+          "Iu": 5642.18,
+          "Iv": 1478.61,
+          "Wy": 252.74,
+          "Wz": 252.74
+        },
+        "aliases": [
+          "L 200 x 200 x 26"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x27",
+        "values": {
+          "size": "200 × 200 × 27",
+          "h": 200,
+          "b": 200,
+          "t": 27,
+          "r": 18,
+          "r2": 9,
+          "A": 101.058,
+          "mass": 79.33,
+          "Iy": 3672.79,
+          "Iz": 3672.79,
+          "Iu": 5816.87,
+          "Iv": 1528.71,
+          "Wy": 261.42,
+          "Wz": 261.42
+        },
+        "aliases": [
+          "L 200 x 200 x 27"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l200x200x28",
+        "values": {
+          "size": "200 × 200 × 28",
+          "h": 200,
+          "b": 200,
+          "t": 28,
+          "r": 18,
+          "r2": 9,
+          "A": 104.508,
+          "mass": 82.039,
+          "Iy": 3783.58,
+          "Iz": 3783.58,
+          "Iu": 5988.57,
+          "Iv": 1578.59,
+          "Wy": 270.02,
+          "Wz": 270.02
+        },
+        "aliases": [
+          "L 200 x 200 x 28"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x17",
+        "values": {
+          "size": "250 × 250 × 17",
+          "h": 250,
+          "b": 250,
+          "t": 17,
+          "r": 18,
+          "r2": 9,
+          "A": 82.458,
+          "mass": 64.729,
+          "Iy": 4960.4,
+          "Iz": 4960.4,
+          "Iu": 7897.02,
+          "Iv": 2023.77,
+          "Wy": 272.75,
+          "Wz": 272.75
+        },
+        "aliases": [
+          "L 250 x 250 x 17"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x18",
+        "values": {
+          "size": "250 × 250 × 18",
+          "h": 250,
+          "b": 250,
+          "t": 18,
+          "r": 18,
+          "r2": 9,
+          "A": 87.108,
+          "mass": 68.38,
+          "Iy": 5224.24,
+          "Iz": 5224.24,
+          "Iu": 8316.77,
+          "Iv": 2131.71,
+          "Wy": 287.9,
+          "Wz": 287.9
+        },
+        "aliases": [
+          "L 250 x 250 x 18"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x19",
+        "values": {
+          "size": "250 × 250 × 19",
+          "h": 250,
+          "b": 250,
+          "t": 19,
+          "r": 18,
+          "r2": 9,
+          "A": 91.738,
+          "mass": 72.014,
+          "Iy": 5484.95,
+          "Iz": 5484.95,
+          "Iu": 8731.13,
+          "Iv": 2238.77,
+          "Wy": 302.94,
+          "Wz": 302.94
+        },
+        "aliases": [
+          "L 250 x 250 x 19"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x20",
+        "values": {
+          "size": "250 × 250 × 20",
+          "h": 250,
+          "b": 250,
+          "t": 20,
+          "r": 18,
+          "r2": 9,
+          "A": 96.348,
+          "mass": 75.633,
+          "Iy": 5742.57,
+          "Iz": 5742.57,
+          "Iu": 9140.15,
+          "Iv": 2344.99,
+          "Wy": 317.86,
+          "Wz": 317.86
+        },
+        "aliases": [
+          "L 250 x 250 x 20"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x21",
+        "values": {
+          "size": "250 × 250 × 21",
+          "h": 250,
+          "b": 250,
+          "t": 21,
+          "r": 18,
+          "r2": 9,
+          "A": 100.938,
+          "mass": 79.236,
+          "Iy": 5997.15,
+          "Iz": 5997.15,
+          "Iu": 9543.87,
+          "Iv": 2450.42,
+          "Wy": 332.68,
+          "Wz": 332.68
+        },
+        "aliases": [
+          "L 250 x 250 x 21"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x22",
+        "values": {
+          "size": "250 × 250 × 22",
+          "h": 250,
+          "b": 250,
+          "t": 22,
+          "r": 18,
+          "r2": 9,
+          "A": 105.508,
+          "mass": 82.824,
+          "Iy": 6248.72,
+          "Iz": 6248.72,
+          "Iu": 9942.35,
+          "Iv": 2555.08,
+          "Wy": 347.38,
+          "Wz": 347.38
+        },
+        "aliases": [
+          "L 250 x 250 x 22"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x23",
+        "values": {
+          "size": "250 × 250 × 23",
+          "h": 250,
+          "b": 250,
+          "t": 23,
+          "r": 18,
+          "r2": 9,
+          "A": 110.058,
+          "mass": 86.395,
+          "Iy": 6497.32,
+          "Iz": 6497.32,
+          "Iu": 10335.63,
+          "Iv": 2659.01,
+          "Wy": 361.98,
+          "Wz": 361.98
+        },
+        "aliases": [
+          "L 250 x 250 x 23"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x24",
+        "values": {
+          "size": "250 × 250 × 24",
+          "h": 250,
+          "b": 250,
+          "t": 24,
+          "r": 18,
+          "r2": 9,
+          "A": 114.588,
+          "mass": 89.951,
+          "Iy": 6743,
+          "Iz": 6743,
+          "Iu": 10723.75,
+          "Iv": 2762.24,
+          "Wy": 376.48,
+          "Wz": 376.48
+        },
+        "aliases": [
+          "L 250 x 250 x 24"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x25",
+        "values": {
+          "size": "250 × 250 × 25",
+          "h": 250,
+          "b": 250,
+          "t": 25,
+          "r": 18,
+          "r2": 9,
+          "A": 119.098,
+          "mass": 93.492,
+          "Iy": 6985.79,
+          "Iz": 6985.79,
+          "Iu": 11106.76,
+          "Iv": 2864.82,
+          "Wy": 390.87,
+          "Wz": 390.87
+        },
+        "aliases": [
+          "L 250 x 250 x 25"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x26",
+        "values": {
+          "size": "250 × 250 × 26",
+          "h": 250,
+          "b": 250,
+          "t": 26,
+          "r": 18,
+          "r2": 9,
+          "A": 123.588,
+          "mass": 97.016,
+          "Iy": 7225.74,
+          "Iz": 7225.74,
+          "Iu": 11484.71,
+          "Iv": 2966.76,
+          "Wy": 405.16,
+          "Wz": 405.16
+        },
+        "aliases": [
+          "L 250 x 250 x 26"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x27",
+        "values": {
+          "size": "250 × 250 × 27",
+          "h": 250,
+          "b": 250,
+          "t": 27,
+          "r": 18,
+          "r2": 9,
+          "A": 128.058,
+          "mass": 100.525,
+          "Iy": 7462.87,
+          "Iz": 7462.87,
+          "Iu": 11857.63,
+          "Iv": 3068.12,
+          "Wy": 419.34,
+          "Wz": 419.34
+        },
+        "aliases": [
+          "L 250 x 250 x 27"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x28",
+        "values": {
+          "size": "250 × 250 × 28",
+          "h": 250,
+          "b": 250,
+          "t": 28,
+          "r": 18,
+          "r2": 9,
+          "A": 132.508,
+          "mass": 104.019,
+          "Iy": 7697.24,
+          "Iz": 7697.24,
+          "Iu": 12225.58,
+          "Iv": 3168.91,
+          "Wy": 433.43,
+          "Wz": 433.43
+        },
+        "aliases": [
+          "L 250 x 250 x 28"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x29",
+        "values": {
+          "size": "250 × 250 × 29",
+          "h": 250,
+          "b": 250,
+          "t": 29,
+          "r": 18,
+          "r2": 9,
+          "A": 136.938,
+          "mass": 107.496,
+          "Iy": 7928.88,
+          "Iz": 7928.88,
+          "Iu": 12588.59,
+          "Iv": 3269.18,
+          "Wy": 447.42,
+          "Wz": 447.42
+        },
+        "aliases": [
+          "L 250 x 250 x 29"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x30",
+        "values": {
+          "size": "250 × 250 × 30",
+          "h": 250,
+          "b": 250,
+          "t": 30,
+          "r": 18,
+          "r2": 9,
+          "A": 141.348,
+          "mass": 110.958,
+          "Iy": 8157.83,
+          "Iz": 8157.83,
+          "Iu": 12946.72,
+          "Iv": 3368.95,
+          "Wy": 461.31,
+          "Wz": 461.31
+        },
+        "aliases": [
+          "L 250 x 250 x 30"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x31",
+        "values": {
+          "size": "250 × 250 × 31",
+          "h": 250,
+          "b": 250,
+          "t": 31,
+          "r": 18,
+          "r2": 9,
+          "A": 145.738,
+          "mass": 114.404,
+          "Iy": 8384.13,
+          "Iz": 8384.13,
+          "Iu": 13300,
+          "Iv": 3468.26,
+          "Wy": 475.1,
+          "Wz": 475.1
+        },
+        "aliases": [
+          "L 250 x 250 x 31"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x32",
+        "values": {
+          "size": "250 × 250 × 32",
+          "h": 250,
+          "b": 250,
+          "t": 32,
+          "r": 18,
+          "r2": 9,
+          "A": 150.108,
+          "mass": 117.835,
+          "Iy": 8607.81,
+          "Iz": 8607.81,
+          "Iu": 13648.49,
+          "Iv": 3567.14,
+          "Wy": 488.8,
+          "Wz": 488.8
+        },
+        "aliases": [
+          "L 250 x 250 x 32"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x33",
+        "values": {
+          "size": "250 × 250 × 33",
+          "h": 250,
+          "b": 250,
+          "t": 33,
+          "r": 18,
+          "r2": 9,
+          "A": 154.458,
+          "mass": 121.249,
+          "Iy": 8828.92,
+          "Iz": 8828.92,
+          "Iu": 13992.22,
+          "Iv": 3665.62,
+          "Wy": 502.41,
+          "Wz": 502.41
+        },
+        "aliases": [
+          "L 250 x 250 x 33"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x34",
+        "values": {
+          "size": "250 × 250 × 34",
+          "h": 250,
+          "b": 250,
+          "t": 34,
+          "r": 18,
+          "r2": 9,
+          "A": 158.788,
+          "mass": 124.648,
+          "Iy": 9047.48,
+          "Iz": 9047.48,
+          "Iu": 14331.23,
+          "Iv": 3763.73,
+          "Wy": 515.93,
+          "Wz": 515.93
+        },
+        "aliases": [
+          "L 250 x 250 x 34"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l250x250x35",
+        "values": {
+          "size": "250 × 250 × 35",
+          "h": 250,
+          "b": 250,
+          "t": 35,
+          "r": 18,
+          "r2": 9,
+          "A": 163.098,
+          "mass": 128.032,
+          "Iy": 9263.54,
+          "Iz": 9263.54,
+          "Iu": 14665.58,
+          "Iv": 3861.5,
+          "Wy": 529.35,
+          "Wz": 529.35
+        },
+        "aliases": [
+          "L 250 x 250 x 35"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l300x300x25",
+        "values": {
+          "size": "300 × 300 × 25",
+          "h": 300,
+          "b": 300,
+          "t": 25,
+          "r": 18,
+          "r2": 9,
+          "A": 144.098,
+          "mass": 113.117,
+          "Iy": 12377.43,
+          "Iz": 12377.43,
+          "Iu": 19709.14,
+          "Iv": 5045.72,
+          "Wy": 572.47,
+          "Wz": 572.47
+        },
+        "aliases": [
+          "L 300 x 300 x 25"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l300x300x27",
+        "values": {
+          "size": "300 × 300 × 27",
+          "h": 300,
+          "b": 300,
+          "t": 27,
+          "r": 18,
+          "r2": 9,
+          "A": 155.058,
+          "mass": 121.72,
+          "Iy": 13245.16,
+          "Iz": 13245.16,
+          "Iu": 21082.45,
+          "Iv": 5407.88,
+          "Wy": 614.77,
+          "Wz": 614.77
+        },
+        "aliases": [
+          "L 300 x 300 x 27"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l300x300x28",
+        "values": {
+          "size": "300 × 300 × 28",
+          "h": 300,
+          "b": 300,
+          "t": 28,
+          "r": 18,
+          "r2": 9,
+          "A": 160.508,
+          "mass": 125.999,
+          "Iy": 13672.65,
+          "Iz": 13672.65,
+          "Iu": 21757.89,
+          "Iv": 5587.4,
+          "Wy": 635.73,
+          "Wz": 635.73
+        },
+        "aliases": [
+          "L 300 x 300 x 28"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l300x300x29",
+        "values": {
+          "size": "300 × 300 × 29",
+          "h": 300,
+          "b": 300,
+          "t": 29,
+          "r": 18,
+          "r2": 9,
+          "A": 165.938,
+          "mass": 130.261,
+          "Iy": 14095.93,
+          "Iz": 14095.93,
+          "Iu": 22425.93,
+          "Iv": 5765.93,
+          "Wy": 656.57,
+          "Wz": 656.57
+        },
+        "aliases": [
+          "L 300 x 300 x 29"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l300x300x31",
+        "values": {
+          "size": "300 × 300 × 31",
+          "h": 300,
+          "b": 300,
+          "t": 31,
+          "r": 18,
+          "r2": 9,
+          "A": 176.738,
+          "mass": 138.739,
+          "Iy": 14930.11,
+          "Iz": 14930.11,
+          "Iu": 23740.03,
+          "Iv": 6120.2,
+          "Wy": 697.86,
+          "Wz": 697.86
+        },
+        "aliases": [
+          "L 300 x 300 x 31"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l300x300x32",
+        "values": {
+          "size": "300 × 300 × 32",
+          "h": 300,
+          "b": 300,
+          "t": 32,
+          "r": 18,
+          "r2": 9,
+          "A": 182.108,
+          "mass": 142.955,
+          "Iy": 15341.1,
+          "Iz": 15341.1,
+          "Iu": 24386.19,
+          "Iv": 6296.01,
+          "Wy": 718.33,
+          "Wz": 718.33
+        },
+        "aliases": [
+          "L 300 x 300 x 32"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l300x300x33",
+        "values": {
+          "size": "300 × 300 × 33",
+          "h": 300,
+          "b": 300,
+          "t": 33,
+          "r": 18,
+          "r2": 9,
+          "A": 187.458,
+          "mass": 147.154,
+          "Iy": 15748.08,
+          "Iz": 15748.08,
+          "Iu": 25025.17,
+          "Iv": 6471,
+          "Wy": 738.67,
+          "Wz": 738.67
+        },
+        "aliases": [
+          "L 300 x 300 x 33"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l300x300x34",
+        "values": {
+          "size": "300 × 300 × 34",
+          "h": 300,
+          "b": 300,
+          "t": 34,
+          "r": 18,
+          "r2": 9,
+          "A": 192.788,
+          "mass": 151.338,
+          "Iy": 16151.1,
+          "Iz": 16151.1,
+          "Iu": 25657.01,
+          "Iv": 6645.2,
+          "Wy": 758.9,
+          "Wz": 758.9
+        },
+        "aliases": [
+          "L 300 x 300 x 34"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      },
+      {
+        "id": "en/l300x300x35",
+        "values": {
+          "size": "300 × 300 × 35",
+          "h": 300,
+          "b": 300,
+          "t": 35,
+          "r": 18,
+          "r2": 9,
+          "A": 198.098,
+          "mass": 155.507,
+          "Iy": 16550.21,
+          "Iz": 16550.21,
+          "Iu": 26281.77,
+          "Iv": 6818.66,
+          "Wy": 779,
+          "Wz": 779
+        },
+        "aliases": [
+          "L 300 x 300 x 35"
+        ],
+        "source": "ob-l-equal",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10056-1",
+    "series": "L equal",
+    "group": "Angles",
+    "sources": {
+      "ob-l-equal": "https://orangebook.arcelormittal.com/node/220"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:95cc62e11be6360a35afbb5614c8a8070d6e8f05f306dcb348b62b6bfb43f597"
+}

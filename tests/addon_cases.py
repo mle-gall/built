@@ -28,10 +28,28 @@ def profile(key):
     if region in ("en", "aisc"):
         pack = "steel-profiles-" + region
     if pack:
-        size = next(row["values"]["profile"] for row in _rows(pack)
-                    if row.get("profile_size") and row["values"]["profile"]["library"] == key)
-        return deepcopy(size)
+        for row in _rows(pack):
+            if row.get("profile_size") and row["values"]["profile"]["library"] == key:
+                return deepcopy(row["values"]["profile"])
+            if row.get("profile_item"):
+                found = next((t for t in row["types"]["rows"] if t["id"] == key), None)
+                if found:
+                    return _with_series(row, found)
+        raise KeyError(key)
     return {"library": key}
+
+
+def _with_series(item, row):
+    """A steel type as a member's profile, with the catalogue steps (two
+    smaller and two larger sizes of the series by height) junction rules
+    count, as the per-size rows carried them."""
+    from scripts.build_steel_profiles import profile_of
+    out = profile_of(item, row)
+    height = lambda t: t["values"].get("h", t["values"].get("D"))
+    order = sorted(item["types"]["rows"], key=lambda t: (height(t), t["values"].get("b") or 0, t["values"].get("mass") or 0))
+    i = next(n for n, t in enumerate(order) if t["id"] == row["id"])
+    out["catalogue"]["series"] = [[t["id"], float(height(t))] for t in order[max(0, i - 2):i + 3]]
+    return out
 
 
 def install(win, pack, folder):

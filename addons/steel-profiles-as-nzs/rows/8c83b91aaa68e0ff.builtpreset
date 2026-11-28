@@ -1,0 +1,461 @@
+{
+  "uid": "8c83b91aaa68e0ff",
+  "name": "UC",
+  "rev": 2,
+  "pack": "Steel profiles · AS/NZS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "as-nzs/200uc59.5",
+      "family": "i",
+      "params": {
+        "height": 209.8,
+        "width": 205.0,
+        "web": 9.3,
+        "flange": 14.2,
+        "radius": 11.4
+      },
+      "catalogue": {
+        "name": "200 UC 59.5"
+      },
+      "type": {
+        "item": "8c83b91aaa68e0ff",
+        "id": "as-nzs/200uc59.5",
+        "name": "200 UC 59.5",
+        "item_name": "UC",
+        "label": "200 × 59.5",
+        "values": {
+          "A": 76.206,
+          "Iy": 6127.79,
+          "Iz": 2040.76,
+          "Wy": 584.16,
+          "Wz": 199.1,
+          "b": 205,
+          "depth": "200",
+          "h": 209.8,
+          "mass": 59.822,
+          "mass_kg": "59.5",
+          "r": 11.4,
+          "tf": 14.2,
+          "tw": 9.3
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Depth × Mass",
+    "name": "{depth} UC {mass_kg}",
+    "columns": [
+      {
+        "key": "depth",
+        "label": "Depth",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "mass_kg",
+        "label": "Mass",
+        "kind": "text",
+        "unit": "kg/m",
+        "pick": 2
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "as-nzs/100uc14.8",
+        "values": {
+          "depth": "100",
+          "mass_kg": "14.8",
+          "h": 97,
+          "b": 99,
+          "tw": 5,
+          "tf": 7,
+          "r": 10,
+          "A": 18.868,
+          "mass": 14.812,
+          "Iy": 318.32,
+          "Iz": 113.51,
+          "Wy": 65.63,
+          "Wz": 22.93
+        },
+        "aliases": [
+          "100UC14.8"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/150uc23.4",
+        "values": {
+          "depth": "150",
+          "mass_kg": "23.4",
+          "h": 152.4,
+          "b": 152,
+          "tw": 6.1,
+          "tf": 6.8,
+          "r": 8.9,
+          "A": 29.819,
+          "mass": 23.408,
+          "Iy": 1263.23,
+          "Iz": 398.46,
+          "Wy": 165.78,
+          "Wz": 52.43
+        },
+        "aliases": [
+          "150UC23.4"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/150uc30.0",
+        "values": {
+          "depth": "150",
+          "mass_kg": "30.0",
+          "h": 157.6,
+          "b": 153,
+          "tw": 6.6,
+          "tf": 9.4,
+          "r": 8.9,
+          "A": 38.605,
+          "mass": 30.305,
+          "Iy": 1759.49,
+          "Iz": 561.66,
+          "Wy": 223.29,
+          "Wz": 73.42
+        },
+        "aliases": [
+          "150UC30.0"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/150uc37.2",
+        "values": {
+          "depth": "150",
+          "mass_kg": "37.2",
+          "h": 161.8,
+          "b": 154,
+          "tw": 8.1,
+          "tf": 11.5,
+          "r": 8.9,
+          "A": 47.343,
+          "mass": 37.164,
+          "Iy": 2215.67,
+          "Iz": 700.9,
+          "Wy": 273.88,
+          "Wz": 91.03
+        },
+        "aliases": [
+          "150UC37.2"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/200uc46.2",
+        "values": {
+          "depth": "200",
+          "mass_kg": "46.2",
+          "h": 203.4,
+          "b": 203,
+          "tw": 7.3,
+          "tf": 11,
+          "r": 11.4,
+          "A": 59.018,
+          "mass": 46.329,
+          "Iy": 4587.41,
+          "Iz": 1534.73,
+          "Wy": 451.07,
+          "Wz": 151.2
+        },
+        "aliases": [
+          "200UC46.2"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/200uc52.2",
+        "values": {
+          "depth": "200",
+          "mass_kg": "52.2",
+          "h": 206.4,
+          "b": 204,
+          "tw": 8,
+          "tf": 12.5,
+          "r": 11.4,
+          "A": 66.628,
+          "mass": 52.303,
+          "Iy": 5284.98,
+          "Iz": 1769.98,
+          "Wy": 512.11,
+          "Wz": 173.53
+        },
+        "aliases": [
+          "200UC52.2"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/200uc59.5",
+        "values": {
+          "depth": "200",
+          "mass_kg": "59.5",
+          "h": 209.8,
+          "b": 205,
+          "tw": 9.3,
+          "tf": 14.2,
+          "r": 11.4,
+          "A": 76.206,
+          "mass": 59.822,
+          "Iy": 6127.79,
+          "Iz": 2040.76,
+          "Wy": 584.16,
+          "Wz": 199.1
+        },
+        "aliases": [
+          "200UC59.5"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/250uc72.9",
+        "values": {
+          "depth": "250",
+          "mass_kg": "72.9",
+          "h": 253.8,
+          "b": 254,
+          "tw": 8.6,
+          "tf": 14.2,
+          "r": 14,
+          "A": 93.203,
+          "mass": 73.164,
+          "Iy": 11387.93,
+          "Iz": 3880.51,
+          "Wy": 897.39,
+          "Wz": 305.55
+        },
+        "aliases": [
+          "250UC72.9"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/250uc89.5",
+        "values": {
+          "depth": "250",
+          "mass_kg": "89.5",
+          "h": 260,
+          "b": 256,
+          "tw": 10.5,
+          "tf": 17.3,
+          "r": 14,
+          "A": 113.926,
+          "mass": 89.432,
+          "Iy": 14269.78,
+          "Iz": 4840.9,
+          "Wy": 1097.68,
+          "Wz": 378.2
+        },
+        "aliases": [
+          "250UC89.5"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/310uc96.8",
+        "values": {
+          "depth": "310",
+          "mass_kg": "96.8",
+          "h": 308,
+          "b": 305,
+          "tw": 9.9,
+          "tf": 15.4,
+          "r": 16.5,
+          "A": 123.72,
+          "mass": 97.12,
+          "Iy": 22308.08,
+          "Iz": 7286.52,
+          "Wy": 1448.58,
+          "Wz": 477.8
+        },
+        "aliases": [
+          "310UC96.8"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/310uc118",
+        "values": {
+          "depth": "310",
+          "mass_kg": "118",
+          "h": 314.6,
+          "b": 307,
+          "tw": 11.9,
+          "tf": 18.7,
+          "r": 16.5,
+          "A": 150.142,
+          "mass": 117.861,
+          "Iy": 27704.1,
+          "Iz": 9024.19,
+          "Wy": 1761.23,
+          "Wz": 587.89
+        },
+        "aliases": [
+          "310UC118"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/310uc137",
+        "values": {
+          "depth": "310",
+          "mass_kg": "137",
+          "h": 320.6,
+          "b": 309,
+          "tw": 13.8,
+          "tf": 21.7,
+          "r": 16.5,
+          "A": 174.697,
+          "mass": 137.137,
+          "Iy": 32880.75,
+          "Iz": 10679.39,
+          "Wy": 2051.2,
+          "Wz": 691.22
+        },
+        "aliases": [
+          "310UC137"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/310uc158",
+        "values": {
+          "depth": "310",
+          "mass_kg": "158",
+          "h": 327.2,
+          "b": 311,
+          "tw": 15.7,
+          "tf": 25,
+          "r": 16.5,
+          "A": 201.358,
+          "mass": 158.066,
+          "Iy": 38795.91,
+          "Iz": 12545.7,
+          "Wy": 2371.39,
+          "Wz": 806.8
+        },
+        "aliases": [
+          "310UC158"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "AS/NZS 3679.1",
+    "series": "UC",
+    "group": "I and H",
+    "sources": {
+      "ib-hrssp9": "https://www.infrabuild.com/wp-content/uploads/sites/8/2022/02/Hot20Rolled20Cat_Edition9_2019.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:8f7b6f1971565bfd9e1309e8c4c38e7cf16da65f1153415ea5b990129a28604e"
+}

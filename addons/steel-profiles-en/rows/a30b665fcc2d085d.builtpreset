@@ -1,0 +1,753 @@
+{
+  "uid": "a30b665fcc2d085d",
+  "name": "HEB",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/he340b",
+      "family": "i",
+      "params": {
+        "height": 340.0,
+        "width": 300.0,
+        "web": 12.0,
+        "flange": 21.5,
+        "radius": 27.0
+      },
+      "catalogue": {
+        "name": "HEB 340"
+      },
+      "type": {
+        "item": "a30b665fcc2d085d",
+        "id": "en/he340b",
+        "name": "HEB 340",
+        "item_name": "HEB",
+        "label": "340",
+        "values": {
+          "A": 170.898,
+          "Iy": 36656.51,
+          "Iz": 9689.94,
+          "Wy": 2156.27,
+          "Wz": 646,
+          "b": 300,
+          "h": 340,
+          "mass": 134.155,
+          "r": 27,
+          "size": "340",
+          "tf": 21.5,
+          "tw": 12
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/he100b",
+        "values": {
+          "size": "100",
+          "h": 100,
+          "b": 100,
+          "tw": 6,
+          "tf": 10,
+          "r": 12,
+          "A": 26.036,
+          "mass": 20.438,
+          "Iy": 449.55,
+          "Iz": 167.27,
+          "Wy": 89.91,
+          "Wz": 33.45
+        },
+        "aliases": [
+          "HE 100 B",
+          "HEB100",
+          "HE100B",
+          "IPB 100"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he120b",
+        "values": {
+          "size": "120",
+          "h": 120,
+          "b": 120,
+          "tw": 6.5,
+          "tf": 11,
+          "r": 12,
+          "A": 34.006,
+          "mass": 26.695,
+          "Iy": 864.37,
+          "Iz": 317.52,
+          "Wy": 144.06,
+          "Wz": 52.92
+        },
+        "aliases": [
+          "HE 120 B",
+          "HEB120",
+          "HE120B",
+          "IPB 120"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he140b",
+        "values": {
+          "size": "140",
+          "h": 140,
+          "b": 140,
+          "tw": 7,
+          "tf": 12,
+          "r": 12,
+          "A": 42.956,
+          "mass": 33.721,
+          "Iy": 1509.23,
+          "Iz": 549.67,
+          "Wy": 215.6,
+          "Wz": 78.52
+        },
+        "aliases": [
+          "HE 140 B",
+          "HEB140",
+          "HE140B",
+          "IPB 140"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he160b",
+        "values": {
+          "size": "160",
+          "h": 160,
+          "b": 160,
+          "tw": 8,
+          "tf": 13,
+          "r": 15,
+          "A": 54.252,
+          "mass": 42.588,
+          "Iy": 2492.01,
+          "Iz": 889.23,
+          "Wy": 311.5,
+          "Wz": 111.15
+        },
+        "aliases": [
+          "HE 160 B",
+          "HEB160",
+          "HE160B",
+          "IPB 160"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he180b",
+        "values": {
+          "size": "180",
+          "h": 180,
+          "b": 180,
+          "tw": 8.5,
+          "tf": 14,
+          "r": 15,
+          "A": 65.252,
+          "mass": 51.223,
+          "Iy": 3831.14,
+          "Iz": 1362.85,
+          "Wy": 425.68,
+          "Wz": 151.43
+        },
+        "aliases": [
+          "HE 180 B",
+          "HEB180",
+          "HE180B",
+          "IPB 180"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he200b",
+        "values": {
+          "size": "200",
+          "h": 200,
+          "b": 200,
+          "tw": 9,
+          "tf": 15,
+          "r": 18,
+          "A": 78.081,
+          "mass": 61.294,
+          "Iy": 5696.19,
+          "Iz": 2003.37,
+          "Wy": 569.62,
+          "Wz": 200.34
+        },
+        "aliases": [
+          "HE 200 B",
+          "HEB200",
+          "HE200B",
+          "IPB 200"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he220b",
+        "values": {
+          "size": "220",
+          "h": 220,
+          "b": 220,
+          "tw": 9.5,
+          "tf": 16,
+          "r": 18,
+          "A": 91.041,
+          "mass": 71.468,
+          "Iy": 8090.98,
+          "Iz": 2843.27,
+          "Wy": 735.54,
+          "Wz": 258.48
+        },
+        "aliases": [
+          "HE 220 B",
+          "HEB220",
+          "HE220B",
+          "IPB 220"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he240b",
+        "values": {
+          "size": "240",
+          "h": 240,
+          "b": 240,
+          "tw": 10,
+          "tf": 17,
+          "r": 21,
+          "A": 105.986,
+          "mass": 83.199,
+          "Iy": 11259.34,
+          "Iz": 3922.66,
+          "Wy": 938.28,
+          "Wz": 326.89
+        },
+        "aliases": [
+          "HE 240 B",
+          "HEB240",
+          "HE240B",
+          "IPB 240"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he260b",
+        "values": {
+          "size": "260",
+          "h": 260,
+          "b": 260,
+          "tw": 10,
+          "tf": 17.5,
+          "r": 24,
+          "A": 118.445,
+          "mass": 92.979,
+          "Iy": 14919.48,
+          "Iz": 5134.52,
+          "Wy": 1147.65,
+          "Wz": 394.96
+        },
+        "aliases": [
+          "HE 260 B",
+          "HEB260",
+          "HE260B",
+          "IPB 260"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he280b",
+        "values": {
+          "size": "280",
+          "h": 280,
+          "b": 280,
+          "tw": 10.5,
+          "tf": 18,
+          "r": 24,
+          "A": 131.365,
+          "mass": 103.121,
+          "Iy": 19270.33,
+          "Iz": 6594.52,
+          "Wy": 1376.45,
+          "Wz": 471.04
+        },
+        "aliases": [
+          "HE 280 B",
+          "HEB280",
+          "HE280B",
+          "IPB 280"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he300b",
+        "values": {
+          "size": "300",
+          "h": 300,
+          "b": 300,
+          "tw": 11,
+          "tf": 19,
+          "r": 27,
+          "A": 149.078,
+          "mass": 117.027,
+          "Iy": 25165.76,
+          "Iz": 8562.83,
+          "Wy": 1677.72,
+          "Wz": 570.86
+        },
+        "aliases": [
+          "HE 300 B",
+          "HEB300",
+          "HE300B",
+          "IPB 300"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he320b",
+        "values": {
+          "size": "320",
+          "h": 320,
+          "b": 300,
+          "tw": 11.5,
+          "tf": 20.5,
+          "r": 27,
+          "A": 161.343,
+          "mass": 126.655,
+          "Iy": 30823.64,
+          "Iz": 9238.83,
+          "Wy": 1926.48,
+          "Wz": 615.92
+        },
+        "aliases": [
+          "HE 320 B",
+          "HEB320",
+          "HE320B",
+          "IPB 320"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he340b",
+        "values": {
+          "size": "340",
+          "h": 340,
+          "b": 300,
+          "tw": 12,
+          "tf": 21.5,
+          "r": 27,
+          "A": 170.898,
+          "mass": 134.155,
+          "Iy": 36656.51,
+          "Iz": 9689.94,
+          "Wy": 2156.27,
+          "Wz": 646
+        },
+        "aliases": [
+          "HE 340 B",
+          "HEB340",
+          "HE340B",
+          "IPB 340"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he360b",
+        "values": {
+          "size": "360",
+          "h": 360,
+          "b": 300,
+          "tw": 12.5,
+          "tf": 22.5,
+          "r": 27,
+          "A": 180.633,
+          "mass": 141.797,
+          "Iy": 43193.58,
+          "Iz": 10141.17,
+          "Wy": 2399.64,
+          "Wz": 676.08
+        },
+        "aliases": [
+          "HE 360 B",
+          "HEB360",
+          "HE360B",
+          "IPB 360"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he400b",
+        "values": {
+          "size": "400",
+          "h": 400,
+          "b": 300,
+          "tw": 13.5,
+          "tf": 24,
+          "r": 27,
+          "A": 197.778,
+          "mass": 155.256,
+          "Iy": 57680.68,
+          "Iz": 10819.05,
+          "Wy": 2884.03,
+          "Wz": 721.27
+        },
+        "aliases": [
+          "HE 400 B",
+          "HEB400",
+          "HE400B",
+          "IPB 400"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he450b",
+        "values": {
+          "size": "450",
+          "h": 450,
+          "b": 300,
+          "tw": 14,
+          "tf": 26,
+          "r": 27,
+          "A": 217.978,
+          "mass": 171.113,
+          "Iy": 79887.77,
+          "Iz": 11721.33,
+          "Wy": 3550.57,
+          "Wz": 781.42
+        },
+        "aliases": [
+          "HE 450 B",
+          "HEB450",
+          "HE450B",
+          "IPB 450"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he500b",
+        "values": {
+          "size": "500",
+          "h": 500,
+          "b": 300,
+          "tw": 14.5,
+          "tf": 28,
+          "r": 27,
+          "A": 238.638,
+          "mass": 187.331,
+          "Iy": 107176.05,
+          "Iz": 12623.92,
+          "Wy": 4287.04,
+          "Wz": 841.59
+        },
+        "aliases": [
+          "HE 500 B",
+          "HEB500",
+          "HE500B",
+          "IPB 500"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he550b",
+        "values": {
+          "size": "550",
+          "h": 550,
+          "b": 300,
+          "tw": 15,
+          "tf": 29,
+          "r": 27,
+          "A": 254.058,
+          "mass": 199.436,
+          "Iy": 136691.2,
+          "Iz": 13076.9,
+          "Wy": 4970.59,
+          "Wz": 871.79
+        },
+        "aliases": [
+          "HE 550 B",
+          "HEB550",
+          "HE550B",
+          "IPB 550"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he600b",
+        "values": {
+          "size": "600",
+          "h": 600,
+          "b": 300,
+          "tw": 15.5,
+          "tf": 30,
+          "r": 27,
+          "A": 269.958,
+          "mass": 211.917,
+          "Iy": 171041.5,
+          "Iz": 13530.25,
+          "Wy": 5701.38,
+          "Wz": 902.02
+        },
+        "aliases": [
+          "HE 600 B",
+          "HEB600",
+          "HE600B",
+          "IPB 600"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he650b",
+        "values": {
+          "size": "650",
+          "h": 650,
+          "b": 300,
+          "tw": 16,
+          "tf": 31,
+          "r": 27,
+          "A": 286.338,
+          "mass": 224.776,
+          "Iy": 210616.56,
+          "Iz": 13984,
+          "Wy": 6480.51,
+          "Wz": 932.27
+        },
+        "aliases": [
+          "HE 650 B",
+          "HEB650",
+          "HE650B",
+          "IPB 650"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he700b",
+        "values": {
+          "size": "700",
+          "h": 700,
+          "b": 300,
+          "tw": 17,
+          "tf": 32,
+          "r": 27,
+          "A": 306.378,
+          "mass": 240.507,
+          "Iy": 256888.97,
+          "Iz": 14440.86,
+          "Wy": 7339.68,
+          "Wz": 962.72
+        },
+        "aliases": [
+          "HE 700 B",
+          "HEB700",
+          "HE700B",
+          "IPB 700"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he800b",
+        "values": {
+          "size": "800",
+          "h": 800,
+          "b": 300,
+          "tw": 17.5,
+          "tf": 33,
+          "r": 30,
+          "A": 334.176,
+          "mass": 262.328,
+          "Iy": 359084.53,
+          "Iz": 14903.67,
+          "Wy": 8977.11,
+          "Wz": 993.58
+        },
+        "aliases": [
+          "HE 800 B",
+          "HEB800",
+          "HE800B",
+          "IPB 800"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he900b",
+        "values": {
+          "size": "900",
+          "h": 900,
+          "b": 300,
+          "tw": 18.5,
+          "tf": 35,
+          "r": 30,
+          "A": 371.276,
+          "mass": 291.452,
+          "Iy": 494065.91,
+          "Iz": 15815.9,
+          "Wy": 10979.24,
+          "Wz": 1054.39
+        },
+        "aliases": [
+          "HE 900 B",
+          "HEB900",
+          "HE900B",
+          "IPB 900"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he1000b",
+        "values": {
+          "size": "1000",
+          "h": 1000,
+          "b": 300,
+          "tw": 19,
+          "tf": 36,
+          "r": 30,
+          "A": 400.046,
+          "mass": 314.036,
+          "Iy": 644749.75,
+          "Iz": 16275.77,
+          "Wy": 12895,
+          "Wz": 1085.05
+        },
+        "aliases": [
+          "HE 1000 B",
+          "HEB1000",
+          "HE1000B",
+          "IPB 1000"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "HEB",
+    "group": "I and H",
+    "sources": {
+      "ob-he": "https://orangebook.arcelormittal.com/node/16"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:7b84329c53c2d88f7b0c30039e5d281988f8118b8e26a9f792e7e45c319c5250"
+}

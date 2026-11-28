@@ -1,0 +1,439 @@
+{
+  "uid": "b725fe8226b1444f",
+  "name": "IPE O",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/ipeo330",
+      "family": "i",
+      "params": {
+        "height": 334.0,
+        "width": 162.0,
+        "web": 8.5,
+        "flange": 13.5,
+        "radius": 18.0
+      },
+      "catalogue": {
+        "name": "IPE O 330"
+      },
+      "type": {
+        "item": "b725fe8226b1444f",
+        "id": "en/ipeo330",
+        "name": "IPE O 330",
+        "item_name": "IPE O",
+        "label": "330",
+        "values": {
+          "A": 72.616,
+          "Iy": 13910.44,
+          "Iz": 960.38,
+          "Wy": 832.96,
+          "Wz": 118.57,
+          "b": 162,
+          "h": 334,
+          "mass": 57.004,
+          "r": 18,
+          "size": "330",
+          "tf": 13.5,
+          "tw": 8.5
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/ipeo180",
+        "values": {
+          "size": "180",
+          "h": 182,
+          "b": 92,
+          "tw": 6,
+          "tf": 9,
+          "r": 9,
+          "A": 27.095,
+          "mass": 21.27,
+          "Iy": 1505.24,
+          "Iz": 117.29,
+          "Wy": 165.41,
+          "Wz": 25.5
+        },
+        "aliases": [
+          "IPEO180"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo200",
+        "values": {
+          "size": "200",
+          "h": 202,
+          "b": 102,
+          "tw": 6.2,
+          "tf": 9.5,
+          "r": 12,
+          "A": 31.962,
+          "mass": 25.09,
+          "Iy": 2211.06,
+          "Iz": 168.86,
+          "Wy": 218.92,
+          "Wz": 33.11
+        },
+        "aliases": [
+          "IPEO200"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo220",
+        "values": {
+          "size": "220",
+          "h": 222,
+          "b": 112,
+          "tw": 6.6,
+          "tf": 10.2,
+          "r": 12,
+          "A": 37.39,
+          "mass": 29.351,
+          "Iy": 3134.06,
+          "Iz": 239.83,
+          "Wy": 282.35,
+          "Wz": 42.83
+        },
+        "aliases": [
+          "IPEO220"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo240",
+        "values": {
+          "size": "240",
+          "h": 242,
+          "b": 122,
+          "tw": 7,
+          "tf": 10.8,
+          "r": 15,
+          "A": 43.712,
+          "mass": 34.314,
+          "Iy": 4369.28,
+          "Iz": 328.54,
+          "Wy": 361.1,
+          "Wz": 53.86
+        },
+        "aliases": [
+          "IPEO240"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo270",
+        "values": {
+          "size": "270",
+          "h": 274,
+          "b": 136,
+          "tw": 7.5,
+          "tf": 12.2,
+          "r": 15,
+          "A": 53.836,
+          "mass": 42.261,
+          "Iy": 6947.08,
+          "Iz": 513.48,
+          "Wy": 507.09,
+          "Wz": 75.51
+        },
+        "aliases": [
+          "IPEO270"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo300",
+        "values": {
+          "size": "300",
+          "h": 304,
+          "b": 152,
+          "tw": 8,
+          "tf": 12.7,
+          "r": 15,
+          "A": 62.828,
+          "mass": 49.32,
+          "Iy": 9994.24,
+          "Iz": 745.72,
+          "Wy": 657.52,
+          "Wz": 98.12
+        },
+        "aliases": [
+          "IPEO300"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo330",
+        "values": {
+          "size": "330",
+          "h": 334,
+          "b": 162,
+          "tw": 8.5,
+          "tf": 13.5,
+          "r": 18,
+          "A": 72.616,
+          "mass": 57.004,
+          "Iy": 13910.44,
+          "Iz": 960.38,
+          "Wy": 832.96,
+          "Wz": 118.57
+        },
+        "aliases": [
+          "IPEO330"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo360",
+        "values": {
+          "size": "360",
+          "h": 364,
+          "b": 172,
+          "tw": 9.2,
+          "tf": 14.7,
+          "r": 18,
+          "A": 84.133,
+          "mass": 66.044,
+          "Iy": 19047.54,
+          "Iz": 1251.23,
+          "Wy": 1046.57,
+          "Wz": 145.49
+        },
+        "aliases": [
+          "IPEO360"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo400",
+        "values": {
+          "size": "400",
+          "h": 404,
+          "b": 182,
+          "tw": 9.7,
+          "tf": 15.5,
+          "r": 21,
+          "A": 96.387,
+          "mass": 75.664,
+          "Iy": 26747.15,
+          "Iz": 1564.25,
+          "Wy": 1324.12,
+          "Wz": 171.9
+        },
+        "aliases": [
+          "IPEO400"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo450",
+        "values": {
+          "size": "450",
+          "h": 456,
+          "b": 192,
+          "tw": 11,
+          "tf": 17.6,
+          "r": 21,
+          "A": 117.658,
+          "mass": 92.361,
+          "Iy": 40923.57,
+          "Iz": 2085.37,
+          "Wy": 1794.89,
+          "Wz": 217.23
+        },
+        "aliases": [
+          "IPEO450"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo500",
+        "values": {
+          "size": "500",
+          "h": 506,
+          "b": 202,
+          "tw": 12,
+          "tf": 19,
+          "r": 21,
+          "A": 136.706,
+          "mass": 107.314,
+          "Iy": 57777.47,
+          "Iz": 2621.75,
+          "Wy": 2283.69,
+          "Wz": 259.58
+        },
+        "aliases": [
+          "IPEO500"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo550",
+        "values": {
+          "size": "550",
+          "h": 556,
+          "b": 212,
+          "tw": 12.7,
+          "tf": 20.2,
+          "r": 24,
+          "A": 156.074,
+          "mass": 122.518,
+          "Iy": 79157.64,
+          "Iz": 3224.39,
+          "Wy": 2847.4,
+          "Wz": 304.19
+        },
+        "aliases": [
+          "IPEO550"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipeo600",
+        "values": {
+          "size": "600",
+          "h": 610,
+          "b": 224,
+          "tw": 15,
+          "tf": 24,
+          "r": 24,
+          "A": 196.765,
+          "mass": 154.46,
+          "Iy": 118302.46,
+          "Iz": 4520.76,
+          "Wy": 3878.77,
+          "Wz": 403.64
+        },
+        "aliases": [
+          "IPEO600"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "IPE O",
+    "group": "I and H",
+    "sources": {
+      "ob-ipe": "https://orangebook.arcelormittal.com/node/6"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:4daeb7eea3ab0b60434f5e4114ee888aeeae8147191e36ef1b3d449ce66f52b2"
+}

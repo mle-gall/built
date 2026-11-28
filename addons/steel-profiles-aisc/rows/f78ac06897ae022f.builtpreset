@@ -1,0 +1,264 @@
+{
+  "uid": "f78ac06897ae022f",
+  "name": "MC",
+  "rev": 1,
+  "pack": "Steel profiles · AISC",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "aisc/mc12x45",
+      "family": "channel",
+      "params": {
+        "height": 304.8,
+        "width": 101.854,
+        "web": 18.034,
+        "flange": 17.78,
+        "radius": 15.49
+      },
+      "catalogue": {
+        "name": "MC12 × 45"
+      },
+      "type": {
+        "item": "f78ac06897ae022f",
+        "id": "aisc/mc12x45",
+        "name": "MC12 × 45",
+        "item_name": "MC",
+        "label": "12 × 45",
+        "values": {
+          "A": 85.804,
+          "Iy": 10579.33,
+          "Iz": 691.04,
+          "Wy": 694.18,
+          "Wz": 92.14,
+          "b": 101.854,
+          "h": 304.8,
+          "mass": 67.356,
+          "r": 15.49,
+          "size": "12 × 45",
+          "tf": 17.78,
+          "tw": 18.034
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "name": "MC{size}",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "aisc/mc12x35",
+        "values": {
+          "size": "12 × 35",
+          "h": 304.8,
+          "b": 95.758,
+          "tw": 11.811,
+          "tf": 17.78,
+          "r": 15.49,
+          "A": 66.881,
+          "mass": 52.502,
+          "Iy": 9120.18,
+          "Iz": 555.23,
+          "Wy": 598.44,
+          "Wz": 81.25
+        },
+        "aliases": [
+          "MC12X35"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/mc12x40",
+        "values": {
+          "size": "12 × 40",
+          "h": 304.8,
+          "b": 98.806,
+          "tw": 14.986,
+          "tf": 17.78,
+          "r": 15.49,
+          "A": 76.514,
+          "mass": 60.063,
+          "Iy": 9860.08,
+          "Iz": 624.1,
+          "Wy": 646.99,
+          "Wz": 86.78
+        },
+        "aliases": [
+          "MC12X40"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/mc12x45",
+        "values": {
+          "size": "12 × 45",
+          "h": 304.8,
+          "b": 101.854,
+          "tw": 18.034,
+          "tf": 17.78,
+          "r": 15.49,
+          "A": 85.804,
+          "mass": 67.356,
+          "Iy": 10579.33,
+          "Iz": 691.04,
+          "Wy": 694.18,
+          "Wz": 92.14
+        },
+        "aliases": [
+          "MC12X45"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/mc12x50",
+        "values": {
+          "size": "12 × 50",
+          "h": 304.8,
+          "b": 105.156,
+          "tw": 21.209,
+          "tf": 17.78,
+          "r": 15.49,
+          "A": 95.527,
+          "mass": 74.988,
+          "Iy": 11337.86,
+          "Iz": 764.23,
+          "Wy": 743.95,
+          "Wz": 98.02
+        },
+        "aliases": [
+          "MC12X50"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      },
+      {
+        "id": "aisc/mc18x58",
+        "values": {
+          "size": "18 × 58",
+          "h": 457.2,
+          "b": 106.68,
+          "tw": 17.78,
+          "tf": 15.875,
+          "r": 20.7,
+          "A": 111.355,
+          "mass": 87.414,
+          "Iy": 28706.58,
+          "Iz": 803.68,
+          "Wy": 1255.76,
+          "Wz": 95.62
+        },
+        "aliases": [
+          "MC18X58"
+        ],
+        "source": "aisc-v16",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "ASTM A6/A6M (AISC Manual 16th ed.)",
+    "series": "MC",
+    "group": "Channels",
+    "sources": {
+      "aisc-v16": "https://www.aisc.org/publications/steel-construction-manual-resources/16th-ed-steel-construction-manual/aisc-shapes-database-v16.0/"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:23ec9cc466794c2e0de5e537035da4f78e970791beadf45940794aa632b84c69"
+}

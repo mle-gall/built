@@ -166,7 +166,7 @@ def test_garage_meetings_are_found_with_no_false_positives():
     assert sorted(m["key"] for m in live.meetings(scene)) == sorted(keys)
     groups_ = live.junction_arrangements(scene)
     assert [(g["kind"], g["count"], g["status"]) for g in groups_][:2] == [("crossing", 48, "none"), ("end_face", 8, "none")]
-    assert "HE 200 A × IPE 240" in groups_[1]["arrangement"] and "75°" in groups_[1]["arrangement"]
+    assert "HEA 200 × IPE 240" in groups_[1]["arrangement"] and "75°" in groups_[1]["arrangement"]
 
 
 def test_knee_detail_with_parts_is_suggested_mirrored_and_applied_in_one_step(tmp_path):

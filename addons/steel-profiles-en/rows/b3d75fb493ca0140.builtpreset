@@ -1,0 +1,505 @@
+{
+  "uid": "b3d75fb493ca0140",
+  "name": "PFC",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/pfc230x75x26",
+      "family": "channel",
+      "params": {
+        "height": 230.0,
+        "width": 75.0,
+        "web": 6.5,
+        "flange": 12.5,
+        "radius": 12.0
+      },
+      "catalogue": {
+        "name": "PFC 230 × 75 × 26"
+      },
+      "type": {
+        "item": "b3d75fb493ca0140",
+        "id": "en/pfc230x75x26",
+        "name": "PFC 230 × 75 × 26",
+        "item_name": "PFC",
+        "label": "230 × 75 × 26",
+        "values": {
+          "A": 32.693,
+          "Iy": 2748.19,
+          "Iz": 180.97,
+          "Wy": 238.97,
+          "Wz": 34.81,
+          "b": 75,
+          "h": 230,
+          "mass": 25.664,
+          "r": 12,
+          "size": "230 × 75 × 26",
+          "tf": 12.5,
+          "tw": 6.5
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/pfc100x50x10",
+        "values": {
+          "size": "100 × 50 × 10",
+          "h": 100,
+          "b": 50,
+          "tw": 5,
+          "tf": 8.5,
+          "r": 9,
+          "A": 12.998,
+          "mass": 10.203,
+          "Iy": 207.68,
+          "Iz": 32.3,
+          "Wy": 41.54,
+          "Wz": 9.89
+        },
+        "aliases": [
+          "PFC 100 x 50 x 10"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc125x65x15",
+        "values": {
+          "size": "125 × 65 × 15",
+          "h": 125,
+          "b": 65,
+          "tw": 5.5,
+          "tf": 9.5,
+          "r": 12,
+          "A": 18.798,
+          "mass": 14.757,
+          "Iy": 483.08,
+          "Iz": 80.02,
+          "Wy": 77.29,
+          "Wz": 18.82
+        },
+        "aliases": [
+          "PFC 125 x 65 x 15"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc150x75x18",
+        "values": {
+          "size": "150 × 75 × 18",
+          "h": 150,
+          "b": 75,
+          "tw": 5.5,
+          "tf": 10,
+          "r": 12,
+          "A": 22.768,
+          "mass": 17.873,
+          "Iy": 860.98,
+          "Iz": 130.96,
+          "Wy": 114.8,
+          "Wz": 26.61
+        },
+        "aliases": [
+          "PFC 150 x 75 x 18"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc150x90x24",
+        "values": {
+          "size": "150 × 90 × 24",
+          "h": 150,
+          "b": 90,
+          "tw": 6.5,
+          "tf": 12,
+          "r": 12,
+          "A": 30.408,
+          "mass": 23.87,
+          "Iy": 1161.84,
+          "Iz": 253.22,
+          "Wy": 154.91,
+          "Wz": 44.45
+        },
+        "aliases": [
+          "PFC 150 x 90 x 24"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc180x75x20",
+        "values": {
+          "size": "180 × 75 × 20",
+          "h": 180,
+          "b": 75,
+          "tw": 6,
+          "tf": 10.5,
+          "r": 12,
+          "A": 25.908,
+          "mass": 20.338,
+          "Iy": 1370.19,
+          "Iz": 146.37,
+          "Wy": 152.24,
+          "Wz": 28.76
+        },
+        "aliases": [
+          "PFC 180 x 75 x 20"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc180x90x26",
+        "values": {
+          "size": "180 × 90 × 26",
+          "h": 180,
+          "b": 90,
+          "tw": 6.5,
+          "tf": 12.5,
+          "r": 12,
+          "A": 33.193,
+          "mass": 26.057,
+          "Iy": 1817.44,
+          "Iz": 276.74,
+          "Wy": 201.94,
+          "Wz": 47.44
+        },
+        "aliases": [
+          "PFC 180 x 90 x 26"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc200x75x23",
+        "values": {
+          "size": "200 × 75 × 23",
+          "h": 200,
+          "b": 75,
+          "tw": 6,
+          "tf": 12.5,
+          "r": 12,
+          "A": 29.868,
+          "mass": 23.446,
+          "Iy": 1962.86,
+          "Iz": 169.98,
+          "Wy": 196.29,
+          "Wz": 33.84
+        },
+        "aliases": [
+          "PFC 200 x 75 x 23"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc200x90x30",
+        "values": {
+          "size": "200 × 90 × 30",
+          "h": 200,
+          "b": 90,
+          "tw": 7,
+          "tf": 14,
+          "r": 12,
+          "A": 37.858,
+          "mass": 29.719,
+          "Iy": 2523.43,
+          "Iz": 313.86,
+          "Wy": 252.34,
+          "Wz": 53.4
+        },
+        "aliases": [
+          "PFC 200 x 90 x 30"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc230x75x26",
+        "values": {
+          "size": "230 × 75 × 26",
+          "h": 230,
+          "b": 75,
+          "tw": 6.5,
+          "tf": 12.5,
+          "r": 12,
+          "A": 32.693,
+          "mass": 25.664,
+          "Iy": 2748.19,
+          "Iz": 180.97,
+          "Wy": 238.97,
+          "Wz": 34.81
+        },
+        "aliases": [
+          "PFC 230 x 75 x 26"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc230x90x32",
+        "values": {
+          "size": "230 × 90 × 32",
+          "h": 230,
+          "b": 90,
+          "tw": 7.5,
+          "tf": 14,
+          "r": 12,
+          "A": 40.968,
+          "mass": 32.16,
+          "Iy": 3518.38,
+          "Iz": 334.11,
+          "Wy": 305.95,
+          "Wz": 54.97
+        },
+        "aliases": [
+          "PFC 230 x 90 x 32"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc260x75x28",
+        "values": {
+          "size": "260 × 75 × 28",
+          "h": 260,
+          "b": 75,
+          "tw": 7,
+          "tf": 12,
+          "r": 12,
+          "A": 35.138,
+          "mass": 27.583,
+          "Iy": 3618.82,
+          "Iz": 185.47,
+          "Wy": 278.37,
+          "Wz": 34.36
+        },
+        "aliases": [
+          "PFC 260 x 75 x 28"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc260x90x35",
+        "values": {
+          "size": "260 × 90 × 35",
+          "h": 260,
+          "b": 90,
+          "tw": 8,
+          "tf": 14,
+          "r": 12,
+          "A": 44.378,
+          "mass": 34.837,
+          "Iy": 4728.51,
+          "Iz": 352.54,
+          "Wy": 363.73,
+          "Wz": 56.29
+        },
+        "aliases": [
+          "PFC 260 x 90 x 35"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc300x90x41",
+        "values": {
+          "size": "300 × 90 × 41",
+          "h": 300,
+          "b": 90,
+          "tw": 9,
+          "tf": 15.5,
+          "r": 12,
+          "A": 52.728,
+          "mass": 41.392,
+          "Iy": 7218.49,
+          "Iz": 403.89,
+          "Wy": 481.23,
+          "Wz": 63.12
+        },
+        "aliases": [
+          "PFC 300 x 90 x 41"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc300x100x46",
+        "values": {
+          "size": "300 × 100 × 46",
+          "h": 300,
+          "b": 100,
+          "tw": 9,
+          "tf": 16.5,
+          "r": 15,
+          "A": 57.996,
+          "mass": 45.527,
+          "Iy": 8229.43,
+          "Iz": 567.8,
+          "Wy": 548.63,
+          "Wz": 81.72
+        },
+        "aliases": [
+          "PFC 300 x 100 x 46"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc380x100x54",
+        "values": {
+          "size": "380 × 100 × 54",
+          "h": 380,
+          "b": 100,
+          "tw": 9.5,
+          "tf": 17.5,
+          "r": 15,
+          "A": 68.741,
+          "mass": 53.962,
+          "Iy": 15034.25,
+          "Iz": 642.99,
+          "Wy": 791.28,
+          "Wz": 89.18
+        },
+        "aliases": [
+          "PFC 380 x 100 x 54"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      },
+      {
+        "id": "en/pfc430x100x64",
+        "values": {
+          "size": "430 × 100 × 64",
+          "h": 430,
+          "b": 100,
+          "tw": 11,
+          "tf": 19,
+          "r": 15,
+          "A": 82.086,
+          "mass": 64.437,
+          "Iy": 21939.11,
+          "Iz": 722.46,
+          "Wy": 1020.42,
+          "Wz": 97.9
+        },
+        "aliases": [
+          "PFC 430 x 100 x 64"
+        ],
+        "source": "ob-pfc",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "PFC",
+    "group": "Channels",
+    "sources": {
+      "ob-pfc": "https://orangebook.arcelormittal.com/node/259"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:25fd78a43915fa4834d6825991bcd06b1acd95f684c6ba17148972af6776918f"
+}

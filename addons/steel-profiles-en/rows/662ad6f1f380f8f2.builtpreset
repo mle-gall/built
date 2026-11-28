@@ -1,0 +1,659 @@
+{
+  "uid": "662ad6f1f380f8f2",
+  "name": "IPE",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/ipe330",
+      "family": "i",
+      "params": {
+        "height": 330.0,
+        "width": 160.0,
+        "web": 7.5,
+        "flange": 11.5,
+        "radius": 18.0
+      },
+      "catalogue": {
+        "name": "IPE 330"
+      },
+      "type": {
+        "item": "662ad6f1f380f8f2",
+        "id": "en/ipe330",
+        "name": "IPE 330",
+        "item_name": "IPE",
+        "label": "330",
+        "values": {
+          "A": 62.606,
+          "Iy": 11766.96,
+          "Iz": 788.14,
+          "Wy": 713.15,
+          "Wz": 98.52,
+          "b": 160,
+          "h": 330,
+          "mass": 49.146,
+          "r": 18,
+          "size": "330",
+          "tf": 11.5,
+          "tw": 7.5
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/ipe80",
+        "values": {
+          "size": "80",
+          "h": 80,
+          "b": 46,
+          "tw": 3.8,
+          "tf": 5.2,
+          "r": 5,
+          "A": 7.643,
+          "mass": 6,
+          "Iy": 80.14,
+          "Iz": 8.49,
+          "Wy": 20.03,
+          "Wz": 3.69
+        },
+        "aliases": [
+          "IPE80"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe100",
+        "values": {
+          "size": "100",
+          "h": 100,
+          "b": 55,
+          "tw": 4.1,
+          "tf": 5.7,
+          "r": 7,
+          "A": 10.323,
+          "mass": 8.104,
+          "Iy": 171.01,
+          "Iz": 15.92,
+          "Wy": 34.2,
+          "Wz": 5.79
+        },
+        "aliases": [
+          "IPE100"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe120",
+        "values": {
+          "size": "120",
+          "h": 120,
+          "b": 64,
+          "tw": 4.4,
+          "tf": 6.3,
+          "r": 7,
+          "A": 13.21,
+          "mass": 10.37,
+          "Iy": 317.75,
+          "Iz": 27.67,
+          "Wy": 52.96,
+          "Wz": 8.65
+        },
+        "aliases": [
+          "IPE120"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe140",
+        "values": {
+          "size": "140",
+          "h": 140,
+          "b": 73,
+          "tw": 4.7,
+          "tf": 6.9,
+          "r": 7,
+          "A": 16.426,
+          "mass": 12.894,
+          "Iy": 541.23,
+          "Iz": 44.92,
+          "Wy": 77.32,
+          "Wz": 12.31
+        },
+        "aliases": [
+          "IPE140"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe160",
+        "values": {
+          "size": "160",
+          "h": 160,
+          "b": 82,
+          "tw": 5,
+          "tf": 7.4,
+          "r": 9,
+          "A": 20.091,
+          "mass": 15.772,
+          "Iy": 869.3,
+          "Iz": 68.31,
+          "Wy": 108.66,
+          "Wz": 16.66
+        },
+        "aliases": [
+          "IPE160"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe180",
+        "values": {
+          "size": "180",
+          "h": 180,
+          "b": 91,
+          "tw": 5.3,
+          "tf": 8,
+          "r": 9,
+          "A": 23.947,
+          "mass": 18.799,
+          "Iy": 1316.96,
+          "Iz": 100.85,
+          "Wy": 146.33,
+          "Wz": 22.16
+        },
+        "aliases": [
+          "IPE180"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe200",
+        "values": {
+          "size": "200",
+          "h": 200,
+          "b": 100,
+          "tw": 5.6,
+          "tf": 8.5,
+          "r": 12,
+          "A": 28.484,
+          "mass": 22.36,
+          "Iy": 1943.18,
+          "Iz": 142.37,
+          "Wy": 194.32,
+          "Wz": 28.47
+        },
+        "aliases": [
+          "IPE200"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe220",
+        "values": {
+          "size": "220",
+          "h": 220,
+          "b": 110,
+          "tw": 5.9,
+          "tf": 9.2,
+          "r": 12,
+          "A": 33.371,
+          "mass": 26.196,
+          "Iy": 2771.85,
+          "Iz": 204.89,
+          "Wy": 251.99,
+          "Wz": 37.25
+        },
+        "aliases": [
+          "IPE220"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe240",
+        "values": {
+          "size": "240",
+          "h": 240,
+          "b": 120,
+          "tw": 6.2,
+          "tf": 9.8,
+          "r": 15,
+          "A": 39.116,
+          "mass": 30.706,
+          "Iy": 3891.65,
+          "Iz": 283.63,
+          "Wy": 324.3,
+          "Wz": 47.27
+        },
+        "aliases": [
+          "IPE240"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe270",
+        "values": {
+          "size": "270",
+          "h": 270,
+          "b": 135,
+          "tw": 6.6,
+          "tf": 10.2,
+          "r": 15,
+          "A": 45.945,
+          "mass": 36.067,
+          "Iy": 5789.81,
+          "Iz": 419.87,
+          "Wy": 428.87,
+          "Wz": 62.2
+        },
+        "aliases": [
+          "IPE270"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe300",
+        "values": {
+          "size": "300",
+          "h": 300,
+          "b": 150,
+          "tw": 7.1,
+          "tf": 10.7,
+          "r": 15,
+          "A": 53.812,
+          "mass": 42.243,
+          "Iy": 8356.14,
+          "Iz": 603.78,
+          "Wy": 557.08,
+          "Wz": 80.5
+        },
+        "aliases": [
+          "IPE300"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe330",
+        "values": {
+          "size": "330",
+          "h": 330,
+          "b": 160,
+          "tw": 7.5,
+          "tf": 11.5,
+          "r": 18,
+          "A": 62.606,
+          "mass": 49.146,
+          "Iy": 11766.96,
+          "Iz": 788.14,
+          "Wy": 713.15,
+          "Wz": 98.52
+        },
+        "aliases": [
+          "IPE330"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe360",
+        "values": {
+          "size": "360",
+          "h": 360,
+          "b": 170,
+          "tw": 8,
+          "tf": 12.7,
+          "r": 18,
+          "A": 72.729,
+          "mass": 57.093,
+          "Iy": 16265.7,
+          "Iz": 1043.45,
+          "Wy": 903.65,
+          "Wz": 122.76
+        },
+        "aliases": [
+          "IPE360"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe400",
+        "values": {
+          "size": "400",
+          "h": 400,
+          "b": 180,
+          "tw": 8.6,
+          "tf": 13.5,
+          "r": 21,
+          "A": 84.464,
+          "mass": 66.304,
+          "Iy": 23128.48,
+          "Iz": 1317.82,
+          "Wy": 1156.42,
+          "Wz": 146.42
+        },
+        "aliases": [
+          "IPE400"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe450",
+        "values": {
+          "size": "450",
+          "h": 450,
+          "b": 190,
+          "tw": 9.4,
+          "tf": 14.6,
+          "r": 21,
+          "A": 98.821,
+          "mass": 77.575,
+          "Iy": 33743.08,
+          "Iz": 1675.86,
+          "Wy": 1499.69,
+          "Wz": 176.41
+        },
+        "aliases": [
+          "IPE450"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe500",
+        "values": {
+          "size": "500",
+          "h": 500,
+          "b": 200,
+          "tw": 10.2,
+          "tf": 16,
+          "r": 21,
+          "A": 115.522,
+          "mass": 90.685,
+          "Iy": 48198.71,
+          "Iz": 2141.69,
+          "Wy": 1927.95,
+          "Wz": 214.17
+        },
+        "aliases": [
+          "IPE500"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe550",
+        "values": {
+          "size": "550",
+          "h": 550,
+          "b": 210,
+          "tw": 11.1,
+          "tf": 17.2,
+          "r": 24,
+          "A": 134.416,
+          "mass": 105.517,
+          "Iy": 67116.8,
+          "Iz": 2667.58,
+          "Wy": 2440.61,
+          "Wz": 254.06
+        },
+        "aliases": [
+          "IPE550"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe600",
+        "values": {
+          "size": "600",
+          "h": 600,
+          "b": 220,
+          "tw": 12,
+          "tf": 19,
+          "r": 24,
+          "A": 155.985,
+          "mass": 122.448,
+          "Iy": 92083.79,
+          "Iz": 3387.34,
+          "Wy": 3069.46,
+          "Wz": 307.94
+        },
+        "aliases": [
+          "IPE600"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe750x134",
+        "values": {
+          "size": "750 × 134",
+          "h": 750,
+          "b": 264,
+          "tw": 12,
+          "tf": 15.5,
+          "r": 17,
+          "A": 170.601,
+          "mass": 133.922,
+          "Iy": 150704.94,
+          "Iz": 4766.25,
+          "Wy": 4018.8,
+          "Wz": 361.08
+        },
+        "aliases": [
+          "IPE 750 x 134"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe750x147",
+        "values": {
+          "size": "750 × 147",
+          "h": 753,
+          "b": 265,
+          "tw": 13.2,
+          "tf": 17,
+          "r": 17,
+          "A": 187.489,
+          "mass": 147.179,
+          "Iy": 166064.52,
+          "Iz": 5289.44,
+          "Wy": 4410.74,
+          "Wz": 399.2
+        },
+        "aliases": [
+          "IPE 750 x 147"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe750x173",
+        "values": {
+          "size": "750 × 173",
+          "h": 762,
+          "b": 267,
+          "tw": 14.4,
+          "tf": 21.6,
+          "r": 17,
+          "A": 221.332,
+          "mass": 173.746,
+          "Iy": 205825.31,
+          "Iz": 6873.44,
+          "Wy": 5402.24,
+          "Wz": 514.86
+        },
+        "aliases": [
+          "IPE 750 x 173"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe750x196",
+        "values": {
+          "size": "750 × 196",
+          "h": 770,
+          "b": 268,
+          "tw": 15.6,
+          "tf": 25.4,
+          "r": 17,
+          "A": 250.82,
+          "mass": 196.894,
+          "Iy": 240280.5,
+          "Iz": 8175.01,
+          "Wy": 6241.05,
+          "Wz": 610.08
+        },
+        "aliases": [
+          "IPE 750 x 196"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      },
+      {
+        "id": "en/ipe750x220",
+        "values": {
+          "size": "750 × 220",
+          "h": 779,
+          "b": 266,
+          "tw": 16.5,
+          "tf": 30,
+          "r": 17,
+          "A": 280.716,
+          "mass": 220.362,
+          "Iy": 278206.51,
+          "Iz": 9441.32,
+          "Wy": 7142.66,
+          "Wz": 709.87
+        },
+        "aliases": [
+          "IPE 750 x 220"
+        ],
+        "source": "ob-ipe",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "IPE",
+    "group": "I and H",
+    "sources": {
+      "ob-ipe": "https://orangebook.arcelormittal.com/node/6"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:aede31a5fb0d01b0725424c81b61a287935963cdda80c97a724dfcbadc6900bd"
+}

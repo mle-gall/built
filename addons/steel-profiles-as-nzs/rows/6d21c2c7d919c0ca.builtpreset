@@ -1,0 +1,222 @@
+{
+  "uid": "6d21c2c7d919c0ca",
+  "name": "TFB",
+  "rev": 1,
+  "pack": "Steel profiles · AS/NZS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "as-nzs/125tfb",
+      "family": "i",
+      "params": {
+        "height": 125.0,
+        "width": 65.0,
+        "web": 5.0,
+        "flange": 8.5,
+        "radius": 8.0,
+        "toe": 4.0,
+        "slope": 14.05
+      },
+      "catalogue": {
+        "name": "125 TFB"
+      },
+      "type": {
+        "item": "6d21c2c7d919c0ca",
+        "id": "as-nzs/125tfb",
+        "name": "125 TFB",
+        "item_name": "TFB",
+        "label": "125",
+        "values": {
+          "A": 16.745,
+          "Iy": 434.03,
+          "Iz": 33.67,
+          "Wy": 69.45,
+          "Wz": 10.36,
+          "b": 65,
+          "h": 125,
+          "mass": 13.145,
+          "r": 8,
+          "r2": 4,
+          "size": "125",
+          "slope": 14.05,
+          "tf": 8.5,
+          "tw": 5
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "r2": "toe",
+          "slope": "slope",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "name": "{size} TFB",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "toe",
+        "more": true
+      },
+      {
+        "key": "slope",
+        "kind": "number",
+        "unit": "%",
+        "drives": "slope",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "as-nzs/100tfb",
+        "values": {
+          "size": "100",
+          "h": 100,
+          "b": 45,
+          "tw": 4,
+          "tf": 6,
+          "r": 7,
+          "r2": 3,
+          "slope": 14.05,
+          "A": 9.166,
+          "mass": 7.195,
+          "Iy": 145.92,
+          "Iz": 7.94,
+          "Wy": 29.18,
+          "Wz": 3.53
+        },
+        "aliases": [
+          "100TFB"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/125tfb",
+        "values": {
+          "size": "125",
+          "h": 125,
+          "b": 65,
+          "tw": 5,
+          "tf": 8.5,
+          "r": 8,
+          "r2": 4,
+          "slope": 14.05,
+          "A": 16.745,
+          "mass": 13.145,
+          "Iy": 434.03,
+          "Iz": 33.67,
+          "Wy": 69.45,
+          "Wz": 10.36
+        },
+        "aliases": [
+          "125TFB"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "AS/NZS 3679.1",
+    "series": "TFB",
+    "group": "I and H",
+    "sources": {
+      "ib-hrssp9": "https://www.infrabuild.com/wp-content/uploads/sites/8/2022/02/Hot20Rolled20Cat_Edition9_2019.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:d025833c14207c84f7a58f987655370dc982fb950d56ce6577bdc1d5a5ae07c8"
+}

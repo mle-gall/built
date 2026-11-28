@@ -3,7 +3,7 @@
   "name": "Steel rafter",
   "pack": "Steel EN 10365",
   "primitive": "sweep",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "profile": {
       "library": "en/ipe240",
@@ -27,6 +27,34 @@
             240
           ]
         ]
+      },
+      "type": {
+        "item": "662ad6f1f380f8f2",
+        "id": "en/ipe240",
+        "name": "IPE 240",
+        "item_name": "IPE",
+        "label": "240",
+        "values": {
+          "A": 39.116,
+          "Iy": 3891.65,
+          "Iz": 283.63,
+          "Wy": 324.3,
+          "Wz": 47.27,
+          "b": 120,
+          "h": 240,
+          "mass": 30.706,
+          "r": 15,
+          "size": "240",
+          "tf": 9.8,
+          "tw": 6.2
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
       }
     },
     "attachment": "centre",
@@ -62,5 +90,5 @@
       "bundled": null
     }
   ],
-  "hash": "sha256:e78f86016d61bab96c46d6e10a85a30f6229b910ab6f3e3ef00641013a84225c"
+  "hash": "sha256:b140a52abf49a1f5ceb9e7aed14af2561beaa563b9962dc5bcdd89c98dbfa3b9"
 }

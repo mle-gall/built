@@ -1,0 +1,254 @@
+{
+  "uid": "a73b7c6893b7af98",
+  "name": "UBP",
+  "rev": 2,
+  "pack": "Steel profiles · AS/NZS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "as-nzs/310ubp110",
+      "family": "i",
+      "params": {
+        "height": 308.0,
+        "width": 311.0,
+        "web": 15.3,
+        "flange": 15.4,
+        "radius": 16.5
+      },
+      "catalogue": {
+        "name": "310 UBP 110"
+      },
+      "type": {
+        "item": "a73b7c6893b7af98",
+        "id": "as-nzs/310ubp110",
+        "name": "310 UBP 110",
+        "item_name": "UBP",
+        "label": "310 × 110",
+        "values": {
+          "A": 140.537,
+          "Iy": 23662.49,
+          "Iz": 7732.09,
+          "Wy": 1536.53,
+          "Wz": 497.24,
+          "b": 311,
+          "depth": "310",
+          "h": 308,
+          "mass": 110.321,
+          "mass_kg": "110",
+          "r": 16.5,
+          "tf": 15.4,
+          "tw": 15.3
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Depth × Mass",
+    "name": "{depth} UBP {mass_kg}",
+    "columns": [
+      {
+        "key": "depth",
+        "label": "Depth",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "mass_kg",
+        "label": "Mass",
+        "kind": "text",
+        "unit": "kg/m",
+        "pick": 2
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "as-nzs/200ubp122",
+        "values": {
+          "depth": "200",
+          "mass_kg": "122",
+          "h": 230,
+          "b": 220,
+          "tw": 25,
+          "tf": 25,
+          "r": 11.4,
+          "A": 156.116,
+          "mass": 122.551,
+          "Iy": 12914.55,
+          "Iz": 4462.68,
+          "Wy": 1123,
+          "Wz": 405.7
+        },
+        "aliases": [
+          "200UBP122"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/310ubp78.8",
+        "values": {
+          "depth": "310",
+          "mass_kg": "78.8",
+          "h": 299,
+          "b": 306,
+          "tw": 11.1,
+          "tf": 11.1,
+          "r": 16.5,
+          "A": 100.994,
+          "mass": 79.28,
+          "Iy": 16469.69,
+          "Iz": 5306.11,
+          "Wy": 1101.65,
+          "Wz": 346.8
+        },
+        "aliases": [
+          "310UBP78.8"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/310ubp110",
+        "values": {
+          "depth": "310",
+          "mass_kg": "110",
+          "h": 308,
+          "b": 311,
+          "tw": 15.3,
+          "tf": 15.4,
+          "r": 16.5,
+          "A": 140.537,
+          "mass": 110.321,
+          "Iy": 23662.49,
+          "Iz": 7732.09,
+          "Wy": 1536.53,
+          "Wz": 497.24
+        },
+        "aliases": [
+          "310UBP110"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/310ubp149",
+        "values": {
+          "depth": "310",
+          "mass_kg": "149",
+          "h": 318,
+          "b": 316,
+          "tw": 20.5,
+          "tf": 20.6,
+          "r": 16.5,
+          "A": 189.273,
+          "mass": 148.579,
+          "Iy": 32881.1,
+          "Iz": 10858.35,
+          "Wy": 2067.99,
+          "Wz": 687.24
+        },
+        "aliases": [
+          "310UBP149"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "AS/NZS 3679.1",
+    "series": "UBP",
+    "group": "I and H",
+    "sources": {
+      "ib-hrssp9": "https://www.infrabuild.com/wp-content/uploads/sites/8/2022/02/Hot20Rolled20Cat_Edition9_2019.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:49e6b40b4d5793d6776b88e62d8d43a6cbb2a479ee15acc8aaf753c0dcfb2ba3"
+}

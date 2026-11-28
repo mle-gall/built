@@ -30,3 +30,17 @@ These families list the designation's nominal mass, not a computed one; their ar
 | Size | Family file | Why |
 |---|---|---|
 | 75 x 75 x 5 EA | ea.csv | the angle family cannot draw it (invalid_profile) |
+
+## Library items
+
+One Library item per series, its sizes as types: 7 items, 121 types.
+
+| Item | Group | Types | Default type |
+|---|---|---|---|
+| UB | I and H | 28 | 310 UB 46.2 |
+| UC | I and H | 13 | 200 UC 59.5 |
+| UBP | I and H | 4 | 310 UBP 110 |
+| TFB | I and H | 2 | 125 TFB |
+| PFC | Channels | 10 | 200 PFC |
+| EA | Angles | 45 | 75 × 75 × 6 EA |
+| UA | Angles | 19 | 125 × 75 × 6 UA |

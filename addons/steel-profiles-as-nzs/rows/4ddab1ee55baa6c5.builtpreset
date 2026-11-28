@@ -1,0 +1,374 @@
+{
+  "uid": "4ddab1ee55baa6c5",
+  "name": "PFC",
+  "rev": 1,
+  "pack": "Steel profiles · AS/NZS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "as-nzs/200pfc",
+      "family": "channel",
+      "params": {
+        "height": 200.0,
+        "width": 75.0,
+        "web": 6.0,
+        "flange": 12.0,
+        "radius": 12.0
+      },
+      "catalogue": {
+        "name": "200 PFC"
+      },
+      "type": {
+        "item": "4ddab1ee55baa6c5",
+        "id": "as-nzs/200pfc",
+        "name": "200 PFC",
+        "item_name": "PFC",
+        "label": "200",
+        "values": {
+          "A": 29.178,
+          "Iy": 1910.25,
+          "Iz": 165.5,
+          "Wy": 191.03,
+          "Wz": 32.71,
+          "b": 75,
+          "h": 200,
+          "mass": 22.905,
+          "r": 12,
+          "size": "200",
+          "tf": 12,
+          "tw": 6
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "name": "{size} PFC",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "as-nzs/75pfc",
+        "values": {
+          "size": "75",
+          "h": 75,
+          "b": 40,
+          "tw": 3.8,
+          "tf": 6.1,
+          "r": 8,
+          "A": 7.541,
+          "mass": 5.92,
+          "Iy": 68.33,
+          "Iz": 11.98,
+          "Wy": 18.22,
+          "Wz": 4.56
+        },
+        "aliases": [
+          "75PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/100pfc",
+        "values": {
+          "size": "100",
+          "h": 100,
+          "b": 50,
+          "tw": 4.2,
+          "tf": 6.7,
+          "r": 8,
+          "A": 10.612,
+          "mass": 8.33,
+          "Iy": 173.53,
+          "Iz": 26.7,
+          "Wy": 34.71,
+          "Wz": 8.01
+        },
+        "aliases": [
+          "100PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/125pfc",
+        "values": {
+          "size": "125",
+          "h": 125,
+          "b": 65,
+          "tw": 4.7,
+          "tf": 7.5,
+          "r": 8,
+          "A": 15.195,
+          "mass": 11.928,
+          "Iy": 396.9,
+          "Iz": 65.79,
+          "Wy": 63.5,
+          "Wz": 15.22
+        },
+        "aliases": [
+          "125PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/150pfc",
+        "values": {
+          "size": "150",
+          "h": 150,
+          "b": 75,
+          "tw": 6,
+          "tf": 9.5,
+          "r": 10,
+          "A": 22.539,
+          "mass": 17.693,
+          "Iy": 833.92,
+          "Iz": 128.56,
+          "Wy": 111.19,
+          "Wz": 25.67
+        },
+        "aliases": [
+          "150PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/180pfc",
+        "values": {
+          "size": "180",
+          "h": 180,
+          "b": 75,
+          "tw": 6,
+          "tf": 11,
+          "r": 12,
+          "A": 26.598,
+          "mass": 20.88,
+          "Iy": 1413.05,
+          "Iz": 150.91,
+          "Wy": 157.01,
+          "Wz": 29.9
+        },
+        "aliases": [
+          "180PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/200pfc",
+        "values": {
+          "size": "200",
+          "h": 200,
+          "b": 75,
+          "tw": 6,
+          "tf": 12,
+          "r": 12,
+          "A": 29.178,
+          "mass": 22.905,
+          "Iy": 1910.25,
+          "Iz": 165.5,
+          "Wy": 191.03,
+          "Wz": 32.71
+        },
+        "aliases": [
+          "200PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/230pfc",
+        "values": {
+          "size": "230",
+          "h": 230,
+          "b": 75,
+          "tw": 6.5,
+          "tf": 12,
+          "r": 12,
+          "A": 32.008,
+          "mass": 25.126,
+          "Iy": 2676.49,
+          "Iz": 176.09,
+          "Wy": 232.74,
+          "Wz": 33.62
+        },
+        "aliases": [
+          "230PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/250pfc",
+        "values": {
+          "size": "250",
+          "h": 250,
+          "b": 90,
+          "tw": 8,
+          "tf": 15,
+          "r": 12,
+          "A": 45.218,
+          "mass": 35.496,
+          "Iy": 4513.84,
+          "Iz": 364.33,
+          "Wy": 361.11,
+          "Wz": 59.31
+        },
+        "aliases": [
+          "250PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/300pfc",
+        "values": {
+          "size": "300",
+          "h": 300,
+          "b": 90,
+          "tw": 8,
+          "tf": 16,
+          "r": 14,
+          "A": 51.081,
+          "mass": 40.099,
+          "Iy": 7240.79,
+          "Iz": 404.42,
+          "Wy": 482.72,
+          "Wz": 64.43
+        },
+        "aliases": [
+          "300PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      },
+      {
+        "id": "as-nzs/380pfc",
+        "values": {
+          "size": "380",
+          "h": 380,
+          "b": 100,
+          "tw": 10,
+          "tf": 17.5,
+          "r": 14,
+          "A": 70.341,
+          "mass": 55.218,
+          "Iy": 15170.36,
+          "Iz": 648.18,
+          "Wy": 798.44,
+          "Wz": 89.39
+        },
+        "aliases": [
+          "380PFC"
+        ],
+        "source": "ib-hrssp9",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "AS/NZS 3679.1",
+    "series": "PFC",
+    "group": "Channels",
+    "sources": {
+      "ib-hrssp9": "https://www.infrabuild.com/wp-content/uploads/sites/8/2022/02/Hot20Rolled20Cat_Edition9_2019.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:9a08788d092162c83d556bd46ca15ff555aecdb870c3af91b21b19fc39feee58"
+}

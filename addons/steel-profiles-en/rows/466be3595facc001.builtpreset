@@ -1,0 +1,633 @@
+{
+  "uid": "466be3595facc001",
+  "name": "UPN",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/upn220",
+      "family": "channel",
+      "params": {
+        "height": 220.0,
+        "width": 80.0,
+        "web": 9.0,
+        "flange": 12.5,
+        "radius": 12.5,
+        "toe": 6.5,
+        "slope": 8.0,
+        "flange_at": 40.0
+      },
+      "catalogue": {
+        "name": "UPN 220"
+      },
+      "type": {
+        "item": "466be3595facc001",
+        "id": "en/upn220",
+        "name": "UPN 220",
+        "item_name": "UPN",
+        "label": "220",
+        "values": {
+          "A": 37.444,
+          "Iy": 2691.15,
+          "Iz": 195.88,
+          "Wy": 244.65,
+          "Wz": 33.45,
+          "b": 80,
+          "flange_at": 40,
+          "h": 220,
+          "mass": 29.394,
+          "r": 12.5,
+          "r2": 6.5,
+          "size": "220",
+          "slope": 8,
+          "tf": 12.5,
+          "tw": 9
+        },
+        "drives": {
+          "b": "width",
+          "flange_at": "flange_at",
+          "h": "height",
+          "r": "radius",
+          "r2": "toe",
+          "slope": "slope",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "toe",
+        "more": true
+      },
+      {
+        "key": "slope",
+        "kind": "number",
+        "unit": "%",
+        "drives": "slope",
+        "more": true
+      },
+      {
+        "key": "flange_at",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange_at",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/upn50",
+        "values": {
+          "size": "50",
+          "h": 50,
+          "b": 38,
+          "tw": 5,
+          "tf": 7,
+          "r": 7,
+          "r2": 3.5,
+          "slope": 8,
+          "flange_at": 19,
+          "A": 7.119,
+          "mass": 5.588,
+          "Iy": 26.5,
+          "Iz": 9.1,
+          "Wy": 10.6,
+          "Wz": 3.74
+        },
+        "aliases": [
+          "UPN50"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn65",
+        "values": {
+          "size": "65",
+          "h": 65,
+          "b": 42,
+          "tw": 5.5,
+          "tf": 7.5,
+          "r": 7.5,
+          "r2": 4,
+          "slope": 8,
+          "flange_at": 21,
+          "A": 9.032,
+          "mass": 7.09,
+          "Iy": 57.53,
+          "Iz": 13.98,
+          "Wy": 17.7,
+          "Wz": 5.04
+        },
+        "aliases": [
+          "UPN65"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn80",
+        "values": {
+          "size": "80",
+          "h": 80,
+          "b": 45,
+          "tw": 6,
+          "tf": 8,
+          "r": 8,
+          "r2": 4,
+          "slope": 8,
+          "flange_at": 22.5,
+          "A": 11.023,
+          "mass": 8.653,
+          "Iy": 105.93,
+          "Iz": 19.36,
+          "Wy": 26.48,
+          "Wz": 6.35
+        },
+        "aliases": [
+          "UPN80"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn100",
+        "values": {
+          "size": "100",
+          "h": 100,
+          "b": 50,
+          "tw": 6,
+          "tf": 8.5,
+          "r": 8.5,
+          "r2": 4.5,
+          "slope": 8,
+          "flange_at": 25,
+          "A": 13.454,
+          "mass": 10.561,
+          "Iy": 205.35,
+          "Iz": 29.15,
+          "Wy": 41.07,
+          "Wz": 8.45
+        },
+        "aliases": [
+          "UPN100"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn120",
+        "values": {
+          "size": "120",
+          "h": 120,
+          "b": 55,
+          "tw": 7,
+          "tf": 9,
+          "r": 9,
+          "r2": 4.5,
+          "slope": 8,
+          "flange_at": 27.5,
+          "A": 16.987,
+          "mass": 13.335,
+          "Iy": 364.33,
+          "Iz": 43.06,
+          "Wy": 60.72,
+          "Wz": 11.06
+        },
+        "aliases": [
+          "UPN120"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn140",
+        "values": {
+          "size": "140",
+          "h": 140,
+          "b": 60,
+          "tw": 7,
+          "tf": 10,
+          "r": 10,
+          "r2": 5,
+          "slope": 8,
+          "flange_at": 30,
+          "A": 20.37,
+          "mass": 15.99,
+          "Iy": 604.81,
+          "Iz": 62.49,
+          "Wy": 86.4,
+          "Wz": 14.72
+        },
+        "aliases": [
+          "UPN140"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn160",
+        "values": {
+          "size": "160",
+          "h": 160,
+          "b": 65,
+          "tw": 7.5,
+          "tf": 10.5,
+          "r": 10.5,
+          "r2": 5.5,
+          "slope": 8,
+          "flange_at": 32.5,
+          "A": 24.014,
+          "mass": 18.851,
+          "Iy": 924.75,
+          "Iz": 85.05,
+          "Wy": 115.59,
+          "Wz": 18.25
+        },
+        "aliases": [
+          "UPN160"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn180",
+        "values": {
+          "size": "180",
+          "h": 180,
+          "b": 70,
+          "tw": 8,
+          "tf": 11,
+          "r": 11,
+          "r2": 5.5,
+          "slope": 8,
+          "flange_at": 35,
+          "A": 27.966,
+          "mass": 21.953,
+          "Iy": 1353.91,
+          "Iz": 113.5,
+          "Wy": 150.43,
+          "Wz": 22.38
+        },
+        "aliases": [
+          "UPN180"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn200",
+        "values": {
+          "size": "200",
+          "h": 200,
+          "b": 75,
+          "tw": 8.5,
+          "tf": 11.5,
+          "r": 11.5,
+          "r2": 6,
+          "slope": 8,
+          "flange_at": 37.5,
+          "A": 32.185,
+          "mass": 25.265,
+          "Iy": 1910.9,
+          "Iz": 147.76,
+          "Wy": 191.09,
+          "Wz": 26.94
+        },
+        "aliases": [
+          "UPN200"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn220",
+        "values": {
+          "size": "220",
+          "h": 220,
+          "b": 80,
+          "tw": 9,
+          "tf": 12.5,
+          "r": 12.5,
+          "r2": 6.5,
+          "slope": 8,
+          "flange_at": 40,
+          "A": 37.444,
+          "mass": 29.394,
+          "Iy": 2691.15,
+          "Iz": 195.88,
+          "Wy": 244.65,
+          "Wz": 33.45
+        },
+        "aliases": [
+          "UPN220"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn240",
+        "values": {
+          "size": "240",
+          "h": 240,
+          "b": 85,
+          "tw": 9.5,
+          "tf": 13,
+          "r": 13,
+          "r2": 6.5,
+          "slope": 8,
+          "flange_at": 42.5,
+          "A": 42.307,
+          "mass": 33.211,
+          "Iy": 3598.82,
+          "Iz": 247.44,
+          "Wy": 299.9,
+          "Wz": 39.5
+        },
+        "aliases": [
+          "UPN240"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn260",
+        "values": {
+          "size": "260",
+          "h": 260,
+          "b": 90,
+          "tw": 10,
+          "tf": 14,
+          "r": 14,
+          "r2": 7,
+          "slope": 8,
+          "flange_at": 45,
+          "A": 48.283,
+          "mass": 37.902,
+          "Iy": 4824.21,
+          "Iz": 317.27,
+          "Wy": 371.09,
+          "Wz": 47.84
+        },
+        "aliases": [
+          "UPN260"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn280",
+        "values": {
+          "size": "280",
+          "h": 280,
+          "b": 95,
+          "tw": 10,
+          "tf": 15,
+          "r": 15,
+          "r2": 7.5,
+          "slope": 8,
+          "flange_at": 47.5,
+          "A": 53.42,
+          "mass": 41.935,
+          "Iy": 6275.92,
+          "Iz": 398.2,
+          "Wy": 448.28,
+          "Wz": 57.15
+        },
+        "aliases": [
+          "UPN280"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn300",
+        "values": {
+          "size": "300",
+          "h": 300,
+          "b": 100,
+          "tw": 10,
+          "tf": 16,
+          "r": 16,
+          "r2": 8,
+          "slope": 8,
+          "flange_at": 50,
+          "A": 58.762,
+          "mass": 46.129,
+          "Iy": 8027.68,
+          "Iz": 493.15,
+          "Wy": 535.18,
+          "Wz": 67.56
+        },
+        "aliases": [
+          "UPN300"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn320",
+        "values": {
+          "size": "320",
+          "h": 320,
+          "b": 100,
+          "tw": 14,
+          "tf": 17.5,
+          "r": 17.5,
+          "r2": 9,
+          "slope": 5,
+          "flange_at": 50,
+          "A": 75.158,
+          "mass": 58.999,
+          "Iy": 10743.63,
+          "Iz": 586.24,
+          "Wy": 671.48,
+          "Wz": 78.91
+        },
+        "aliases": [
+          "UPN320"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn350",
+        "values": {
+          "size": "350",
+          "h": 350,
+          "b": 100,
+          "tw": 14,
+          "tf": 16,
+          "r": 16,
+          "r2": 8,
+          "slope": 5,
+          "flange_at": 50,
+          "A": 76.651,
+          "mass": 60.171,
+          "Iy": 12693.07,
+          "Iz": 560.62,
+          "Wy": 725.32,
+          "Wz": 73.48
+        },
+        "aliases": [
+          "UPN350"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn380",
+        "values": {
+          "size": "380",
+          "h": 380,
+          "b": 102,
+          "tw": 13.5,
+          "tf": 16,
+          "r": 16,
+          "r2": 8,
+          "slope": 5,
+          "flange_at": 51,
+          "A": 79.755,
+          "mass": 62.608,
+          "Iy": 15574.97,
+          "Iz": 604.38,
+          "Wy": 819.74,
+          "Wz": 77.08
+        },
+        "aliases": [
+          "UPN380"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      },
+      {
+        "id": "en/upn400",
+        "values": {
+          "size": "400",
+          "h": 400,
+          "b": 110,
+          "tw": 14,
+          "tf": 18,
+          "r": 18,
+          "r2": 9,
+          "slope": 5,
+          "flange_at": 55,
+          "A": 90.816,
+          "mass": 71.29,
+          "Iy": 20131.19,
+          "Iz": 837.54,
+          "Wy": 1006.56,
+          "Wz": 100.32
+        },
+        "aliases": [
+          "UPN400"
+        ],
+        "source": "ob-upn",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "UPN",
+    "group": "Channels",
+    "sources": {
+      "ob-upn": "https://orangebook.arcelormittal.com/node/265"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:1ff7fe4d366420b018959414758871c0173663431b76dc5bb54064d7e384ad45"
+}

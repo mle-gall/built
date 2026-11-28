@@ -57,3 +57,39 @@ These families list the designation's nominal mass, not a computed one; their ar
 | L 75 x 75 x 4 | l-equal.csv | the angle family cannot draw it (invalid_profile). the listed toe radius r2 is larger than the leg thickness t, which no section can have |
 | L 65 x 65 x 4 | l-equal.csv | the angle family cannot draw it (invalid_profile). the listed toe radius r2 is larger than the leg thickness t, which no section can have |
 | L 45 x 45 x 3 | l-equal.csv | the angle family cannot draw it (invalid_profile). the listed toe radius r2 is larger than the leg thickness t, which no section can have |
+
+## Library items
+
+One Library item per series, its sizes as types: 29 items, 1554 types.
+
+| Item | Group | Types | Default type |
+|---|---|---|---|
+| IPE | I and H | 23 | IPE 330 |
+| IPE A | I and H | 18 | IPE A 270 |
+| IPE AA | I and H | 8 | IPE AA 180 |
+| IPE O | I and H | 13 | IPE O 330 |
+| IPE V | I and H | 4 | IPE V 550 |
+| HEA | I and H | 24 | HEA 340 |
+| HEAA | I and H | 24 | HEAA 340 |
+| HEB | I and H | 24 | HEB 340 |
+| HEM | I and H | 24 | HEM 340 |
+| HEC | I and H | 12 | HEC 220 |
+| HE heavy | I and H | 16 | HE 900 × 391 |
+| HL / HLZ | I and H | 38 | HL 1000 M |
+| HD | I and H | 42 | HD 400 × 216 |
+| HP | I and H | 31 | HP 320 × 103 |
+| UBP | I and H | 17 | UBP 305 × 305 × 110 |
+| UB | I and H | 179 | UB 690 × 360 × 384 |
+| UC | I and H | 46 | UC 305 × 305 × 313 |
+| IPN | I and H | 21 | IPN 280 |
+| UPE | Channels | 14 | UPE 220 |
+| PFC | Channels | 16 | PFC 230 × 75 × 26 |
+| UPN | Channels | 18 | UPN 220 |
+| L equal | Angles | 184 | L 130 × 130 × 8 |
+| L unequal | Angles | 32 | L 140 × 90 × 12 |
+| CHS hot-finished | Hollow | 103 | CHS 219.1 × 5 (hot-finished) |
+| SHS hot-finished | Hollow | 123 | SHS 150 × 150 × 12.5 (hot-finished) |
+| RHS hot-finished | Hollow | 161 | RHS 200 × 150 × 10 (hot-finished) |
+| CHS cold-formed | Hollow | 106 | CHS 244.5 × 6.3 (cold-formed) |
+| SHS cold-formed | Hollow | 96 | SHS 150 × 150 × 4 (cold-formed) |
+| RHS cold-formed | Hollow | 137 | RHS 150 × 100 × 6 (cold-formed) |

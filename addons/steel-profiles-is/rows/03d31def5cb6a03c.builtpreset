@@ -1,0 +1,643 @@
+{
+  "uid": "03d31def5cb6a03c",
+  "name": "ISMCP",
+  "rev": 1,
+  "pack": "Steel profiles · IS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "is/ismcp225",
+      "family": "channel",
+      "params": {
+        "height": 225.0,
+        "width": 80.0,
+        "web": 6.5,
+        "flange": 12.4,
+        "radius": 12.0,
+        "toe": 6.5
+      },
+      "catalogue": {
+        "name": "ISMCP 225"
+      },
+      "type": {
+        "item": "03d31def5cb6a03c",
+        "id": "is/ismcp225",
+        "name": "ISMCP 225",
+        "item_name": "ISMCP",
+        "label": "225",
+        "values": {
+          "A": 33.29,
+          "Iy": 2719.02,
+          "Iz": 208.84,
+          "Wy": 241.69,
+          "Wz": 37.87,
+          "b": 80,
+          "h": 225,
+          "mass": 26.132,
+          "r": 12,
+          "r2": 6.5,
+          "size": "225",
+          "tf": 12.4,
+          "tw": 6.5
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "r2": "toe",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "toe",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "is/ismcp75",
+        "values": {
+          "size": "75",
+          "h": 75,
+          "b": 40,
+          "tw": 4.8,
+          "tf": 7.5,
+          "r": 8.5,
+          "r2": 4.5,
+          "A": 9.103,
+          "mass": 7.146,
+          "Iy": 78.89,
+          "Iz": 13.72,
+          "Wy": 21.04,
+          "Wz": 5.23
+        },
+        "aliases": [
+          "MCP 75",
+          "ISMCP75"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp100",
+        "values": {
+          "size": "100",
+          "h": 100,
+          "b": 50,
+          "tw": 5,
+          "tf": 7.7,
+          "r": 9,
+          "r2": 4.5,
+          "A": 12.191,
+          "mass": 9.57,
+          "Iy": 193.63,
+          "Iz": 29.39,
+          "Wy": 38.73,
+          "Wz": 8.77
+        },
+        "aliases": [
+          "MCP 100",
+          "ISMCP100"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp125",
+        "values": {
+          "size": "125",
+          "h": 125,
+          "b": 65,
+          "tw": 5.3,
+          "tf": 8.1,
+          "r": 9.5,
+          "r2": 5,
+          "A": 16.576,
+          "mass": 13.013,
+          "Iy": 424.5,
+          "Iz": 69.29,
+          "Wy": 67.92,
+          "Wz": 15.86
+        },
+        "aliases": [
+          "MCP 125",
+          "ISMCP125"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp125x13.7",
+        "values": {
+          "size": "125 × 13.7",
+          "h": 125,
+          "b": 66,
+          "tw": 6,
+          "tf": 8.1,
+          "r": 9.5,
+          "r2": 5,
+          "A": 17.5,
+          "mass": 13.738,
+          "Iy": 437.55,
+          "Iz": 74.14,
+          "Wy": 70.01,
+          "Wz": 16.5
+        },
+        "aliases": [
+          "MCP 125 x 13.7",
+          "ISMCP 125 x 13.7"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp150",
+        "values": {
+          "size": "150",
+          "h": 150,
+          "b": 75,
+          "tw": 5.7,
+          "tf": 9,
+          "r": 10,
+          "r2": 5,
+          "A": 21.346,
+          "mass": 16.757,
+          "Iy": 793.78,
+          "Iz": 120.14,
+          "Wy": 105.84,
+          "Wz": 23.79
+        },
+        "aliases": [
+          "MCP 150",
+          "ISMCP150"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp150x17.7",
+        "values": {
+          "size": "150 × 17.7",
+          "h": 150,
+          "b": 76,
+          "tw": 6.5,
+          "tf": 9,
+          "r": 10,
+          "r2": 5,
+          "A": 22.582,
+          "mass": 17.727,
+          "Iy": 818.07,
+          "Iz": 128.14,
+          "Wy": 109.08,
+          "Wz": 24.67
+        },
+        "aliases": [
+          "MCP 150 x 17.7",
+          "ISMCP 150 x 17.7"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp175",
+        "values": {
+          "size": "175",
+          "h": 175,
+          "b": 75,
+          "tw": 6,
+          "tf": 10.2,
+          "r": 10.5,
+          "r2": 6,
+          "A": 24.895,
+          "mass": 19.542,
+          "Iy": 1241.96,
+          "Iz": 138.15,
+          "Wy": 141.94,
+          "Wz": 27.02
+        },
+        "aliases": [
+          "MCP 175",
+          "ISMCP175"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp175x21.7",
+        "values": {
+          "size": "175 × 21.7",
+          "h": 175,
+          "b": 77,
+          "tw": 7.5,
+          "tf": 10.2,
+          "r": 10.5,
+          "r2": 6,
+          "A": 27.622,
+          "mass": 21.683,
+          "Iy": 1315.89,
+          "Iz": 155.4,
+          "Wy": 150.39,
+          "Wz": 28.89
+        },
+        "aliases": [
+          "MCP 175 x 21.7",
+          "ISMCP 175 x 21.7"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp200",
+        "values": {
+          "size": "200",
+          "h": 200,
+          "b": 75,
+          "tw": 6.2,
+          "tf": 11.4,
+          "r": 11,
+          "r2": 6,
+          "A": 28.451,
+          "mass": 22.334,
+          "Iy": 1836.01,
+          "Iz": 157.02,
+          "Wy": 183.6,
+          "Wz": 30.49
+        },
+        "aliases": [
+          "MCP 200",
+          "ISMCP200"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp200x24.3",
+        "values": {
+          "size": "200 × 24.3",
+          "h": 200,
+          "b": 76,
+          "tw": 7.5,
+          "tf": 11.4,
+          "r": 11,
+          "r2": 6.5,
+          "A": 30.956,
+          "mass": 24.3,
+          "Iy": 1914.37,
+          "Iz": 168.3,
+          "Wy": 191.44,
+          "Wz": 31.52
+        },
+        "aliases": [
+          "MCP 200 x 24.3",
+          "ISMCP 200 x 24.3"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp225",
+        "values": {
+          "size": "225",
+          "h": 225,
+          "b": 80,
+          "tw": 6.5,
+          "tf": 12.4,
+          "r": 12,
+          "r2": 6.5,
+          "A": 33.29,
+          "mass": 26.132,
+          "Iy": 2719.02,
+          "Iz": 208.84,
+          "Wy": 241.69,
+          "Wz": 37.87
+        },
+        "aliases": [
+          "MCP 225",
+          "ISMCP225"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp225x30.7",
+        "values": {
+          "size": "225 × 30.7",
+          "h": 225,
+          "b": 83,
+          "tw": 9,
+          "tf": 12.4,
+          "r": 12,
+          "r2": 7,
+          "A": 39.01,
+          "mass": 30.623,
+          "Iy": 2967.32,
+          "Iz": 244.93,
+          "Wy": 263.76,
+          "Wz": 41.32
+        },
+        "aliases": [
+          "MCP 225 x 30.7",
+          "ISMCP 225 x 30.7"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp250",
+        "values": {
+          "size": "250",
+          "h": 250,
+          "b": 80,
+          "tw": 7.2,
+          "tf": 14.1,
+          "r": 12,
+          "r2": 7,
+          "A": 38.937,
+          "mass": 30.566,
+          "Iy": 3842.84,
+          "Iz": 240.19,
+          "Wy": 307.43,
+          "Wz": 43.19
+        },
+        "aliases": [
+          "MCP 250",
+          "ISMCP250"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp250x34.2",
+        "values": {
+          "size": "250 × 34.2",
+          "h": 250,
+          "b": 82,
+          "tw": 9,
+          "tf": 14.1,
+          "r": 12,
+          "r2": 7,
+          "A": 43.494,
+          "mass": 34.143,
+          "Iy": 4085.07,
+          "Iz": 267.86,
+          "Wy": 326.81,
+          "Wz": 45.9
+        },
+        "aliases": [
+          "MCP 250 x 34.2",
+          "ISMCP 250 x 34.2"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp250x38.1",
+        "values": {
+          "size": "250 × 38.1",
+          "h": 250,
+          "b": 84,
+          "tw": 11,
+          "tf": 14.1,
+          "r": 12,
+          "r2": 7,
+          "A": 48.494,
+          "mass": 38.068,
+          "Iy": 4345.48,
+          "Iz": 295.11,
+          "Wy": 347.64,
+          "Wz": 48.46
+        },
+        "aliases": [
+          "MCP 250 x 38.1",
+          "ISMCP 250 x 38.1"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp300",
+        "values": {
+          "size": "300",
+          "h": 300,
+          "b": 90,
+          "tw": 7.8,
+          "tf": 13.6,
+          "r": 13,
+          "r2": 7,
+          "A": 46.273,
+          "mass": 36.325,
+          "Iy": 6432.6,
+          "Iz": 351.97,
+          "Wy": 428.84,
+          "Wz": 54.46
+        },
+        "aliases": [
+          "MCP 300",
+          "ISMCP300"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp300x41.5",
+        "values": {
+          "size": "300 × 41.5",
+          "h": 300,
+          "b": 92,
+          "tw": 10,
+          "tf": 13.6,
+          "r": 13,
+          "r2": 7,
+          "A": 52.819,
+          "mass": 41.463,
+          "Iy": 6916.43,
+          "Iz": 390,
+          "Wy": 461.1,
+          "Wz": 57.52
+        },
+        "aliases": [
+          "MCP 300 x 41.5",
+          "ISMCP 300 x 41.5"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp300x46.2",
+        "values": {
+          "size": "300 × 46.2",
+          "h": 300,
+          "b": 94,
+          "tw": 12,
+          "tf": 13.6,
+          "r": 13,
+          "r2": 7,
+          "A": 58.819,
+          "mass": 46.173,
+          "Iy": 7366.43,
+          "Iz": 424.22,
+          "Wy": 491.1,
+          "Wz": 60.28
+        },
+        "aliases": [
+          "MCP 300 x 46.2",
+          "ISMCP 300 x 46.2"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp350",
+        "values": {
+          "size": "350",
+          "h": 350,
+          "b": 100,
+          "tw": 8.3,
+          "tf": 13.5,
+          "r": 14,
+          "r2": 8,
+          "A": 54.376,
+          "mass": 42.685,
+          "Iy": 10115.9,
+          "Iz": 497.4,
+          "Wy": 578.05,
+          "Wz": 67.72
+        },
+        "aliases": [
+          "MCP 350",
+          "ISMCP350"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/ismcp400",
+        "values": {
+          "size": "400",
+          "h": 400,
+          "b": 100,
+          "tw": 8.8,
+          "tf": 15.3,
+          "r": 15,
+          "r2": 8,
+          "A": 63.798,
+          "mass": 50.082,
+          "Iy": 15246.19,
+          "Iz": 572.62,
+          "Wy": 762.31,
+          "Wz": 77.36
+        },
+        "aliases": [
+          "MCP 400",
+          "ISMCP400"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "IS 808",
+    "series": "ISMCP",
+    "group": "Channels",
+    "sources": {
+      "is808-1989": "https://law.resource.org/pub/in/bis/S03/is.808.1989.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:fc84ac07743c30b3238de7a184bcf5320d2e940e89adceb46a369f6cedc3c822"
+}

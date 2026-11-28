@@ -53,3 +53,12 @@ These families list the designation's nominal mass, not a computed one; their ar
 ## Left out
 
 None.
+
+## Library items
+
+One Library item per series, its sizes as types: 2 items, 79 types.
+
+| Item | Group | Types | Default type |
+|---|---|---|---|
+| W | I and H | 74 | W 360 × 39.0 |
+| HP | I and H | 5 | HP 250 × 85.0 |

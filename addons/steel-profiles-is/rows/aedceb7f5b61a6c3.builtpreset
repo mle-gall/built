@@ -1,0 +1,298 @@
+{
+  "uid": "aedceb7f5b61a6c3",
+  "name": "ISJC",
+  "rev": 1,
+  "pack": "Steel profiles · IS",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "is/isjc150",
+      "family": "channel",
+      "params": {
+        "height": 150.0,
+        "width": 55.0,
+        "web": 3.6,
+        "flange": 6.9,
+        "radius": 7.0,
+        "toe": 2.4,
+        "slope": 2.62
+      },
+      "catalogue": {
+        "name": "ISJC 150"
+      },
+      "type": {
+        "item": "aedceb7f5b61a6c3",
+        "id": "is/isjc150",
+        "name": "ISJC 150",
+        "item_name": "ISJC",
+        "label": "150",
+        "values": {
+          "A": 12.668,
+          "Iy": 472.05,
+          "Iz": 37.37,
+          "Wy": 62.94,
+          "Wz": 9.75,
+          "b": 55,
+          "h": 150,
+          "mass": 9.944,
+          "r": 7,
+          "r2": 2.4,
+          "size": "150",
+          "slope": 2.62,
+          "tf": 6.9,
+          "tw": 3.6
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "r2": "toe",
+          "slope": "slope",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "r2",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "toe",
+        "more": true
+      },
+      {
+        "key": "slope",
+        "kind": "number",
+        "unit": "%",
+        "drives": "slope",
+        "more": true
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "is/isjc100",
+        "values": {
+          "size": "100",
+          "h": 100,
+          "b": 45,
+          "tw": 3,
+          "tf": 5.1,
+          "r": 6,
+          "r2": 2,
+          "slope": 2.62,
+          "A": 7.413,
+          "mass": 5.819,
+          "Iy": 123.87,
+          "Iz": 14.63,
+          "Wy": 24.77,
+          "Wz": 4.72
+        },
+        "aliases": [
+          "JC 100",
+          "ISJC100"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isjc125",
+        "values": {
+          "size": "125",
+          "h": 125,
+          "b": 50,
+          "tw": 3,
+          "tf": 6.6,
+          "r": 6,
+          "r2": 2.4,
+          "slope": 2.62,
+          "A": 10.076,
+          "mass": 7.91,
+          "Iy": 269.9,
+          "Iz": 25.15,
+          "Wy": 43.18,
+          "Wz": 7.48
+        },
+        "aliases": [
+          "JC 125",
+          "ISJC125"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isjc150",
+        "values": {
+          "size": "150",
+          "h": 150,
+          "b": 55,
+          "tw": 3.6,
+          "tf": 6.9,
+          "r": 7,
+          "r2": 2.4,
+          "slope": 2.62,
+          "A": 12.668,
+          "mass": 9.944,
+          "Iy": 472.05,
+          "Iz": 37.37,
+          "Wy": 62.94,
+          "Wz": 9.75
+        },
+        "aliases": [
+          "JC 150",
+          "ISJC150"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isjc175",
+        "values": {
+          "size": "175",
+          "h": 175,
+          "b": 60,
+          "tw": 3.6,
+          "tf": 6.9,
+          "r": 7,
+          "r2": 3,
+          "slope": 2.62,
+          "A": 14.245,
+          "mass": 11.182,
+          "Iy": 720.48,
+          "Iz": 49.57,
+          "Wy": 82.34,
+          "Wz": 11.68
+        },
+        "aliases": [
+          "JC 175",
+          "ISJC175"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      },
+      {
+        "id": "is/isjc200",
+        "values": {
+          "size": "200",
+          "h": 200,
+          "b": 70,
+          "tw": 4.1,
+          "tf": 7.1,
+          "r": 8,
+          "r2": 3.2,
+          "slope": 2.62,
+          "A": 17.775,
+          "mass": 13.953,
+          "Iy": 1161.35,
+          "Iz": 82.84,
+          "Wy": 116.14,
+          "Wz": 16.46
+        },
+        "aliases": [
+          "JC 200",
+          "ISJC200"
+        ],
+        "source": "is808-1989",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "IS 808",
+    "series": "ISJC",
+    "group": "Channels",
+    "sources": {
+      "is808-1989": "https://law.resource.org/pub/in/bis/S03/is.808.1989.pdf"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:fc4df02b14bfc8fbd20ae216c6a0438d0de85a708edb9c021300825ea46c9990"
+}

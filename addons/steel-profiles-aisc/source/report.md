@@ -284,3 +284,57 @@ These families list the designation's nominal mass, not a computed one; their ar
 | Pipe14XS | pipe.csv | computed area 127.6 vs listed 123.871 (+2.98 %, limit 1 %). the listed area uses a design wall the 0.93 rule does not reproduce for this size |
 | Pipe12XS | pipe.csv | computed area 115.8 vs listed 112.903 (+2.55 %, limit 1 %). the listed area uses a design wall the 0.93 rule does not reproduce for this size |
 | Pipe12XXS | pipe.csv | computed area 222.8 vs listed 228.387 (-2.45 %, limit 1 %). the listed area uses a design wall the 0.93 rule does not reproduce for this size |
+
+## Library items
+
+One Library item per series, its sizes as types: 14 items, 1537 types.
+
+| Item | Group | Types | Default type |
+|---|---|---|---|
+| W | I and H | 289 | W21 × 50 |
+| M | I and H | 2 | M6 × 3.7 |
+| S | I and H | 28 | S12 × 50 |
+| HP | I and H | 19 | HP16 × 88 |
+| C | Channels | 32 | C8 × 11.5 |
+| MC | Channels | 5 | MC12 × 45 |
+| L | Angles | 90 | L6 × 4 × 5/8 |
+| WT | Tees | 289 | WT10.5 × 25 |
+| MT | Tees | 2 | MT3 × 1.85 |
+| ST | Tees | 28 | ST6 × 25 |
+| HSS rectangular | Hollow | 398 | HSS12 × 4 × 1/2 |
+| HSS square | Hollow | 126 | HSS8 × 8 × 3/8 |
+| HSS round | Hollow | 189 | HSS9.625 × 0.250 |
+| Pipe | Pipe | 40 | Pipe 4 · XS |
+
+## DN aliases
+
+A pipe is also found by its ISO 6708 DN and the schedule its weight class equals
+(ASME B36.10M: STD = Sch 40 up to NPS 10, XS = Sch 80 up to NPS 8). Larger STD and XS sizes
+and every XXS size have no schedule-number equivalent and get no DN alias.
+
+| NPS | Weight class | Alias | Check |
+|---|---|---|---|
+| 1-1/2 | STD | DN40 Sch 40 |  |
+| 1-1/2 | XS | DN40 Sch 80 |  |
+| 1-1/4 | STD | DN32 Sch 40 |  |
+| 1-1/4 | XS | DN32 Sch 80 |  |
+| 1/2 | STD | DN15 Sch 40 |  |
+| 1/2 | XS | DN15 Sch 80 |  |
+| 1 | XS | DN25 Sch 80 |  |
+| 2-1/2 | STD | DN65 Sch 40 |  |
+| 2-1/2 | XS | DN65 Sch 80 |  |
+| 2 | XS | DN50 Sch 80 |  |
+| 3-1/2 | STD | DN90 Sch 40 | DN 90 is in ISO 6708 but rarely stocked; confirm |
+| 3-1/2 | XS | DN90 Sch 80 | DN 90 is in ISO 6708 but rarely stocked; confirm |
+| 3/4 | STD | DN20 Sch 40 |  |
+| 3/4 | XS | DN20 Sch 80 |  |
+| 3 | STD | DN80 Sch 40 |  |
+| 3 | XS | DN80 Sch 80 |  |
+| 4 | STD | DN100 Sch 40 |  |
+| 4 | XS | DN100 Sch 80 |  |
+| 5 | STD | DN125 Sch 40 | EN 10255 DN 125 is 139.7 mm, this pipe 141.3 mm: confirm the alias is wanted |
+| 5 | XS | DN125 Sch 80 | EN 10255 DN 125 is 139.7 mm, this pipe 141.3 mm: confirm the alias is wanted |
+| 6 | STD | DN150 Sch 40 | EN 10255 DN 150 is 165.1 mm, this pipe 168.3 mm: confirm the alias is wanted |
+| 6 | XS | DN150 Sch 80 | EN 10255 DN 150 is 165.1 mm, this pipe 168.3 mm: confirm the alias is wanted |
+| 8 | STD | DN200 Sch 40 |  |
+| 8 | XS | DN200 Sch 80 |  |

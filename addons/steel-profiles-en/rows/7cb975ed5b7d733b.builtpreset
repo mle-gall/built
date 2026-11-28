@@ -1,0 +1,506 @@
+{
+  "uid": "7cb975ed5b7d733b",
+  "name": "HE heavy",
+  "rev": 1,
+  "pack": "Steel profiles · EN",
+  "primitive": "sweep",
+  "profile_item": true,
+  "record": {
+    "class": "IfcBeam"
+  },
+  "locks": {},
+  "values": {
+    "profile": {
+      "library": "en/he900x391",
+      "family": "i",
+      "params": {
+        "height": 922.0,
+        "width": 307.0,
+        "web": 25.0,
+        "flange": 46.0,
+        "radius": 30.0
+      },
+      "catalogue": {
+        "name": "HE 900 × 391"
+      },
+      "type": {
+        "item": "7cb975ed5b7d733b",
+        "id": "en/he900x391",
+        "name": "HE 900 × 391",
+        "item_name": "HE heavy",
+        "label": "900 × 391",
+        "values": {
+          "A": 497.666,
+          "Iy": 674347.43,
+          "Iz": 22322.08,
+          "Wy": 14627.93,
+          "Wz": 1454.21,
+          "b": 307,
+          "h": 922,
+          "mass": 390.668,
+          "r": 30,
+          "size": "900 × 391",
+          "tf": 46,
+          "tw": 25
+        },
+        "drives": {
+          "b": "width",
+          "h": "height",
+          "r": "radius",
+          "tf": "flange",
+          "tw": "web"
+        }
+      }
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "Size",
+    "name": "HE {size}",
+    "columns": [
+      {
+        "key": "size",
+        "label": "Size",
+        "kind": "text",
+        "pick": 1
+      },
+      {
+        "key": "h",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "height"
+      },
+      {
+        "key": "b",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "width"
+      },
+      {
+        "key": "tw",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "web"
+      },
+      {
+        "key": "tf",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "flange"
+      },
+      {
+        "key": "r",
+        "kind": "length",
+        "unit": "mm",
+        "drives": "radius"
+      },
+      {
+        "key": "A",
+        "kind": "number",
+        "unit": "cm²",
+        "computed": true
+      },
+      {
+        "key": "mass",
+        "label": "kg/m",
+        "kind": "number",
+        "unit": "kg/m",
+        "computed": true
+      },
+      {
+        "key": "Iy",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Iz",
+        "kind": "number",
+        "unit": "cm⁴",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wy",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      },
+      {
+        "key": "Wz",
+        "kind": "number",
+        "unit": "cm³",
+        "computed": true,
+        "more": true
+      }
+    ],
+    "rows": [
+      {
+        "id": "en/he600x337",
+        "values": {
+          "size": "600 × 337",
+          "h": 632,
+          "b": 310,
+          "tw": 25.5,
+          "tf": 46,
+          "r": 27,
+          "A": 429.158,
+          "mass": 336.889,
+          "Iy": 283167.75,
+          "Iz": 22938.06,
+          "Wy": 8961,
+          "Wz": 1479.88
+        },
+        "aliases": [
+          "HE 600 x 337"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he600x399",
+        "values": {
+          "size": "600 × 399",
+          "h": 648,
+          "b": 315,
+          "tw": 30,
+          "tf": 54,
+          "r": 27,
+          "A": 508.458,
+          "mass": 399.14,
+          "Iy": 344642.1,
+          "Iz": 28281.07,
+          "Wy": 10637.1,
+          "Wz": 1795.62
+        },
+        "aliases": [
+          "HE 600 x 399"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he650x343",
+        "values": {
+          "size": "650 × 343",
+          "h": 680,
+          "b": 309,
+          "tw": 25,
+          "tf": 46,
+          "r": 27,
+          "A": 437.538,
+          "mass": 343.468,
+          "Iy": 333716.46,
+          "Iz": 22719.11,
+          "Wy": 9815.19,
+          "Wz": 1470.49
+        },
+        "aliases": [
+          "HE 650 x 343"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he650x407",
+        "values": {
+          "size": "650 × 407",
+          "h": 696,
+          "b": 314,
+          "tw": 29.5,
+          "tf": 54,
+          "r": 27,
+          "A": 518.838,
+          "mass": 407.288,
+          "Iy": 405425.41,
+          "Iz": 28017.66,
+          "Wy": 11650.16,
+          "Wz": 1784.56
+        },
+        "aliases": [
+          "HE 650 x 407"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he700x352",
+        "values": {
+          "size": "700 × 352",
+          "h": 728,
+          "b": 308,
+          "tw": 25,
+          "tf": 46,
+          "r": 27,
+          "A": 448.618,
+          "mass": 352.165,
+          "Iy": 389681.74,
+          "Iz": 22506.46,
+          "Wy": 10705.54,
+          "Wz": 1461.46
+        },
+        "aliases": [
+          "HE 700 x 352"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he700x418",
+        "values": {
+          "size": "700 × 418",
+          "h": 744,
+          "b": 313,
+          "tw": 29.5,
+          "tf": 54,
+          "r": 27,
+          "A": 531.918,
+          "mass": 417.556,
+          "Iy": 472509.02,
+          "Iz": 27762.56,
+          "Wy": 12701.86,
+          "Wz": 1773.97
+        },
+        "aliases": [
+          "HE 700 x 418"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he800x373",
+        "values": {
+          "size": "800 × 373",
+          "h": 826,
+          "b": 308,
+          "tw": 25,
+          "tf": 46,
+          "r": 30,
+          "A": 474.586,
+          "mass": 372.55,
+          "Iy": 523907.43,
+          "Iz": 22527.06,
+          "Wy": 12685.41,
+          "Wz": 1462.8
+        },
+        "aliases": [
+          "HE 800 x 373"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he800x444",
+        "values": {
+          "size": "800 × 444",
+          "h": 842,
+          "b": 313,
+          "tw": 30,
+          "tf": 54,
+          "r": 30,
+          "A": 565.966,
+          "mass": 444.284,
+          "Iy": 634475.38,
+          "Iz": 27801.85,
+          "Wy": 15070.67,
+          "Wz": 1776.48
+        },
+        "aliases": [
+          "HE 800 x 444"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he900x391",
+        "values": {
+          "size": "900 × 391",
+          "h": 922,
+          "b": 307,
+          "tw": 25,
+          "tf": 46,
+          "r": 30,
+          "A": 497.666,
+          "mass": 390.668,
+          "Iy": 674347.43,
+          "Iz": 22322.08,
+          "Wy": 14627.93,
+          "Wz": 1454.21
+        },
+        "aliases": [
+          "HE 900 x 391"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he900x466",
+        "values": {
+          "size": "900 × 466",
+          "h": 938,
+          "b": 312,
+          "tw": 30,
+          "tf": 54,
+          "r": 30,
+          "A": 593.686,
+          "mass": 466.044,
+          "Iy": 814947.01,
+          "Iz": 27559.78,
+          "Wy": 17376.27,
+          "Wz": 1766.65
+        },
+        "aliases": [
+          "HE 900 x 466"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he1000x249",
+        "values": {
+          "size": "1000 × 249",
+          "h": 980,
+          "b": 300,
+          "tw": 16.5,
+          "tf": 26,
+          "r": 30,
+          "A": 316.846,
+          "mass": 248.724,
+          "Iy": 481080.19,
+          "Iz": 11754.46,
+          "Wy": 9817.96,
+          "Wz": 783.63
+        },
+        "aliases": [
+          "HE 1000 x 249"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he1000x393",
+        "values": {
+          "size": "1000 × 393",
+          "h": 1016,
+          "b": 303,
+          "tw": 24.4,
+          "tf": 43.9,
+          "r": 30,
+          "A": 500.241,
+          "mass": 392.689,
+          "Iy": 807690.05,
+          "Iz": 20496.01,
+          "Wy": 15899.41,
+          "Wz": 1352.87
+        },
+        "aliases": [
+          "HE 1000 x 393"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he1000x415",
+        "values": {
+          "size": "1000 × 415",
+          "h": 1020,
+          "b": 304,
+          "tw": 26,
+          "tf": 46,
+          "r": 30,
+          "A": 528.686,
+          "mass": 415.019,
+          "Iy": 853122.82,
+          "Iz": 21707.45,
+          "Wy": 16727.9,
+          "Wz": 1428.12
+        },
+        "aliases": [
+          "HE 1000 x 415"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he1000x438",
+        "values": {
+          "size": "1000 × 438",
+          "h": 1026,
+          "b": 305,
+          "tw": 26.9,
+          "tf": 49,
+          "r": 30,
+          "A": 556.258,
+          "mass": 436.663,
+          "Iy": 909179.08,
+          "Iz": 23355.33,
+          "Wy": 17722.79,
+          "Wz": 1531.5
+        },
+        "aliases": [
+          "HE 1000 x 438"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he1000x494",
+        "values": {
+          "size": "1000 × 494",
+          "h": 1036,
+          "b": 309,
+          "tw": 31,
+          "tf": 54,
+          "r": 30,
+          "A": 629.126,
+          "mass": 493.864,
+          "Iy": 1027960.96,
+          "Iz": 26824.18,
+          "Wy": 19844.81,
+          "Wz": 1736.19
+        },
+        "aliases": [
+          "HE 1000 x 494"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      },
+      {
+        "id": "en/he1000x584",
+        "values": {
+          "size": "1000 × 584",
+          "h": 1056,
+          "b": 314,
+          "tw": 36,
+          "tf": 64,
+          "r": 30,
+          "A": 743.726,
+          "mass": 583.825,
+          "Iy": 1246073.02,
+          "Iz": 33433.48,
+          "Wy": 23599.87,
+          "Wz": 2129.52
+        },
+        "aliases": [
+          "HE 1000 x 584"
+        ],
+        "source": "ob-he",
+        "provisional": true
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built",
+    "status": "provisional",
+    "standard": "EN 10365",
+    "series": "HE heavy",
+    "group": "I and H",
+    "sources": {
+      "ob-he": "https://orangebook.arcelormittal.com/node/16"
+    }
+  },
+  "depends": [],
+  "hash": "sha256:40c5c12bf3bcc521d08ab8e7b8a244b4e4024b66ac247452d805dece4431d4be"
+}
