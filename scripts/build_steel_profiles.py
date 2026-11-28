@@ -548,7 +548,12 @@ def rows_for(folder, src, kept):
         row = json.loads(json.dumps(old))
         profile = row.get("values", {}).get("profile")
         if isinstance(profile, dict) and profile.get("library") in index:
-            profile["type"] = type_ref(*index[profile["library"]])
+            item, type_row = index[profile["library"]]
+            profile["type"] = type_ref(item, type_row)
+            # A member preset draws its size as listed (else it reads as Custom).
+            listed = driven(item["types"], type_row)
+            if any(abs(listed.get(k, v) - v) > 1e-9 for k, v in profile.get("params", {}).items()) or set(listed) - set(profile.get("params", {})):
+                profile["params"] = listed
         keep.append(row)
     for row in items + keep:
         old = existing.get(row["uid"])

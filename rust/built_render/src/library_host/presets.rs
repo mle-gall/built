@@ -328,6 +328,7 @@ impl PresetsProvider {
         };
         let uses = super::packs::uses(py, scene.as_ref())?;
         let model = super::packs::model_presets(py, scene.as_ref())?;
+        let typed = super::types::found(ctx)?;
         for (p, source) in rows(ctx)? {
             // Pack sizes live only in Profiles, as the types of their item.
             if is_profile_size(&p) {
@@ -372,6 +373,7 @@ impl PresetsProvider {
             let mut row = json!({"key":p["uid"],"name":p["name"],"category":p["pack"],"source":source,"verbs":verbs,"defaults":details,
                 "base":p["primitive"],"thumb":profile_thumb(&p["values"]["profile"])});
             if junction {
+                row["rule_roles"] = super::types::rule_roles(&typed, &p);
                 row["thumb"] = json!(super::packs::junction_thumb(py, &p)?);
                 row["uses"] = json!(uses.get(p["uid"].as_str().unwrap_or("")).copied().unwrap_or(0));
             }
@@ -386,6 +388,7 @@ impl PresetsProvider {
             row["base"] = row["preset"]["primitive"].clone();
             if row["preset"]["primitive"] == "junction" {
                 let p = row["preset"].clone();
+                row["rule_roles"] = super::types::rule_roles(&typed, &p);
                 let used = uses.get(p["uid"].as_str().unwrap_or("")).copied().unwrap_or(0);
                 let offer = super::packs::update_offer(&p, &model);
                 let (mut defaults, thumb) = super::packs::describe(py, &p, used, offer)?;

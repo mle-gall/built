@@ -165,11 +165,10 @@ def test_member_presets_keep_their_size_as_a_type():
             profile = preset["values"]["profile"]
             item, row = index[profile["library"]]
             assert profile["type"] == gen.type_ref(item, row)
-            # The preset's own params are kept as written; the hand-written AISC
-            # beam draws W8 × 18 without its root radius (it reads as Custom).
+            # A member preset draws its size as listed: it never reads as Custom.
             listed = gen.driven(item["types"], row)
             edits = sorted(k for k, v in profile["params"].items() if abs(listed[k] - v) > 1e-9)
-            assert edits == (["radius"] if name == "steel-profiles-aisc" else []), (preset["name"], edits)
+            assert edits == [], (preset["name"], edits)
             assert [d["key"] for d in preset["depends"] if d["kind"] == "profile"] == [profile["library"]]
         column = next(p for p in others if p["values"]["profile"]["library"] == key)["values"]["profile"]["type"]
         assert (column["item_name"], column["name"]) == (item_name, type_name)

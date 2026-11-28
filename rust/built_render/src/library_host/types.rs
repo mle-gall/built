@@ -210,7 +210,7 @@ pub(crate) fn library_items(py: Python<'_>, ctx: &Bound<'_, PyAny>) -> PyResult<
             .map(|s| s.to_string())
             .collect::<Vec<_>>()
             .join(" · ");
-        let mut verbs = vec!["apply"];
+        let mut verbs = vec!["typeplace"];
         if f.writable {
             verbs.push("typeedit");
         } else {
@@ -360,7 +360,14 @@ pub(crate) fn act(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, arg
                     }
                 }
             }
-            write_table(ctx, &f, t)?;
+            write_table(ctx, st, &f, t)?;
+        }
+        "undo" | "typeundo" => {
+            if let Some(k) = &cursor_key {
+                if !undo(ctx, st, k)? {
+                    flash(ctx, "Nothing to undo in this table")?;
+                }
+            }
         }
         "typemore" => {
             let all = ts.get_item("all")?.is_truthy()?;
@@ -404,7 +411,7 @@ pub(crate) fn run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key
     };
     // Enter or a double-click on the item places its highlighted type.
     let verb = if verb == "apply" { "typeplace" } else { verb };
-    if !matches!(verb, "typeplace" | "typedup" | "typecsv" | "typehide" | "typeedit" | "typeimport" | "typenew" | "typerowadd" | "typerowdup" | "typecoladd" | "typedone") {
+    if !matches!(verb, "typeplace" | "typedup" | "typecsv" | "typehide" | "typeedit" | "typeimport" | "typenew" | "typerowadd" | "typerowdup" | "typecoladd" | "typedone" | "typeundo") {
         return Ok(false);
     }
     let Some(f) = find_item(ctx, key)? else { return Ok(true) };
@@ -446,6 +453,9 @@ pub(crate) fn run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key
             st.set_item("force_focus", true)?;
             state(st)?.set_item("editing", k)?;
         }
+        "typeundo" => {
+            undo(ctx, st, key)?;
+        }
         "typedone" => {
             state(st)?.set_item("editing", "")?;
             state(st)?.set_item("column", "")?;
@@ -467,7 +477,7 @@ pub(crate) fn run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key
                     state(st)?.set_item("column", format!("c{n}"))?;
                 }
             }
-            write_table(ctx, &f, t)?;
+            write_table(ctx, st, &f, t)?;
         }
         _ => {}
     }
@@ -595,6 +605,7 @@ pub(crate) fn export_csv(f: &Found, path: &str) -> PyResult<usize> {
 /// replace the table), every problem is named; nothing is written when no
 /// row is ready.
 pub(crate) fn import_csv(ctx: &Bound<'_, PyAny>, f: &Found, path: &str, replace: bool) -> PyResult<String> {
+    let st = ctx.getattr_opt("view")?.filter(|v| !v.is_none()).map(|v| _state(&v)).transpose()?;
     if !f.writable {
         return Err(err("A pack table is read-only: Duplicate to edit makes a copy you can import into"));
     }
@@ -606,8 +617,18 @@ pub(crate) fn import_csv(ctx: &Bound<'_, PyAny>, f: &Found, path: &str, replace:
         let list: Vec<&str> = imp.problems.iter().map(|p| p.message.as_str()).collect();
         words.push_str(&format!(" · {}", list.join(" · ")));
     }
+    // Every problem stays in the editor's error bar until the next import.
+    if let Some(st) = &st {
+        let key = format!("type:{}:{}", f.source, f.row["uid"].as_str().unwrap_or(""));
+        let problems = state(st)?.call_method1("setdefault", ("problems", PyDict::new(ctx.py())))?;
+        problems.set_item(&key, imp.problems.iter().map(|p| p.message.clone()).collect::<Vec<_>>())?;
+        problems.set_item(format!("{key}#summary"), imp.summary())?;
+    }
     if imp.ready == 0 {
-        return Err(err(words));
+        return Err(err(imp.summary()));
+    }
+    if let Some(st) = &st {
+        remember_undo(st, f)?;
     }
     let mut t = own;
     t.merge(&imp, replace);
@@ -615,7 +636,7 @@ pub(crate) fn import_csv(ctx: &Bound<'_, PyAny>, f: &Found, path: &str, replace:
     data["types"] = t.to_value();
     data["rev"] = json!(f.row["rev"].as_u64().unwrap_or(1) + 1);
     save(ctx, &f.source, "presets", f.row["name"].as_str().unwrap_or(""), &data, f.row["uid"].as_str())?;
-    Ok(words)
+    Ok(if st.is_some() { format!("Imported · {}", imp.summary()) } else { words })
 }
 
 /// A row added (empty key), duplicated (" 2" after its key) or deleted.
@@ -674,7 +695,33 @@ fn edit_column(t: &mut Table, key: &str, field: &str, value: &str) -> Result<(),
 }
 
 /// A writable item's table saved where it lives (a new revision).
-fn write_table(ctx: &Bound<'_, PyAny>, f: &Found, t: Table) -> PyResult<()> {
+/// Keep the item's row as it was before an edit: the editor's Undo (⌘Z)
+/// steps back one change at a time.
+fn remember_undo(st: &Bound<'_, PyAny>, f: &Found) -> PyResult<()> {
+    let py = st.py();
+    let key = format!("type:{}:{}", f.source, f.row["uid"].as_str().unwrap_or(""));
+    let undo = state(st)?.call_method1("setdefault", ("undo", PyDict::new(py)))?;
+    let stack = undo.call_method1("setdefault", (key, PyList::empty(py)))?;
+    stack.call_method1("append", (f.row.to_string(),))?;
+    Ok(())
+}
+
+/// The editor's Undo: the item's previous row saved back (a new revision).
+fn undo(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, key: &str) -> PyResult<bool> {
+    let Ok(stack) = state(st)?.get_item("undo").and_then(|u| u.get_item(key)) else { return Ok(false) };
+    if stack.len()? == 0 {
+        return Ok(false);
+    }
+    let text: String = stack.call_method0("pop")?.extract()?;
+    let Some(f) = find_item(ctx, key)? else { return Ok(false) };
+    let mut data: Value = serde_json::from_str(&text).map_err(|e| err(e.to_string()))?;
+    data["rev"] = json!(f.row["rev"].as_u64().unwrap_or(1) + 1);
+    save(ctx, &f.source, "presets", f.row["name"].as_str().unwrap_or(""), &data, f.row["uid"].as_str())?;
+    Ok(true)
+}
+
+fn write_table(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, f: &Found, t: Table) -> PyResult<()> {
+    remember_undo(st, f)?;
     let mut data = f.row.clone();
     // The item's own rows only: additions stay in their own entries.
     let mut t = t;
@@ -713,7 +760,24 @@ fn type_import_csv(win: &Bound<'_, PyAny>, item: &str, path: &str, replace: bool
     import_csv(&ctx, &f, path, replace)
 }
 
+/// Scripts and tests: the inspector's Type section for these placements.
+#[pyfunction]
+fn type_selection<'py>(scene: &Bound<'py, PyAny>, groups: Vec<Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
+    selection(scene, &groups)
+}
+
+/// Scripts and tests: a junction detail's roles in type terms.
+#[pyfunction]
+fn type_rule_roles<'py>(win: &Bound<'py, PyAny>, detail: &str) -> PyResult<Bound<'py, PyAny>> {
+    let py = win.py();
+    let ctx = ctx_of(py, win, &win.getattr("view")?)?;
+    let p: Value = serde_json::from_str(detail).map_err(|e| err(e.to_string()))?;
+    obj_of(py, &rule_roles(&found(&ctx)?, &p))
+}
+
 pub(super) fn register(sub: &Bound<'_, PyModule>) -> PyResult<()> {
+    sub.add_function(wrap_pyfunction!(type_selection, sub)?)?;
+    sub.add_function(wrap_pyfunction!(type_rule_roles, sub)?)?;
     sub.add_function(wrap_pyfunction!(type_items, sub)?)?;
     sub.add_function(wrap_pyfunction!(save_type, sub)?)?;
     sub.add_function(wrap_pyfunction!(type_import_csv, sub)?)
@@ -770,6 +834,18 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
         let Some((item, id)) = hit else { return none };
         members.push(Member { owner: owner.clone(), item, id, params, type_ref: r });
     }
+    // A door or window member not yet in its wall: one click hosts it.
+    let hostable = groups.len() == 1 && {
+        let g = &groups[0];
+        let class: String = g.getattr("ifc")?.call_method1("get", ("class", ""))?.extract().unwrap_or_default();
+        let ext = g.getattr("ext")?;
+        matches!(class.as_str(), "IfcDoor" | "IfcWindow") && (ext.is_none() || ext.call_method1("get", ("wall_host",))?.is_none())
+    };
+    // Right-click › Type › More… opens the list in the inspector.
+    let open_list = scene.getattr_opt("_types_open_list")?.is_some_and(|v| v.is_truthy().unwrap_or(false));
+    if open_list {
+        scene.setattr("_types_open_list", false)?;
+    }
     let first = members[0].item;
     let one_item = members.iter().all(|m| m.item == first);
     let f = &items[first];
@@ -797,12 +873,30 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
     // each member's own parameters, data as listed.
     let mut values = Vec::new();
     if one_item {
+        // An edited member's area against its type's: computed quantities
+        // that follow the area (A, kg/m) are recomputed (board C1).
+        let family = f.row["values"]["profile"]["family"].as_str().unwrap_or("").to_owned();
+        let base: std::collections::BTreeMap<String, f64> = serde_json::from_value(f.row["values"]["profile"]["params"].clone()).unwrap_or_default();
+        let area = |params: &std::collections::BTreeMap<String, f64>| -> Option<f64> {
+            let p = proto.call_method1("profile_properties", (obj_of(py, &json!({"family": family, "params": params})).ok()?, 64)).ok()?;
+            p.get_item("area").ok()?.extract::<f64>().ok()
+        };
+        let ratios: Vec<f64> = members.iter().map(|m| {
+            if !m.type_ref.as_ref().is_some_and(|r| r.custom(&m.params)) { return 1.0; }
+            let Some((_, row)) = f.table.find(&m.id) else { return 1.0 };
+            let mut listed = base.clone();
+            listed.extend(f.table.params(row));
+            match (area(&m.params), area(&listed)) { (Some(a), Some(b)) if b > 0. => a / b, _ => 1.0 }
+        }).collect();
         for c in f.table.columns.iter().filter(|c| c.pick == 0 && !c.more) {
+            let follows_area = c.computed && matches!(c.unit.as_str(), "kg/m" | "cm²" | "mm²" | "kg/m²");
             let mut seen: Vec<String> = Vec::new();
             let mut listed: Vec<String> = Vec::new();
-            for m in &members {
+            for (k, m) in members.iter().enumerate() {
                 let listed_v = f.table.find(&m.id).and_then(|(_, r)| r.values.get(&c.key).cloned());
-                let now = if c.drives.is_empty() { listed_v.clone() } else { m.params.get(&c.drives).map(|v| json!(v)).or(listed_v.clone()) };
+                let now = if follows_area && ratios[k] != 1.0 {
+                    listed_v.as_ref().and_then(built_types::number_of).map(|v| json!((v * ratios[k] * 100.).round() / 100.))
+                } else if c.drives.is_empty() { listed_v.clone() } else { m.params.get(&c.drives).map(|v| json!(v)).or(listed_v.clone()) };
                 let s = now.as_ref().map(built_types::show).unwrap_or_default();
                 if !seen.contains(&s) {
                     seen.push(s);
@@ -825,6 +919,8 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
         "item_uid": f.row["uid"], "item_name": item_name, "shown": shown, "ids": ids, "counts": counts,
         "custom": custom, "values": values, "suggested": suggested, "legacy": members.iter().any(|m| m.type_ref.is_none()),
         "table": if one_item { f.table.to_value() } else { Value::Null },
+        "open_list": open_list,
+        "hostable": hostable,
         "siblings": items.iter().filter(|o| o.row["source"]["name"] == f.row["source"]["name"] && o.row["provenance"]["group"] == f.row["provenance"]["group"])
             .map(|o| json!([format!("type:{}:{}", o.source, o.row["uid"].as_str().unwrap_or("")), o.row["name"]])).collect::<Vec<_>>(),
         "writable_dests": Value::Null,
@@ -844,6 +940,7 @@ pub(crate) fn inspector_action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_,
     let owners: Vec<String> = serde_json::from_value(v["owners"].clone()).unwrap_or_default();
     match verb {
         "swap" => {
+            scene.setattr("_type_preview", py.None())?;
             let key = v["item"].as_str().unwrap_or("");
             let f = find_item(&ctx, key)?.ok_or_else(|| err("The type's item is not in the Library"))?;
             let id = v["id"].as_str().unwrap_or("");
@@ -860,6 +957,15 @@ pub(crate) fn inspector_action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_,
                 text.push_str(&format!(" · {outside} junction{} outside {} detail", if outside == 1 { "" } else { "s" }, if outside == 1 { "its" } else { "their" }));
             }
             vp.call_method1("flash_status", (text,))?;
+        }
+        "preview" => {
+            // The hovered type ghosted on the members; none clears it.
+            let shown = match v["id"].as_str() {
+                Some(id) => preview(win, &owners, v["item"].as_str().unwrap_or(""), id)?,
+                None => None,
+            };
+            scene.setattr("_type_preview", match shown { Some(p) => obj_of(py, &p)?, None => py.None().into_bound(py) })?;
+            vp.call_method0("update")?;
         }
         "edit" => {
             // One type value edited on a member: its parameter, the type kept
@@ -906,6 +1012,12 @@ pub(crate) fn inspector_action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_,
                 st.set_item("cursor", v["item"].as_str().unwrap_or(""))?;
                 st.set_item("force_focus", true)?;
             }
+        }
+        "host" => {
+            for o in &owners {
+                proto.call_method1("host_in_wall", (&history, o))?;
+            }
+            vp.call_method0("notify_scene_changed")?;
         }
         "revert" => {
             proto.call_method1("type_revert", (&history, owners))?;
@@ -996,4 +1108,277 @@ fn junction_states(py: Python<'_>, scene: &Bound<'_, PyAny>) -> PyResult<HashMap
         .filter(|r| r["kind"] == "junction")
         .filter_map(|r| Some((r["uid"].as_str()?.to_owned(), r["state"].as_str().unwrap_or("ok").to_owned())))
         .collect())
+}
+
+// ---- right-click: Type, Select same type, Select same item ----------------------------------
+
+/// The right-click rows for typed members: (family, [(id, label, key, enabled, checked)]).
+pub(crate) fn menu_rows<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyAny>]) -> PyResult<Vec<(String, Vec<(String, String, String, bool, i8)>)>> {
+    let py = scene.py();
+    let summary = selection(scene, groups)?;
+    if summary.is_none() {
+        return Ok(Vec::new());
+    }
+    let d = val(py, &summary)?;
+    let mut out = Vec::new();
+    if d["one_item"] == true {
+        if let Ok(t) = serde_json::from_value::<Table>(d["table"].clone()) {
+            let order: Vec<usize> = t.sorted().into_iter().filter(|&i| !t.rows[i].hidden).collect();
+            let ids: Vec<String> = serde_json::from_value(d["ids"].clone()).unwrap_or_default();
+            let at = order.iter().position(|&i| ids.first().is_some_and(|id| &t.rows[i].id == id)).unwrap_or(0);
+            let lo = at.saturating_sub(2);
+            let hi = (lo + 5).min(order.len());
+            let mut segs: Vec<(String, String, String, bool, i8)> = order[lo..hi]
+                .iter()
+                .map(|&i| {
+                    let r = &t.rows[i];
+                    let on = ids.len() == 1 && ids[0] == r.id;
+                    (format!("types.swap.{}", r.id), t.key_label(r), String::new(), true, if on { 1 } else { -1 })
+                })
+                .collect();
+            segs.push(("types.list".into(), "More…".into(), String::new(), true, -1));
+            out.push((d["item_name"].as_str().unwrap_or("Type").to_owned(), segs));
+        }
+    }
+    let n_type: usize = d["counts"].as_array().map_or(0, |c| c.len());
+    let _ = n_type;
+    out.push((String::new(), vec![("types.same_type".into(), "Select same type".into(), String::new(), true, -1)]));
+    out.push((String::new(), vec![("types.same_item".into(), "Select same item".into(), String::new(), true, -1)]));
+    Ok(out)
+}
+
+/// A right-click type verb on the selected members.
+pub(crate) fn menu_run(win: &Bound<'_, PyAny>, groups: &[Bound<'_, PyAny>], verb: &str) -> PyResult<()> {
+    let py = win.py();
+    let scene = win.getattr("viewport")?.getattr("scene")?;
+    let summary = selection(&scene, groups)?;
+    if summary.is_none() {
+        return Ok(());
+    }
+    let d = val(py, &summary)?;
+    let payload = |v: Value| obj_of(py, &v);
+    if let Some(id) = verb.strip_prefix("swap.") {
+        // A Custom member keeps the type as listed (the inspector asks).
+        inspector_action(win, "swap", &payload(json!({"owners": d["owners"], "item": d["item_key"], "id": id, "keep": false}))?)
+    } else if verb == "same_type" || verb == "same_item" {
+        inspector_action(win, "select", &payload(json!({"item_uid": d["item_uid"], "ids": d["ids"], "same": if verb == "same_type" { "type" } else { "item" }}))?)
+    } else {
+        // More…: the inspector's type list, open.
+        scene.setattr("_types_open_list", true)?;
+        if let Some(view) = win.getattr_opt("view")?.filter(|v| !v.is_none()) {
+            view.setattr("_panel_selection_sig", py.None())?;
+        }
+        Ok(())
+    }
+}
+
+// ---- the hovered type, ghosted on the model (board B2) ---------------------------------------
+
+/// The hovered type's section along each member, as world lines, and the
+/// words of what it changes ("HEA 240 · +18 kg/m · 2 junctions re-size").
+fn preview(win: &Bound<'_, PyAny>, owners: &[String], key: &str, id: &str) -> PyResult<Option<Value>> {
+    let py = win.py();
+    let ctx = ctx_of(py, win, &win.getattr("view")?)?;
+    let Some(f) = find_item(&ctx, key)? else { return Ok(None) };
+    let Some((_, row)) = f.table.find(id) else { return Ok(None) };
+    let scene = win.getattr("viewport")?.getattr("scene")?;
+    let proto = py.import("built_core.command_protocol")?;
+    let base: std::collections::BTreeMap<String, f64> = serde_json::from_value(f.row["values"]["profile"]["params"].clone()).unwrap_or_default();
+    let mut params = base.clone();
+    params.extend(f.table.params(row));
+    let mut lines: Vec<[[f64; 3]; 2]> = Vec::new();
+    let mut at = None;
+    let mut mass_change = 0.0;
+    for owner in owners.iter().take(60) {
+        let r = proto.call_method1("live_sweep", (&scene, owner))?;
+        if r.is_none() {
+            continue;
+        }
+        let mut sweep = val(py, &r)?;
+        let old_mass = sweep["profile"]["type"]["values"]["mass"].as_f64();
+        sweep["profile"]["params"] = json!(params);
+        if let Some(fam) = f.row["values"]["profile"]["family"].as_str() {
+            sweep["profile"]["family"] = json!(fam);
+        }
+        sweep["profile"]["library"] = json!(id);
+        let Ok(outline) = proto.call_method1("sweep_profile", (obj_of(py, &sweep)?,)) else { continue };
+        let o = val(py, &outline)?;
+        let frame = |key: &str| -> Option<glam::DMat4> { Some(glam::DMat4::from_cols_array(&serde_json::from_value::<[f64; 16]>(sweep[key].clone()).ok()?)) };
+        let (points, m): (Vec<[f64; 3]>, glam::DMat4) = match (serde_json::from_value::<Vec<[f64; 3]>>(sweep["resolved_points"].clone()), frame("owner_frame")) {
+            (Ok(p), Some(m)) => (p, m),
+            _ => (serde_json::from_value(sweep["path"]["points"].clone()).unwrap_or_default(), frame("parent_frame").unwrap_or(glam::DMat4::IDENTITY)),
+        };
+        let world: Vec<glam::DVec3> = points.iter().map(|p| m.transform_point3((*p).into())).collect();
+        let offset: [f64; 2] = serde_json::from_value(o["offset"].clone()).unwrap_or([0., 0.]);
+        let rot = sweep["rotation"].as_f64().unwrap_or(0.).to_radians();
+        let mirror = sweep["mirror"] == true;
+        let ring: Vec<glam::DVec2> = o["rings"][0].as_array().into_iter().flatten().filter_map(|n| {
+            let p = n[0].as_array()?;
+            Some(glam::DVec2::new(p.first()?.as_f64()?, p.get(1)?.as_f64()?))
+        }).collect();
+        for w in world.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let Some(dir) = (b - a).try_normalize() else { continue };
+            let across = glam::DVec3::Z.cross(dir).try_normalize().unwrap_or(glam::DVec3::X);
+            let up = dir.cross(across);
+            let place = |base: glam::DVec3, p: glam::DVec2| {
+                let mut q = (p - glam::DVec2::from(offset)) / 1000.;
+                if mirror {
+                    q.x = -q.x;
+                }
+                let q = glam::DVec2::from_angle(rot).rotate(q);
+                base + across * q.x + up * q.y
+            };
+            for end in [a, b] {
+                for k in 0..ring.len() {
+                    lines.push([place(end, ring[k]).to_array(), place(end, ring[(k + 1) % ring.len()]).to_array()]);
+                }
+            }
+            // Four edges along the member, at the outline's extreme points.
+            let pick = |key: fn(&glam::DVec2) -> f64, max: bool| ring.iter().copied().max_by(|p, q| if max { key(p).total_cmp(&key(q)) } else { key(q).total_cmp(&key(p)) });
+            for p in [pick(|p| p.x, true), pick(|p| p.x, false), pick(|p| p.y, true), pick(|p| p.y, false)].into_iter().flatten() {
+                lines.push([place(a, p).to_array(), place(b, p).to_array()]);
+            }
+            at.get_or_insert(((a + b) * 0.5).to_array());
+        }
+        if let (Some(old), Some(new)) = (old_mass, row.values.get("mass").and_then(built_types::number_of)) {
+            let length: f64 = world.windows(2).map(|w| w[0].distance(w[1])).sum();
+            mass_change += (new - old) * length;
+        }
+    }
+    // Junctions on these members re-size from the new values.
+    let rows = val(py, &proto.call_method1("live_rows", (&scene,))?)?;
+    let junctions = rows.as_array().into_iter().flatten().filter(|r| r["kind"] == "junction" && r["parent"].is_null()).filter(|r| {
+        let text = r["roles"].to_string();
+        owners.iter().any(|o| text.contains(o.as_str()))
+    }).count();
+    let name = f.table.type_name(f.row["name"].as_str().unwrap_or(""), row);
+    let mut tag = name;
+    if mass_change.abs() > 0.05 {
+        tag.push_str(&format!(" · {}{} kg", if mass_change >= 0. { "+" } else { "−" }, show_number((mass_change.abs() * 10.).round() / 10.)));
+    }
+    if junctions > 0 {
+        tag.push_str(&format!(" · {junctions} junction{} re-size", if junctions == 1 { "" } else { "s" }));
+    }
+    Ok(Some(json!({"lines": lines, "tag": tag, "at": at})))
+}
+
+/// Overlay primitives of the hovered type (frame_lines.rs).
+pub(crate) fn preview_primitives<'p>(view: &Bound<'p, PyAny>, scene: &Bound<'p, PyAny>, out: &Bound<'p, PyList>) -> PyResult<()> {
+    let py = view.py();
+    let Some(p) = scene.getattr_opt("_type_preview")?.filter(|p| !p.is_none()) else { return Ok(()) };
+    let p = val(py, &p)?;
+    let primitive = py.import("views.wgpu_overlay")?.getattr("Primitive")?;
+    let px = |w: &Value| -> PyResult<Option<(f64, f64)>> {
+        let a: [f64; 3] = serde_json::from_value(w.clone()).map_err(|e| err(e.to_string()))?;
+        let v = py.import("built_core")?.getattr("Vec3")?.call1((a[0], a[1], a[2]))?;
+        Ok(view.call_method1("_world_to_pixel", (v,))?.extract::<(f64, f64)>().ok())
+    };
+    let ink = "#6aa5ff";
+    for l in p["lines"].as_array().into_iter().flatten() {
+        if let (Some(a), Some(b)) = (px(&l[0])?, px(&l[1])?) {
+            let kw = PyDict::new(py);
+            kw.set_item("dash", (4., 3.))?;
+            out.append(primitive.call(("polyline", [a, b], ink, 1.5), Some(&kw))?)?;
+        }
+    }
+    if let Some(at) = px(&p["at"])? {
+        let kw = PyDict::new(py);
+        kw.set_item("text", p["tag"].as_str().unwrap_or(""))?;
+        kw.set_item("fill", "#202326")?;
+        out.append(primitive.call(("text", [(at.0 + 12., at.1 - 18.)], ink, 1.0), Some(&kw))?)?;
+    }
+    Ok(())
+}
+
+// ---- a junction detail's rule in type terms (board E3) ---------------------------------------
+
+/// Per role of a detail's rule: its name, ticked type ids, size range words,
+/// and the items whose types it can tick (by the rule's profile family, or
+/// holding a ticked type), each with its types `[[id, label]]`.
+pub(crate) fn rule_roles(found: &[Found], p: &Value) -> Value {
+    let rule = &p["values"]["rule"]["roles"];
+    let names = &p["values"]["roles"];
+    let mut out = Vec::new();
+    for (role, crit) in rule.as_object().into_iter().flatten() {
+        let ticked: Vec<String> = crit["types"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+        let families: Vec<&str> = crit["profile"].as_array().into_iter().flatten().filter_map(|x| x["family"].as_str()).collect();
+        if ticked.is_empty() && families.is_empty() {
+            continue;
+        }
+        let items: Vec<Value> = found
+            .iter()
+            .filter(|f| f.source != "model" || true)
+            .filter(|f| {
+                let fam = f.row["values"]["profile"]["family"].as_str().unwrap_or("");
+                families.contains(&fam) || f.table.rows.iter().any(|r| ticked.contains(&r.id))
+            })
+            .take(48)
+            .map(|f| {
+                let name = f.row["name"].as_str().unwrap_or("");
+                let rows: Vec<Value> = f.table.sorted().into_iter().map(|i| json!([f.table.rows[i].id, f.table.key_label(&f.table.rows[i])])).collect();
+                let label = match f.row["source"]["name"].as_str() {
+                    Some(pack) => format!("{name} · {}", pack.rsplit(" · ").next().unwrap_or(pack)),
+                    None => name.to_owned(),
+                };
+                json!({"uid": f.row["uid"], "name": label, "rows": rows})
+            })
+            .collect();
+        let range = crit["size"].as_object().map(|m| m.iter().map(|(k, r)| format!("{k} {}–{}", show_number(r[0].as_f64().unwrap_or(0.)), show_number(r[1].as_f64().unwrap_or(0.)))).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+        out.push(json!({"role": role, "name": names[role]["name"].as_str().unwrap_or(role), "ticked": ticked, "items": items, "range": range}));
+    }
+    Value::Array(out)
+}
+
+/// A rule chip: show another item's types, or tick / untick a type. The
+/// detail is saved where it lives (the model's in one History step); a
+/// pack's detail is read-only.
+pub(crate) fn rule_run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key: &str, item: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = ctx.py();
+    let mut parts = verb.splitn(3, '|');
+    let (what, role, arg) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    if !matches!(what, "ruleitem" | "ruletick") {
+        return Ok(false);
+    }
+    if what == "ruleitem" {
+        let map = state(st)?.call_method1("setdefault", ("rule_item", PyDict::new(py)))?;
+        map.set_item(format!("{key}|{role}"), arg)?;
+        return Ok(true);
+    }
+    let mut p = val(py, &item.get_item("preset")?)?;
+    let list = &mut p["values"]["rule"]["roles"][role]["types"];
+    let mut ids: Vec<String> = list.as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+    if let Some(at) = ids.iter().position(|i| i == arg) {
+        ids.remove(at);
+    } else {
+        ids.push(arg.to_owned());
+    }
+    *list = json!(ids);
+    if ids.is_empty() {
+        if let Some(m) = p["values"]["rule"]["roles"][role].as_object_mut() {
+            m.remove("types");
+        }
+    }
+    let source: String = item.get_item("source")?.extract().unwrap_or_default();
+    if key.starts_with("saved:") {
+        let writable = item.get_item("verbs")?.contains("libdelete")?;
+        if !writable || p["source"]["pack"].is_string() {
+            flash(ctx, "This detail comes from a pack: Duplicate it to change its rule")?;
+            return Ok(true);
+        }
+        let name = p["name"].as_str().unwrap_or("").to_owned();
+        destinations::resave(&ctx.getattr("win")?, key, &name, p)?;
+    } else if source == "model" {
+        if p["source"]["pack"].is_string() {
+            flash(ctx, "This detail comes from a pack: Duplicate it to change its rule")?;
+            return Ok(true);
+        }
+        let kw = PyDict::new(py);
+        kw.set_item("rows", obj_of(py, &json!([p]))?)?;
+        ctx.call_method("core", ("preset_update",), Some(&kw))?;
+        ctx.getattr("vp")?.call_method0("notify_scene_changed")?;
+    } else {
+        flash(ctx, "A bundled detail is read-only: Duplicate it to change its rule")?;
+    }
+    Ok(true)
 }

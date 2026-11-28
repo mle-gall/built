@@ -5,7 +5,8 @@
 //! and everything that reads them (cuts, junctions) re-evaluates in it.
 use super::*;
 use built_types::{Table, TypeRef};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use glam::{DMat4, DVec3};
 
 /// Write type `id` of `item` onto `profile`. With `keep`, the values the
 /// profile had edited on its old type stay on the new one (it stays Custom).
@@ -180,7 +181,122 @@ pub(crate) fn dims(profile: &profile::Profile, into: &mut BTreeMap<String, f64>)
     }
 }
 
+// ---- doors and windows in walls ---------------------------------------------------------------
+
+/// The four corners of a member's section at the start of its path, in the
+/// member's own coordinates (bottom left, bottom right, top right, top
+/// left), with the direction of its path.
+fn section_corners(t: &LiveTable, row: &Row) -> Option<([DVec3; 4], DVec3)> {
+    let spec = row.sweep.as_deref()?;
+    let outline = spec.profile.outline(spec.segments).ok()?;
+    let origin = spec.origin(&outline).ok()?;
+    let g = t.groups.get(&row.owner)?;
+    let _ = g;
+    let points: Vec<DVec3> = if spec.path.definition_space {
+        spec.path.points.iter().map(|p| DVec3::from(*p)).collect()
+    } else {
+        // In the parent's frame: brought into the member's own.
+        let m = reference::frame(*t.groups.get(&row.owner)?).inverse();
+        let parent = doc::lock().node(*t.groups.get(&row.owner)?).and_then(|n| n.owners.first().copied()).map(reference::frame).unwrap_or(DMat4::IDENTITY);
+        spec.path.points.iter().map(|p| (m * parent).transform_point3(DVec3::from(*p))).collect()
+    };
+    let (a, b) = (*points.first()?, *points.get(1)?);
+    let dir = (b - a).try_normalize()?;
+    let across = DVec3::Z.cross(dir).try_normalize().unwrap_or(DVec3::X);
+    let up = dir.cross(across);
+    let mx = if spec.mirror { -1. } else { 1. };
+    let place = |x: f64, y: f64| {
+        let v = glam::DVec2::from_angle(spec.rotation.to_radians()).rotate(glam::DVec2::new(mx * (x - origin.x), y - origin.y) / 1000.);
+        a + across * v.x + up * v.y
+    };
+    Some(([place(0., 0.), place(outline.width, 0.), place(outline.width, outline.height), place(0., outline.height)], dir))
+}
+
+/// A door or window member (a sweep classed IfcDoor or IfcWindow) cuts its
+/// opening in the wall its path crosses, as a placed door does
+/// (hosted_openings.rs): the hosted junction then sizes the frame, lintel
+/// and linings from it.
+pub(crate) fn host(scene: &Obj<'_>, owner: &str) -> PyResult<()> {
+    let py = scene.py();
+    let t = current(py, root(scene)?).ok_or_else(|| PyValueError::new_err("No live members"))?;
+    let row = t.owners.get(owner).and_then(|u| t.rows.get(u)).ok_or_else(|| PyValueError::new_err("Not a swept member"))?;
+    let g = group(py, &t, owner).ok_or_else(|| PyValueError::new_err("Missing member"))?;
+    let (corners, dir) = section_corners(&t, row).ok_or_else(|| PyValueError::new_err("The member has no section to host"))?;
+    let pose = reference::frame(t.groups[owner]);
+    let world: Vec<DVec3> = corners.iter().map(|c| pose.transform_point3(*c)).collect();
+    let centre = world.iter().copied().sum::<DVec3>() / 4.;
+    // The wall whose box holds the section's middle.
+    let mut wall = None;
+    for w in scene.getattr("groups")?.try_iter()? {
+        let w = w?;
+        let class = w.getattr("ifc")?.call_method1("get", ("class", ""))?.extract::<String>().unwrap_or_default();
+        if !matches!(class.as_str(), "IfcWall" | "IfcWallStandardCase") {
+            continue;
+        }
+        let Ok(bounds) = crate::tools::host_geometry::ToolBounds::placement_bounds(&w) else { continue };
+        let wp = w.getattr("xform")?;
+        let m = if wp.is_none() { DMat4::IDENTITY } else { crate::math::mat(&wp)? };
+        let local = m.inverse().transform_point3(centre + pose.transform_vector3(dir) * 0.001);
+        if bounds.contains(local, 0.002) {
+            wall = Some(w);
+            break;
+        }
+    }
+    let wall = wall.ok_or_else(|| PyValueError::new_err("The member does not cross a wall"))?;
+    let n = -pose.transform_vector3(dir).normalize_or_zero();
+    let link = pyo3::types::PyDict::new(py);
+    link.set_item("uid", wall.getattr("uid")?)?;
+    link.set_item("normal", n.to_array())?;
+    link.set_item("profile", corners.map(|c| c.to_array()))?;
+    link.set_item("facing", pose.inverse().transform_vector3(n).to_array())?;
+    link.set_item("anchor", corners[0].to_array())?;
+    link.set_item("offset", 0.0)?;
+    link.set_item("sill", 0.0)?;
+    link.set_item("flipped", false)?;
+    let ext = g.getattr("ext")?;
+    let ext = if ext.is_none() { pyo3::types::PyDict::new(py).into_any() } else { ext.call_method0("copy")? };
+    ext.set_item("wall_host", link)?;
+    g.setattr("ext", ext)?;
+    crate::hosted_openings::place(scene, &g)
+}
+
+/// After a step changed hosted members' sections (a door leaf 830 → 930),
+/// their openings are re-cut from the new section. True when one was.
+pub(crate) fn refresh_hosted(scene: &Obj<'_>, t: &LiveTable, seeds: &HashSet<String>) -> PyResult<bool> {
+    let py = scene.py();
+    let mut any = false;
+    for uid in seeds {
+        let Some(row) = t.rows.get(uid).filter(|r| r.kind == "sweep") else { continue };
+        let Some(g) = group(py, t, &row.owner) else { continue };
+        let ext = g.getattr("ext")?;
+        if ext.is_none() {
+            continue;
+        }
+        let Some(host) = ext.call_method1("get", ("wall_host",))?.extract::<Option<Bound<'_, PyDict>>>()? else { continue };
+        let Some((corners, _)) = section_corners(t, row) else { continue };
+        let old: Option<[[f64; 3]; 4]> = host.get_item("profile")?.and_then(|p| p.extract().ok());
+        if old.is_some_and(|o| o.iter().zip(corners.iter()).all(|(a, b)| DVec3::from(*a).distance(*b) < 1e-7)) {
+            continue;
+        }
+        let link = host.copy()?;
+        link.set_item("profile", corners.map(|c| c.to_array()))?;
+        let ext = ext.call_method0("copy")?;
+        ext.set_item("wall_host", link)?;
+        g.setattr("ext", ext)?;
+        crate::hosted_openings::place(scene, &g)?;
+        any = true;
+    }
+    Ok(any)
+}
+
+/// Host door or window members in the walls they cross, one History step.
+#[pyfunction]
+fn host_in_wall<'p>(history: &Obj<'p>, owner: String) -> PyResult<Bound<'p, PyDict>> {
+    edit(history, Edit::Host(owner))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(host_in_wall, m)?)?;
     m.add_function(wrap_pyfunction!(type_swap, m)?)?;
     m.add_function(wrap_pyfunction!(type_revert, m)?)?;
     m.add_function(wrap_pyfunction!(types_used, m)?)

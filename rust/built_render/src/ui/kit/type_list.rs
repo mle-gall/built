@@ -106,7 +106,10 @@ pub enum TypeEvent {
 /// Draw the list; events go to `out`. `keys`: the list owns ↑↓ and Enter
 /// (a popover), else the host does (the Library sheet).
 pub fn type_list(ui: &mut egui::Ui, salt: &str, spec: &TypeList, keys: bool, out: &mut Vec<TypeEvent>) {
-    let w = ui.available_width();
+    // What is visible, not what the parent would let grow (a dock that
+    // scrolls sideways): nothing is drawn past the right edge.
+    let w = ui.available_width().min(ui.clip_rect().right() - ui.cursor().left() - 2.0).max(120.0);
+    ui.set_max_width(w);
     if !spec.title.is_empty() || !spec.keys.is_empty() {
         let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
         let mut x = r.min.x;
@@ -116,13 +119,17 @@ pub fn type_list(ui: &mut egui::Ui, salt: &str, spec: &TypeList, keys: bool, out
             leading(ui.painter(), r, r.min.x, g, INK);
         }
         if !spec.sub.is_empty() {
-            let g = super::fit(ui, &spec.sub, meta(), FAINT, (r.max.x - x - 90.).max(40.), 1);
+            let room = r.max.x - x - if spec.keys.is_empty() { 0.0 } else { 100.0 };
+            let g = super::fit(ui, &spec.sub, meta(), FAINT, room.max(40.), 1);
             leading(ui.painter(), r, x, g, FAINT);
         }
         if !spec.keys.is_empty() {
             let g = ui.painter().layout_no_wrap(spec.keys.clone(), meta(), FAINT);
             let gx = r.max.x - g.size().x;
-            leading(ui.painter(), r, gx, g, FAINT);
+            // Key hints only where they fit beside the title.
+            if gx > x + 60.0 {
+                leading(ui.painter(), r, gx, g, FAINT);
+            }
         }
     }
     // The free field: sizes, ranges, aliases.

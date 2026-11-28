@@ -76,6 +76,9 @@ pub struct Item {
     /// The item's type table (docs/general-base.md, Types).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub types: Option<built_types::Table>,
+    /// A junction detail's roles with the types its rule ticks (board E3).
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub rule_roles: Value,
 }
 
 impl Item {
@@ -165,7 +168,7 @@ pub fn facet_value(facet: &str) -> Option<&str> {
     matches!(facet, "colour" | "image" | "sweep" | "cut" | "repeat" | "junction").then_some(facet)
 }
 /// Verb ids and their menu labels (a type relabels "apply").
-pub const VERBS: [(&str, &str); 27] = [("typedup", "Duplicate to edit"), ("typeedit", "Edit table"), ("typecsv", "Export CSV…"), ("typehide", "Hide types in pickers…"), ("size", "Set dimensions…"), ("share", "Share pack…"), ("modelupdate", "Update this model's copy"), ("apply", "Use"), ("edit", "Edit in the inspector"), ("duplicate", "Duplicate"),
+pub const VERBS: [(&str, &str); 28] = [("typeplace", "Place"), ("typedup", "Duplicate to edit"), ("typeedit", "Edit table"), ("typecsv", "Export CSV…"), ("typehide", "Hide types in pickers…"), ("size", "Set dimensions…"), ("share", "Share pack…"), ("modelupdate", "Update this model's copy"), ("apply", "Use"), ("edit", "Edit in the inspector"), ("duplicate", "Duplicate"),
     ("rename", "Rename"), ("keep", "Save to Library…"), ("unkeep", "Remove from My library"),
     ("select", "Select uses"), ("replace", "Replace selection with this"), ("keepfile", "Keep when unused"),
     ("unkeepfile", "Stop keeping in file"), ("delete", "Delete…"), ("save", "Save to Library…"),
@@ -651,7 +654,8 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
     SheetItem {
         id: e.key.clone(), right: if t=="components" {if matches!(e.source.as_str(),"model"|"linked") {e.uses.to_string()} else {"—".into()}} else {host.cloned().unwrap_or_default()}, label: shown, sub: if t=="components"{facets::class(e).into()}else{sub},
         component_source: if t=="components" {facets::source(e).into()} else {String::new()},
-        kind: if matches!(t, "components" | "families") { "placeable".into() } else { "library".into() },
+        // A typed item: a click shows its types; double-click, Enter or a drag places.
+        kind: if matches!(t, "components" | "families") || e.types.is_some() { "placeable".into() } else { "library".into() },
         icon: icon(e, thumbs), hex: e.hex.clone().unwrap_or_default(), menu,
         place: if t == "components" { String::new() } else { e.place() },
         on: current.is_some_and(|c| c == e.name), tip: e.name.clone(), fold: -1, ..Default::default()
@@ -675,6 +679,7 @@ pub(crate) fn detail(inp: &Input, e: &Item, thumbs: &mut Vec<String>) -> Vec<Val
     if inp.kind=="presets" {
         if e.verbs.iter().any(|v|v=="apply"){out.push(block("buttons",json!({"buttons":[verb("apply",preset_apply_label(e),"↩",PRIMARY)],"align":"fill"})));}
         out.push(block("kv",json!({"rows":e.defaults})));
+        types::rule_blocks(inp, e, &mut out);
         return out;
     }
     if inp.kind=="profiles" && e.types.is_some() {
@@ -774,6 +779,9 @@ fn saved_detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
         out.push(block("buttons", json!({"buttons": first, "align": "fill"})));
     }
     out.push(block("kv", json!({"rows": e.defaults})));
+    if inp.kind == "presets" {
+        types::rule_blocks(inp, e, &mut out);
+    }
     out
 }
 

@@ -72,6 +72,11 @@ impl ToolBounds {
         }
         Ok(dimensions)
     }
+    /// Whether a point (in the bounds' frame) lies inside, with a margin.
+    pub(crate) fn contains(&self, p: DVec3, margin: f64) -> bool {
+        let local = self.axes.transpose() * (p - self.origin);
+        self.lo.x <= self.hi.x && (local.cmpge(self.lo - margin) & local.cmple(self.hi + margin)).all()
+    }
     pub(crate) fn anchor(&self, back: bool) -> DVec3 {
         if self.lo.x > self.hi.x {
             DVec3::ZERO

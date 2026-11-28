@@ -3,17 +3,17 @@
   "name": "Wide flange beam",
   "pack": "Steel AISC",
   "primitive": "sweep",
-  "rev": 2,
+  "rev": 3,
   "values": {
     "profile": {
       "library": "aisc/w8x18",
       "family": "i",
       "params": {
-        "width": 133.35,
         "height": 206.756,
+        "width": 133.35,
         "web": 5.842,
         "flange": 8.382,
-        "radius": 0
+        "radius": 7.62
       },
       "catalogue": {
         "name": "W8 × 18",
@@ -87,5 +87,5 @@
       "bundled": null
     }
   ],
-  "hash": "sha256:e4a0069f5b98ae1c1939781787a9b2579daf048251a63620155b173d2b32b6c9"
+  "hash": "sha256:efa2aad7e33a19d009c6af146cb373dc4ec355d65a7161fc5583e4f72eff637b"
 }

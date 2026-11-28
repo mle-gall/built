@@ -33,7 +33,7 @@ def _owners(win):
     return {r["owner"] for r in cp.live_rows(win.viewport.scene) if r["kind"] == "sweep"}
 
 
-def _member(win, item, type_id, x=0.0):
+def _member(win, item, type_id, x=0.0, points=None, attachment=None):
     """One member drawn with a type: the spec the Sweep tool makes."""
     table = item["types"]
     row = next(r for r in table["rows"] if r["id"] == type_id)
@@ -41,10 +41,12 @@ def _member(win, item, type_id, x=0.0):
     base = dict(item["type_item"]["values"]["profile"])
     params = dict(base.get("params", {}))
     params.update({drives[k]: v for k, v in row["values"].items() if k in drives})
-    spec = {"path": {"points": [[x, 0, 0], [x, 0, 2.6]]}, "type_item": dict(item["type_item"], types=item["types"]),
+    spec = {"path": {"points": points or [[x, 0, 0], [x, 0, 2.6]]}, "type_item": dict(item["type_item"], types=item["types"]),
             "profile": {"library": type_id, "family": base["family"], "params": params,
                         "type": {"item": item["type_item"]["uid"], "id": type_id, "item_name": item["name"],
                                  "label": row["values"].get("size", ""), "values": row["values"], "drives": drives}}}
+    if attachment:
+        spec["attachment"] = attachment
     before = _owners(win)
     cp.create_sweeps(win.viewport.history, [spec])
     win.viewport.notify_scene_changed()
@@ -183,8 +185,13 @@ def test_csv_import_names_every_bad_row_and_keeps_the_good_ones(win, tmp_path):
     csv.write_text("b##length##mm,h##length##mm,grade,supplier\n90,225,GL24h,Acme\n115,36O,GL24h,\n115,315,GL30x,\n90,225,GL28h,\n140,360,GL28h,\n")
     words = L.type_import_csv(win, key, str(csv))
     assert "5 rows · 2 ready · 3 to fix" in words
-    assert "“36O” is not a length" in words and "“GL30x” is not a Grade (GL24h, GL28h, GL32h)" in words
-    assert "90 × 225 already exists (row 1)" in words
+    # Every problem waits in the editor's error bar (board D4).
+    problems = " · ".join(win.view._ui_lib["types"]["problems"][key])
+    assert "“36O” is not a length" in problems and "“GL30x” is not a Grade (GL24h, GL28h, GL32h)" in problems
+    assert "90 × 225 already exists (row 1)" in problems
+    # Each change in the editor is undoable, one at a time.
+    stack = win.view._ui_lib["types"]["undo"][key]
+    assert len(stack) == 1
     glulam = next(i for i in _items(win) if i["key"] == key)
     assert len(glulam["types"]["rows"]) == 3
     assert any(c["key"] == "supplier" for c in glulam["types"]["columns"]), "unknown columns are offered, never dropped"
@@ -228,3 +235,69 @@ def test_generic_examples_swap_like_steel(win, name, first, second, param, value
     # Data columns travel with the member (a door's fire rating).
     if name == "Door leaf":
         assert p["type"]["values"]["fire"] == "FD30"
+
+
+def _act(win, verb, value):
+    built_render.inspector_action(win, win.view, json.dumps([f"types.{verb}", value]))
+
+
+def test_a_door_leaf_cuts_its_opening_and_a_wider_type_re_cuts_it(win):
+    scene, history = win.viewport.scene, win.viewport.history
+    cp.create_sweeps(history, [dict(profile=dict(library="basic/wall", params=dict(width=200, height=3000)),
+                                    attachment="bottom_left", path=dict(points=[[0, 0, 0], [6, 0, 0]]))])
+    wall = scene.groups[-1]
+    door = next(i for i in _items(win) if i["name"] == "Door leaf" and i["source"] == "bundled")
+    leaf = _member(win, door, "830x2040", points=[[1, 0, 0], [1, 0.04, 0]], attachment="bottom_left")
+    _act(win, "host", {"owners": [leaf]})
+    opening, = wall.ifc["openings"]
+    x0, z0, x1, z1 = opening["wall_rect"]
+    assert abs((x1 - x0) * 6 - 0.83) < 1e-6 and abs((z1 - z0) * 3 - 2.04) < 1e-6
+    hosted = [r for r in cp.live_rows(scene) if r["kind"] == "junction" and r.get("meeting") == "hosted"]
+    assert hosted, "the door opening detail sizes its frame and lintel"
+    _act(win, "swap", {"owners": [leaf], "item": door["key"], "id": "930x2040", "keep": False})
+    opening, = wall.ifc["openings"]
+    x0, z0, x1, z1 = opening["wall_rect"]
+    assert abs((x1 - x0) * 6 - 0.93) < 1e-6
+    history.undo()
+    opening, = wall.ifc["openings"]
+    assert abs((opening["wall_rect"][2] - opening["wall_rect"][0]) * 6 - 0.83) < 1e-6
+
+
+def test_custom_mass_follows_the_edited_section_and_the_preview_names_the_change(win, tmp_path):
+    addon_cases.install(win, "steel-profiles-en", tmp_path)
+    hea = _item(win, "HEA")
+    a = _member(win, hea, "en/he200a")
+    _act(win, "edit", {"owners": [a], "param": "flange", "value": 12.0})
+    summary = built_render.wgpu_library.type_selection(win.viewport.scene, [win.viewport.scene.groups_by_uid()[a]])
+    mass = next(v for v in summary["values"] if v["key"] == "mass")
+    assert float(mass["value"]) > 42.3 and mass["edited"]
+    _act(win, "preview", {"owners": [a], "item": hea["key"], "id": "en/he240a"})
+    p = win.viewport.scene._type_preview
+    assert p["tag"].startswith("HEA 240") and "kg" in p["tag"] and len(p["lines"]) > 8
+    _act(win, "preview", {"owners": [a], "item": hea["key"], "id": None})
+    assert win.viewport.scene._type_preview is None
+
+
+def test_right_click_lists_neighbouring_types_and_swaps(win, tmp_path):
+    addon_cases.install(win, "steel-profiles-en", tmp_path)
+    hea = _item(win, "HEA")
+    a = _member(win, hea, "en/he200a")
+    g = win.viewport.scene.groups_by_uid()[a]
+    menu = built_render.context_menu_build(win, None, [g])
+    texts = [r.text() for r in menu.rows]
+    assert any(t.startswith("HEA: 160 | 180 | 200 | 220 | 240 | More") for t in texts), texts
+    assert "Select same type" in texts and "Select same item" in texts
+    built_render.context_menu_run(win, None, menu.kind, "types.swap.en/he240a", [g])
+    assert _profile(win, a)["type"]["id"] == "en/he240a"
+
+
+def test_a_rule_ticks_types_by_id(win, tmp_path):
+    addon_cases.install(win, "steel-profiles-en", tmp_path)
+    found = L.type_items(win)
+    detail = {"uid": "c0de000000000001", "name": "Knee", "pack": "", "primitive": "junction", "rev": 1, "record": {}, "locks": {},
+              "values": {"meeting": "end_face", "roles": {"main": {"name": "Column"}, "joining": {"name": "Rafter"}},
+                         "rule": {"roles": {"main": {"profile": [{"family": "i"}], "types": ["en/he200a"]}}}}}
+    roles = built_render.wgpu_library.type_rule_roles(win, json.dumps(detail))
+    main, = roles
+    assert main["ticked"] == ["en/he200a"] and any(i["name"].startswith("HEA") for i in main["items"])
+    assert found

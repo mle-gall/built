@@ -28,6 +28,12 @@ pub struct State {
     /// The item whose table is being edited (board D), and its open column.
     pub editing: String,
     pub column: String,
+    /// The last CSV import's problems per item key (and `<key>#summary`).
+    pub problems: HashMap<String, serde_json::Value>,
+    /// The editor's undo stacks per item key.
+    pub undo: HashMap<String, Vec<String>>,
+    /// The item shown for each junction role's types: "<detail key>|<role>" → item uid.
+    pub rule_item: HashMap<String, String>,
 }
 
 pub(crate) fn thousands(n: usize) -> String {
@@ -95,7 +101,9 @@ pub(crate) fn list(t: &Table, item_name: &str, key: &str, rows: &[usize], cursor
             cols.push(c);
         }
     }
+    let eligible = cols.len();
     let mut cols: Vec<&built_types::Column> = cols.into_iter().take(if limit > 0 { limit } else { usize::MAX }).collect();
+    let cut = limit > 0 && eligible > cols.len();
     if limit > 0 && t.picks().len() > cols.len() {
         cols = t.picks();
     }
@@ -148,7 +156,7 @@ pub(crate) fn list(t: &Table, item_name: &str, key: &str, rows: &[usize], cursor
         filters,
         field: field.to_owned(),
         hint: if picks.len() == 1 { format!("Type a {}, a range (200–300) or an alias", header_key.to_lowercase()) } else { format!("Type {header_key}, a range (200–300) or an alias") },
-        more: if !all && hidden_more > 0 && limit == 0 { format!("Show all {} columns", t.columns.len()) } else { String::new() },
+        more: if (!all && hidden_more > 0 && limit == 0) || cut { format!("Show all {} columns", t.columns.len()) } else { String::new() },
         empty: if t.rows.is_empty() { "No catalogue sizes here yet".into() } else { "No type matches the filters.".into() },
         title: String::new(),
         sub: String::new(),
@@ -260,8 +268,22 @@ fn editor(e: &Item, t: &Table, st: &State, mut out: Vec<Value>) -> Vec<Value> {
     use crate::ui::kit::type_list::{GridCol, GridRow, TypeGrid};
     let drives: Vec<String> = t.columns.iter().filter(|c| !c.drives.is_empty()).map(|c| format!("{} = {}", c.drives, c.key)).collect();
     out.push(block("text", json!({"text": format!("Editing · {} types · {} pick key{} · drives {}", t.rows.len(), t.picks().len(), if t.picks().len() == 1 { "" } else { "s" }, if drives.is_empty() { "nothing yet".into() } else { drives.join(", ") }), "tone": "faint"})));
-    out.push(block("buttons", json!({"buttons": [verb("typerowadd", "Row", "", 0), verb("typerowdup", "Duplicate", "", 0), verb("typecoladd", "Column", "", 0)], "align": "left"})));
+    let undo_n = st.undo.get(&e.key).map_or(0, Vec::len);
+    let mut first = vec![verb("typerowadd", "Row", "", 0), verb("typerowdup", "Duplicate", "", 0), verb("typecoladd", "Column", "", 0)];
+    if undo_n > 0 {
+        first.push(verb("typeundo", "Undo", "⌘Z", 0));
+    }
+    out.push(block("buttons", json!({"buttons": first, "align": "left"})));
     out.push(block("buttons", json!({"buttons": [verb("typeimport", "Import CSV…", "", 0), verb("typecsv", "Export CSV…", "", 0), verb("typedone", "Done", "↩", PRIMARY)], "align": "left"})));
+    // The last CSV import: one bar names every row it could not take (D4).
+    if let Some(list) = st.problems.get(&e.key).and_then(|v| v.as_array()).filter(|l| !l.is_empty()) {
+        let summary = st.problems.get(&format!("{}#summary", e.key)).and_then(|v| v.as_str()).unwrap_or("");
+        let mut rows: Vec<Value> = vec![json!([summary, "", "warn"])];
+        rows.extend(list.iter().filter_map(|p| p.as_str()).map(|p| json!(["", p, "warn"])));
+        out.push(block("caption", json!({"text": "CSV import · rows with problems were skipped"})));
+        out.push(block("text", json!({"text": std::iter::once(summary.to_owned()).chain(list.iter().filter_map(|p| p.as_str().map(|s| format!("· {s}")))).collect::<Vec<_>>().join("\n"), "tone": "warn"})));
+        let _ = rows;
+    }
     let problems = t.validate();
     let columns: Vec<GridCol> = t.picks().into_iter().chain(t.columns.iter().filter(|c| c.pick == 0)).map(|c| GridCol {
         key: c.key.clone(), label: c.shown().to_owned(),
@@ -278,6 +300,40 @@ fn editor(e: &Item, t: &Table, st: &State, mut out: Vec<Value>) -> Vec<Value> {
     out.push(json!({"kind": "type_grid", "grid": grid}));
     out.push(block("text", json!({"text": "Tab next cell · a header opens its settings · right-click a row number to duplicate or delete it · saved as you go", "tone": "faint"})));
     out
+}
+
+/// A junction detail's match rule in type terms (board E3): per role, the
+/// items it can tick types of (chips), and the shown item's types as chips,
+/// lit when ticked. Ticks are stored by type id, so a corrected pack value
+/// never changes what the detail fits; a size range stays for custom
+/// sections.
+pub(crate) fn rule_blocks(inp: &Input, e: &Item, out: &mut Vec<Value>) {
+    let Some(roles) = e.rule_roles.as_array().filter(|r| !r.is_empty()) else { return };
+    out.push(block("caption", json!({"text": "Match rule · types"})));
+    for r in roles {
+        let role = r["role"].as_str().unwrap_or("");
+        let ticked: Vec<&str> = r["ticked"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let items = r["items"].as_array().cloned().unwrap_or_default();
+        let shown = inp.st.types.rule_item.get(&format!("{}|{role}", e.key)).cloned()
+            .or_else(|| items.iter().find(|i| i["rows"].as_array().is_some_and(|rows| rows.iter().any(|x| ticked.contains(&x[0].as_str().unwrap_or(""))))).and_then(|i| i["uid"].as_str().map(String::from)));
+        let n = ticked.len();
+        let range = r["range"].as_str().unwrap_or("");
+        out.push(block("text", json!({"text": format!("{} · {}{}", r["name"].as_str().unwrap_or(role),
+            if n == 0 { "no types ticked".to_owned() } else { format!("{n} type{} ticked", if n == 1 { "" } else { "s" }) },
+            if range.is_empty() { String::new() } else { format!(" · {range} for custom sections") }), "tone": "faint"})));
+        let chips: Vec<Value> = items.iter().map(|i| json!({"id": format!("ruleitem|{role}|{}", i["uid"].as_str().unwrap_or("")), "label": i["name"], "on": i["uid"].as_str() == shown.as_deref()})).collect();
+        if !chips.is_empty() {
+            out.push(json!({"kind": "chips", "items": chips}));
+        }
+        if let Some(item) = items.iter().find(|i| i["uid"].as_str() == shown.as_deref()) {
+            let rows: Vec<Value> = item["rows"].as_array().into_iter().flatten().map(|x| {
+                let id = x[0].as_str().unwrap_or("");
+                json!({"id": format!("ruletick|{role}|{id}"), "label": x[1], "on": ticked.contains(&id)})
+            }).collect();
+            out.push(json!({"kind": "chips", "items": rows}));
+        }
+    }
+    out.push(block("text", json!({"text": "Ticks are stored by type id: a corrected pack value never changes what the detail fits.", "tone": "faint"})));
 }
 
 #[cfg(test)]

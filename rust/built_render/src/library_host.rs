@@ -2649,7 +2649,7 @@ impl LibrarySheet {
         } else if !e.is_none() && prov_id == "components" {
             slf.call_method1("_component_detail", (&detail, &prov, ctx, &e))?;
         }
-        let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false) || (r.contains("type_item").unwrap_or(false) && !r.get_item("source").is_ok_and(|s| s.eq("bundled").unwrap_or(false))))) { "More profiles and details come as packs: Import pack…" } else if matches!(prov_id.as_str(), "components" | "families") { "Click or drag to place · … for actions · Esc back to the model" } else { "Click to use · … for actions · Esc back to the model" };
+        let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false) || (r.contains("type_item").unwrap_or(false) && !r.get_item("source").is_ok_and(|s| s.eq("bundled").unwrap_or(false))))) { "More profiles and details come as packs: Import pack…" } else if prov_id == "profiles" { "Click an item to see its types · double-click, Enter or drag a type to place · Esc back to the model" } else if matches!(prov_id.as_str(), "components" | "families") { "Click or drag to place · … for actions · Esc back to the model" } else { "Click to use · … for actions · Esc back to the model" };
         let links = PyList::empty(py);
         if prov_id == "profiles" {
             for (id, label) in [("typeact:new", "New profile…"), ("typeact:import", "Import drawing…")] {
@@ -2874,7 +2874,7 @@ impl LibrarySheet {
             }
 
         }
-        if verb.starts_with("type") && types::act(&lctx, &st, verb, &args)? {
+        if (verb.starts_with("type") || verb == "undo") && types::act(&lctx, &st, verb, &args)? {
             return Ok(());
         }
         match verb {
@@ -2973,6 +2973,9 @@ impl LibrarySheet {
         }
         if let Ok(k) = key.extract::<String>() {
             if k.starts_with("type:") && types::run(&lctx, &st, verb, &k)? {
+                return Ok(());
+            }
+            if verb.starts_with("rule") && types::rule_run(&lctx, &st, verb, &k, &e)? {
                 return Ok(());
             }
         }

@@ -667,6 +667,18 @@ impl Draw<'_> {
                         }
                     }
                 }
+                "chips" => {
+                    // Quick toggles (a junction rule's items and types).
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(SPACE_XS, SPACE_XS);
+                        for it in b.items.iter() {
+                            if kit::filter_chip(ui, &it.label, it.on) {
+                                self.out.push(format!("verb{SEP}{}", it.id));
+                            }
+                        }
+                    });
+                    ui.add_space(SPACE_XS);
+                }
                 "type_grid" => {
                     if let Some(grid) = &b.grid {
                         let mut events = Vec::new();
@@ -1119,6 +1131,12 @@ impl Ui {
                     Some(a) => { self.ctx.memory_mut(|m| m.stop_text_input()); self.actions.push(a); }
                     None => {}
                 }
+                true
+            }
+            // ⌘Z in a sheet: its own undo (the table editor's), never the model's behind it.
+            "Z" if command && !in_field && !in_search => {
+                let a = self.lsheet.act("undo", &[]);
+                self.actions.push(a);
                 true
             }
             "F" if command => {

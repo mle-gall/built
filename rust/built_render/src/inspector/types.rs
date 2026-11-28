@@ -21,6 +21,10 @@ pub(super) struct Types {
     field: String,
     /// The highlighted row while the list is open.
     cursor: Option<String>,
+    /// Every column in the list (Show all columns), else the dock's few.
+    all: bool,
+    /// The type last sent as the model's preview (the hovered row).
+    previewing: Option<String>,
     /// A swap of a Custom member waits for its answer (board C4).
     asking: Option<String>,
     /// Save as type…'s form is open: (key, aliases, destination, use for all).
@@ -40,6 +44,10 @@ impl Types {
             *self = Self::default();
         }
         self.data = data.clone();
+        if data["open_list"] == true {
+            self.open = true;
+            self.cursor = data["ids"][0].as_str().map(String::from);
+        }
     }
 
     pub fn draw(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, layers: &mut Vec<egui::Id>) {
@@ -147,6 +155,9 @@ impl Types {
                         send(out, "types.revert", json!({"owners": owners}));
                     }
                 }
+                if d["hostable"] == true && kit::quiet(ui, "Cut its opening in the wall").clicked() {
+                    send(out, "types.host", json!({"owners": owners}));
+                }
                 if kit::quiet(ui, "Select same type").clicked() {
                     send(out, "types.select", json!({"item_uid": d["item_uid"], "ids": d["ids"], "same": "type"}));
                 }
@@ -167,7 +178,7 @@ impl Types {
         let name = label(&d["item_name"]).to_owned();
         let rows: Vec<usize> = lv::visible(&t, &name, &self.filters, &self.field).into_iter().filter(|&i| !t.rows[i].hidden).collect();
         let current = d["ids"].as_array().and_then(|a| (a.len() == 1).then(|| a[0].as_str()).flatten()).map(String::from);
-        let mut spec = lv::list(&t, &name, label(&d["item_key"]), &rows, self.cursor.as_deref(), current.as_deref(), None, &self.filters, &self.field, false, 5);
+        let mut spec = lv::list(&t, &name, label(&d["item_key"]), &rows, self.cursor.as_deref(), current.as_deref(), None, &self.filters, &self.field, self.all, if self.all { 0 } else { 4 });
         spec.title = name.clone();
         spec.sub = format!("{} types", t.rows.len());
         spec.keys = "↑↓ · Enter · Esc".into();
@@ -196,6 +207,9 @@ impl Types {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.open = false;
         }
+        if !self.open && self.previewing.take().is_some() {
+            send(out, "types.preview", json!({"owners": d["owners"], "item": d["item_key"], "id": null}));
+        }
         let owners = d["owners"].clone();
         for e in events {
             match e {
@@ -212,6 +226,15 @@ impl Types {
                     self.filters.insert(k, v);
                 }
                 kit::TypeEvent::Field(v) => self.field = v,
+                kit::TypeEvent::More => self.all = !self.all,
+                kit::TypeEvent::Hover(h) => {
+                    // The hovered row (else the highlighted one) ghosts on the model.
+                    let want = h.or_else(|| self.cursor.clone());
+                    if want != self.previewing {
+                        self.previewing = want.clone();
+                        send(out, "types.preview", json!({"owners": owners, "item": d["item_key"], "id": want}));
+                    }
+                }
                 kit::TypeEvent::Action(a) if a == "custom" => {
                     self.open = false;
                 }

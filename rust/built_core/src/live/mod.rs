@@ -557,6 +557,12 @@ pub(crate) fn finish(
             seeds.extend(t.frames.get(key).into_iter().flatten().cloned());
         }
     }
+    // A hosted door or window whose type changed its size: the opening it
+    // cuts follows in the same step (docs/general-base.md, Types).
+    if types::refresh_hosted(scene, &t, &seeds)? {
+        t = current(py, document).unwrap_or(t);
+        seeds.extend(std::mem::take(&mut t.pending));
+    }
     if !moved.is_empty() && !t.junctions.is_empty() {
         // The complete transform transaction is visible here, including a
         // selection containing both the host and its fill in either order.
@@ -818,6 +824,8 @@ fn along_sync(scene: &Obj<'_>, t: &mut LiveTable) -> PyResult<()> {
 }
 #[derive(Clone)]
 enum Edit {
+    /// Host a door or window member in the wall it crosses (types.rs).
+    Host(String),
     Presets(Vec<presets::Preset>),
     DeletePreset(String),
     Create(Vec<sweep::Sweep>, bool),
@@ -941,6 +949,10 @@ impl Mutation {
     fn apply_edit(&self, scene: &Obj<'_>) -> PyResult<()> {
         let py = scene.py();
         let document = root(scene)?;
+        if let Edit::Host(owner) = &self.0 {
+            // The opening machinery keeps its own rows (hosted_openings.rs).
+            return types::host(scene, owner);
+        }
         if scene
             .getattr_opt("doc_ext")?
             .filter(|ext| !ext.is_none())
@@ -964,6 +976,7 @@ impl Mutation {
             return Err(PyValueError::new_err("Unrecognised preset extension"));
         }
         match &self.0 {
+            Edit::Host(_) => {}
             Edit::Presets(rows) => {
                 presets::update(scene, &mut t, rows)?;
                 // The view offers a review of similar meetings after the step
