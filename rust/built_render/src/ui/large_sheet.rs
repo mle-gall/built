@@ -251,7 +251,7 @@ pub struct LargeSheet {
 fn search_id() -> egui::Id { egui::Id::new("lsheet_search") }
 /// Room a tabbed header keeps for the widest verbs, menus, search and close
 /// button any of its tabs shows, before its title is drawn.
-const TITLE_RESERVE: f32 = 640.0;
+const TITLE_RESERVE: f32 = 520.0;
 /// The narrowest the header's search field gets.
 const SEARCH_LEAST: f32 = 80.0;
 /// The header menu of the tabs that did not fit.
@@ -1476,15 +1476,14 @@ impl Ui {
             ui.spacing_mut().item_spacing = vec2(SPACE_S, 0.0);
             ui.set_clip_rect(ui.clip_rect().intersect(left));
             let mut room = left.width();
-            // Too narrow even with the title gone and the tabs drawn close
-            // together: the title and the usual spacing stay, and the tabs
+            // Too narrow even with the tabs drawn close together: the tabs
             // that do not fit fold into More.
             let fold = !tabs.is_empty() && left_least > room;
             // With tabs, whether the title shows must not depend on the
             // current tab's verbs and menus: it came and went from one tab
             // to the next, and every tab moved under the pointer.
             let steady = tabs.len() < 2 || tabs_width(ui, true) + title + TITLE_RESERVE <= inner.width();
-            if !spec.title.is_empty() && steady && (fold || left_least + title <= room) {
+            if !spec.title.is_empty() && steady && (tabs.len() >= 2 || fold || left_least + title <= room) {
                 ui.label(egui::RichText::new(&spec.title).font(heading()).color(INK));
                 ui.add_space(SPACE_M);
                 room -= title;
@@ -1963,7 +1962,7 @@ mod tests {
     fn the_library_title_does_not_come_and_go_between_tabs() {
         // Switching tab showed or hid "Library" and every tab moved under
         // the pointer (fix batch 2026-11-28, hands-on).
-        for width in (1000..=1700).step_by(20).map(|w| w as f32) {
+        for width in (900..=1700).step_by(20).map(|w| w as f32) {
             let tabs_at = |on, verb, menus: &[&str]| {
                 let (texts, _) = library_header(width, on, verb, menus, "Search");
                 let title = texts.iter().any(|(t, _)| t == "Library");
