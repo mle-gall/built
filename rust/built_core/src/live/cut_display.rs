@@ -353,7 +353,7 @@ fn outline(
             };
             centre = pose.w_axis.truncate();
             normal = pose.z_axis.truncate().normalize_or_zero();
-            let profile = profile::Profile {
+            let profile = profile::Profile { type_ref: None,
                 catalogue: None,
                 library: String::new(),
                 drawing: Some(json!(section)),

@@ -175,6 +175,10 @@ pub fn norm(text: &str) -> String {
                     out.push('.');
                 }
             }
+            // A fraction keeps its stroke ("1/2" ≠ "12"), as a mixed number
+            // keeps its dash ("1-1/2" ≠ "11/2").
+            '/' | '-' if i > 0 && chars[i - 1].is_ascii_digit() && chars.get(i + 1).is_some_and(|c| c.is_ascii_digit())
+                && (c == '/' || chars[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count() < chars.len() - i - 1 && chars[i + 1..].iter().skip_while(|c| c.is_ascii_digit()).next() == Some(&'/')) => out.push(c),
             c if c.is_whitespace() || matches!(c, '*' | '-' | '_' | '/' | '·') => {}
             c => out.extend(c.to_lowercase()),
         }
@@ -225,7 +229,56 @@ enum Part {
     Num(u64, u64),
     Text(String),
 }
+/// "1-1/2" → "1.5", "3/4" → "0.75": fractions sort by their value.
+fn decimal_fractions(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    let digits = |from: usize| chars[from..].iter().take_while(|c| c.is_ascii_digit()).count();
+    while i < chars.len() {
+        let starts = chars[i].is_ascii_digit() && (i == 0 || !chars[i - 1].is_ascii_digit() && chars[i - 1] != '.');
+        if starts {
+            let a = digits(i);
+            let whole: f64 = chars[i..i + a].iter().collect::<String>().parse().unwrap_or(0.);
+            let mut j = i + a;
+            let mut value = None;
+            let frac = |at: usize| -> Option<(f64, usize)> {
+                let n = digits(at);
+                if n == 0 || chars.get(at + n) != Some(&'/') {
+                    return None;
+                }
+                let d = digits(at + n + 1);
+                if d == 0 {
+                    return None;
+                }
+                let num: f64 = chars[at..at + n].iter().collect::<String>().parse().ok()?;
+                let den: f64 = chars[at + n + 1..at + n + 1 + d].iter().collect::<String>().parse().ok()?;
+                (den > 0.).then_some((num / den, n + 1 + d))
+            };
+            if chars.get(j) == Some(&'-') {
+                if let Some((f, len)) = frac(j + 1) {
+                    value = Some(whole + f);
+                    j += 1 + len;
+                }
+            } else if chars.get(j) == Some(&'/') {
+                if let Some((f, len)) = frac(i) {
+                    value = Some(f);
+                    j = i + len;
+                }
+            }
+            if let Some(v) = value {
+                out.push_str(&format!("{v:.6}"));
+                i = j;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
 fn natural(text: &str) -> Vec<Part> {
+    let text = &decimal_fractions(text);
     let mut out = Vec::new();
     let mut digits = String::new();
     let mut letters = String::new();
@@ -1249,6 +1302,16 @@ mod tests {
         assert_eq!(add.ready, 0, "{:?}", add.problems);
         assert!(add.problems[0].message.contains("steps of 45"));
         assert!(add.problems[1].message.contains("already exists (the table)"));
+    }
+
+    #[test]
+    fn fractions_stay_apart_and_sort_by_value() {
+        assert_ne!(norm("1/2 × STD"), norm("12 × STD"));
+        assert_ne!(norm("1-1/2"), norm("11/2"));
+        assert_eq!(norm("HSS3-1/2X3-1/2"), norm("hss 3-1/2 x 3-1/2"));
+        let mut v = vec!["12", "1-1/2", "1/2", "2", "3/4", "1"];
+        v.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(v, vec!["1/2", "3/4", "1", "1-1/2", "2", "12"]);
     }
 
     #[test]

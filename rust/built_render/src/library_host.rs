@@ -15,6 +15,7 @@ mod bulk;
 pub(crate) mod destinations;
 mod packs;
 mod presets;
+pub(crate) mod types;
 pub(crate) mod views;
 use presets::PresetsProvider;
 use views::{TitleBlocksProvider, ViewTemplatesProvider};
@@ -1628,6 +1629,8 @@ impl ProfilesProvider {
         for row in destinations::items(py,scene.as_ref(),&["profiles"])? {
             items.push(row);
         }
+        // One item per series with its types (docs/general-base.md, Types).
+        items.extend(types::library_items(py, ctx)?);
         json(py)?.call_method1("loads",(serde_json::to_string(&items).unwrap(),))
     }
     /// The header's New profile… and Import drawing… (sketch_workspace.rs).
@@ -1639,6 +1642,16 @@ impl ProfilesProvider {
     fn run(&self,ctx:&Bound<'_,PyAny>,verb:&str,item:&Bound<'_,PyAny>,_arg:&str)->PyResult<()> {
         if verb == "size" {
             return profile_dimensions(ctx, item);
+        }
+        if verb=="apply" && item.contains("type_item")? {
+            let key:String=item.get_item("key")?.extract()?;
+            if let Some(f)=types::find_item(ctx,&key)? {
+                let sorted=f.table.sorted();
+                let last:Option<String>=settings_json(ctx.py(),"library/type_last",PyDict::new(ctx.py()).into_any())?.call_method1("get",(f.row["uid"].as_str().unwrap_or(""),))?.extract().ok();
+                let id=last.filter(|l|f.table.find(l).is_some()).or_else(||sorted.get(sorted.len()/2).map(|&i|f.table.rows[i].id.clone()));
+                match id { Some(id)=>types::place(ctx,&f,&id)?, None=>{let win=ctx.getattr("win")?;win.call_method1("_activate_tool",("sweep",))?;} }
+            }
+            return Ok(());
         }
         if verb=="apply" {
             let win=ctx.getattr("win")?;
@@ -2086,6 +2099,9 @@ fn browse(st: &Bound<'_, PyAny>) -> PyResult<String> {
     d.set_item("fold", py.import("builtins")?.getattr("sorted")?.call1((st.call_method1("get", ("fold", PyTuple::empty(py)))?,))?)?;
     d.set_item("recent", py.import("builtins")?.getattr("list")?.call1((st.call_method1("get", ("recent", PyTuple::empty(py)))?,))?)?;
     d.set_item("cursor", st.call_method1("get", ("cursor",))?)?;
+    if st.get_item("type").is_ok_and(|t| t.eq("profiles").unwrap_or(false)) {
+        d.set_item("types", types::state(st)?)?;
+    }
     json(py)?.call_method1("dumps", (d,))?.extract()
 }
 
@@ -2859,6 +2875,9 @@ impl LibrarySheet {
             }
 
         }
+        if verb.starts_with("type") && types::act(&lctx, &st, verb, &args)? {
+            return Ok(());
+        }
         match verb {
             "search" => st.set_item("filter", &arg)?,
             "tab" => {
@@ -2952,6 +2971,11 @@ impl LibrarySheet {
                 st.set_item("cursor", key)?;
             }
             _ => {}
+        }
+        if let Ok(k) = key.extract::<String>() {
+            if k.starts_with("type:") && types::run(&lctx, &st, verb, &k)? {
+                return Ok(());
+            }
         }
         if destinations::run(&lctx, verb, &e)? {
             if verb == "apply" {
@@ -3539,6 +3563,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sub.add("item", sub.getattr("item_of")?)?;
     destinations::register(&sub)?;
     packs::register(&sub)?;
+    types::register(&sub)?;
     m.add_submodule(&sub)?;
     py.import("sys")?.getattr("modules")?.set_item("built_render.wgpu_library", &sub)?;
     Ok(())

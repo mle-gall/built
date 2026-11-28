@@ -26,6 +26,7 @@ mod sketch_scene;
 mod sweep;
 pub(crate) use file::{load, save, FileLive};
 mod table;
+pub(crate) mod types;
 use crate::{
     doc::{self, Data, Field, Op},
     element_ids as eid,
@@ -1018,6 +1019,9 @@ impl Mutation {
                     let parent = scene.getattr("edit_group")?;
                     let mut spec = spec.clone();
                     let mut destination = String::new();
+                    if let Some(item) = spec.type_item.take() {
+                        presets::embed(&mut t, &[item])?;
+                    }
                     if let Some(p) = presets::link(&mut t, &mut spec)? {
                         if spec.cut_definitions.is_empty() {
                             spec.cut_definitions = p
@@ -1170,6 +1174,7 @@ impl Mutation {
                         library: String::new(),
                         family: String::new(),
                         params: Default::default(),
+                        type_ref: None,
                     };
                     user.state.clear();
                     t.insert(user).map_err(PyValueError::new_err)?;
@@ -1467,6 +1472,9 @@ fn set_row(scene: &Obj<'_>, t: &mut LiveTable, request: &Row) -> PyResult<()> {
     }
     if let Some(spec) = row.sweep.as_mut() {
         spec.preset_definition = None;
+        if let Some(item) = spec.type_item.take() {
+            presets::embed(t, &[item])?;
+        }
         bind_drawing(t, &mut spec.profile)?;
     }
     // Editing a member's frozen copy keeps it that member's.
@@ -1734,8 +1742,7 @@ fn sweep_thumbnail<'p>(
     let profile = if key.starts_with('{') {
         serde_json::from_str(&key).map_err(|e| PyValueError::new_err(format!("Invalid profile: {e}")))?
     } else {
-        profile::Profile { catalogue: None, sketch: None, drawing: None, library: key,
-                           family: String::new(), params: Default::default() }
+        profile::Profile { library: key, ..Default::default() }
     };
     let outline = profile.outline(48).map_err(PyValueError::new_err)?;
     let scale = pixels as f64 * 0.8 / outline.height.max(outline.width);
@@ -2054,6 +2061,7 @@ fn live_verify(scene: &Obj<'_>, budget_ms: f64) -> PyResult<(usize, bool)> {
 }
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     presets::register(m)?;
+    types::register(m)?;
     m.add_function(wrap_pyfunction!(live_verify, m)?)?;
     m.add_function(wrap_pyfunction!(junction::junction_markers, m)?)?;
     m.add_function(wrap_pyfunction!(junction_apply, m)?)?;

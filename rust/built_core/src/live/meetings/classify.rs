@@ -70,6 +70,9 @@ pub struct Member {
     pub class: String,
     pub profile: String,
     pub profile_label: String,
+    /// The type id the member was picked as (HEA › 200: `en/he200a`);
+    /// empty for a custom or drawn section.
+    pub type_id: String,
     pub family: String,
     /// Role dimensions in millimetres (`width`, `height`, `length`…).
     pub dims: Dims,
@@ -639,6 +642,7 @@ pub(crate) mod tests {
             class: "IfcBeam".into(),
             profile: "en/ipe240".into(),
             profile_label: "IPE 240".into(),
+            type_id: String::new(),
             family: "i".into(),
             dims: Dims::of(&[("height", h), ("width", w)]),
         }

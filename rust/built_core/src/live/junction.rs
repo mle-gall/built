@@ -107,6 +107,9 @@ pub(super) fn stock(scene: &Obj<'_>, t: &LiveTable, r: &Row) -> PyResult<Stock> 
                 ]
                 .map(|(k, v)| (k.into(), v)),
             );
+            // The type's columns (h, b, tw, tf, kg/m; a door's leaf width):
+            // role dimensions of every junction on the member.
+            super::types::dims(&s.profile, &mut stock.dims);
         } else {
             stock.state = "invalid_profile"
         }
@@ -708,7 +711,7 @@ pub(super) fn detail(t: &LiveTable, j: &Row) -> PyResult<presets::Preset> {
             .flatten()
             .map(|(key, value)| json!({"key":key,"expr":value}))
             .collect();
-        return Ok(presets::Preset {
+        return Ok(presets::Preset { types: None, profile_item: false,
             uid: String::new(),
             name: "Junction".into(),
             pack: String::new(),

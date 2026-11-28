@@ -29,7 +29,7 @@ pub struct CatalogueEntry {
     pub series: Vec<(String, f64)>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct Profile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalogue: Option<CatalogueEntry>,
@@ -46,6 +46,13 @@ pub struct Profile {
     pub family: String,
     #[serde(default)]
     pub params: BTreeMap<String, f64>,
+    /// The type it was picked as (an item of the Library with a type table:
+    /// HEA › 200): item uid, type id and the type's values, so the member
+    /// shows, schedules and sizes junctions from it without the Library,
+    /// and reads Custom when a driven value was edited (docs/general-base.md,
+    /// Types).
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub type_ref: Option<built_types::TypeRef>,
 }
 pub struct Node {
     pub p: DVec2,
@@ -455,7 +462,7 @@ pub fn label(key: &str) -> Option<&'static str> {
 /// member's size can be opened in the Sketch workspace. Runs of facets
 /// about one centre become one arc; a ring about one centre is a circle.
 pub fn catalogue_sketch(key: &str) -> Option<serde_json::Value> {
-    let profile = Profile { catalogue: None, sketch: None, drawing: None, library: key.into(), family: String::new(), params: Default::default() };
+    let profile = Profile { library: key.into(), ..Default::default() };
     sketch_of(&profile)
 }
 pub fn sketch_of(profile: &Profile) -> Option<serde_json::Value> {
@@ -519,7 +526,7 @@ mod tests {
         let s = built_draft2d::Sketch::from_json(&drawn).unwrap();
         let p = built_draft2d::profile(&s);
         assert!(p.ok(), "{key}: {:?}", p.problems);
-        let table = Profile { catalogue: None, sketch: None, drawing: None, library: key.into(), family: String::new(), params: Default::default() }.outline(512).unwrap();
+        let table = Profile { library: key.into(), ..Default::default() }.outline(512).unwrap();
         let ring_area = |ring: &Vec<Node>| {
             ring.iter().enumerate().map(|(i, n)| n.p.perp_dot(ring[(i + 1) % ring.len()].p) / 2.).sum::<f64>().abs()
         };
@@ -535,6 +542,7 @@ mod tests {
             library: String::new(),
             family: name.into(),
             params: params.iter().map(|&(k, v)| (k.to_owned(), v)).collect(),
+            type_ref: None,
         }
         .outline(512)
     }

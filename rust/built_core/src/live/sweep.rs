@@ -162,6 +162,10 @@ pub struct Sweep {
     pub preset_rev: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset_definition: Option<super::presets::Preset>,
+    /// The Library item the profile's type comes from, embedded into the
+    /// model with the step that places or swaps it (never saved on the row).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_item: Option<super::presets::Preset>,
     /// The edge of an extrusion (`path.depth`): a slab's edge profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edge: Option<Edge>,

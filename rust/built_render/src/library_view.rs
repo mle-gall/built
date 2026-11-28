@@ -9,6 +9,7 @@
 //! keeps the thumbnails, the online catalogue and what
 //! the verbs do.
 pub(crate) mod facets;
+pub(crate) mod types;
 use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -65,6 +66,16 @@ pub struct Item {
     /// HE 200 A): trade spellings come with the data, not with the search.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
+    /// The tile's second line when the provider words it ("24 types · h 96 – 990 mm").
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "String::is_empty")]
+    pub sub: String,
+    /// A quiet header inside a category (a pack's shape families: I and H,
+    /// Channels, Hollow).
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// The item's type table (docs/general-base.md, Types).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub types: Option<built_types::Table>,
 }
 
 impl Item {
@@ -134,6 +145,8 @@ pub struct Browse {
     pub fold: Vec<String>,
     pub recent: Vec<String>,
     pub cursor: Option<String>,
+    /// The type lists' state (library_view/types.rs).
+    pub types: types::State,
 }
 
 pub const SORTS: [(&str, &str); 3] = [("name", "Name"), ("used", "Most used"), ("recent", "Recently used")];
@@ -152,7 +165,7 @@ pub fn facet_value(facet: &str) -> Option<&str> {
     matches!(facet, "colour" | "image" | "sweep" | "cut" | "repeat" | "junction").then_some(facet)
 }
 /// Verb ids and their menu labels (a type relabels "apply").
-pub const VERBS: [(&str, &str); 23] = [("size", "Set dimensions…"), ("share", "Share pack…"), ("modelupdate", "Update this model's copy"), ("apply", "Use"), ("edit", "Edit in the inspector"), ("duplicate", "Duplicate"),
+pub const VERBS: [(&str, &str); 27] = [("typedup", "Duplicate to edit"), ("typeedit", "Edit table"), ("typecsv", "Export CSV…"), ("typehide", "Hide types in pickers…"), ("size", "Set dimensions…"), ("share", "Share pack…"), ("modelupdate", "Update this model's copy"), ("apply", "Use"), ("edit", "Edit in the inspector"), ("duplicate", "Duplicate"),
     ("rename", "Rename"), ("keep", "Save to Library…"), ("unkeep", "Remove from My library"),
     ("select", "Select uses"), ("replace", "Replace selection with this"), ("keepfile", "Keep when unused"),
     ("unkeepfile", "Stop keeping in file"), ("delete", "Delete…"), ("save", "Save to Library…"),
@@ -277,6 +290,9 @@ pub fn filtered<'a>(items: impl IntoIterator<Item = &'a Item>, st: &Browse) -> V
         if words.is_empty() {
             return true;
         }
+        if e.types.is_some() {
+            return built_types::item_hit(e.shown(), &e.aliases, e.types.as_ref(), &st.filter).is_some();
+        }
         let hay = format!("{} {} {} {} {} {}", e.name, e.label.as_deref().unwrap_or(""), e.short.as_deref().unwrap_or(""),
                           e.category, e.file.as_deref().unwrap_or(""), e.aliases.join(" ")).to_lowercase().replace('×', "x");
         if words.iter().all(|w| hay.contains(w)) {
@@ -375,7 +391,7 @@ pub fn scope_title(scope: &str) -> String {
     SCOPES.iter().find(|s| Some(s.0) == scope.get(2..)).map_or("", |s| s.1).to_owned()
 }
 
-fn searching(st: &Browse) -> bool {
+pub(crate) fn searching(st: &Browse) -> bool {
     let f = st.filter.trim();
     !f.is_empty() && !f.starts_with("is:")
 }
@@ -399,6 +415,14 @@ fn by_match<'a>(mut items: Vec<&'a Item>, query: &str) -> Vec<&'a Item> {
         return items;
     }
     let rank = |e: &Item| {
+        if e.types.is_some() {
+            // A type by name or alias, the item by name, a near series, looser.
+            return match built_types::item_hit(e.shown(), &e.aliases, e.types.as_ref(), query) {
+                Some(h) if h.near => 2,
+                Some(h) => match h.how { built_types::How::Exact | built_types::How::Alias => 0, built_types::How::Key | built_types::How::Prefix => 1, _ => 3 },
+                None => 4,
+            };
+        }
         std::iter::once(e.shown()).chain(e.aliases.iter().map(String::as_str)).map(|name| {
             let n = norm(name);
             if n == q { 0 } else if n.starts_with(&q) { 1 } else if n.contains(&q) { 2 } else { 3 }
@@ -442,6 +466,28 @@ pub fn groups_for<'a>(items: &'a [Item], st: &Browse) -> Vec<(String, String, Ve
     let mut members = filtered(in_scope(items, scope, &st.recent), st);
     if scope != "s:recent" {
         members = sorted(members, &st.sort, &st.recent);
+    }
+    // Typed items group by their pack, then the pack's shape families in
+    // the order the pack lists them (I and H before Channels).
+    if members.iter().any(|e| !e.group.is_empty()) {
+        let mut keys: Vec<(String, String)> = Vec::new();
+        for e in &members {
+            let k = (e.category.clone(), e.group.clone());
+            if !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+        keys.sort_by(|a, b| by_name(&a.0, &b.0));
+        let single = keys.iter().map(|k| &k.0).collect::<BTreeSet<_>>().len() == 1;
+        return keys.into_iter().map(|(cat, group)| {
+            let cap = match (single || scope.starts_with("c:"), group.is_empty(), cat.is_empty()) {
+                (_, true, _) => cat.clone(),
+                (true, false, _) | (false, false, true) => group.clone(),
+                (false, false, false) => format!("{cat} · {group}"),
+            };
+            let these: Vec<&Item> = members.iter().copied().filter(|e| e.category == cat && e.group == group).collect();
+            (cap, these.len().to_string(), these)
+        }).collect();
     }
     if matches!(scope, "s:model" | "s:mine" | "s:bundled" | "s:project") || scope.starts_with("s:shared:") {
         let cats = categories(&members);
@@ -497,10 +543,10 @@ pub(crate) fn file_stem(path: &str) -> String {
 }
 
 // ---- The sheet's pieces ----------------------------------------------------------------------
-fn verb(id: &str, label: &str, key: &str, role: i64) -> Value {
+pub(crate) fn verb(id: &str, label: &str, key: &str, role: i64) -> Value {
     json!({"id": id, "label": label, "key": key, "role": role, "enabled": true, "tip": ""})
 }
-const PRIMARY: i64 = 1;
+pub(crate) const PRIMARY: i64 = 1;
 
 fn prune(v: Value) -> Value {
     match v {
@@ -512,7 +558,7 @@ fn prune(v: Value) -> Value {
     }
 }
 
-fn block(kind: &str, mut fields: Value) -> Value {
+pub(crate) fn block(kind: &str, mut fields: Value) -> Value {
     fields["kind"] = json!(kind);
     prune(fields)
 }
@@ -582,7 +628,9 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
             shown = s.to_owned();
         }
     }
-    let sub = if t == "materials" {
+    let sub = if !e.sub.is_empty() {
+        e.sub.clone()
+    } else if t == "materials" {
         let mut s = if e.base.as_deref() == Some("image") { "image".to_owned() } else { "colour".to_owned() };
         if e.uses != 0 {
             s += &format!(" · used by {}", e.uses);
@@ -626,6 +674,9 @@ pub(crate) fn detail(inp: &Input, e: &Item, thumbs: &mut Vec<String>) -> Vec<Val
         if e.verbs.iter().any(|v|v=="apply"){out.push(block("buttons",json!({"buttons":[verb("apply",preset_apply_label(e),"↩",PRIMARY)],"align":"fill"})));}
         out.push(block("kv",json!({"rows":e.defaults})));
         return out;
+    }
+    if inp.kind=="profiles" && e.types.is_some() {
+        return types::detail(inp, e, out);
     }
     if inp.kind=="profiles" {
         out.push(block("buttons",json!({"buttons":[verb("apply","Use in Sweep","↩",PRIMARY)],"align":"fill"})));
@@ -792,7 +843,7 @@ pub(crate) fn sheet_rows(inp: &Input, mut native: Option<&mut RowGroups>) -> Val
         item
     }).collect();
     let browse = Browse { link_errors: Default::default(), group: st.group.clone(), scope: scope.clone(), sort: st.sort.clone(), facet: st.facet.clone(), filter: st.filter.clone(),
-                          fold: st.fold.clone(), recent: st.recent.clone(), cursor: None };
+                          fold: st.fold.clone(), recent: st.recent.clone(), cursor: None, types: Default::default() };
     let tokens = index.as_ref().map(|i|i.tokens.clone());
     let (side,groups) = index.map(|i|(i.side,i.groups)).unwrap_or_else(||(side,groups_for(&inp.items, &browse)));
     let shown: Vec<&Item> = groups.iter().flat_map(|g| g.2.iter().copied()).collect();
@@ -801,9 +852,12 @@ pub(crate) fn sheet_rows(inp: &Input, mut native: Option<&mut RowGroups>) -> Val
     } else if search {
         json!({"title": format!("“{}”", st.filter.trim()), "sub": format!("{} found", shown.len()), "empty": "Nothing matches."})
     } else {
-        let n = in_scope(&inp.items, &scope, &st.recent).len();
+        let listed = in_scope(&inp.items, &scope, &st.recent);
+        let n = listed.len();
         let where_ = if scope.starts_with("c:bundled") { "Bundled" } else { "" };
-        let sub = [where_.to_owned(), n.to_string()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+        let typed: usize = listed.iter().filter_map(|e| e.types.as_ref()).map(|t| t.rows.len()).sum();
+        let count = if typed > 0 { format!("{n} items · {} types", types::thousands(typed)) } else { n.to_string() };
+        let sub = [where_.to_owned(), count].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
         json!({"title": scope_title(&scope), "sub": sub, "empty": if matches!(t, "families" | "sections" | "scenes" | "title_blocks") { kind(t).2.into() } else { empty_text(t, &scope) }})
     };
     let current = inp.current.as_deref();

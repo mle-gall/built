@@ -106,7 +106,7 @@ pub(super) fn prepare(
         Some(p) => presets::lookup(t, p)
             .filter(|p| p.primitive == "sweep")
             .ok_or_else(|| err("Missing sweep part preset"))?,
-        None if spec["sweep"].is_object() => presets::Preset {
+        None if spec["sweep"].is_object() => presets::Preset { types: None, profile_item: false,
             uid: String::new(),
             name: key.into(),
             pack: String::new(),

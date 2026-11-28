@@ -12,6 +12,12 @@ pub(super) fn profile_thumb(profile: &Value) -> Option<String> {
     }
 }
 
+/// A profile series (a Types item) or an older pack's single size: listed
+/// in Library › Profiles, never among the presets.
+pub(crate) fn is_profile_size(p: &Value) -> bool {
+    p["profile_item"] == true || p["profile_size"] == true || p["source"]["profile_size"] == true || p["source"]["profile_item"] == true
+}
+
 pub(super) fn listed(ctx: &Bound<'_, PyAny>) -> PyResult<Vec<(Value, String)>> {
     rows(ctx)
 }
@@ -321,6 +327,10 @@ impl PresetsProvider {
         let uses = super::packs::uses(py, scene.as_ref())?;
         let model = super::packs::model_presets(py, scene.as_ref())?;
         for (p, source) in rows(ctx)? {
+            // Pack sizes live only in Profiles, as the types of their item.
+            if is_profile_size(&p) {
+                continue;
+            }
             let junction = p["primitive"] == "junction";
             let mut verbs = vec!["edit", "duplicate", "export"];
             if matches!(p["primitive"].as_str(), Some("sweep" | "cut" | "repeat" | "junction")) {
@@ -368,6 +378,9 @@ impl PresetsProvider {
         }
         // Presets saved to a project, My library or a shared library.
         for mut row in super::destinations::items(py, scene.as_ref(), &["presets"])? {
+            if is_profile_size(&row["preset"]) {
+                continue;
+            }
             row["base"] = row["preset"]["primitive"].clone();
             if row["preset"]["primitive"] == "junction" {
                 let p = row["preset"].clone();

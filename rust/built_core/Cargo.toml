@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 [dependencies]
 built_step = { path = "../built_step" }
 built_draft2d = { path = "../built_draft2d" }
+built_types = { path = "../built_types" }
 sha2 = "0.10"
 truck-geometry = "=0.5.0"
 spade = "2.15.1"

@@ -150,6 +150,8 @@ pub struct Block {
     pub hex: String,
     /// buttons: "right" (default), "left" or "fill" (one per line, full width).
     pub align: String,
+    /// types: an item's type list (ui/kit/type_list.rs).
+    pub types: Option<kit::TypeList>,
 }
 
 /// A tile, a row, a side entry.
@@ -646,6 +648,23 @@ impl Draw<'_> {
                     ui.add_space(SPACE_XS);
                 }
                 "buttons" => self.buttons(ui, b),
+                "types" => {
+                    if let Some(list) = &b.types {
+                        let mut events = Vec::new();
+                        kit::type_list(ui, &format!("{}{i}", self.pane), list, false, &mut events);
+                        for e in events {
+                            self.out.push(match e {
+                                kit::TypeEvent::Select(id) => format!("typepick{SEP}{id}"),
+                                kit::TypeEvent::Activate(id) => format!("typeplace{SEP}{id}"),
+                                kit::TypeEvent::Filter(key, text) => format!("typefilter{SEP}{key}{SEP}{text}"),
+                                kit::TypeEvent::Field(text) => format!("typefilter{SEP}{SEP}{text}"),
+                                kit::TypeEvent::Action(id) => format!("verb{SEP}{id}"),
+                                kit::TypeEvent::More => format!("typemore{SEP}"),
+                                kit::TypeEvent::Hover(_) => continue,
+                            });
+                        }
+                    }
+                }
                 "tiles" => self.tiles(ui, b, i),
                 "rows" => self.rows(ui, b, i),
                 "fields" => {

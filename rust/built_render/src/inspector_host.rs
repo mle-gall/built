@@ -229,6 +229,8 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
         out.set_item("health_faces", faces)?;
     }
     out.set_item("rule", rule)?;
+    // The selected members' type (docs/general-base.md, Types).
+    out.set_item("types", if focused { py.None().into_bound(py) } else { crate::library_host::types::selection(&scene, &groups)? })?;
     out.set_item("records", records)?;
     out.set_item("parts", parts)?;
     let only = if count == 1 { selected.try_iter()?.next().transpose()? } else { None };
@@ -782,6 +784,7 @@ fn inspector_action(win: &Bound<'_, PyAny>, view: &Bound<'_, PyAny>, payload: &s
             } Ok(())
         }
         "junction" => crate::junction_capture::record_action(win, verb, &v),
+        "types" => crate::library_host::types::inspector_action(win, verb, &v),
         "record" => record_edit(view, &vp, verb, &v),
         "rule" => rule_edit(view, &vp, verb, &v),
         "parts" => parts_edit(win, view, &vp, verb, &v),
