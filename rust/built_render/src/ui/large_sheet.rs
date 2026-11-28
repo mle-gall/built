@@ -249,6 +249,9 @@ pub struct LargeSheet {
 }
 
 fn search_id() -> egui::Id { egui::Id::new("lsheet_search") }
+/// Room a tabbed header keeps for the widest verbs, menus, search and close
+/// button any of its tabs shows, before its title is drawn.
+const TITLE_RESERVE: f32 = 640.0;
 /// The narrowest the header's search field gets.
 const SEARCH_LEAST: f32 = 80.0;
 /// The header menu of the tabs that did not fit.
@@ -1477,7 +1480,11 @@ impl Ui {
             // together: the title and the usual spacing stay, and the tabs
             // that do not fit fold into More.
             let fold = !tabs.is_empty() && left_least > room;
-            if !spec.title.is_empty() && (fold || left_least + title <= room) {
+            // With tabs, whether the title shows must not depend on the
+            // current tab's verbs and menus: it came and went from one tab
+            // to the next, and every tab moved under the pointer.
+            let steady = tabs.len() < 2 || tabs_width(ui, true) + title + TITLE_RESERVE <= inner.width();
+            if !spec.title.is_empty() && steady && (fold || left_least + title <= room) {
                 ui.label(egui::RichText::new(&spec.title).font(heading()).color(INK));
                 ui.add_space(SPACE_M);
                 room -= title;
@@ -1545,16 +1552,29 @@ impl Ui {
         ui.painter().circle_stroke(mc, 4.0, Stroke::new(1.2_f32, FAINT));
         ui.painter().line_segment([mc + vec2(3.0, 3.0), mc + vec2(6.0, 6.0)], Stroke::new(1.2_f32, FAINT));
         let text_r = Rect::from_min_max(pos2(fr.min.x + 24.0, fr.min.y), pos2(fr.max.x - 6.0, fr.max.y));
+        // The placeholder whole or not at all: a narrow field says "Search"
+        // (the full words stay in its tooltip), never "Search all pr".
+        let room = text_r.width() - 8.0;
+        let fits = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), body(), FAINT).size().x <= room;
+        let short = super::tr("Search");
+        let placeholder = if fits(&s.placeholder) { s.placeholder.clone() } else if fits(&short) { short } else { String::new() };
         let edit = egui::TextEdit::singleline(&mut st.search).id(search_id()).frame(false).font(body())
-            .hint_text(egui::RichText::new(&s.placeholder).color(FAINT)).margin(Margin::symmetric(4, 6))
+            .hint_text(egui::RichText::new(&placeholder).color(FAINT)).margin(Margin::symmetric(4, 6))
             .desired_width(text_r.width() - 8.0);
-        let resp = ui.put(text_r, edit);
+        // A child placed in the field: `ui.put` would move a right-to-left
+        // header's cursor back over the field, and the menu beside it was
+        // drawn over the magnifier.
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(text_r).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        let mut resp = inside.add_sized(text_r.size(), edit);
+        if placeholder != s.placeholder && st.search.is_empty() {
+            resp = resp.on_hover_text(&s.placeholder);
+        }
         if st.focus_search {
             resp.request_focus();
             st.focus_search = false;
         }
         // The shortcut only where it does not print over the placeholder.
-        let hint = ui.painter().layout_no_wrap(s.placeholder.clone(), body(), FAINT).size().x;
+        let hint = ui.painter().layout_no_wrap(placeholder.clone(), body(), FAINT).size().x;
         let key = ui.painter().layout_no_wrap(s.key.clone(), meta(), FAINT).size().x;
         if !s.key.is_empty() && st.search.is_empty() && !focused && 28.0 + hint + 12.0 + key + 8.0 <= sw {
             ui.painter().text(pos2(fr.max.x - 8.0, fr.center().y), egui::Align2::RIGHT_CENTER, &s.key, meta(), FAINT);
@@ -1888,6 +1908,77 @@ mod tests {
             let (_,menu,actions) = click(at,button);
             assert_eq!(menu.as_deref(), Some("oak"));
             assert!(!actions.iter().any(|a| a.starts_with("open")));
+        }
+    }
+
+    /// The Library's header at a sheet width: the texts it paints and the
+    /// search field's text box.
+    fn library_header(width: f32, on: usize, verb: &str, menus: &[&str], placeholder: &str) -> (Vec<(String, Rect)>, Rect) {
+        let ctx = super::super::test_context();
+        let names = ["Materials", "Components", "Families", "Profiles", "Sections", "Presets", "Styles", "View templates", "Title blocks"];
+        let tabs: Vec<_> = names.iter().enumerate().map(|(i, n)| serde_json::json!({"id": n, "label": n, "on": i == on})).collect();
+        let menus: Vec<_> = menus.iter().map(|m| serde_json::json!({"id": m, "label": m})).collect();
+        let spec: Spec = serde_json::from_value(serde_json::json!({"id": "library", "title": "Library", "tabs": tabs,
+            "verbs": [{"id": "import", "label": verb}], "menus": menus,
+            "search": {"placeholder": placeholder, "key": "⌘F"}})).unwrap();
+        let mut st = LargeSheet::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(width + 40.0, 200.0));
+        let head = Rect::from_min_size(pos2(20.0, 20.0), vec2(width, 56.0));
+        let mut out = Vec::new();
+        let mut texts = Vec::new();
+        let mut field = Rect::NOTHING;
+        for _ in 0..2 {
+            let frame = ctx.run(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| Ui::lsheet_header(ui, &spec, &mut st, head, &mut out));
+            });
+            field = ctx.read_response(search_id()).map_or(Rect::NOTHING, |r| r.rect);
+            texts = frame.shapes.into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some((t.galley.text().to_owned(), Rect::from_min_size(t.pos, t.galley.size()))),
+                _ => None,
+            }).collect();
+        }
+        (texts, field)
+    }
+
+    #[test]
+    fn the_library_search_keeps_clear_of_its_menus_and_never_cuts_its_placeholder() {
+        // At 1280 wide the Profiles tab printed "Search all pr" against the
+        // Sort menu's chevron (fix batch 2026-11-28).
+        for width in [1060.0, 1150.0, 1300.0, 1500.0] {
+            let placeholder = "Search all profiles and sizes";
+            let (texts, field) = library_header(width, 3, "Import pack…", &["Sort: Name"], placeholder);
+            assert!(field.is_positive(), "the field at {width}");
+            let chevrons: Vec<_> = texts.iter().filter(|(t, _)| t == "▾").collect();
+            assert!(!chevrons.is_empty());
+            for (_, r) in &chevrons {
+                // The field's frame starts 24 pt before its text box.
+                assert!(r.max.x + SPACE_XS <= field.min.x - 24.0, "chevron {r:?} on the field {field:?} at {width}");
+            }
+            let shown: Vec<_> = texts.iter().filter(|(t, _)| t.starts_with("Search")).map(|(t, _)| t.as_str()).collect();
+            assert!(shown == [placeholder] || shown == ["Search"] || shown.is_empty(), "{shown:?} at {width}");
+        }
+    }
+
+    #[test]
+    fn the_library_title_does_not_come_and_go_between_tabs() {
+        // Switching tab showed or hid "Library" and every tab moved under
+        // the pointer (fix batch 2026-11-28, hands-on).
+        for width in (1000..=1700).step_by(20).map(|w| w as f32) {
+            let tabs_at = |on, verb, menus: &[&str]| {
+                let (texts, _) = library_header(width, on, verb, menus, "Search");
+                let title = texts.iter().any(|(t, _)| t == "Library");
+                let at = texts.iter().find(|(t, _)| t == "Materials").map(|(_, r)| r.min.x);
+                (title, at)
+            };
+            let materials = tabs_at(0, "Import collection…", &["Sort: Name", "Show: Every base"]);
+            let profiles = tabs_at(3, "Import pack…", &["Sort: Name"]);
+            let blocks = tabs_at(8, "Save title block…", &["Sort: Name"]);
+            assert_eq!(materials.0, profiles.0, "title at {width}");
+            assert_eq!(materials.0, blocks.0, "title at {width}");
+            // The room between tabs may close up by a few points; the
+            // title's ~100 pt never comes and goes.
+            let (a, b) = (materials.1.unwrap(), profiles.1.unwrap());
+            assert!((a - b).abs() <= 8.0, "the tabs moved from {a} to {b} at {width}");
         }
     }
 
