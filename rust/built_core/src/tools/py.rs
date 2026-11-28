@@ -126,6 +126,7 @@ fn event(d: &Bound<'_, PyDict>) -> PyResult<ToolEvent> {
         "walk_step" => ToolEvent::Navigate(Navigation::Walk { delta: field("delta")?.extract()?, dt: field("dt")?.extract()?, mods: mods()? }),
         "first_person_step" => ToolEvent::Navigate(Navigation::Keys { keys: field("keys")?.extract()?, dt: field("dt")?.extract()?, mods: mods()? }),
         "activate" => ToolEvent::Activate,
+        "resume" => ToolEvent::Resume,
         "deactivate" => ToolEvent::Deactivate,
         "cancel" => ToolEvent::Cancel,
         "undo" => ToolEvent::Undo,

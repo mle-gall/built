@@ -313,7 +313,9 @@ impl SketchWs {
             .filter_map(|p| Some(DVec2::new(p[0].as_f64()?, p[1].as_f64()?))).collect();
         if !face.is_empty() {
             let (lo, hi) = face.iter().fold((DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)), |(a, b), p| (a.min(*p), b.max(*p)));
-            let pad = DVec2::splat((hi - lo).max_element().max(50.0) * 1.5);
+            // The face fills the canvas, with a margin: what is drawn on
+            // it reads at a working size (it was a quarter of the view).
+            let pad = DVec2::splat((hi - lo).max_element().max(50.0) * 0.06);
             self.fit_hint = Some((lo - pad, hi + pad));
         }
         if let (Some(o), Some(x), Some(y)) = (v3(&plane["origin"]), v3(&plane["x"]), v3(&plane["y"])) {
@@ -1260,7 +1262,12 @@ impl Ui {
         let s = &mut self.sketch;
         if s.fit {
             s.fit = false;
-            let bounds = s.doc.bounds().or(s.fit_hint).or_else(|| {
+            // The drawing and the face it is on, together.
+            let bounds = match (s.doc.bounds(), s.fit_hint) {
+                (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
+                (a, b) => a.or(b),
+            };
+            let bounds = bounds.or_else(|| {
                 s.ghost.iter().map(|g| g.bounds()).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
             });
             let room = canvas.shrink(60.0);
@@ -2152,6 +2159,18 @@ mod tests {
         s.zoom = 2.0;
         s.org = pos2(400.0, 400.0);
         s
+    }
+    #[test]
+    fn a_section_on_a_picked_face_fits_the_face() {
+        // The face filled a quarter of the canvas (fix batch 2026-11-28):
+        // the view fits it now, with a small margin.
+        let mut s = SketchWs::default();
+        let face = serde_json::json!([[0.0, 0.0], [3000.0, 0.0], [3000.0, 1000.0], [0.0, 1000.0]]);
+        s.enter(&serde_json::json!({"use": "section", "frame": {"loops": [face],
+            "origin": [0.0, 0.0, 0.0], "x": [1.0, 0.0, 0.0], "y": [0.0, 1.0, 0.0]}})).unwrap();
+        let (lo, hi) = s.fit_hint.unwrap();
+        assert!(lo.x < 0.0 && lo.y < 0.0 && hi.x > 3000.0 && hi.y > 1000.0, "{lo} {hi}");
+        assert!((hi - lo).x < 3000.0 * 1.15 && (hi - lo).y < 1000.0 + 3000.0 * 0.15, "{lo} {hi}");
     }
     fn free(p: DVec2) -> Snap {
         Snap { at: p, kind: SnapKind::Free, curve: None }

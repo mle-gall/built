@@ -43,6 +43,18 @@ fn on_cancel<'py>(a: &Args<'py>) -> Reply<'py> {
     viewport.call_method0("update")?;
     Ok(none(py))
 }
+/// Back from a workspace the tool opened (ToolEvent::Resume).
+fn on_resume<'py>(a: &Args<'py>) -> Reply<'py> {
+    let py = a.py();
+    let tool = a.get_item(0)?;
+    let viewport = a.get_item(1)?;
+    tool.call_method1(
+        "_send",
+        (&viewport, fields!(py; "type" => "resume").into_any()),
+    )?;
+    viewport.call_method0("update")?;
+    Ok(none(py))
+}
 fn on_click<'py>(a: &Args<'py>) -> Reply<'py> {
     let py = a.py();
     let ctx = a.get_item(1)?;
@@ -212,6 +224,7 @@ pub(super) const METHODS: &[Method] = &[
     ("on_activate", Mode::Method, on_activate, &["self", "viewport"], "None", ""),
     ("on_deactivate", Mode::Method, on_deactivate, &["self", "viewport"], "None", ""),
     ("on_cancel", Mode::Method, on_cancel, &["self", "viewport"], "None", ""),
+    ("on_resume", Mode::Method, on_resume, &["self", "viewport"], "None", ""),
     ("on_click", Mode::Method, on_click, &["self", "ctx"], "None", ""),
     ("on_hover", Mode::Method, on_hover, &["self", "ctx"], "None", ""),
     ("on_value", Mode::Method, on_value, &["self", "viewport", "value"], "bool", ""),

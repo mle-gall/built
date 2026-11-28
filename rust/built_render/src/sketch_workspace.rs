@@ -468,6 +468,16 @@ pub fn action(win: &Obj<'_>, arg: &str) -> PyResult<()> {
                     })?;
                     undo.append((tr(py, "Edit again"), edit))?;
                     win.call_method1("notify", ("success", text, undo))?;
+                    // What the drawing made (a drawn section's cut, its
+                    // users' new profile) shows at once, not after the next
+                    // pointer move.
+                    vp.call_method0("notify_scene_changed")?;
+                    // The tool that opened the workspace takes it up now:
+                    // the Cut tool's drawn section cuts its members.
+                    let tool = vp.getattr_opt("active_tool")?.filter(|t| !t.is_none());
+                    if let Some(tool) = tool.filter(|t| t.hasattr("on_resume").unwrap_or(false)) {
+                        tool.call_method1("on_resume", (&vp,))?;
+                    }
                     vp.call_method0("update")?;
                 }
                 Err(e) => {
