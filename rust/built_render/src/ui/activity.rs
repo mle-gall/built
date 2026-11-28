@@ -23,9 +23,9 @@ impl Ui {
         actions: &mut Vec<String>,
     ) {
         let (id, title, detail, tone, label, _) = row;
-        let (mark, color) = notice_mark(tone);
+        let (_, color) = notice_mark(tone);
         ui.horizontal_wrapped(|ui| {
-            ui.colored_label(color, mark);
+            tone_icon(ui, tone);
             ui.label(egui::RichText::new(title).strong().color(color));
             if compact && quiet(ui, "×").on_hover_text(super::tr("Dismiss")).clicked() {
                 actions.push(format!("dismiss:{id}"));

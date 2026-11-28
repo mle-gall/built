@@ -693,10 +693,14 @@ impl Gallery {
         sub(ui, pos2(tx, y), "Toast stack");
         put(ui, Rect::from_min_size(pos2(tx, y + 18.), vec2(w - (tx - at.x), h - 18.)), down(), |ui| {
             ui.spacing_mut().item_spacing = vec2(0., SPACE_XS);
-            let rows = [("error", "File not found"), ("warning", "Select a group first"), ("success", "Saved")];
+            let rows = [("error", "File not found"), ("warning", "Select a group first"), ("info", "Selected 3 objects")];
             toast_stack(ui, rows.iter().map(|row| (row, 1.)), |ui, (tone, title)| {
-                let (mark, ink) = notice_mark(tone);
-                ui.colored_label(ink, format!("{mark}  {title}"));
+                let (_, ink) = notice_mark(tone);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_XS;
+                    tone_icon(ui, tone);
+                    ui.colored_label(ink, *title);
+                });
             });
         });
     }
@@ -904,8 +908,7 @@ impl Gallery {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = vec2(SPACE_XS, 0.);
             ui.horizontal(|ui| {
-                let (mark, ink) = notice_mark("success");
-                ui.colored_label(ink, mark);
+                tone_icon(ui, "success");
                 ui.label(egui::RichText::new("Drawings exported").font(strong(TYPE_BODY)).color(INK));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     quiet(ui, "Show");

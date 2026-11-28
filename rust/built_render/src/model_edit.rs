@@ -54,7 +54,7 @@ fn edit_selection(win: &Bound<'_, PyAny>, verb: &str) -> PyResult<()> {
     let vp = win.getattr("viewport")?;
     let scene = vp.getattr("scene")?;
     let selection = scene.getattr("selection")?;
-    let (message, count) = match verb {
+    let message = match verb {
         "all" => {
             selection.call_method0("clear")?;
             for field in ["edges", "faces"] {
@@ -88,28 +88,41 @@ fn edit_selection(win: &Bound<'_, PyAny>, verb: &str) -> PyResult<()> {
             // keyed on the content that the document changed, so the tree
             // and the boxes were rebuilt for a selection.
             scene.call_method0("bump_view")?;
-            ("Selected everything ({n} entities)", selection.len()?)
+            "Selected {items}"
         }
         "none" => {
-            let n = selection.len()?;
+            let parts = super::model_visibility::counted_parts(py, &selection)?;
             scene.call_method0("clear_selection")?;
-            ("Selection cleared ({n} entities)", n)
+            return report(win, &vp, "Deselected {items}", parts);
         }
-        "invert" => (
-            "Selection inverted ({n} entities)",
-            scene.call_method0("invert_selection")?.extract()?,
-        ),
+        "invert" => {
+            scene.call_method0("invert_selection")?;
+            "Selected {items}"
+        }
         _ => {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "unknown selection command",
             ))
         }
     };
+    let parts = super::model_visibility::counted_parts(py, &scene.getattr("selection")?)?;
+    report(win, &vp, message, parts)
+}
+
+/// "Selected 3 objects, 12 faces": what the selection command did, each
+/// kind with its plural in the user's language; "Nothing selected" when
+/// there was nothing.
+fn report(win: &Bound<'_, PyAny>, vp: &Bound<'_, PyAny>, message: &str, parts: Vec<String>) -> PyResult<()> {
+    let py = win.py();
     vp.call_method0("notify_scene_changed")?;
-    let kw = PyDict::new(py);
-    kw.set_item("n", count)?;
-    win.call_method0("statusBar")?
-        .call_method1("showMessage", (translated(py, message, Some(&kw))?, 2500))?;
+    let text = if parts.is_empty() {
+        translated(py, "Nothing selected", None)?
+    } else {
+        let kw = PyDict::new(py);
+        kw.set_item("items", parts.join(", "))?;
+        translated(py, message, Some(&kw))?
+    };
+    win.call_method0("statusBar")?.call_method1("showMessage", (text, 2500))?;
     Ok(())
 }
 

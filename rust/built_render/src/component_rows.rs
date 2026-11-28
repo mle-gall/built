@@ -152,7 +152,8 @@ pub fn select_component_instances(
     let counts = pyo3::types::PyDict::new(py);
     counts.set_item("n", selection.len())?;
     let label = if others == 0 {
-        "{n} entities selected"
+        counts.set_item("items", crate::model_visibility::counted_parts(py, &selection.as_any())?.join(", "))?;
+        "Selected {items}"
     } else {
         counts.set_item("m", others)?;
         "{n} copies selected; {m} more are inside other groups"

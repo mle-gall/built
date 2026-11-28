@@ -809,8 +809,8 @@ fn glue(
             };
             ui()?.call_method1("_select", (win, found))?;
             let vars = PyDict::new(py);
-            vars.set_item("n", scene.getattr("selection")?.len()?)?;
-            let msg = crate::model_edit::translated(py, "{n} entities selected", Some(&vars))?;
+            vars.set_item("items", crate::model_visibility::counted_parts(py, &scene.getattr("selection")?)?.join(", "))?;
+            let msg = crate::model_edit::translated(py, "Selected {items}", Some(&vars))?;
             vp.call_method1("flash_status", (msg,))?;
         }
         "selectiontag" => crate::tree_grouping::tag_visibility::viewport_tag_menu(win, PyList::new(py, sel)?.as_any())?,
