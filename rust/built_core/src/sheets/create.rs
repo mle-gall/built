@@ -98,10 +98,10 @@ pub fn sheet_new_item<'py>(py: Python<'py>, comp: &Bound<'py, PyAny>, tool: &str
                 }
             }
             let today = py.import("datetime")?.getattr("date")?.call_method0("today")?.call_method1("strftime", ("%d/%m/%Y",))?;
-            item.call_method1("set_field", ("FECHA", today))?;
+            item.call_method1("set_field", ("DATE", today))?;
             if comp.getattr("frames")?.len()? > 0 {
                 let n = super::svg::fmt_g(first_scale()?);
-                item.call_method1("set_field", ("ESCALA", format!("1:{n}")))?;
+                item.call_method1("set_field", ("SCALE", format!("1:{n}")))?;
             }
             item
         }

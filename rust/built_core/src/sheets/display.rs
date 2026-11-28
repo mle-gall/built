@@ -210,13 +210,13 @@ pub fn extra(py: Python<'_>, handle: &Bound<'_, PyAny>, kind: ItemKind, f: &Fiel
             } else {
                 for pair in handle.getattr("FIELDS")?.try_iter()? {
                     let (label, attr): (String, String) = pair?.extract()?;
-                    rows.push((label, as_str(handle.getattr(attr.as_str())?)?));
+                    rows.push((tr(py, &label, &[])?, as_str(handle.getattr(attr.as_str())?)?));
                 }
             }
             let mut out = Vec::new();
             for (label, value) in rows {
                 let mut v: String = expand.call1((value,))?.extract()?;
-                if v.is_empty() && matches!(label.trim().to_lowercase().as_str(), "escala" | "scale") {
+                if v.is_empty() && crate::sheets::composition::field_key(py, &label)? == Some("escala") {
                     v = expand.call1(("{escala}",))?.extract()?;
                 }
                 out.push(Value::List(vec![Value::Str(label), Value::Str(v)]));

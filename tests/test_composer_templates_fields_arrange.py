@@ -41,14 +41,16 @@ def test_fields_read_the_rows_the_user_edited():
     comp.cajetin = Cajetin(proyecto="Casa", autor="MS", lamina="L-01")
     comp.cajetin.set_field("PROYECTO", "Plaza nueva")
     comp.cajetin.set_field("LÁMINA", "A-03")
-    comp.cajetin.campos = [r for r in comp.cajetin.campos if r[0] != "AUTOR"]
+    # A new block's rows are in the user's language (English here); the
+    # Spanish names set the same rows.
+    comp.cajetin.campos = [r for r in comp.cajetin.campos if r[0] != "AUTHOR"]
     comp.cajetin.campos.append(["Verfasser", "Ana"])
     set_field_context(comp=comp)
     try:
         assert expand_fields("{proyecto}|{autor}|{lamina}") == \
             "Plaza nueva|Ana|A-03"
         comp.cajetin.campos = [r for r in comp.cajetin.campos
-                               if r[0] != "LÁMINA"]
+                               if r[0] != "SHEET"]
         comp.cajetin.campos.append(["Lamina", ""])
         assert expand_fields("{lamina}") == "Planta baja"   # empty → name
     finally:

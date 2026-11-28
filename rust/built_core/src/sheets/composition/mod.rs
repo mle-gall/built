@@ -9,6 +9,7 @@ type Obj<'p> = Bound<'p, PyAny>;
 mod camera;
 mod dimensions;
 mod fields;
+pub(crate) use fields::field_key;
 mod history;
 mod records;
 
@@ -110,11 +111,11 @@ pub(crate) fn install(m: &Bound<'_, PyModule>) -> PyResult<()> {
                 PyTuple::new(
                     py,
                     [
-                        ("PROYECTO", "proyecto"),
-                        ("AUTOR", "autor"),
-                        ("FECHA", "fecha"),
-                        ("ESCALA", "escala"),
-                        ("LÁMINA", "lamina"),
+                        ("PROJECT", "proyecto"),
+                        ("AUTHOR", "autor"),
+                        ("DATE", "fecha"),
+                        ("SCALE", "escala"),
+                        ("SHEET", "lamina"),
                     ],
                 )?,
             )?;
