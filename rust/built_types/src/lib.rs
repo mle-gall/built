@@ -659,6 +659,7 @@ impl Table {
         // Many values: ranges of their first number ("200 × 100 × 5" reads 200).
         let numeric: Vec<f64> = values.iter().filter_map(|v| number_of(v)).collect();
         if values.len() <= 12 || numeric.len() < values.len() {
+            values.sort_by(|a, b| natural_cmp(&show(a), &show(b)));
             return values
                 .iter()
                 .take(12)

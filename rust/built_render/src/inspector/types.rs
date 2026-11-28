@@ -89,6 +89,9 @@ impl Types {
             if let Some(id) = self.asking.clone() {
                 self.ask(ui, out, &d, &id);
             }
+            if self.saving.is_some() {
+                self.save_form(ui, out, &d);
+            }
             // Types used, with counts (a chip narrows the selection).
             if n > 1 {
                 ui.horizontal_wrapped(|ui| {
@@ -154,9 +157,6 @@ impl Types {
             if d["legacy"] == true {
                 ui.label(egui::RichText::new("Placed before Types: picking a type links it to its item").font(tokens::meta()).color(tokens::FAINT));
             }
-            if self.saving.is_some() {
-                self.save_form(ui, out, &d);
-            }
         });
     }
 
@@ -176,6 +176,8 @@ impl Types {
         spec.actions = vec![("custom".into(), "Custom values…".into(), "C".into()), ("library".into(), format!("Open {name} in the Library"), String::new())];
         let mut events = Vec::new();
         egui::Frame::popup(ui.style()).show(ui, |ui| {
+            // Inside the dock: the frame's margins come off the list's width.
+            ui.set_max_width(ui.available_width() - 2.0 * tokens::SPACE_S);
             kit::type_list(ui, "inspector types", &spec, true, &mut events);
             // The consequence of the highlighted type, in words.
             if let (Some(c), Some(cur)) = (self.cursor.as_deref(), current.as_deref()) {
@@ -230,6 +232,7 @@ impl Types {
         let edits: Vec<String> = d["values"].as_array().into_iter().flatten().filter(|v| v["edited"] == true).map(|v| format!("{} {}", label(&v["label"]), label(&v["value"]))).collect();
         let owners = d["owners"].clone();
         egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.set_max_width(ui.available_width() - 2.0 * tokens::SPACE_S);
             let n = d["custom"].as_u64().unwrap_or(0);
             let total = owners.as_array().map_or(0, Vec::len);
             ui.label(egui::RichText::new(if total > 1 { format!("{n} of {total} have edits") } else { format!("This member has {} edited value{} ({})", edits.len(), if edits.len() == 1 { "" } else { "s" }, edits.join(", ")) }).font(tokens::body()));
@@ -254,6 +257,7 @@ impl Types {
         let Some((key, aliases, dest, all)) = self.saving.as_mut() else { return };
         let mut done = None;
         egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.set_max_width(ui.available_width() - 2.0 * tokens::SPACE_S);
             ui.label(egui::RichText::new(format!("Save as type · {}", label(&d["item_name"]))).font(tokens::title()));
             kit::property_control(ui, "Key", |ui| {
                 ui.add(egui::TextEdit::singleline(key).desired_width(140.));

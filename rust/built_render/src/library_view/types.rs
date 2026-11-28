@@ -258,11 +258,10 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
 /// one bar, a column's settings on a header click.
 fn editor(e: &Item, t: &Table, st: &State, mut out: Vec<Value>) -> Vec<Value> {
     use crate::ui::kit::type_list::{GridCol, GridRow, TypeGrid};
-    out.push(block("heading", json!({"text": e.shown(), "right": format!("{} · editing", e.place())})));
     let drives: Vec<String> = t.columns.iter().filter(|c| !c.drives.is_empty()).map(|c| format!("{} = {}", c.drives, c.key)).collect();
-    out.push(block("text", json!({"text": format!("{} types · {} pick key{} · drives {}", t.rows.len(), t.picks().len(), if t.picks().len() == 1 { "" } else { "s" }, if drives.is_empty() { "nothing yet".into() } else { drives.join(", ") }), "tone": "faint"})));
-    out.push(block("buttons", json!({"buttons": [verb("typerowadd", "Row", "", 0), verb("typerowdup", "Duplicate", "⌘D", 0), verb("typecoladd", "Column", "", 0),
-        verb("typeimport", "Import CSV…", "", 0), verb("typecsv", "Export CSV…", "", 0), verb("typedone", "Done", "↩", PRIMARY)], "align": "left"})));
+    out.push(block("text", json!({"text": format!("Editing · {} types · {} pick key{} · drives {}", t.rows.len(), t.picks().len(), if t.picks().len() == 1 { "" } else { "s" }, if drives.is_empty() { "nothing yet".into() } else { drives.join(", ") }), "tone": "faint"})));
+    out.push(block("buttons", json!({"buttons": [verb("typerowadd", "Row", "", 0), verb("typerowdup", "Duplicate", "", 0), verb("typecoladd", "Column", "", 0)], "align": "left"})));
+    out.push(block("buttons", json!({"buttons": [verb("typeimport", "Import CSV…", "", 0), verb("typecsv", "Export CSV…", "", 0), verb("typedone", "Done", "↩", PRIMARY)], "align": "left"})));
     let problems = t.validate();
     let columns: Vec<GridCol> = t.picks().into_iter().chain(t.columns.iter().filter(|c| c.pick == 0)).map(|c| GridCol {
         key: c.key.clone(), label: c.shown().to_owned(),

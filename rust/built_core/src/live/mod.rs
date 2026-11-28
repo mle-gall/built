@@ -1440,6 +1440,20 @@ fn set_row(scene: &Obj<'_>, t: &mut LiveTable, request: &Row) -> PyResult<()> {
         row.sweep.as_deref_mut(),
     ) {
         if let Some(g) = group(py, t, &row.owner) {
+            // A member still named after its type follows a swap (HEA 200 →
+            // HEA 240); a name the user gave stays.
+            let (was, now) = (old.profile.name().map(str::to_owned), new.profile.name().map(str::to_owned));
+            if let (Some(was), Some(now)) = (was, now) {
+                if was != now && (old.profile.type_ref.is_some() || new.profile.type_ref.is_some()) && g.getattr("name")?.extract::<String>().ok().as_deref() == Some(was.as_str()) {
+                    g.setattr("name", &now)?;
+                    let record = g.getattr("ifc")?;
+                    if !record.is_none() && record.get_item("name").ok().and_then(|n| n.extract::<String>().ok()).as_deref() == Some(was.as_str()) {
+                        let record = record.call_method0("copy")?;
+                        record.set_item("name", &now)?;
+                        g.setattr("ifc", record)?;
+                    }
+                }
+            }
             if old.preset_uid != new.preset_uid {
                 if let Some(p) = presets::link(t, new)? {
                     p.record(&g, false)?;

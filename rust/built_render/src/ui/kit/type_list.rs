@@ -371,7 +371,7 @@ pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<G
     let n = spec.columns.len();
     let w = ui.available_width();
     let id_w = 26.0;
-    let cw = ((w - id_w - 30.0) / n.max(1) as f32).clamp(54.0, 120.0);
+    let cw = ((w - id_w - 4.0 - 2.0 * n as f32) / n.max(1) as f32).clamp(40.0, 120.0);
     // Header: key (and pick mark), kind · unit.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
@@ -382,10 +382,11 @@ pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<G
             if on || resp.hovered() {
                 ui.painter().rect_filled(r, CornerRadius::same(R_INSET), if on { ACTIVE } else { HOVER });
             }
-            let title = if c.pick > 0 { format!("⚿ {}", c.label) } else { c.label.clone() };
+            // Pick keys read in the accent (the key columns a type is picked by).
+            let ink = if c.pick > 0 { ACCENT } else { INK };
             let top = Rect::from_min_size(r.min, vec2(cw, PROP_H));
-            let g = super::fit(ui, &title, body(), INK, cw - 6.0, 1);
-            leading(ui.painter(), top, r.min.x + 4.0, g, INK);
+            let g = super::fit(ui, &c.label, body(), ink, cw - 6.0, 1);
+            leading(ui.painter(), top, r.min.x + 4.0, g, ink);
             let bottom = Rect::from_min_size(r.min + vec2(0.0, PROP_H), vec2(cw, PROP_H));
             let g = super::fit(ui, &c.sub, meta(), FAINT, cw - 6.0, 1);
             leading(ui.painter(), bottom, r.min.x + 4.0, g, FAINT);
@@ -424,8 +425,8 @@ pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<G
                     let id = ui.make_persistent_id((salt, &r.id, &c.key));
                     let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cell.clone());
                     let bad = r.bad.contains(&c.key);
-                    let resp = ui.add(egui::TextEdit::singleline(&mut text).id(id).desired_width(cw - 8.0).font(body())
-                        .text_color(if bad { ERROR } else { INK }));
+                    let resp = ui.add_sized([cw, PROP_H + 2.0], egui::TextEdit::singleline(&mut text).id(id).font(body())
+                        .margin(egui::Margin::symmetric(4, 1)).text_color(if bad { ERROR } else { INK }));
                     if resp.changed() {
                         ui.data_mut(|d| d.insert_temp(id, text.clone()));
                     }
