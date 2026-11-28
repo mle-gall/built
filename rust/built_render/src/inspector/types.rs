@@ -114,7 +114,7 @@ impl Types {
             // The values: driven ones editable (an edit makes the member Custom).
             let values = d["values"].as_array().cloned().unwrap_or_default();
             if !values.is_empty() {
-                let sub = if n == 1 && custom > 0 { "edited here".to_owned() } else if n == 1 { format!("from {} {}", label(&d["item_name"]), label(&d["shown"])) } else { format!("from {}", label(&d["item_name"])) };
+                let sub = if n == 1 && custom > 0 { "edited here".to_owned() } else if n == 1 { format!("from {}", label(&d["shown"])) } else { format!("from {}", label(&d["item_name"])) };
                 kit::disclosure(ui, "type values", &format!("Type values · {sub}"), true, |ui| {
                     for v in &values {
                         let unit = label(&v["unit"]).to_owned();
@@ -213,7 +213,14 @@ impl Types {
         let owners = d["owners"].clone();
         for e in events {
             match e {
-                kit::TypeEvent::Select(id) => self.cursor = Some(id),
+                kit::TypeEvent::Select(id) => {
+                    // The highlighted type (↑↓ or a click) ghosts on the model too.
+                    if self.previewing.as_deref() != Some(id.as_str()) {
+                        self.previewing = Some(id.clone());
+                        send(out, "types.preview", json!({"owners": owners, "item": d["item_key"], "id": id}));
+                    }
+                    self.cursor = Some(id);
+                }
                 kit::TypeEvent::Activate(id) => {
                     self.open = false;
                     if d["custom"].as_u64().unwrap_or(0) > 0 {

@@ -1033,6 +1033,11 @@ impl Mutation {
                     let mut spec = spec.clone();
                     let mut destination = String::new();
                     if let Some(item) = spec.type_item.take() {
+                        // Placed as a type with no preset: the item's record
+                        // (a door leaf is an IfcDoor) and its naming.
+                        if spec.preset_uid.is_none() {
+                            item.record(&g, false)?;
+                        }
                         presets::embed(&mut t, &[item])?;
                     }
                     if let Some(p) = presets::link(&mut t, &mut spec)? {

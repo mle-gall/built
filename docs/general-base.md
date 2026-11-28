@@ -944,21 +944,42 @@ no trade content): **Rectangular section** (b × h, grade, kg/m) and
 **Door leaf** (W × H, fire rating). Trade tables ship as packs
 (addons/README.md).
 
+**Hover preview.** Hovering a type in the inspector's list (or moving the
+highlight with ↑↓) ghosts its section on the members, dashed in the accent,
+with what it changes: "IPE 330 · +13.8 kg · 1 junction re-size".
+
+**Right-click.** Typed members add a row of their item's neighbouring
+types (the current one checked) and More… (the inspector's list, open),
+then Select same type and Select same item.
+
+**Doors and windows.** A member whose record class is IfcDoor or IfcWindow
+(the bundled Door leaf) offers Cut its opening in the wall: it is hosted in
+the wall its path crosses as a placed door is (`host_in_wall`;
+`ext["wall_host"]`, hosted_openings.rs), and the hosted detail sizes its
+frame and lintel. A step that changes the member's section (a swap, an
+edited value) re-cuts the opening in the same step (`refresh_hosted` in
+the commit hook).
+
+**Junction rules in type terms.** Library › Presets › a junction detail
+lists each role's items (by the rule's profile family, or holding a ticked
+type) as chips and the shown item's types as chips, lit when ticked. Ticks
+are saved where the detail lives (the model's in one History step; a pack's
+detail is read-only: Duplicate it first).
+
+**Custom.** A Custom member's A and kg/m are recomputed from its edited
+section (by the ratio of the drawn areas). Second moments are the type's.
+
+**Table editor.** Undo (⌘Z in the sheet) steps back one table change at a
+time while the Library is open; the last CSV import's problems stay in an
+error bar in the editor.
+
 Not done in this lane (left for a follow-up):
 
-- the hover preview ghost of a type on the model and its "+18 kg ·
-  2 junctions re-size" tag (the inspector's list says the mass change);
-- the Type ▸ submenu in the right-click menu (the inspector, the Library
-  and Sweep › L carry the list);
 - Sweep › L lists the types in the picker below the chip rather than in a
   popover at it; L L is the list's Other item… row;
-- a door leaf's new size re-cutting a hosted opening (the hosted junction
-  keeps the opening it was placed with; a body cut on the wall follows the
-  leaf);
-- ticking types in a junction detail's rule from the Library (rules can
-  hold `types`, and a near miss widens them);
-- the computed columns (kg/m) of a Custom member are the type's, not
-  recomputed;
-- table edits in the Library are saved as they are made, not undoable
-  step by step; CSV problems are named in the status line, not in a bar
-  of the detail.
+- the table editor's undo stack lives with the open Library (closing the
+  app forgets it);
+- a Repeat's copies follow a swap of its source; junctions applied *along*
+  a Repeat (one hanger per copy) were not exercised: applying the Joist
+  hanger along a Repeat is refused by the detail ("Select a sweep or solid
+  target"), so the joist frame shows hangers on the source only.

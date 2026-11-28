@@ -301,3 +301,26 @@ def test_a_rule_ticks_types_by_id(win, tmp_path):
     main, = roles
     assert main["ticked"] == ["en/he200a"] and any(i["name"].startswith("HEA") for i in main["items"])
     assert found
+
+
+def test_a_swap_re_sizes_the_end_plate_and_flags_a_junction_outside_its_detail(win, tmp_path):
+    from tests.junction_starter_cases import HE, IPE, sweeps
+    addon_cases.install(win, "steel-profiles-en", tmp_path)
+    addon_cases.install(win, "steel-connections-en", tmp_path)
+    ctx = L.Ctx(win, win.view)
+    scene, history = win.viewport.scene, win.viewport.history
+    plate = next(r for r in L.PresetsProvider().items(ctx) if r["name"] == "End plate, 4 bolts")
+    column, rafter = sweeps(history, (HE, [[0, 0, 0], [0, 0, 3]]), (IPE, [[0, 0, 2], [0, 2, 2]]))
+    scene.select([scene.groups_by_uid()[u] for u in (column, rafter)])
+    L.PresetsProvider().run(ctx, "apply", plate)
+    junction = lambda: next(r for r in cp.live_rows(scene) if r["kind"] == "junction" and not r.get("parent"))
+    before = junction()["params"]
+    ipe = _item(win, "IPE")
+    _act(win, "swap", {"owners": [rafter], "item": ipe["key"], "id": "en/ipe300", "keep": False})
+    after = junction()
+    assert after["state"] == "ok" and after["params"]["plate_h"] > before["plate_h"]
+    _act(win, "swap", {"owners": [rafter], "item": ipe["key"], "id": "en/ipe450", "keep": False})
+    outside = junction()
+    assert outside["state"] == "outside" and outside["params"]["plate_h"] == after["params"]["plate_h"]
+    history.undo()
+    assert junction()["state"] == "ok"

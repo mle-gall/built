@@ -808,8 +808,18 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
     let proto = py.import("built_core.command_protocol")?;
     let mut rows = Vec::new();
     for g in groups {
-        let uid = g.getattr("uid")?;
-        let row = proto.call_method1("live_sweep", (scene, &uid))?;
+        let mut uid = g.getattr("uid")?;
+        let mut row = proto.call_method1("live_sweep", (scene, &uid))?;
+        if row.is_none() {
+            // A Repeat: its source member's type (the copies follow it).
+            let rep = proto.call_method1("live_repeat", (scene, &uid))?;
+            if !rep.is_none() {
+                if let Ok(source) = rep.get_item("source") {
+                    row = proto.call_method1("live_sweep", (scene, &source))?;
+                    uid = source;
+                }
+            }
+        }
         if row.is_none() {
             return none;
         }

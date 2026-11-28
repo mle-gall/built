@@ -314,9 +314,15 @@ pub fn filter_chip(ui: &mut egui::Ui, label: &str, on: bool) -> bool {
 /// `custom` paints the type part amber with its "from 200" words.
 pub fn split_type(ui: &mut egui::Ui, item: &str, ty: &str, custom: bool, enabled_type: bool) -> (egui::Response, egui::Response) {
     ui.spacing_mut().item_spacing.x = 1.0;
+    // Both parts fit the room left on the row: a long item name gives way
+    // first (cut with …), the type keeps its words.
+    let room = ui.available_width().min(ui.clip_rect().right() - ui.cursor().left() - 4.0).max(80.0);
+    let ty_w = ui.painter().layout_no_wrap(format!("{ty}  ▾"), body(), INK).size().x + 16.0;
+    let item_max = (room - ty_w - 1.0).max(48.0);
     let part = |ui: &mut egui::Ui, text: &str, color: Color32, enabled: bool, left: bool| -> egui::Response {
         let label = format!("{text}  ▾");
-        let g = ui.painter().layout_no_wrap(label, body(), if enabled { color } else { OFF });
+        let max = if left { item_max - 16.0 } else { room - 16.0 };
+        let g = super::fit(ui, &label, body(), if enabled { color } else { OFF }, max, 1);
         let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 16.0, CONTROL_H), if enabled { Sense::click() } else { Sense::hover() });
         let fill = if resp.hovered() && enabled { PRESS } else { CONTROL };
         let r = if left { CornerRadius { nw: R_ROW, sw: R_ROW, ne: 0, se: 0 } } else { CornerRadius { nw: 0, sw: 0, ne: R_ROW, se: R_ROW } };
