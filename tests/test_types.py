@@ -211,3 +211,20 @@ def test_a_member_drawn_with_an_older_size_row_maps_to_its_item_and_type(win, tm
     payload("swap", {"owners": [owner], "item": hea["key"], "id": "en/he240a", "keep": False})
     p = _profile(win, owner)
     assert p["type"]["item"] == hea["type_item"]["uid"] and p["type"]["id"] == "en/he240a" and p["params"]["height"] == 230
+
+
+@pytest.mark.parametrize("name,first,second,param,value", [
+    ("Door leaf", "830x2040", "930x2040", "width", 930),
+    ("Rectangular section", "45x195", "63x200", "height", 200),
+])
+def test_generic_examples_swap_like_steel(win, name, first, second, param, value):
+    """Types are not a steel feature: the bundled door leaf (W × H) and
+    rectangular section (b × h) place and swap through the same calls."""
+    item = next(i for i in _items(win) if i["name"] == name and i["source"] == "bundled")
+    owner = _member(win, item, first)
+    built_render.inspector_action(win, win.view, json.dumps(["types.swap", {"owners": [owner], "item": item["key"], "id": second, "keep": False}]))
+    p = _profile(win, owner)
+    assert p["type"]["id"] == second and p["params"][param] == value
+    # Data columns travel with the member (a door's fire rating).
+    if name == "Door leaf":
+        assert p["type"]["values"]["fire"] == "FD30"
