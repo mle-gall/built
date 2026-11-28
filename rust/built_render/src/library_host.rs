@@ -1612,9 +1612,8 @@ impl ProfilesProvider {
             }
         }
         let mut catalog = presets::listed(ctx)?;
-        for entry in destinations::entries(py,scene.as_ref(), &["presets"])? {
-            catalog.push((entry.entry.data, entry.dest.key));
-        }
+        // Older packs' single sizes (Types items are listed below, once).
+        catalog.extend(types::saved_presets(py, scene.as_ref())?.into_iter().filter(|(p, _)| p["profile_size"] == true || p["source"]["profile_size"] == true));
         for (preset, source) in catalog {
             if preset["source"]["profile_size"] == true {
                 let profile = &preset["values"]["profile"];

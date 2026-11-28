@@ -153,13 +153,13 @@ pub fn type_list(ui: &mut egui::Ui, salt: &str, spec: &TypeList, keys: bool, out
     }
     if !spec.header.is_empty() || !spec.more.is_empty() {
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(&spec.header).font(meta()).color(FAINT));
-            if !spec.more.is_empty() {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if quiet(ui, &spec.more).clicked() {
-                        out.push(TypeEvent::More);
-                    }
-                });
+            // The units line gives way to Show all (cut to fit, never under it).
+            let more_w = if spec.more.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(spec.more.clone(), body(), INK).size().x + 24.0 };
+            let (r, _) = ui.allocate_exact_size(vec2((w - more_w).max(40.0), ROW_H), Sense::hover());
+            let g = super::fit(ui, &spec.header, meta(), FAINT, r.width() - 4.0, 1);
+            leading(ui.painter(), r, r.min.x, g, FAINT);
+            if !spec.more.is_empty() && quiet(ui, &spec.more).clicked() {
+                out.push(TypeEvent::More);
             }
         });
     }
@@ -179,12 +179,18 @@ pub fn type_list(ui: &mut egui::Ui, salt: &str, spec: &TypeList, keys: bool, out
     let has_origin = spec.rows.iter().any(|r| !r.origin.is_empty());
     let origin_w = if has_origin { 86.0 } else { 0.0 };
     let gap = SPACE_M;
-    let natural: f32 = widths.iter().sum::<f32>() + gap * n.saturating_sub(1) as f32 + marks + origin_w;
+    // A narrow pane keeps the pick keys and the first values: the rightmost
+    // columns go first (Show all and a wider sheet bring them back).
+    let mut n = n;
+    while n > 1 && widths[..n].iter().sum::<f32>() + gap * (n - 1) as f32 + marks + origin_w > w && !spec.columns[n - 1].pick {
+        n -= 1;
+    }
+    let natural: f32 = widths[..n].iter().sum::<f32>() + gap * n.saturating_sub(1) as f32 + marks + origin_w;
     let spare = (w - natural).max(0.0) / n.max(1) as f32;
     // Header.
     let (hr, _) = ui.allocate_exact_size(vec2(w, PROP_H), Sense::hover());
     let mut x = hr.min.x + marks;
-    for (i, c) in spec.columns.iter().enumerate() {
+    for (i, c) in spec.columns.iter().enumerate().take(n) {
         let g = ui.painter().layout_no_wrap(c.label.clone(), meta(), if c.pick { INK_2 } else { DIM });
         let cw = widths[i] + spare;
         let gx = if c.pick { x } else { x + cw - g.size().x };
@@ -225,7 +231,7 @@ pub fn type_list(ui: &mut egui::Ui, salt: &str, spec: &TypeList, keys: bool, out
                 ui.painter().circle_filled(pos2(rect.min.x + 9.0, rect.center().y), 2.5, ACCENT);
             }
             let mut x = rect.min.x + marks;
-            for (i, c) in spec.columns.iter().enumerate() {
+            for (i, c) in spec.columns.iter().enumerate().take(n) {
                 let cell = r.cells.get(i).cloned().unwrap_or_default();
                 let color = if c.pick { ink } else if c.computed { FAINT } else { DIM };
                 let mut job = egui::text::LayoutJob::single_section(cell, egui::TextFormat { font_id: font.clone(), color, italics: c.computed, ..Default::default() });

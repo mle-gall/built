@@ -147,7 +147,7 @@ pub(crate) fn list(t: &Table, item_name: &str, key: &str, rows: &[usize], cursor
         rows: lines,
         filters,
         field: field.to_owned(),
-        hint: format!("Type a {}, a range (200–300) or an alias", header_key.to_lowercase()),
+        hint: if picks.len() == 1 { format!("Type a {}, a range (200–300) or an alias", header_key.to_lowercase()) } else { format!("Type {header_key}, a range (200–300) or an alias") },
         more: if !all && hidden_more > 0 && limit == 0 { format!("Show all {} columns", t.columns.len()) } else { String::new() },
         empty: if t.rows.is_empty() { "No catalogue sizes here yet".into() } else { "No type matches the filters.".into() },
         title: String::new(),
@@ -198,8 +198,6 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
     let cursor_row = cursor.as_deref().and_then(|id| t.find(id)).map(|(_, r)| r);
     let pack = e.defaults.iter().find(|r| r.0 == "Pack").map(|r| r.1.clone()).unwrap_or_default();
     let writable = e.verbs.iter().any(|v| v == "typeedit");
-    let right = if writable { e.place() } else if e.source == "bundled" { "Bundled · read-only".into() } else { e.place() };
-    out.push(block("heading", json!({"text": e.shown(), "right": right})));
     let mut lines: Vec<String> = Vec::new();
     if let Some(about) = e.defaults.iter().find(|r| r.0 == "About") {
         lines.push(about.1.clone());
@@ -222,23 +220,18 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
     out.push(block("text", json!({"text": lines.join("\n"), "tone": "faint"})));
     let mut buttons = Vec::new();
     match cursor_row {
-        Some(r) => buttons.push(verb("typeplace", &format!("Place {}", t.type_name(e.shown(), r)), "↩", PRIMARY)),
+        // The verb names the type the list shows highlighted (a search's hit included).
+        Some(r) => buttons.push(verb(&format!("typeplace|{}", r.id), &format!("Place {}", t.type_name(e.shown(), r)), "↩", PRIMARY)),
         None if t.rows.is_empty() => buttons.push(verb("apply", &format!("Place custom {}…", e.shown()), "↩", PRIMARY)),
         None => {}
     }
     out.push(block("buttons", json!({"buttons": buttons, "align": "fill"})));
+    // One secondary here; Export CSV…, Hide types in pickers… are in the item's … menu.
     let mut second = Vec::new();
     if writable {
         second.push(verb("typeedit", "Edit table", "", 0));
     } else if !t.rows.is_empty() {
         second.push(verb("typedup", "Duplicate to edit", "", 0));
-    }
-    if !t.rows.is_empty() {
-        second.push(verb("typecsv", "Export CSV…", "", 0));
-        second.push(verb("typehide", "Hide types in pickers…", "", 0));
-    }
-    if writable {
-        second.push(verb("typeimport", "Import CSV…", "", 0));
     }
     if !second.is_empty() {
         out.push(block("buttons", json!({"buttons": second, "align": "left"})));

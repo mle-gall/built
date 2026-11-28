@@ -858,7 +858,9 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                 let sub:String=profile.get_item("sub")?.extract().unwrap_or_default();
                 if format!("{name} {pack}").to_lowercase().contains(&needle) || built_types::norm(&name).starts_with(&built_types::norm(&needle)) {
                     let uid:String=item.get_item("uid")?.extract()?;
-                    let table:built_types::Table=serde_json::from_str(&py.import("json")?.call_method1("dumps",(item.get_item("types")?,))?.extract::<String>()?).unwrap_or_default();
+                    let table:built_types::Table=serde_json::from_str(&py.import("json")?.call_method1("dumps",(profile.get_item("types")?,))?.extract::<String>()?).unwrap_or_default();
+                    let item=py.import("builtins")?.getattr("dict")?.call1((&item,))?;
+                    item.set_item("types",profile.get_item("types")?)?;
                     let last=crate::library_host::types::last_type(py,&uid)?;
                     let sorted=table.sorted();
                     let id=last.filter(|l|table.find(l).is_some()).or_else(||sorted.get(sorted.len()/2).map(|&i|table.rows[i].id.clone()));

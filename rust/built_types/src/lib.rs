@@ -656,9 +656,9 @@ impl Table {
         if values.len() <= 1 {
             return Vec::new();
         }
+        // Many values: ranges of their first number ("200 × 100 × 5" reads 200).
         let numeric: Vec<f64> = values.iter().filter_map(|v| number_of(v)).collect();
-        let text_keys = values.iter().any(|v| v.is_string() && v.as_str().is_some_and(|s| s.parse::<f64>().is_err()));
-        if values.len() <= 12 || numeric.len() < values.len() || text_keys {
+        if values.len() <= 12 || numeric.len() < values.len() {
             return values
                 .iter()
                 .take(12)
@@ -1240,6 +1240,11 @@ mod tests {
         let chips = big.chips("size");
         assert_eq!(chips.len(), 4);
         assert_eq!(chips[0].label, "100–200");
+        let mut tubes = hea();
+        tubes.rows = (1..=30).map(|i| TypeRow { id: format!("t{i}"), values: BTreeMap::from([("size".into(), json!(format!("{} × 3", i * 10)))]), ..Default::default() }).collect();
+        let tube_chips = tubes.chips("size");
+        assert_eq!(tube_chips.len(), 4);
+        assert_eq!(tubes.filtered(&[("size".into(), Filter::parse(&tube_chips[0].filter))], false).len(), 7);
         assert!(big.filtered(&[("size".into(), Filter::parse(&chips[1].filter))], false).len() >= 5);
     }
 

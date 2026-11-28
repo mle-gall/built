@@ -25,6 +25,6 @@ def test_pack_sizes_list_under_family_names_with_their_status_and_source(win, tm
     # Using a type arms Sweep with it: the chip names item and type once.
     win._activate_tool("sweep")
     machine = win._tools["sweep"]._machine
-    assert machine.set("type", {"item": ipn["type_item"], "id": t300["id"]})
+    assert machine.set("type", {"item": dict(ipn["type_item"], types=ipn["types"]), "id": t300["id"]})
     chip = win._tools["sweep"]._state("chip")
     assert chip.startswith("IPN 300 · ") and chip.count("IPN 300") == 1, chip

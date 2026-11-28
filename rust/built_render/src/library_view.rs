@@ -477,7 +477,9 @@ pub fn groups_for<'a>(items: &'a [Item], st: &Browse) -> Vec<(String, String, Ve
                 keys.push(k);
             }
         }
-        keys.sort_by(|a, b| by_name(&a.0, &b.0));
+        // A pack's families in the order a steel table reads them.
+        let rank = |g: &str| ["I and H", "Channels", "Angles", "Tees", "Hollow", "Pipe"].iter().position(|x| *x == g).unwrap_or(9);
+        keys.sort_by(|a, b| by_name(&a.0, &b.0).then_with(|| rank(&a.1).cmp(&rank(&b.1))).then_with(|| by_name(&a.1, &b.1)));
         let single = keys.iter().map(|k| &k.0).collect::<BTreeSet<_>>().len() == 1;
         return keys.into_iter().map(|(cat, group)| {
             let cap = match (single || scope.starts_with("c:"), group.is_empty(), cat.is_empty()) {

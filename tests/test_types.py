@@ -41,7 +41,7 @@ def _member(win, item, type_id, x=0.0):
     base = dict(item["type_item"]["values"]["profile"])
     params = dict(base.get("params", {}))
     params.update({drives[k]: v for k, v in row["values"].items() if k in drives})
-    spec = {"path": {"points": [[x, 0, 0], [x, 0, 2.6]]}, "type_item": item["type_item"],
+    spec = {"path": {"points": [[x, 0, 0], [x, 0, 2.6]]}, "type_item": dict(item["type_item"], types=item["types"]),
             "profile": {"library": type_id, "family": base["family"], "params": params,
                         "type": {"item": item["type_item"]["uid"], "id": type_id, "item_name": item["name"],
                                  "label": row["values"].get("size", ""), "values": row["values"], "drives": drives}}}
@@ -115,7 +115,7 @@ def test_the_detail_lists_the_types_with_filters_and_places_the_highlighted_one(
     # Placing arms Sweep with the type: the chip names item and type.
     machine = win._tools["sweep"]._machine
     win._activate_tool("sweep")
-    assert machine.set("type", {"item": hea["type_item"], "id": "en/he200a"})
+    assert machine.set("type", {"item": dict(hea["type_item"], types=hea["types"]), "id": "en/he200a"})
     assert win._tools["sweep"]._state("chip").startswith("HEA 200 · ")
     # ↑↓ steps to the neighbouring size.
     assert machine.set("type_step", 1)

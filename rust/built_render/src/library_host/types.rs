@@ -56,6 +56,59 @@ fn additions(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>) -> PyResult<HashM
     Ok(out)
 }
 
+/// The presets of a destination folder. Each file is read once and kept
+/// until it changes (a listing with five steel packs reads 64 tables).
+fn folder_presets(root: &std::path::Path) -> Vec<Value> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Cache = HashMap<std::path::PathBuf, (std::time::SystemTime, u64, Option<Arc<Value>>)>;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let dir = root.join("presets");
+    let Ok(files) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let mut paths: Vec<std::path::PathBuf> = files.flatten().map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json") && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+        .collect();
+    paths.sort();
+    let mut out = Vec::new();
+    let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
+    for path in paths {
+        let Ok(meta) = std::fs::metadata(&path) else { continue };
+        let stamp = (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len());
+        let hit = c.get(&path).filter(|(m, l, _)| (*m, *l) == stamp).map(|(_, _, v)| v.clone());
+        let data = match hit {
+            Some(v) => v,
+            None => {
+                let v = std::fs::read_to_string(&path).ok().and_then(|t| store::Entry::parse(&t).ok())
+                    .filter(|e| e.kind == "presets" && path.file_stem().is_some_and(|s| s == e.id.as_str()))
+                    .map(|e| e.data).map(Arc::new);
+                c.insert(path.clone(), (stamp.0, stamp.1, v.clone()));
+                v
+            }
+        };
+        if let Some(v) = data {
+            out.push((*v).clone());
+        }
+    }
+    out
+}
+
+/// Every saved preset of every destination with its destination key, the
+/// folders read through the cache.
+pub(crate) fn saved_presets(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<(Value, String)>> {
+    destinations::ensure_migrated(py)?;
+    let mut out = Vec::new();
+    for dest in destinations::all(py, scene)? {
+        if dest.key == "model" {
+            if let Some(sc) = scene.filter(|s| s.hasattr("plugin_data").unwrap_or(false) && s.hasattr("_root").unwrap_or(false)) {
+                out.extend(destinations::model_entries(py, sc, "presets")?.into_iter().map(|e| (e.data, dest.key.clone())));
+            }
+        } else if let Some(root) = dest.root.as_deref().filter(|_| dest.writable || dest.key.starts_with("shared:")) {
+            out.extend(folder_presets(root).into_iter().map(|v| (v, dest.key.clone())));
+        }
+    }
+    Ok(out)
+}
+
 /// Every typed item of the Library and the model, additions merged in.
 pub(crate) fn found(ctx: &Bound<'_, PyAny>) -> PyResult<Vec<Found>> {
     let py = ctx.py();
@@ -67,12 +120,21 @@ pub(crate) fn found(ctx: &Bound<'_, PyAny>) -> PyResult<Vec<Found>> {
             out.push((p, source, label, false));
         }
     }
-    let labels: HashMap<String, String> = destinations::all(py, scene.as_ref())?.into_iter().map(|d| (d.key, d.label)).collect();
-    for l in destinations::entries(py, scene.as_ref(), &["presets"])? {
-        if is_item(&l.entry.data) {
-            let pack = l.entry.data["source"]["pack"].is_string();
-            let label = labels.get(&l.dest.key).cloned().unwrap_or_else(|| l.dest.label.clone());
-            out.push((l.entry.data, l.dest.key.clone(), label, l.dest.writable && !pack));
+    destinations::ensure_migrated(py)?;
+    for dest in destinations::all(py, scene.as_ref())? {
+        let rows: Vec<Value> = if dest.key == "model" {
+            match scene.as_ref() {
+                Some(sc) if sc.hasattr("plugin_data")? => destinations::model_entries(py, sc, "presets")?.into_iter().map(|e| e.data).filter(is_item).collect(),
+                _ => Vec::new(),
+            }
+        } else if let Some(root) = dest.root.as_deref().filter(|_| dest.writable || dest.key.starts_with("shared:")) {
+            folder_presets(root).into_iter().filter(is_item).collect()
+        } else {
+            Vec::new()
+        };
+        for data in rows {
+            let pack = data["source"]["pack"].is_string();
+            out.push((data, dest.key.clone(), dest.label.clone(), dest.writable && !pack));
         }
     }
     let adds = additions(py, scene.as_ref())?;
@@ -102,6 +164,17 @@ pub(crate) fn merged_row(f: &Found) -> Value {
     let mut row = f.row.clone();
     row["types"] = f.table.to_value();
     if let Some(m) = row.as_object_mut() {
+        m.remove("hash");
+    }
+    row
+}
+
+/// The item's row without its table (the listing carries the table once,
+/// in `types`; a placement re-reads the merged row).
+fn skeleton(f: &Found) -> Value {
+    let mut row = f.row.clone();
+    if let Some(m) = row.as_object_mut() {
+        m.remove("types");
         m.remove("hash");
     }
     row
@@ -145,6 +218,7 @@ pub(crate) fn library_items(py: Python<'_>, ctx: &Bound<'_, PyAny>) -> PyResult<
         }
         if !t.rows.is_empty() {
             verbs.push("typecsv");
+            verbs.push("typehide");
         }
         let profile = &f.row["values"]["profile"];
         let category = if f.source == "bundled" { "Generic examples".to_owned() } else { pack.clone() };
@@ -153,7 +227,7 @@ pub(crate) fn library_items(py: Python<'_>, ctx: &Bound<'_, PyAny>) -> PyResult<
             "source": f.source, "source_label": if matches!(f.source.as_str(), "model" | "mine" | "bundled" | "project") { String::new() } else { f.label.clone() },
             "collection": uid, "sub": sub, "types": t.to_value(),
             "defaults": [["Pack", pack, ""], ["About", about, ""]],
-            "verbs": verbs, "thumb": presets::profile_thumb(profile), "type_item": merged_row(&f),
+            "verbs": verbs, "thumb": presets::profile_thumb(profile), "type_item": skeleton(&f),
         }));
     }
     let _ = py;
@@ -306,6 +380,14 @@ fn highlighted(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, f: &Found) -> PyRe
             return Ok(Some(id));
         }
     }
+    // A search lands on its type (the list shows it highlighted).
+    let query: String = st.call_method1("get", ("filter", ""))?.extract().unwrap_or_default();
+    if !query.trim().is_empty() && !query.starts_with("is:") {
+        let name = f.row["name"].as_str().unwrap_or("");
+        if let Some(i) = built_types::item_hit(name, &[], Some(&f.table), &query).and_then(|h| h.row) {
+            return Ok(Some(f.table.rows[i].id.clone()));
+        }
+    }
     let last: Option<String> = ts.get_item("last")?.call_method1("get", (f.row["uid"].as_str().unwrap_or(""),))?.extract().ok();
     let _ = ctx;
     let sorted = f.table.sorted();
@@ -315,6 +397,13 @@ fn highlighted(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, f: &Found) -> PyRe
 /// The detail's verbs on a typed item.
 pub(crate) fn run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key: &str) -> PyResult<bool> {
     let py = ctx.py();
+    // `typeplace|<id>`: the detail's Place names its type.
+    let (verb, named) = match verb.split_once('|') {
+        Some((v, id)) => (v, Some(id.to_owned())),
+        None => (verb, None),
+    };
+    // Enter or a double-click on the item places its highlighted type.
+    let verb = if verb == "apply" { "typeplace" } else { verb };
     if !matches!(verb, "typeplace" | "typedup" | "typecsv" | "typehide" | "typeedit" | "typeimport" | "typenew" | "typerowadd" | "typerowdup" | "typecoladd" | "typedone") {
         return Ok(false);
     }
@@ -322,7 +411,7 @@ pub(crate) fn run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key
     let name = f.row["name"].as_str().unwrap_or("").to_owned();
     match verb {
         "typeplace" => {
-            if let Some(id) = highlighted(ctx, st, &f)? {
+            if let Some(id) = named.or(highlighted(ctx, st, &f)?) {
                 place(ctx, &f, &id)?;
                 remember(py, Some(st), f.row["uid"].as_str().unwrap_or(""), &id)?;
                 cs(py)?.call_method1("close", (ctx.getattr("win")?,))?;

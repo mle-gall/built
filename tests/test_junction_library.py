@@ -172,7 +172,7 @@ def test_portable_addon_installs_into_my_library(win, tmp_path, pack):
             profile = win._tools["sweep"]._state("profile")
             row = next(r for r in item["types"]["rows"] if r["id"] == profile)
             from scripts.build_steel_profiles import profile_of
-            profile = profile_of(item["type_item"], row)
+            profile = profile_of(dict(item["type_item"], types=item["types"]), row)
             sweeps(win.viewport.history, (profile, [[index, 0, 0], [index, 0, 3]]))
     else:
         provider = L.PresetsProvider()

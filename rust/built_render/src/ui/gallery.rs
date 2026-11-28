@@ -832,6 +832,25 @@ impl Gallery {
                     ui.data_mut(|d|d.insert_temp(id,(editor,curve)));
                 });
                 material_readout(ui, "Material", super::SWATCH_FALLBACK, "#808080");
+                // Types: the split item | type control, a filter chip and the type list.
+                property_control(ui, "Profile", |ui| {
+                    split_type(ui, "HEA", "200", false, true);
+                });
+                ui.horizontal(|ui| {
+                    filter_chip(ui, "200–300", true);
+                    filter_chip(ui, "320–500", false);
+                });
+                let spec: TypeList = serde_json::from_value(serde_json::json!({
+                    "columns": [{"key": "size", "label": "Size", "pick": true}, {"key": "h", "label": "h", "unit": "mm"}, {"key": "mass", "label": "kg/m", "computed": true}],
+                    "rows": [{"id": "180", "cells": ["180", "171", "35.5"]}, {"id": "200", "cells": ["200", "190", "42.3"], "selected": true, "current": true},
+                             {"id": "220", "cells": ["220", "210", "50.5"], "last": true}],
+                    "visible": 3})).unwrap_or_default();
+                type_list(ui, "gallery types", &spec, false, &mut Vec::new());
+                let grid: TypeGrid = serde_json::from_value(serde_json::json!({
+                    "columns": [{"key": "b", "label": "b", "sub": "length · mm", "pick": 1}, {"key": "h", "label": "h", "sub": "length · mm", "pick": 2}],
+                    "rows": [{"id": "90x180", "cells": ["90", "180"]}, {"id": "90x225", "cells": ["90", "36O"], "bad": ["h"]}],
+                    "problems": ["row 2: h “36O” is not a length"]})).unwrap_or_default();
+                type_grid(ui, "gallery grid", &grid, &mut Vec::new());
                 let id = ui.make_persistent_id("gallery-export");
                 let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(id, true));
                 if disclosure_toggle(ui, "Export details", open) {

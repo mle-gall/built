@@ -917,8 +917,8 @@ impl Tool for SweepTool {
                     host.call("sweep_picker", Json::Null);
                 }
                 // ↑↓ before the first point: the next or previous type.
-                "arrowup" | "arrowdown" if self.start.is_none() && self.edit.is_none() && self.type_item.is_some() => {
-                    let delta = if key.eq_ignore_ascii_case("arrowup") { -1 } else { 1 };
+                "arrowup" | "arrowdown" | "up" | "down" if self.start.is_none() && self.edit.is_none() && self.type_item.is_some() => {
+                    let delta = if key.to_lowercase().ends_with("up") { -1 } else { 1 };
                     if !self.set("type_step", &json!(delta)) {
                         return Reply::ignored();
                     }

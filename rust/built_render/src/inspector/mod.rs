@@ -289,8 +289,12 @@ impl Panels {
     }
 
     pub fn export(&mut self, ui: &mut Ui, out: &mut Vec<String>, measured: &[(String,String)]) {
-        self.types.draw(ui, out, &mut self.popup_layers);
         self.records.draw(ui, out, &mut self.popup_layers, measured);
+    }
+    /// The selected members' type (Profile = item | type), under the
+    /// identity card (docs/general-base.md, Types).
+    pub fn types(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
+        self.types.draw(ui, out, &mut self.popup_layers);
     }
     /// A selected junction's record, first in the inspector (§11).
     pub fn junction(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
