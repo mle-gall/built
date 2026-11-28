@@ -23,8 +23,11 @@ pub(super) fn imported<'py>(py: Python<'py>, name: &str) -> PyResult<Bound<'py, 
     // SAFETY: Python owns sys.modules and the interpreter is attached here.
     let modules = unsafe { Bound::from_borrowed_ptr(py, pyo3::ffi::PyImport_GetModuleDict()) };
     if let Some(module) = modules.cast::<PyDict>()?.get_item(name)? {
-        if let Ok(module) = module.cast_into::<PyModule>() {
-            return Ok(module);
+        // Not one another thread is still importing (its body half run).
+        if !crate::model::initializing(&module)? {
+            if let Ok(module) = module.cast_into::<PyModule>() {
+                return Ok(module);
+            }
         }
     }
     py.import(name)
