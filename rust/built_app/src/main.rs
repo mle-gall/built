@@ -539,6 +539,19 @@ impl App {
         if kind == "move" {
             perf::note("move_ms", t0);
         }
+        // The double-click interval runs from when the app is done with the
+        // first click: a press that took longer than the interval to handle
+        // (the first selection of a component, a busy machine) made the
+        // second press of a quick double click a single one.
+        if matches!(kind, "press" | "release") {
+            if let Some(w) = self.win_mut(id) {
+                if let Some((t, b, _)) = w.last_press.as_mut() {
+                    if *b == button {
+                        *t = Instant::now();
+                    }
+                }
+            }
+        }
         self.redraw(id);
     }
 

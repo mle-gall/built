@@ -15,7 +15,7 @@ def test_pack_sizes_list_under_family_names_with_their_status_and_source(win, tm
     ipn = next(row for row in items if row["name"] == "IPN 300")
     details = {k: v for k, v, _ in ipn["defaults"]}
     assert details["Status"] == "Provisional" and details["Standard"] == "EN 10365"
-    assert details["Source"].startswith("https://") and details["slope"] == "14 %"
+    assert details["Source"].startswith("https://") and details["Flange slope"] == "14 %"
     assert details["Mass"].endswith("kg/m") and details["Area"].endswith("cm²")
 
     # Using a size arms Sweep with the size as its own preset: named once.

@@ -68,6 +68,31 @@ fn junction_subtitle(record: &Obj<'_>) -> PyResult<String> {
     let uses: usize = record.get_item("uses")?.extract().unwrap_or(1);
     Ok(if uses <= 1 { "Junction · the only use of its detail".into() } else { format!("Junction · {uses} uses of its detail") })
 }
+fn tr(py: Python<'_>, text: &str) -> PyResult<String> {
+    py.import("built_core.i18n")?.call_method1("tr", (text,))?.extract()
+}
+/// "Sweep · Slab", "Sweep · HE 200 A": what a swept member is, by its
+/// preset, else its profile; "· 3 copies" when it has copies.
+fn sweep_subtitle(py: Python<'_>, row: &Obj<'_>, copies: usize) -> PyResult<String> {
+    let named = |key: &str| -> PyResult<String> {
+        Ok(match row.get_item(key) {
+            Ok(v) if !v.is_none() => {
+                let v = if v.is_instance_of::<PyDict>() { v.get_item("name").unwrap_or(v) } else { v };
+                if v.is_instance_of::<pyo3::types::PyString>() { v.extract::<String>()? } else { String::new() }
+            }
+            _ => String::new(),
+        })
+    };
+    // Rows converted from older files name their preset by its id.
+    let id_like = |s: &str| s.len() >= 12 && s.chars().all(|c| c.is_ascii_hexdigit());
+    let what = [named("preset")?, named("profile_name")?].into_iter().find(|s| !s.trim().is_empty() && !id_like(s));
+    let sweep = tr(py, "Sweep")?;
+    let mut out = match what { Some(w) => format!("{sweep} · {w}"), None => sweep };
+    if copies > 1 {
+        out = format!("{out} · {copies} {}", tr(py, "copies")?);
+    }
+    Ok(out)
+}
 fn show<'py>(view: &Obj<'py>, title: impl IntoPyObject<'py>, sections: impl IntoPyObject<'py>) -> PyResult<()> {
     view.getattr("renderer")?.call_method1("ui_set_inspector", (title, sections)).map(drop)
 }
@@ -346,10 +371,25 @@ fn inspector<'py>(a: &Args<'py>) -> Reply<'py> {
                 _ => None,
             },
         };
+        // A swept member (a beam, a slab): its definition is how a sweep is
+        // stored, not a component the user made. It says what it is; copy
+        // verbs only where there are copies.
+        let sweep = match (&junction, &part_of) {
+            (None, None) if definition.is_some() => {
+                let row = py.import("built_core.command_protocol")?.call_method1("live_sweep", (&scene, group.getattr("uid")?))?;
+                (!row.is_none()).then_some(row)
+            }
+            _ => None,
+        };
+        let copies = match &definition { Some((_, d)) => d.get_item(2)?.len()?, None => 0 };
         let sections = empty(py);
         if definition.is_some() && junction.is_none() && part_of.is_none() && offered("unique")? {
-            sections.append(("Actions", [("definition", "Open definition in Library")]))?;
-            sections.append(("Component actions", [("copies", "Select copies"), ("unique", "Make unique")]))?;
+            if sweep.is_none() {
+                sections.append(("Actions", [("definition", "Open definition in Library")]))?;
+            }
+            if copies > 1 {
+                sections.append(("Component actions", [("copies", "Select copies"), ("unique", "Make unique")]))?;
+            }
         }
         sections.append(("Item", rows))?;
         let offer_filing = !filed && offered("fileto")?;
@@ -461,6 +501,7 @@ fn inspector<'py>(a: &Args<'py>) -> Reply<'py> {
                     let name = if detail.is_truthy()? { text_or(detail.get_item("name")?, "a junction")? } else { "a custom junction".into() };
                     format!("Part of {name}")
                 }
+                _ if sweep.is_some() => sweep_subtitle(py, sweep.as_ref().unwrap(), n)?,
                 _ => format!("Component · {n} {}", if n == 1 { "copy" } else { "copies" }),
             };
             renderer.call_method1("ui_set_inspector", (definition.get_item(0)?, sections, subtitle))?;

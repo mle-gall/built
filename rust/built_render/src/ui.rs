@@ -3077,7 +3077,17 @@ impl Ui {
                                 if kit::quiet(ui, label).clicked() { actions.push(format!("insp:{id}")); }
                             }
                             if selection.is_some() || curated.iter().any(|(id, _)| !material_inline(id)) {
-                                egui::ComboBox::from_id_salt("inspector actions").selected_text("Actions").show_ui(ui, |ui| {
+                                // On the next line when the verbs left no room: a combo
+                                // box does not wrap by itself, and one past the dock's
+                                // edge widened every row under it (the member
+                                // inspector ran off the dock at 1440 × 900).
+                                let label = tr("Actions");
+                                let width = ui.painter().layout_no_wrap(label.clone(), body(), INK).size().x
+                                    + ui.spacing().icon_width + ui.spacing().button_padding.x * 2.0 + ui.spacing().icon_spacing;
+                                if ui.available_size_before_wrap().x < width {
+                                    ui.end_row();
+                                }
+                                egui::ComboBox::from_id_salt("inspector actions").selected_text(label).width(width).show_ui(ui, |ui| {
                                     for (id,label) in curated.iter().copied().filter(|(id, _)| !material_inline(id)) {
                                         if ui.selectable_label(false,label.as_str()).clicked() {
                                             if let Some(key) = id.strip_prefix("kindmenu:") { col.kind_menu = Some((key.into(),ui.cursor().min)); }
@@ -3300,13 +3310,13 @@ impl Ui {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = vec2(SPACE_S, 0.0);
-                            let (glyph, ink) = match sheet.tone.as_str() {
-                                "error" | "warning" | "info" | "success" => notice_mark(&sheet.tone),
-                                _ => ("?", ACCENT),
-                            };
                             let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                            ui.painter().circle_stroke(r.center(), 8.5, Stroke::new(1.4_f32, ink));
-                            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, caption_font(), ink);
+                            if matches!(sheet.tone.as_str(), "error" | "warning" | "info" | "success") {
+                                paint_tone_icon(ui.painter(), r, &sheet.tone);
+                            } else {
+                                ui.painter().circle_stroke(r.center(), 8.5, Stroke::new(1.4_f32, ACCENT));
+                                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "?", caption_font(), ACCENT);
+                            }
                             ui.add(egui::Label::new(egui::RichText::new(&sheet.title).font(title_font()).color(INK)).wrap());
                         });
                         if !sheet.body.is_empty() {
@@ -4598,6 +4608,45 @@ fn a_selection_has_one_inspector_under_every_preset() {
         seen.push(inspector_texts(&frame, frame["Walls"].y + ROW_H));
     }
     assert!(seen[1] == seen[0] && seen[2] == seen[0], "{seen:?}");
+}
+
+#[test]
+fn a_members_inspector_stays_inside_a_narrow_dock() {
+    // Fix batch 2026-11-28: the verbs row and the Actions menu ran off the
+    // dock at 1440 × 900, and every row under them grew as wide.
+    let Some(mut ui) = test_chrome() else { return };
+    ui.ctx = test_context();
+    ui.set_tree(tag_rows(&["Walls"]), 0);
+    let verb = |id: &str, label: &str| (id.to_owned(), label.to_owned(), String::new(), true, false);
+    ui.set_selection("1 group".into(), vec![verb("open", "Open for editing"), verb("hide", "Hide"),
+        verb("isolate", "Isolate"), verb("fileto", "File to…"), verb("delete", "Delete")]);
+    ui.set_identity(vec![("Kind".into(), "Beam".into(), String::new(), None)]);
+    ui.set_inspector("HE 200 A".into(), vec![
+        ("Item".into(), vec![("Name".into(), "HE 200 A".into()), ("Volume".into(), "0.036 m³ · Watertight".into())]),
+        ("Actions".into(), vec![("cutlist".into(), "Cut list…".into())]),
+    ]);
+    for width in [300., 340., 420.] {
+        ui.set_dock_width(width);
+        for _ in 0..3 { tree_frame(&mut ui, vec![]); }
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1024., 700.));
+        let frame = ui.ctx.clone().run(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |c| {
+            ui.right_column(c, screen, 0.);
+        });
+        let dock = ui.ctx.memory(|m| m.area_rect(egui::Id::new("column"))).unwrap();
+        let right = dock.max.x - DESTINATION_STRIP_W;
+        let mut seen = Vec::new();
+        for shape in frame.shapes {
+            if let egui::Shape::Text(text) = shape.shape {
+                let r = text.visual_bounding_rect();
+                let label = text.galley.text().to_owned();
+                if ["Open for editing", "Hide", "Isolate", "File to…", "Actions", "HE 200 A", "0.036 m³ · Watertight"].contains(&label.as_str()) {
+                    assert!(r.max.x <= right + 0.5, "{label} ends at {} past {right} in a {width} dock", r.max.x);
+                    seen.push(label);
+                }
+            }
+        }
+        assert!(seen.iter().any(|t| t == "Actions") && seen.iter().any(|t| t == "Hide"), "{seen:?}");
+    }
 }
 
 #[test]

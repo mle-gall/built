@@ -112,7 +112,8 @@ fn init_rows(item: &Obj) -> PyResult<()> {
     if !flag(item, "campos")? {
         let rows = PyList::empty(item.py());
         for pair in item.getattr("FIELDS")?.try_iter()? {
-            let (label, key): (Obj, String) = pair?.extract()?;
+            let (label, key): (String, String) = pair?.extract()?;
+            let label = tr(item.py(), &label)?.into_bound_py_any(item.py())?;
             rows.append(PyList::new(item.py(), [label, item.getattr(key)?])?)?;
         }
         item.setattr("campos", rows)?;
@@ -121,14 +122,23 @@ fn init_rows(item: &Obj) -> PyResult<()> {
 }
 #[pyfunction]
 fn set_field(item: &Obj, label: &str, value: &Obj) -> PyResult<()> {
+    let py = item.py();
     let rows = item.getattr("campos")?;
     let wanted = label.trim().to_uppercase();
+    // A title block field by any of its names: SCALE sets a block's
+    // ESCALA row, a French block's ÉCHELLE row.
+    let key = super::fields::field_key(py, label)?;
     for row in rows.try_iter()? {
         let row = row?;
-        if row.get_item(0)?.str()?.to_string().trim().to_uppercase() == wanted {
+        let own = row.get_item(0)?.str()?.to_string();
+        if own.trim().to_uppercase() == wanted || (key.is_some() && super::fields::field_key(py, &own)? == key) {
             return row.set_item(1, value);
         }
     }
+    // A new row of a known field reads in the user's language.
+    let english = super::fields::TITLE_ROWS.iter().find(|(k, _)| Some(*k) == key).map(|(_, e)| *e);
+    let label = match english { Some(e) => tr(py, e)?, None => label.to_owned() };
+    let label = label.as_str();
     rows.call_method1(
         "append",
         (PyList::new(

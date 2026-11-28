@@ -120,10 +120,21 @@ fn billboards_init<'py>(a: &Args<'py>) -> Reply<'py> {
     Ok(none(py))
 }
 
+/// The figures' unturned matrices back in the packed rows and, given the
+/// renderer, in the resident rows too. Restoring the packed copy alone left
+/// a figure the next scene change drops (or moves to another row) turned in
+/// the resident scene and unturned in the copy a sheet frame captures from:
+/// the capture refused the mismatch and the frame stayed "Updating the view…".
 fn billboards_restore<'py>(a: &Args<'py>) -> Reply<'py> {
-    let this = a.get_item(0)?;
-    world_rows(&this.getattr("packed")?)?.set_item(this.getattr("ids")?, this.getattr("base")?)?;
-    Ok(none(a.py()))
+    let py = a.py();
+    let (this, renderer) = (a.get_item(0)?, a.get_item(1)?);
+    let (ids, base) = (this.getattr("ids")?, this.getattr("base")?);
+    world_rows(&this.getattr("packed")?)?.set_item(&ids, &base)?;
+    if !renderer.is_none() && ids.len()? != 0 {
+        let flat = np(py)?.call_method1("ascontiguousarray", (base,))?.call_method1("reshape", (-1,))?;
+        renderer.call_method1("set_instance_world", (ids.call_method0("tolist")?, flat))?;
+    }
+    Ok(none(py))
 }
 
 fn billboards_update<'py>(a: &Args<'py>) -> Reply<'py> {
@@ -160,7 +171,7 @@ fn billboards_update<'py>(a: &Args<'py>) -> Reply<'py> {
 #[rustfmt::skip]
 const BILLBOARDS: &[Method] = &[
     ("__init__", Mode::Method, billboards_init, &["self", "packed", "candidates=None"], "", ""),
-    ("restore", Mode::Method, billboards_restore, &["self"], "", ""),
+    ("restore", Mode::Method, billboards_restore, &["self", "renderer=None"], "", ""),
     ("update", Mode::Method, billboards_update, &["self", "camera", "renderer=None", "inference=None"], "", ""),
 ];
 

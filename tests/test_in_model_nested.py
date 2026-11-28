@@ -159,4 +159,4 @@ def test_all_at_the_top_select_as_before(native_host):
     assert scene.edit_group is None
     assert len(scene.selection) == 2
     assert win.statusBar().currentMessage() == tr(
-        "{n} entities selected", n=2)
+        "Selected {items}", items=tr("{n} objects", n=2)) == "Selected 2 objects"

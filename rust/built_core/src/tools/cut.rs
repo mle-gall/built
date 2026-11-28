@@ -98,6 +98,73 @@ impl Grip {
     }
 }
 impl CutTool {
+    /// The cut rows for every target, cut by `self.hover`, set in one step.
+    /// `None` when they were refused (the reason is the prompt).
+    fn commit(&mut self, host: &mut dyn ToolHost, anchor: Json, kind: &str, automatic: bool, placed: &Json) -> Option<Reply> {
+        let inside = host.call("cut_context", Json::Null);
+        let fitted = self.fitting["face"].is_object();
+        let mut rows: Vec<_> = self.targets.iter().map(|(target,end,span)| {
+            json!({"kind":"cut","owner":target,"uid":crate::element_ids::new_uid(),
+                "cutter":self.hover,"name":if fitted && automatic {json!("Fit end")} else {self.preset["name"].clone()},
+                "operation":if fitted {"trim"} else {OPS[self.operation]}, "anchor":anchor,
+                "clearance":if matches!(kind,"body"|"bisector"){self.offset}else{0.},"on":true,
+                "end":if fitted {self.fitting["end"].clone()} else {json!(end)},
+                "span":if fitted {self.fitting["span"].clone()} else {json!(span)}})
+        }).collect();
+        if self.fitting["partner_row"].is_string() {
+            let cut = &mut rows[0];
+            cut["end"] = self.fitting["end"].clone();
+            cut["inputs"] = json!([{"sweep":self.fitting["partner_row"],"at":self.fitting["partner_end"]}]);
+            let mut partner = cut.clone();
+            partner["uid"] = json!(crate::element_ids::new_uid());
+            partner["owner"] = placed.clone();
+            partner["cutter"] = json!({"bisector":self.targets[0].0});
+            partner["end"] = self.fitting["partner_end"].clone();
+            partner["inputs"] =
+                json!([{"sweep":self.fitting["target_row"],"at":self.fitting["end"]}]);
+            rows.push(partner);
+        }
+        // Inside a junction (edit context), its cuts on its own
+        // members and parts are this use's; a cut on anything else
+        // stays an ordinary cut on that member.
+        let mine = |row: &Json| inside["members"].as_array().is_none_or(|m| m.iter().any(|u| *u == row["owner"]));
+        if inside["junction"].is_string() && !rows.iter().all(&mine) {
+            host.call("cut_error", json!("Not a member of this junction: the cut stays on its own"));
+        }
+        if let Some(junction) = inside["junction"].as_str().filter(|_| rows.iter().all(&mine)) {
+            for (i, row) in rows.iter_mut().enumerate() {
+                row["junction"] = json!(junction);
+                row["key"] = json!(format!("{}_{i}", inside["key"].as_str().unwrap_or("cut")));
+                row["uid"] = json!("");
+            }
+        }
+        let answer = host.run(&Command {
+            name: "live_set",
+            args: json!({"row":rows}),
+        });
+        if answer.ok {
+            let ids: Vec<_> = rows.iter().map(|row| &row["uid"]).collect();
+            if let Some(note) = host.call("cut_feedback", json!(ids)).as_str() {
+                self.refusal = Some(note.to_owned());
+                host.call("cut_error", json!(note));
+            } else if fitted && automatic {
+                let message = if self.fitting["flush"] == true {
+                    "End already flush · live fit saved"
+                } else {
+                    "Live end fit saved"
+                };
+                self.fitting = Json::Null;
+                host.call("cut_error", json!(message));
+            } else {
+                self.fitting = Json::Null;
+                host.call("cut_error", json!("Live cut saved · pick another cutter"));
+            }
+            return Some(Reply::committed());
+        }
+        self.refusal = answer.error.clone();
+        host.call("cut_error", json!(answer.error));
+        None
+    }
     fn prompt(&self) -> &str {
         if let Some(reason) = &self.refusal {
             return reason;
@@ -235,6 +302,35 @@ impl Tool for CutTool {
                 self.existing_sections =
                     serde_json::from_value(host.call("cut_sections", Json::Null)).ok();
                 host.call("cut_draw_section", json!({"face":self.face}));
+            }
+            ToolEvent::Resume => {
+                // Back from the Sketch workspace (D): the section drawn for
+                // the picked members cuts them now, not at the next pointer
+                // move or click.
+                let Some(previous) = self.existing_sections.take() else {
+                    return Reply::ignored();
+                };
+                let sections: Vec<String> =
+                    serde_json::from_value(host.call("cut_sections", Json::Null)).unwrap_or_default();
+                let Some(id) = sections.into_iter().rev().find(|id| !previous.contains(id)) else {
+                    return Reply::redraw();
+                };
+                self.section = Some(id.clone());
+                self.preset = json!({"name":"Opening","values":{"cutter_kind":"section"}});
+                if self.targets.is_empty() {
+                    return Reply::redraw();
+                }
+                self.fitting = Json::Null;
+                self.refusal = None;
+                self.hover = json!({"section":id});
+                let anchor = if self.anchor.is_null() {
+                    Json::Null
+                } else {
+                    json!({"ref":self.anchor,"offset":self.offset})
+                };
+                if let Some(reply) = self.commit(host, anchor, "section", false, &Json::Null) {
+                    return reply;
+                }
             }
             ToolEvent::Hover(p) | ToolEvent::Click(p) => {
                 self.pointer = Some(p.clone());
@@ -441,68 +537,10 @@ impl Tool for CutTool {
                     host.call("cut_error", json!(self.prompt()));
                 }
                 if click && !self.hover.is_null() {
-                    let inside = host.call("cut_context", Json::Null);
-                    let fitted = self.fitting["face"].is_object();
-                    let mut rows: Vec<_> = self.targets.iter().map(|(target,end,span)| {
-                        json!({"kind":"cut","owner":target,"uid":crate::element_ids::new_uid(),
-                            "cutter":self.hover,"name":if fitted && automatic {json!("Fit end")} else {self.preset["name"].clone()},
-                            "operation":if fitted {"trim"} else {OPS[self.operation]}, "anchor":anchor,
-                            "clearance":if matches!(kind,"body"|"bisector"){self.offset}else{0.},"on":true,
-                            "end":if fitted {self.fitting["end"].clone()} else {json!(end)},
-                            "span":if fitted {self.fitting["span"].clone()} else {json!(span)}})
-                    }).collect();
-                    if self.fitting["partner_row"].is_string() {
-                        let cut = &mut rows[0];
-                        cut["end"] = self.fitting["end"].clone();
-                        cut["inputs"] = json!([{"sweep":self.fitting["partner_row"],"at":self.fitting["partner_end"]}]);
-                        let mut partner = cut.clone();
-                        partner["uid"] = json!(crate::element_ids::new_uid());
-                        partner["owner"] = placed.clone();
-                        partner["cutter"] = json!({"bisector":self.targets[0].0});
-                        partner["end"] = self.fitting["partner_end"].clone();
-                        partner["inputs"] =
-                            json!([{"sweep":self.fitting["target_row"],"at":self.fitting["end"]}]);
-                        rows.push(partner);
+                    let kind = kind.to_owned();
+                    if let Some(reply) = self.commit(host, anchor, &kind, automatic, placed) {
+                        return reply;
                     }
-                    // Inside a junction (edit context), its cuts on its own
-                    // members and parts are this use's; a cut on anything else
-                    // stays an ordinary cut on that member.
-                    let mine = |row: &Json| inside["members"].as_array().is_none_or(|m| m.iter().any(|u| *u == row["owner"]));
-                    if inside["junction"].is_string() && !rows.iter().all(&mine) {
-                        host.call("cut_error", json!("Not a member of this junction: the cut stays on its own"));
-                    }
-                    if let Some(junction) = inside["junction"].as_str().filter(|_| rows.iter().all(&mine)) {
-                        for (i, row) in rows.iter_mut().enumerate() {
-                            row["junction"] = json!(junction);
-                            row["key"] = json!(format!("{}_{i}", inside["key"].as_str().unwrap_or("cut")));
-                            row["uid"] = json!("");
-                        }
-                    }
-                    let answer = host.run(&Command {
-                        name: "live_set",
-                        args: json!({"row":rows}),
-                    });
-                    if answer.ok {
-                        let ids: Vec<_> = rows.iter().map(|row| &row["uid"]).collect();
-                        if let Some(note) = host.call("cut_feedback", json!(ids)).as_str() {
-                            self.refusal = Some(note.to_owned());
-                            host.call("cut_error", json!(note));
-                        } else if fitted && automatic {
-                            let message = if self.fitting["flush"] == true {
-                                "End already flush · live fit saved"
-                            } else {
-                                "Live end fit saved"
-                            };
-                            self.fitting = Json::Null;
-                            host.call("cut_error", json!(message));
-                        } else {
-                            self.fitting = Json::Null;
-                            host.call("cut_error", json!("Live cut saved · pick another cutter"));
-                        }
-                        return Reply::committed();
-                    }
-                    self.refusal = answer.error.clone();
-                    host.call("cut_error", json!(answer.error));
                 }
             }
             _ => return Reply::ignored(),

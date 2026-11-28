@@ -1647,6 +1647,42 @@ pub mod organisms {
             rows(ui)
         })
     }
+    /// A notice's tone as a drawn icon, 14 pt: a check (success), an
+    /// exclamation in a triangle (warning), a cross in a ring (error), an
+    /// "i" in a ring (information). A text glyph read as a stray letter.
+    pub fn tone_icon(ui: &mut egui::Ui, tone: &str) -> egui::Response {
+        let (r, resp) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+        paint_tone_icon(ui.painter(), r, tone);
+        resp
+    }
+    /// [`tone_icon`] drawn in `r` (square; it scales with the side).
+    pub(crate) fn paint_tone_icon(painter: &egui::Painter, r: Rect, tone: &str) {
+        let (_, ink) = notice_mark(tone);
+        let c = r.center();
+        let k = r.width().min(r.height()) / 14.0;
+        let at = |x: f32, y: f32| c + vec2(x, y) * k;
+        let pen = Stroke::new(1.4 * k.max(0.8), ink);
+        match tone {
+            "success" => {
+                painter.add(egui::Shape::line(vec![at(-4.6, 0.3), at(-1.4, 3.5), at(4.8, -3.6)], pen));
+            }
+            "warning" => {
+                painter.add(egui::Shape::closed_line(vec![at(0.0, -5.8), at(6.2, 5.0), at(-6.2, 5.0)], pen));
+                painter.line_segment([at(0.0, -2.0), at(0.0, 1.4)], pen);
+                painter.circle_filled(at(0.0, 3.2), 0.9 * k, ink);
+            }
+            "error" => {
+                painter.circle_stroke(c, 6.2 * k, pen);
+                painter.line_segment([at(-2.6, -2.6), at(2.6, 2.6)], pen);
+                painter.line_segment([at(2.6, -2.6), at(-2.6, 2.6)], pen);
+            }
+            _ => {
+                painter.circle_stroke(c, 6.2 * k, pen);
+                painter.line_segment([at(0.0, -0.6), at(0.0, 3.3)], pen);
+                painter.circle_filled(at(0.0, -3.0), 0.95 * k, ink);
+            }
+        }
+    }
     pub fn notice_mark(tone: &str) -> (&'static str, Color32) {
         match tone {
             "warning" => ("!", WARN),

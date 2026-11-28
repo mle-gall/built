@@ -15,6 +15,44 @@ const NAMES: &[(&str, &[&str])] = &[
     ("hoja", &["page", "blatt"]),
     ("total", &["total", "gesamt"]),
 ];
+/// The title block's own rows: their key and English label. A new block's
+/// rows carry the label translated (`init_rows`); rows are found by key
+/// whatever language wrote them, so files made in Spanish (PROYECTO,
+/// LÁMINA) keep their fields.
+pub(crate) const TITLE_ROWS: &[(&str, &str)] = &[
+    ("proyecto", "PROJECT"),
+    ("autor", "AUTHOR"),
+    ("fecha", "DATE"),
+    ("escala", "SCALE"),
+    ("lamina", "SHEET"),
+];
+/// A label folded for matching: trimmed, lower case, without accents.
+fn fold(py: Python<'_>, label: &str) -> PyResult<String> {
+    let folded = py
+        .import("unicodedata")?
+        .call_method1("normalize", ("NFKD", label.trim().to_lowercase()))?
+        .extract::<String>()?;
+    Ok(folded.chars().filter(|ch| !('\u{300}'..='\u{36f}').contains(ch)).collect())
+}
+/// The field a title block row's label names: its key ("lamina"), an alias
+/// ("sheet"), or the English label in the current language ("FEUILLE").
+pub(crate) fn field_key(py: Python<'_>, label: &str) -> PyResult<Option<&'static str>> {
+    let label = fold(py, label)?;
+    if label.is_empty() {
+        return Ok(None);
+    }
+    for (key, aliases) in NAMES {
+        if label == *key || aliases.contains(&label.as_str()) {
+            return Ok(Some(key));
+        }
+    }
+    for (key, english) in TITLE_ROWS {
+        if label == fold(py, &tr(py, english)?)? {
+            return Ok(Some(key));
+        }
+    }
+    Ok(None)
+}
 static TOKENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([A-Za-z_]+)\}").unwrap());
 pub(super) fn install(m: &Bound<PyModule>) -> PyResult<()> {
     let py = m.py();
@@ -93,19 +131,9 @@ fn field_values<'p>(py: Python<'p>, frame_uid: &str) -> PyResult<Bound<'p, PyDic
         let Some(c) = block.as_ref() else {
             return Ok(String::new());
         };
-        let u = py.import("unicodedata")?;
-        let aliases = NAMES.iter().find(|(n, _)| *n == key).unwrap().1;
         for r in c.getattr("campos")?.try_iter()? {
             let r = r?;
-            let label = r.get_item(0)?.str()?.to_string().trim().to_lowercase();
-            let folded = u
-                .call_method1("normalize", ("NFKD", label))?
-                .extract::<String>()?;
-            let label: String = folded
-                .chars()
-                .filter(|ch| !('\u{300}'..='\u{36f}').contains(ch))
-                .collect();
-            if label == key || aliases.contains(&label.as_str()) {
+            if field_key(py, &r.get_item(0)?.str()?.to_string())? == Some(key) {
                 let value = r.get_item(1)?;
                 return Ok(if value.is_truthy()? {
                     value.str()?.to_string()

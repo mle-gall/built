@@ -29,7 +29,11 @@ def test_native_input_ownership(tmp_path):
     assert all(s["errors"] == 0 for s in states), output
     s = dict(zip(names, states))
 
-    assert s["component"]["edit_group"] == "Door" and s["left_component"]["edit_group"] is None
+    # The state and the log when the first double click is missed (it was
+    # flaky under load): what was selected, where the camera was.
+    first = {k: s["component"].get(k) for k in ("selection", "edit_group", "camera_eye", "camera_gliding", "instances", "tool")}
+    assert s["component"]["edit_group"] == "Door", (first, output[-4000:])
+    assert s["left_component"]["edit_group"] is None
     assert s["opened"]["edit_group"] == "Box A"
     assert s["inside"]["selection"] == 1
     assert (s["cleared"]["edit_group"], s["cleared"]["selection"]) == ("Box A", 0)

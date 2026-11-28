@@ -233,7 +233,8 @@ impl<'py> Occurrences<'py> {
         let kw = PyDict::new(py);
         kw.set_item("n", picks.len())?;
         let msg = if elsewhere == 0 {
-            "{n} entities selected"
+            kw.set_item("items", crate::model_visibility::counted_parts(py, &picks.as_any())?.join(", "))?;
+            "Selected {items}"
         } else {
             kw.set_item("m", elsewhere)?;
             "{n} copies selected; {m} more are inside other groups"

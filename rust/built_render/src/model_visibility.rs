@@ -5,6 +5,59 @@ use pyo3::{
     types::{PyDict, PyList},
 };
 
+/// How many of each kind `items` holds: objects, faces, edges, guides and
+/// annotations (dimensions, texts, the rest). A selection set answers from
+/// its per-kind tables, so a select-all of a huge model is never walked.
+fn kind_counts(py: Python<'_>, items: &Bound<'_, PyAny>) -> PyResult<[usize; 5]> {
+    let guide = py.import("built_core.guide")?;
+    let guides = |others: &Bound<'_, PyAny>| -> PyResult<usize> {
+        let mut n = 0;
+        for item in others.try_iter()? {
+            let item = item?;
+            n += usize::from(item.is_instance(&guide.getattr("Guide")?)? || item.is_instance(&guide.getattr("GuideCircle")?)?);
+        }
+        Ok(n)
+    };
+    if items.hasattr("values_of")? && items.hasattr("element_keys")? {
+        let others = items.call_method1("values_of", ("other",))?;
+        let g = guides(&others)?;
+        return Ok([
+            items.call_method1("values_of", ("placement",))?.len()?,
+            items.call_method1("element_keys", ("face",))?.len()?,
+            items.call_method1("element_keys", ("edge",))?.len()?,
+            g,
+            others.len()? - g,
+        ]);
+    }
+    let objects = matching(items, "built_core.group", "Group")?.len();
+    let faces = matching(items, "built_core.mesh", "Face")?.len();
+    let edges = matching(items, "built_core.mesh", "Edge")?.len();
+    let g = guides(items)?;
+    Ok([objects, faces, edges, g, items.len()?.saturating_sub(objects + faces + edges + g)])
+}
+
+/// `items` in words, each kind counted with its plural in the user's
+/// language: "3 objects", "1 object, 12 faces".
+pub(crate) fn counted_parts(py: Python<'_>, items: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    let counts = kind_counts(py, items)?;
+    let words = [
+        ("1 object", "{n} objects"),
+        ("1 face", "{n} faces"),
+        ("1 edge", "{n} edges"),
+        ("1 guide", "{n} guides"),
+        ("1 annotation", "{n} annotations"),
+    ];
+    let vars = PyDict::new(py);
+    let mut parts = Vec::new();
+    for (n, (singular, plural)) in counts.into_iter().zip(words) {
+        if n > 0 {
+            vars.set_item("n", n)?;
+            parts.push(translated(py, if n == 1 { singular } else { plural }, Some(&vars))?.extract::<String>()?);
+        }
+    }
+    Ok(parts)
+}
+
 fn add_hidden<'py>(
     out: &Bound<'py, PyList>,
     items: &Bound<'py, PyAny>,
@@ -111,22 +164,7 @@ fn change_visibility(win: &Bound<'_, PyAny>, verb: &str) -> PyResult<()> {
     let vars = PyDict::new(py);
     if hide {
         let groups = matching(&targets, "built_core.group", "Group")?;
-        let faces = matching(&targets, "built_core.mesh", "Face")?.len();
-        let edges = targets.len()? - groups.len() - faces;
-        let mut parts = Vec::new();
-        for (n, singular, plural) in [
-            (groups.len(), "1 object", "{n} objects"),
-            (faces, "1 face", "{n} faces"),
-            (edges, "1 edge", "{n} edges"),
-        ] {
-            if n > 0 {
-                vars.set_item("n", n)?;
-                parts.push(
-                    translated(py, if n == 1 { singular } else { plural }, Some(&vars))?
-                        .extract::<String>()?,
-                );
-            }
-        }
+        let mut parts = counted_parts(py, &targets)?;
         if groups.len() == 1 {
             if let Some(name) = groups
                 .get_item(0)?
@@ -165,10 +203,10 @@ fn change_visibility(win: &Bound<'_, PyAny>, verb: &str) -> PyResult<()> {
             ("info", text, [(translated(py, "Show", None)?, show)]),
         )?;
     } else {
-        vars.set_item("n", targets.len()?)?;
+        vars.set_item("items", counted_parts(py, &targets)?.join(", "))?;
         bar.call_method1(
             "showMessage",
-            (translated(py, "Unhid {n} entities.", Some(&vars))?, 3000),
+            (translated(py, "Unhid {items}", Some(&vars))?, 3000),
         )?;
     }
     Ok(())

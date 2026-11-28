@@ -148,6 +148,10 @@ pub enum Value {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToolEvent {
     Activate,
+    /// The window is back from a workspace the tool opened (the Sketch
+    /// workspace's Done): what was made there can be used at once, without
+    /// waiting for the next pointer move.
+    Resume,
     Deactivate,
     Cancel,
     /// ⌘Z while the tool is active: the tool may take it (mid-chain undo).

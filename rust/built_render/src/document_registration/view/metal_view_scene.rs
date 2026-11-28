@@ -105,7 +105,12 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
     }
     let old_billboards = attr(&view, "_billboards")?;
     if !old_billboards.is_none() {
-        old_billboards.call_method0("restore")?;
+        // The resident rows too: a figure this change drops keeps no turned
+        // matrix there (a sheet frame's capture rows come from the packed copy).
+        let renderer = attr(&view, "renderer")?;
+        let resident = !renderer.is_none() && !truthy(&view, "_scene_dirty")?
+            && old_billboards.getattr("packed")?.is(&view.getattr("packed")?);
+        old_billboards.call_method1("restore", (if resident { renderer } else { none(py) },))?;
     }
     // Colour by tag toggled, or a tag's colour or look changed: the
     // per-face colours are baked into the resident vertices, so the scene

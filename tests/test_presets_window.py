@@ -193,7 +193,8 @@ def test_a_cut_dropped_on_a_junction_row_that_refuses_it_stays(tmp_path):
         # An opening drawn on the second slab's face with the Cut tool (D).
         "tool cut", "wait 300", f"move {mid2}", "wait 300", f"click {mid2}", "wait 400", f"move {free}", "wait 300", "key d", "wait 900",
         "type r", "click 600 550", "move 640 520", "type 800;600", "key enter", "wait 400",
-        "click-command sketch_done", "wait 900", f"move {mid2}", "wait 500", f"click {mid2}", "wait 800",
+        # Done cuts the slab at once (no click on it again).
+        "click-command sketch_done", "wait 900",
         # The tree: Slabs › SL-2 › its cut, Walls › W-1 › its junction.
         "click 1305 190", "wait 300", "click 1321 238", "wait 300", "click 1305 286", "wait 300", "click 1321 310", "wait 300", DUMP,
         f"move {cut_row}", "wait 200", f"press {cut_row}", "wait 200", "move 1400 270", "wait 100", "move 1400 290", "wait 100",

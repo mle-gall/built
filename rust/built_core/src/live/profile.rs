@@ -153,6 +153,11 @@ impl Outline {
     }
 }
 impl Profile {
+    /// The family the outline is drawn from: the built-in size's, else the
+    /// one carried with the row (a pack size).
+    pub fn family_key(&self) -> &str {
+        SIZES.table.sizes.iter().find(|p| p.key == self.library).map_or(self.family.as_str(), |s| s.family.as_str())
+    }
     pub fn name(&self) -> Option<&str> {
         self.catalogue.as_ref().map(|entry| entry.name.as_str()).or_else(|| label(&self.library))
     }

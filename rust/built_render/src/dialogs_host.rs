@@ -443,26 +443,16 @@ fn save_failed(py: Python<'_>, win: &Bound<'_, PyAny>, exc: &Bound<'_, PyAny>, r
     Ok(())
 }
 
-/// Retain a way back to the project that finished opening.
+/// The open job ends with its result alone: the project is in front, so a
+/// "Show" button on the toast had nothing to show (only toasts with a real
+/// action carry one).
 #[pyfunction]
 fn opened(py: Python<'_>, bar: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>, path: &Bound<'_, PyAny>) -> PyResult<()> {
+    let _ = (win, path);
     if !bar.is_instance(&cd(py)?.getattr("ChromeBar")?)? {
         return Ok(());
     }
-    let (doc, w, p) = (win.getattr("_doc")?.unbind(), win.clone().unbind(), path.clone().unbind());
-    let show = func(py, move |py, _a| {
-        let (doc, win) = (doc.bind(py), w.bind(py));
-        if win.call_method0("documents")?.contains(doc)? {
-            win.call_method1("activate_document", (doc,))?;
-        } else {
-            win.call_method1("open_path", (p.bind(py),))?;
-        }
-        Ok(none(py))
-    })?;
-    let kw = PyDict::new(py);
-    kw.set_item("action_label", "Show")?;
-    kw.set_item("action", show)?;
-    bar.getattr("job")?.call_method("end", (), Some(&kw))?;
+    bar.getattr("job")?.call_method0("end")?;
     Ok(())
 }
 

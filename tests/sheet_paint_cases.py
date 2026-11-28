@@ -88,7 +88,7 @@ def cases_c():
              campos=[["Nº", 7], ["VACÍO", None], ["REVISIÓN", "B"]]),
     ]
     for i, kw in enumerate(blocks):
-        out.append((f"titleblock-{i}", lambda kw=kw: Cajetin(**kw)))
+        out.append((f"titleblock-{i}", lambda kw=kw: Cajetin(**_recorded_rows(kw))))
     borders = [dict(border=True), dict(border=True, border_style="dashed", border_mm=0.35),
                dict(border=True, border_style="double", border_radius_mm=5.0, border_color="#3a6ea5",
                     paper="A3", landscape=False, margin_mm=15.0)]
@@ -338,3 +338,15 @@ def profile_of(name: str, native: bool = False):
         prof = {"samples": [(s.station, 0.0, 0.0, s.elevation) for s in prof.samples],
                 "length": prof.length, "complete": all(s.elevation is not None for s in prof.samples)}
     return prof, f"Canal {seed}", ("DEM partly loaded" if seed == 2 else None)
+
+
+def _recorded_rows(kw):
+    """The goldens were recorded when a new title block's rows were labelled
+    in Spanish; a new block's rows are now in the user's language. The cases
+    spell those rows out so they still draw what was recorded."""
+    if "campos" in kw:
+        return kw
+    fields = {"proyecto": "", "autor": "", "fecha": "", "escala": "", "lamina": "L-01"}
+    fields.update({k: v for k, v in kw.items() if k in fields})
+    labels = [("PROYECTO", "proyecto"), ("AUTOR", "autor"), ("FECHA", "fecha"), ("ESCALA", "escala"), ("LÁMINA", "lamina")]
+    return dict(kw, campos=[[label, fields[key]] for label, key in labels])

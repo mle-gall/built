@@ -37,6 +37,72 @@ fn label(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
 
+/// The words for a value stored as a key ("top_left", "ref_lost",
+/// "subtract"), in the user's language. A key without its own words reads
+/// as a sentence ("end_unresolved" → "End unresolved"), never raw.
+pub(crate) fn choice_label(key: &str) -> String {
+    let english = match key {
+        "centre" | "center" => "Centre",
+        "bottom" => "Bottom",
+        "bottom_left" => "Bottom left",
+        "left" => "Left",
+        "top_left" => "Top left",
+        "top" => "Top",
+        "top_right" => "Top right",
+        "right" => "Right",
+        "bottom_right" => "Bottom right",
+        "pitch" => "Pitch",
+        "gap" => "Gap",
+        "auto" => "Automatic",
+        "identical" => "Identical",
+        "adaptive" => "Adaptive",
+        "fixed" => "Fixed",
+        "follow" => "Follow the path",
+        "alternate" => "Alternate",
+        "start" => "Start",
+        "end" => "End",
+        "ok" => "OK",
+        "stale" => "Waiting to update",
+        "ref_lost" => "Lost its reference",
+        "invalid_profile" => "Profile not closed",
+        "profile_open" => "Profile not closed",
+        "end_unresolved" => "An end has nothing to meet",
+        "cycle" => "Depends on itself",
+        "failed" => "Failed",
+        "lost" => "Lost",
+        "outside" => "Outside its rule",
+        "empty_cut" | "empty" => "Cuts nothing",
+        "subtract" => "Subtract",
+        "trim" => "Trim",
+        "plane" => "Plane",
+        "hole" => "Hole",
+        "bisector" => "Mitre",
+        "body" => "Body",
+        "repeat" => "Repeat",
+        "section" => "Section",
+        "opening" => "Opening",
+        "block" => "Block",
+        other => {
+            let words = other.replace('_', " ");
+            let mut chars = words.chars();
+            return match chars.next() {
+                Some(first) => crate::ui::tr(&(first.to_uppercase().collect::<String>() + chars.as_str())),
+                None => String::new(),
+            };
+        }
+    };
+    crate::ui::tr(english)
+}
+
+/// `kit::select` over stored keys, showing their words: the index chosen.
+fn select_key(ui: &mut Ui, id: impl std::hash::Hash, current: &str, keys: &[&str], layers: &mut Vec<egui::Id>) -> Option<usize> {
+    let labels: Vec<String> = keys.iter().map(|k| choice_label(k)).collect();
+    let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let (choice, popup) = kit::select(ui, id, &choice_label(current), &names);
+    layers.extend(popup);
+    choice
+}
+
 fn bevel_choice<const N: usize>(
     ui: &mut Ui,
     action: &str,
@@ -484,5 +550,29 @@ impl Panels {
                 send(out, "camera.update", c["scene"].clone());
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choice_label;
+
+    #[test]
+    fn stored_keys_read_as_words() {
+        // A sweep's attachment showed "top_left" (fix batch 2026-11-28).
+        assert_eq!(choice_label("top_left"), "Top left");
+        assert_eq!(choice_label("centre"), "Centre");
+        assert_eq!(choice_label("ref_lost"), "Lost its reference");
+        assert_eq!(choice_label("bisector"), "Mitre");
+        // A key without words of its own still reads as a sentence.
+        assert_eq!(choice_label("end_unresolved_twice"), "End unresolved twice");
+        for key in ["centre", "bottom", "bottom_left", "left", "top_left", "top", "top_right", "right", "bottom_right",
+                    "pitch", "gap", "auto", "identical", "adaptive", "fixed", "follow", "alternate", "start", "end",
+                    "ok", "stale", "ref_lost", "invalid_profile", "profile_open", "end_unresolved", "cycle", "failed",
+                    "lost", "outside", "empty_cut", "subtract", "trim", "plane", "hole", "bisector", "body",
+                    "repeat", "section", "opening", "block"] {
+            let words = choice_label(key);
+            assert!(!words.contains('_') && words.chars().next().is_some_and(char::is_uppercase), "{key}: {words}");
+        }
     }
 }

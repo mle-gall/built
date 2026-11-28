@@ -58,8 +58,21 @@ pub(crate) fn module<'py>(py: Python<'py>, name: &str) -> PyResult<Bound<'py, Py
     static MODULES: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
     let modules = MODULES.get_or_try_init(py, || py.import("sys")?.getattr("modules").map(Bound::unbind))?.bind(py);
     match modules.call_method1("get", (name,))? {
-        m if !m.is_none() => Ok(m),
+        m if !m.is_none() && !initializing(&m)? => Ok(m),
+        // Not loaded, or still being imported by another thread: sys.modules
+        // holds a module before its body has run, and taking it from there
+        // read "partially initialized module 'core.bim_registry' has no
+        // attribute 'get'" when the document thread loaded a linked file
+        // while the window imported that module. The import waits for it.
         _ => Ok(py.import(name)?.into_any()),
+    }
+}
+
+/// A module whose body is still running (`__spec__._initializing`).
+pub(crate) fn initializing(m: &Bound<'_, PyAny>) -> PyResult<bool> {
+    match m.getattr_opt("__spec__")? {
+        Some(spec) if !spec.is_none() => Ok(spec.getattr_opt("_initializing")?.is_some_and(|v| v.is_truthy().unwrap_or(false))),
+        _ => Ok(false),
     }
 }
 
