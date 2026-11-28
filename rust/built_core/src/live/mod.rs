@@ -1701,8 +1701,11 @@ fn live_sweep<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
             .and_then(|r| r.sketch_fields.name.as_str())
             .or_else(|| spec.profile.name())
             .unwrap_or("Drawn profile");
-        // A size the element re-dimensions reads by its own width and height.
-        let name = match (spec.profile.sketch.is_none(), spec.profile.params.get("width"), spec.profile.params.get("height")) {
+        // A size the element re-dimensions (a flat bar, a wall's outline)
+        // reads by its own width and height; a catalogue size keeps its
+        // designation ("HE 200 A", not "HE 200 × 190").
+        let resized = spec.profile.family_key() == "rectangle";
+        let name = match (spec.profile.sketch.is_none() && resized, spec.profile.params.get("width"), spec.profile.params.get("height")) {
             (true, Some(w), Some(h)) => {
                 let stem = name.find(|c: char| c.is_ascii_digit()).map_or(name, |at| name[..at].trim_end());
                 format!("{stem} {w:.0} × {h:.0}")

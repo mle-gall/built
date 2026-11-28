@@ -1,4 +1,4 @@
-use super::{label, send};
+use super::{choice_label, label, select_key, send};
 use crate::ui::{kit, tokens};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -173,20 +173,14 @@ impl Records {
                             continue;
                         }
                         kit::property_control(ui, title, |ui| {
-                            let (choice, popup) = kit::select(
-                                ui,
-                                field,
-                                row[field].as_str().unwrap_or(
-                                    if field == "orientation" && row["run"]["polar"].is_object() {
-                                        "follow"
-                                    } else {
-                                        options[0]
-                                    },
-                                ),
-                                options,
+                            let current = row[field].as_str().unwrap_or(
+                                if field == "orientation" && row["run"]["polar"].is_object() {
+                                    "follow"
+                                } else {
+                                    options[0]
+                                },
                             );
-                            layers.extend(popup);
-                            if let Some(i) = choice {
+                            if let Some(i) = select_key(ui, field, current, options, layers) {
                                 let mut next = row.clone();
                                 next[field] = json!(options[i]);
                                 send(out, "repeat.edit", next);
@@ -230,9 +224,7 @@ impl Records {
                         if !polar {
                             kit::property_control(ui, "Measure", |ui| {
                                 let options = ["pitch", "gap"];
-                                let (choice, popup) = kit::select(ui, "repeat measure", measure, &options);
-                                layers.extend(popup);
-                                if let Some(i) = choice {
+                                if let Some(i) = select_key(ui, "repeat measure", measure, &options, layers) {
                                     let mut next = row.clone();
                                     next["measure"] = json!(options[i]);
                                     send(out, "repeat.edit", next);
@@ -272,7 +264,7 @@ impl Records {
                                 let at = skip["at"].as_f64().unwrap_or_default();
                                 let unit = if polar { "°" } else { " mm" };
                                 let from = skip["from"].as_str().unwrap_or("start");
-                                ui.label(format!("{at:.1}{unit} from {from}"));
+                                ui.label(format!("{at:.1}{unit} · {}", choice_label(from)));
                                 if kit::quiet(ui, "Restore copy").clicked() {
                                     let mut next = row.clone();
                                     next["skips"].as_array_mut().unwrap().remove(index);
@@ -296,7 +288,13 @@ impl Records {
                             .filter(|p|key!="preset" || p["preset"]["primitive"]=="sweep").collect();
                         let names:Vec<_>=entries.iter().map(|p|label(&p["name"])).collect();
                         kit::property_control(ui,title,|ui|{
-                            let (choice,popup)=kit::select(ui,key,self.sweep[display].as_str().unwrap_or("Choose…"),&names);
+                            // Rows converted from older files name their preset by its id.
+                            let shown=self.sweep[display].as_str().map(|v|{
+                                let id_like=v.len()>=12 && v.chars().all(|c|c.is_ascii_hexdigit());
+                                if !id_like{return v.to_owned();}
+                                entries.iter().find(|p|p["preset"]["uid"]==v || p["key"]==v).map(|p|label(&p["name"]).to_owned()).unwrap_or_default()
+                            }).filter(|v|!v.is_empty()).unwrap_or_else(||crate::ui::tr("Choose…"));
+                            let (choice,popup)=kit::select(ui,key,&shown,&names);
                             layers.extend(popup);
                             if let Some(i)=choice{
                                 let p=entries[i];
@@ -309,9 +307,7 @@ impl Records {
                     }
                     kit::property_control(ui,"Attachment",|ui|{
                         let names=["centre","bottom","bottom_left","left","top_left","top","top_right","right","bottom_right"];
-                        let (choice,popup)=kit::select(ui,"sweep attachment",label(&self.sweep["attachment"]),&names);
-                        layers.extend(popup);
-                        if let Some(i)=choice{send(out,"sweep.field",json!([owner,"attachment",names[i]]));}
+                        if let Some(i)=select_key(ui,"sweep attachment",label(&self.sweep["attachment"]),&names,layers){send(out,"sweep.field",json!([owner,"attachment",names[i]]));}
                     });
                     kit::property_control(ui,"Rotation",|ui|{
                         let id=ui.make_persistent_id(("sweep rotation",owner.as_str()));
@@ -419,7 +415,7 @@ impl Records {
                         }
                     }
                 });
-                if let Some(state)=row.get("state").and_then(Value::as_str){property(ui,"State",state);}
+                if let Some(state)=row.get("state").and_then(Value::as_str){property(ui,"State",&choice_label(state));}
                 if let Some(path) = self.sweep["resolved_points"].as_array() {
                     let count = path.len().saturating_sub(1) + usize::from(self.sweep["path"]["closed"] == true);
                     property(ui, "Path", &format!("{count} {}", if count == 1 { "span" } else { "spans" }));
@@ -444,8 +440,8 @@ impl Records {
         if let Some(cuts)=self.cuts.as_array().filter(|v|!v.is_empty()){
             kit::disclosure(ui,"cut record","Cuts",true,|ui|{
                 for cut in cuts{
-                    let kind=cut["cutter"].as_object().and_then(|c|c.keys().next()).map(String::as_str).unwrap_or("Cut");
-                    let title=format!("{} · {kind}",cut["name"].as_str().or(cut["operation"].as_str()).unwrap_or("subtract"));
+                    let kind=cut["cutter"].as_object().and_then(|c|c.keys().next()).map(|k|choice_label(k)).unwrap_or_else(||crate::ui::tr("Cut"));
+                    let title=format!("{} · {kind}",cut["name"].as_str().map(str::to_owned).unwrap_or_else(||choice_label(cut["operation"].as_str().unwrap_or("subtract"))));
                     kit::property_control(ui,&title,|ui|{
                         let on=cut["on"]!=false;
                         ui.add_enabled_ui(self.sweep_editable,|ui|{
@@ -459,7 +455,7 @@ impl Records {
                         ui.add_enabled_ui(self.sweep_editable,|ui|{
                             if kit::quiet(ui,"Release").on_hover_text("Bake through this cut").clicked(){send(out,"cut.release",cut["uid"].clone());}
                         });
-                        if let Some(state)=cut["state"].as_str().filter(|s|*s!="ok"){ui.label(state);}
+                        if let Some(state)=cut["state"].as_str().filter(|s|*s!="ok"){ui.label(choice_label(state));}
                     });
                 }
             });
@@ -511,7 +507,7 @@ impl Records {
                 "outside" => (format!("outside: {} {}", j["reason"]["criterion"].as_str().unwrap_or(""), j["reason"]["value"].as_f64().map(|v| format!("{:.1}", v)).unwrap_or_default()), tokens::WARN),
                 "failed" => (format!("failed: {}", j["reason"]["criterion"].as_str().or(j["reason"]["message"].as_str()).unwrap_or("")), tokens::WARN),
                 "lost" => ("lost: a member is gone".to_string(), tokens::WARN),
-                other => (other.to_string(), tokens::DIM),
+                other => (choice_label(other), tokens::DIM),
             };
             kit::property_control(ui, "Status", |ui| kit::status_chip(ui, &status, tone));
             if j["state"] == "outside" {

@@ -1670,6 +1670,34 @@ impl ProfilesProvider {
     }
 }
 
+/// The words for a profile size's parameter, by its family: a tube's "web"
+/// is its wall, an I section's its web.
+fn param_label(family: &str, key: &str) -> &'static str {
+    let tube = matches!(family, "rhs" | "chs" | "round");
+    match key {
+        "width" if family == "chs" || family == "round" => "Diameter",
+        "width" => "Width",
+        "height" => "Height",
+        "web" if tube => "Wall thickness",
+        "web" if family == "angle" => "Thickness",
+        "web" => "Web thickness",
+        "flange" => "Flange thickness",
+        "radius" if tube || family == "rectangle" => "Corner radius",
+        "radius" => "Root radius",
+        "inner" => "Inner corner radius",
+        "toe" => "Toe radius",
+        "slope" => "Flange slope",
+        "flange_at" => "Slope measured at",
+        "throat" => "Throat",
+        "d" => "Diameter",
+        "x" => "Offset X",
+        "y" => "Offset Y",
+        "ox" => "Offset X",
+        "oy" => "Offset Y",
+        _ => "Size",
+    }
+}
+
 /// A pack size's details: its status (provisional until checked against the
 /// standard), standard and source, dimensions, and the section values the
 /// pack's generator computed.
@@ -1682,9 +1710,14 @@ fn size_details(py: Python<'_>, preset: &serde_json::Value) -> PyResult<Vec<(Str
     }
     let profile = &preset["values"]["profile"];
     out.push((tr(py, "Family")?, family_title(py, profile["family"].as_str().unwrap_or("")), String::new()));
+    let family = profile["family"].as_str().unwrap_or("");
     for (key, v) in profile["params"].as_object().into_iter().flatten() {
+        // A round tube's height is its width: one Diameter row.
+        if key == "height" && matches!(family, "chs" | "round") {
+            continue;
+        }
         if let Some(n) = v.as_f64().filter(|n| *n != 0.) {
-            out.push((key.clone(), if key == "slope" { format!("{n} %") } else { format!("{n} mm") }, String::new()));
+            out.push((tr(py, param_label(family, key))?, if key == "slope" { format!("{n} %") } else { format!("{n} mm") }, String::new()));
         }
     }
     let sec = &preset["section"];
@@ -1726,13 +1759,14 @@ fn profile_dimensions(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> PyResu
     let fields = PyList::empty(py);
     let params = item.get_item("dimensions")?;
     // The family key, not the collection's (translated) name.
-    let circular = matches!(item.get_item("family")?.extract::<String>()?.as_str(), "round" | "chs");
+    let family: String = item.get_item("family")?.extract()?;
+    let circular = matches!(family.as_str(), "round" | "chs");
     let mut keys = Vec::new();
     for key in ["width", "height", "web", "flange", "radius"] {
         if !params.contains(key)? || (circular && key == "height") { continue; }
         let value = params.get_item(key)?.extract::<f64>()?;
         if matches!(key, "web" | "flange") && value == 0. { continue; }
-        let label = if circular && key == "width" { "Diameter" } else { key };
+        let label = crate::settings_rows::tr(py, param_label(&family, key))?;
         fields.append(forms.getattr("Field")?.call1((key, "edit", format!("{label} (mm)"), value.to_string()))?)?;
         keys.push(key);
     }
@@ -3508,4 +3542,22 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_submodule(&sub)?;
     py.import("sys")?.getattr("modules")?.set_item("built_render.wgpu_library", &sub)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod param_label_tests {
+    use super::param_label;
+
+    #[test]
+    fn profile_sizes_name_their_dimensions_by_family() {
+        // The Library showed the raw keys "flange", "web", "radius".
+        for (family, key, words) in [
+            ("i", "web", "Web thickness"), ("i", "flange", "Flange thickness"), ("i", "radius", "Root radius"),
+            ("rhs", "web", "Wall thickness"), ("rhs", "radius", "Corner radius"), ("rhs", "inner", "Inner corner radius"),
+            ("chs", "width", "Diameter"), ("angle", "web", "Thickness"), ("channel", "flange_at", "Slope measured at"),
+            ("i", "width", "Width"), ("i", "height", "Height"), ("tee", "slope", "Flange slope"),
+        ] {
+            assert_eq!(param_label(family, key), words, "{family} {key}");
+        }
+    }
 }
