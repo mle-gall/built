@@ -245,8 +245,14 @@ impl Preset {
                     | "edge"
                     | "shift"
                     | "fit"
+                    // The member role rule (roles.rs): read from the preset,
+                    // not written on the element.
+                    | "roles"
             ) {
                 return Err(error("Unknown sweep preset field"));
+            }
+            if key == "roles" {
+                continue;
             }
             if !fixed_only || self.locks.get(key).is_some_and(|lock| lock == "fixed") {
                 match key.as_str() {

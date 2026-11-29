@@ -2,6 +2,7 @@
 pub(crate) mod bevel;
 mod parts;
 mod records;
+mod role;
 mod types;
 mod record_editor;
 mod rule;
@@ -294,11 +295,22 @@ impl Panels {
     /// The selected members' type (Profile = item | type), under the
     /// identity card (docs/general-base.md, Types).
     pub fn types(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
+        // The role first, under the identity card's Kind (it decides it).
+        let role = self.data["selection"]["role"].clone();
+        role::draw(ui, &role, out, &mut self.popup_layers);
         self.types.draw(ui, out, &mut self.popup_layers);
     }
     /// A selected junction's record, first in the inspector (§11).
     pub fn junction(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
         self.records.junction_record(ui, out);
+    }
+    /// The Type section asks whether a Custom member keeps its edits.
+    pub fn asking(&self) -> bool {
+        self.types.asking()
+    }
+    #[cfg(test)]
+    pub fn ask_for_test(&mut self, id: &str) {
+        self.types.ask_for_test(id);
     }
     pub fn has_records(&self) -> bool {
         !self.records.rows.is_empty()

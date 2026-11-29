@@ -85,7 +85,10 @@ fn sweep_subtitle(py: Python<'_>, row: &Obj<'_>, copies: usize) -> PyResult<Stri
     };
     // Rows converted from older files name their preset by its id.
     let id_like = |s: &str| s.len() >= 12 && s.chars().all(|c| c.is_ascii_hexdigit());
-    let what = [named("preset")?, named("profile_name")?].into_iter().find(|s| !s.trim().is_empty() && !id_like(s));
+    // A real preset (it has a uid) names the member, else its role, else its
+    // profile ("Member" is only the tool's word for no preset).
+    let preset = if row.get_item("preset_uid").is_ok_and(|u| !u.is_none()) { named("preset")? } else { String::new() };
+    let what = [preset, named("role_label")?, named("preset")?, named("profile_name")?].into_iter().find(|s| !s.trim().is_empty() && !id_like(s));
     let sweep = tr(py, "Sweep")?;
     let mut out = match what { Some(w) => format!("{sweep} · {w}"), None => sweep };
     if copies > 1 {
@@ -376,7 +379,23 @@ fn inspector<'py>(a: &Args<'py>) -> Reply<'py> {
         // verbs only where there are copies.
         let sweep = match (&junction, &part_of) {
             (None, None) if definition.is_some() => {
-                let row = py.import("built_core.command_protocol")?.call_method1("live_sweep", (&scene, group.getattr("uid")?))?;
+                let api = py.import("built_core.command_protocol")?;
+                let row = api.call_method1("live_sweep", (&scene, group.getattr("uid")?))?;
+                if !row.is_none() {
+                    // Its role (Column, Beam, Brace) names it when no real
+                    // preset does (built_core live/roles.rs).
+                    let roles = api.call_method1("member_roles", (&scene, vec![group.getattr("uid")?]))?;
+                    if !roles.is_none() {
+                        if let Ok(key) = roles.get_item("current") {
+                            for r in roles.get_item("roles")?.try_iter()? {
+                                let r = r?;
+                                if r.get_item("key")?.eq(&key)? {
+                                    row.set_item("role_label", r.get_item("label")?)?;
+                                }
+                            }
+                        }
+                    }
+                }
                 (!row.is_none()).then_some(row)
             }
             _ => None,

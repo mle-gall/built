@@ -231,6 +231,14 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
     out.set_item("rule", rule)?;
     // The selected members' type (docs/general-base.md, Types).
     out.set_item("types", if focused { py.None().into_bound(py) } else { crate::library_host::types::selection(&scene, &groups)? })?;
+    // The selected members' role (built_core live/roles.rs).
+    let role = if focused || groups.is_empty() {
+        py.None().into_bound(py)
+    } else {
+        let uids: Vec<String> = groups.iter().filter_map(|g| g.getattr("uid").ok()?.extract().ok()).collect();
+        py.import("built_core.command_protocol")?.call_method1("member_roles", (&scene, uids))?
+    };
+    out.set_item("role", role)?;
     out.set_item("records", records)?;
     out.set_item("parts", parts)?;
     let only = if count == 1 { selected.try_iter()?.next().transpose()? } else { None };
@@ -785,6 +793,15 @@ fn inspector_action(win: &Bound<'_, PyAny>, view: &Bound<'_, PyAny>, payload: &s
         }
         "junction" => crate::junction_capture::record_action(win, verb, &v),
         "types" => crate::library_host::types::inspector_action(win, verb, &v),
+        "role" => {
+            // Set by hand (a key) or back to its direction (null).
+            let kw = PyDict::new(py);
+            kw.set_item("owners", v.get_item("owners")?)?;
+            kw.set_item("role", v.get_item("role")?)?;
+            commands(py)?.call((vp.getattr("history")?, "member_role"), Some(&kw))?;
+            vp.call_method0("notify_scene_changed")?;
+            Ok(())
+        }
         "record" => record_edit(view, &vp, verb, &v),
         "rule" => rule_edit(view, &vp, verb, &v),
         "parts" => parts_edit(win, view, &vp, verb, &v),

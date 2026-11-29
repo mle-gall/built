@@ -21,6 +21,7 @@ mod presets;
 pub(crate) mod profile;
 mod reference;
 mod repeat;
+pub(crate) mod roles;
 pub mod sketch;
 mod sketch_scene;
 mod sweep;
@@ -172,10 +173,10 @@ fn evaluate(
         origin += point;
     }
     let mesh = if row.kind == "cut_stack" {
-        let Some(source) = cut::source(scene, row.source.as_deref().unwrap_or(""))? else {
+        let Some(mesh) = cut::stack_source(scene, t, row)? else {
             return Ok("ref_lost");
         };
-        source.getattr("mesh")?
+        mesh
     } else {
         py.import("built_core.mesh")?.call_method0("Mesh")?
     };
@@ -277,6 +278,26 @@ fn evaluate(
     }
     g.setattr("mesh", mesh)?;
     g.setattr("ext", ext)?;
+    // A Repeat copy cut on its own: the Repeat's stamp covers its copies,
+    // so it is taken again with this copy's cut geometry.
+    if let Some(table::Reference::Row { row: rid }) = row.slots.get("repeat").filter(|_| row.kind == "cut_stack") {
+        if let Some(rep) = t.rows.get(rid) {
+            if let Some(owner) = group(py, t, &rep.owner) {
+                let ext = metadata(&owner)?;
+                if let Some(marker) = ext.get_item(EXT)?.filter(|m| m.get_item("row").is_ok_and(|r| r.eq(rid).unwrap_or(false))) {
+                    let stamp = if rep.junction.is_some() {
+                        repeat::stamp_shared(&owner, &mut repeat::MeshStamps::new())?
+                    } else {
+                        repeat::stamp(&owner)?
+                    };
+                    let marker = marker.cast_into::<PyDict>()?.copy()?;
+                    marker.set_item("stamp", stamp)?;
+                    ext.set_item(EXT, marker)?;
+                    owner.setattr("ext", ext)?;
+                }
+            }
+        }
+    }
     Ok("ok")
 }
 fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<()> {
@@ -476,6 +497,10 @@ pub(crate) fn finish(
     };
     let mut moved = HashSet::new();
     let mut seeds: HashSet<_> = std::mem::take(&mut t.pending).into_iter().collect();
+    // Rows made or re-set by this step: their record is the step's own, not
+    // a hand edit (roles.rs `adopt_manual`).
+    let created = seeds.clone();
+    let mut record_owners = Vec::new();
     let mut structure = false;
     let mut records = HashSet::new();
     let ifc = doc::attr_id("ifc").map_err(PyValueError::new_err)?;
@@ -557,6 +582,9 @@ pub(crate) fn finish(
             seeds.extend(t.frames.get(key).into_iter().flatten().cloned());
         }
     }
+    // Members whose direction may have changed: made or re-drawn in this
+    // step, or moved with what holds them (roles.rs).
+    let role_owners = role_candidates(&t, &moved, &created);
     // A hosted door or window whose type changed its size: the opening it
     // cuts follows in the same step (docs/general-base.md, Types).
     if types::refresh_hosted(scene, &t, &seeds)? {
@@ -721,6 +749,9 @@ pub(crate) fn finish(
         let Some(uid) = owner.as_ref().and_then(|id| t.owners.get(id)).cloned() else {
             continue;
         };
+        if !created.contains(&uid) {
+            record_owners.extend(owner.clone());
+        }
         let row = &t.rows[&uid];
         let Some(p) = presets::follower(row)
             .and_then(|id| t.presets.get(id))
@@ -759,12 +790,14 @@ pub(crate) fn finish(
             }
         }
     }
-    if seeds.is_empty() && !structure && !detached {
+    if seeds.is_empty() && !structure && !detached && role_owners.is_empty() && record_owners.is_empty() {
         return Ok(());
     }
     if journalled {
+        roles::adopt_manual(scene, &t, &record_owners)?;
         run(scene, &mut t, seeds)?;
         along_sync(scene, &mut t)?;
+        follow_roles(scene, &mut t, &role_owners)?;
         if let Some(uid) = command.getattr_opt("_repeat_selection_row")? {
             if let Some(row) = t.rows.get(&uid.extract::<String>()?) {
                 if let Some(owner) = group(py, &t, &row.owner) {
@@ -789,8 +822,10 @@ pub(crate) fn finish(
     // accompany it on replay. A savepoint prevents coalescing with the input.
     let api = py.import("built_core.doc_model")?;
     api.call_method1("begin", (document,))?;
-    let result = run(scene, &mut t, seeds)
+    let result = roles::adopt_manual(scene, &t, &record_owners)
+        .and_then(|()| run(scene, &mut t, seeds))
         .and_then(|()| along_sync(scene, &mut t))
+        .and_then(|()| follow_roles(scene, &mut t, &role_owners))
         .and_then(|()| put(scene, t));
     if let Err(error) = result {
         api.call_method0("rollback")?;
@@ -811,6 +846,56 @@ pub(crate) fn finish(
     )
 }
 
+/// The members a step may have turned: sweeps made or re-set in it, and
+/// every swept member at or under a moved placement.
+fn role_candidates(t: &LiveTable, moved: &HashSet<doc::Key>, created: &HashSet<String>) -> Vec<String> {
+    let mut out: Vec<String> = created
+        .iter()
+        .filter_map(|id| t.rows.get(id))
+        .filter(|r| r.kind == "sweep")
+        .map(|r| r.owner.clone())
+        .collect();
+    if moved.is_empty() || t.owners.is_empty() {
+        return out;
+    }
+    let d = doc::lock();
+    let mut seen = HashSet::new();
+    let mut todo: Vec<doc::Key> = moved.iter().copied().collect();
+    while let Some(k) = todo.pop() {
+        if !seen.insert(k) {
+            continue;
+        }
+        let Some(n) = d.node(k) else { continue };
+        if let Data::Placement(p) = &n.data {
+            if let Some(uid) = p.uid.as_ref().filter(|u| t.owners.contains_key(*u)) {
+                out.push(uid.clone());
+            }
+        }
+        todo.extend(n.children.iter().copied());
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+/// Members whose role changed class: the record and filing follow, and so
+/// do the junctions that read their class, in the same step.
+fn follow_roles(scene: &Obj<'_>, t: &mut LiveTable, owners: &[String]) -> PyResult<()> {
+    let changed = roles::follow(scene, t, owners)?;
+    if changed.is_empty() || t.junctions.is_empty() {
+        return Ok(());
+    }
+    let mut seeds = HashSet::new();
+    for owner in &changed {
+        seeds.extend(t.users(&Key::Placement(owner.clone())).filter(|id| t.junctions.contains(*id)).cloned());
+        if let Some(id) = t.owners.get(owner) {
+            seeds.extend(t.users(&Key::Stock(id.clone())).filter(|id| t.junctions.contains(*id)).cloned());
+        }
+    }
+    if !seeds.is_empty() {
+        run(scene, t, seeds)?;
+    }
+    Ok(())
+}
 /// A Repeat's copies changed: junctions applied along it follow in the same
 /// step (docs/junctions.md §2.8).
 fn along_sync(scene: &Obj<'_>, t: &mut LiveTable) -> PyResult<()> {
@@ -850,6 +935,12 @@ enum Edit {
     Adopt(String, Vec<String>, bool),
     /// A use's overrides pushed into its detail.
     Upgrade(String),
+    /// Members' role chosen by hand, or (None) given back to their
+    /// direction (roles.rs).
+    Role(Vec<String>, Option<String>),
+    /// The model's role rule replaced; members without a manual role
+    /// re-derive.
+    RoleRule(roles::Rule),
 }
 #[pyclass(frozen, dict, name = "LiveCommand")]
 struct Mutation(Edit);
@@ -1032,6 +1123,7 @@ impl Mutation {
                     let parent = scene.getattr("edit_group")?;
                     let mut spec = spec.clone();
                     let mut destination = String::new();
+                    let mut keep_class = false;
                     if let Some(item) = spec.type_item.take() {
                         // Placed as a type with no preset: the item's record
                         // (a door leaf is an IfcDoor) and its naming.
@@ -1050,6 +1142,7 @@ impl Mutation {
                                 .unwrap_or_default();
                         }
                         destination = p.node.clone();
+                        keep_class = p.locks.get("class").is_some_and(|l| l == "fixed") && !p.values.contains_key("roles");
                         crate::structure::sweep_default(scene, Some(&p.uid))?;
                         p.record(&g, false)?;
                         let expected = p.apply_values(serde_json::json!(spec), true)?;
@@ -1117,7 +1210,7 @@ impl Mutation {
                             g.setattr("xform", Py::new(py, crate::math::Matrix4::from(frame))?)?;
                         }
                     }
-                    crate::structure::file_sweep(scene, &g, &destination)?;
+                    crate::structure::file_sweep(scene, &g, &destination, keep_class)?;
                     let owner: String = g.getattr("uid")?.extract()?;
                     let uid = eid::new_uid();
                     Arc::make_mut(&mut t.groups)
@@ -1388,6 +1481,14 @@ impl Mutation {
                 row.joint.overrides = serde_json::Value::Null;
                 t.insert(row).map_err(PyValueError::new_err)?;
                 presets::update(scene, &mut t, &[p])?;
+            }
+            Edit::Role(owners, key) => {
+                roles::set_manual(scene, &t, owners, key.as_deref())?;
+            }
+            Edit::RoleRule(rule) => {
+                roles::store_rule(scene, rule)?;
+                let owners: Vec<String> = t.rows.values().filter(|r| r.kind == "sweep").map(|r| r.owner.clone()).collect();
+                roles::follow(scene, &t, &owners)?;
             }
             Edit::Reevaluate(id) => {
                 if !t.rows.contains_key(id) {
@@ -1860,6 +1961,7 @@ fn create_sweeps<'p>(
                             fit.entry("values").or_insert(v["values"].clone());
                         }
                     }
+                    "roles" => {}
                     _ => {
                         obj.entry(k).or_insert(v);
                     }
@@ -2094,6 +2196,7 @@ fn live_verify(scene: &Obj<'_>, budget_ms: f64) -> PyResult<(usize, bool)> {
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     presets::register(m)?;
     types::register(m)?;
+    roles::register(m)?;
     m.add_function(wrap_pyfunction!(live_verify, m)?)?;
     m.add_function(wrap_pyfunction!(junction::junction_markers, m)?)?;
     m.add_function(wrap_pyfunction!(junction_apply, m)?)?;

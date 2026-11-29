@@ -140,9 +140,7 @@ pub(super) fn uncut_mesh<'p>(
         return member.getattr("mesh").map(Some);
     };
     if row.kind == "cut_stack" {
-        return cut::source(scene, row.source.as_deref().unwrap_or(""))?
-            .map(|g| g.getattr("mesh"))
-            .transpose();
+        return cut::stack_source(scene, t, row);
     }
     let Some(spec) = row.sweep.as_deref() else {
         return member.getattr("mesh").map(Some);
@@ -1343,7 +1341,13 @@ pub(super) fn prepare(
             continue;
         }
         let on = item["on"].as_str().ok_or_else(|| err("Missing cut role"))?;
-        let target = placement(&row.joint.roles[on])
+        // A Repeat's copy (a junction along the Repeat, §2.8): the cut
+        // goes on that copy, a plain solid cut target (general-base §5.6).
+        let binding = &row.joint.roles[on];
+        let target = binding["station"]
+            .as_str()
+            .filter(|s| t.groups.contains_key(*s))
+            .or_else(|| placement(binding))
             .ok_or_else(|| err("Unknown cut role"))?
             .to_owned();
         let mut v = item["row"].clone();
@@ -1577,7 +1581,7 @@ pub(super) fn ensure_assembly(
         } else {
             siblings.call_method1("append", (&g,))?;
         }
-        crate::structure::file_sweep(scene, &g, "")?;
+        crate::structure::file_sweep(scene, &g, "", false)?;
         Arc::make_mut(&mut t.groups).insert(owner.clone(), g.getattr("_doc_key")?.extract()?);
     }
     row.owner = owner;

@@ -27,6 +27,9 @@ pub(super) struct Types {
     previewing: Option<String>,
     /// A swap of a Custom member waits for its answer (board C4).
     asking: Option<String>,
+    /// The question opened this frame: the Enter that picked the type must
+    /// not also answer it.
+    asked_now: bool,
     /// Save as type…'s form is open: (key, aliases, destination, use for all).
     saving: Option<(String, String, usize, bool)>,
 }
@@ -48,6 +51,14 @@ impl Types {
             self.open = true;
             self.cursor = data["ids"][0].as_str().map(String::from);
         }
+    }
+
+    pub fn asking(&self) -> bool {
+        self.asking.is_some()
+    }
+    #[cfg(test)]
+    pub fn ask_for_test(&mut self, id: &str) {
+        self.asking = Some(id.into());
     }
 
     pub fn draw(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, layers: &mut Vec<egui::Id>) {
@@ -87,10 +98,14 @@ impl Types {
                         }
                     }
                 });
-                if custom > 0 && n == 1 {
-                    kit::status_chip(ui, "Custom", tokens::WARN);
-                }
             });
+            // On its own line: beside the split control it ran past the
+            // dock's edge and widened the whole inspector.
+            if custom > 0 && n == 1 {
+                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 22.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    kit::status_chip(ui, "Custom", tokens::WARN);
+                });
+            }
             if self.open && one_item {
                 self.list(ui, out, &d);
             }
@@ -225,6 +240,7 @@ impl Types {
                     self.open = false;
                     if d["custom"].as_u64().unwrap_or(0) > 0 {
                         self.asking = Some(id);
+                        self.asked_now = true;
                     } else {
                         send(out, "types.swap", json!({"owners": owners, "item": d["item_key"], "id": id, "keep": false}));
                     }
@@ -259,23 +275,25 @@ impl Types {
         let Ok(t) = serde_json::from_value::<built_types::Table>(d["table"].clone()) else { return };
         let name = label(&d["item_name"]).to_owned();
         let to = t.find(id).map(|(_, r)| t.type_name(&name, r)).unwrap_or_default();
-        let edits: Vec<String> = d["values"].as_array().into_iter().flatten().filter(|v| v["edited"] == true).map(|v| format!("{} {}", label(&v["label"]), label(&v["value"]))).collect();
+        let edits: Vec<String> = d["values"].as_array().into_iter().flatten().filter(|v| v["edited"] == true && v["computed"] != true).map(|v| format!("{} {}", label(&v["label"]), label(&v["value"]))).collect();
         let owners = d["owners"].clone();
+        let keys = !std::mem::take(&mut self.asked_now);
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.set_max_width(ui.available_width() - 2.0 * tokens::SPACE_S);
             let n = d["custom"].as_u64().unwrap_or(0);
             let total = owners.as_array().map_or(0, Vec::len);
             ui.label(egui::RichText::new(if total > 1 { format!("{n} of {total} have edits") } else { format!("This member has {} edited value{} ({})", edits.len(), if edits.len() == 1 { "" } else { "s" }, edits.join(", ")) }).font(tokens::body()));
             ui.label(egui::RichText::new(format!("You picked {to}. Keep the edit on top of it?")).font(tokens::meta()).color(tokens::DIM));
-            if kit::panel_button(ui, &format!("Use {to} as listed"), "↩", 1, None).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            if kit::panel_button(ui, &format!("Use {to} as listed"), "↩", 1, None).clicked() || (keys && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                 send(out, "types.swap", json!({"owners": owners, "item": d["item_key"], "id": id, "keep": false}));
                 self.asking = None;
             }
-            if kit::quiet(ui, &format!("Keep {} on {to} (stays Custom)", edits.join(", "))).clicked() {
+            // The edits are named above; the button stays one short line.
+            if kit::quiet(ui, &format!("Keep the edit{} on {to}", if edits.len() == 1 { "" } else { "s" })).clicked() {
                 send(out, "types.swap", json!({"owners": owners, "item": d["item_key"], "id": id, "keep": true}));
                 self.asking = None;
             }
-            if kit::quiet(ui, "Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if kit::quiet(ui, "Cancel").clicked() || (keys && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
                 self.asking = None;
             }
         });

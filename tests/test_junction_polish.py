@@ -26,7 +26,7 @@ def steel_model():
     from built_render import wgpu_start as ws
     scene = Scene()
     t = next(t for t in ws.TEMPLATES if t[0] == "steel")
-    assert ws.apply_structure(scene, t[3], t[4])
+    assert ws.apply_structure(scene, t[3], t[4], t[6])
     return scene, History(scene)
 
 
@@ -74,10 +74,13 @@ def test_a_plate_keeps_its_class_and_files_under_plates_not_the_active_node():
         dict(preset_uid=plate["uid"], profile={"library": "basic/flat", "params": {"width": 180, "height": 240}},
              path=dict(points=[[0, 0.095, 2.8], [0, 0.11, 2.8]]))])
     column, pl = scene.groups[-2:]
-    assert column.ifc["class"] == "IfcBeam"  # the active node files what is drawn
+    # A vertical member is a column by its direction (live/roles.rs), not
+    # the active node's beam.
+    assert column.ifc["class"] == "IfcColumn"
     assert pl.ifc["class"] == "IfcPlate"
     from built_core import structure
     assert structure.node_of(pl) == "steel.plates"
+    assert structure.node_of(column) == "steel.columns"
 
 
 def test_a_copied_frame_anchors_its_beam_to_its_own_copied_column():

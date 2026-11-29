@@ -84,10 +84,7 @@ fn update(ctx: &Bound<'_, PyAny>, rows: Value) -> PyResult<()> {
     if !reply.get_item("ok")?.is_truthy()? {
         return flash(
             ctx,
-            &reply
-                .call_method1("get", ("error", "Preset update failed"))?
-                .str()?
-                .to_string(),
+            &super::packs::reason(&reply, "Preset update failed")?,
         );
     }
     notify(&ctx.getattr("vp")?)
@@ -546,10 +543,7 @@ impl PresetsProvider {
             if !reply.get_item("ok")?.is_truthy()? {
                 return flash(
                     ctx,
-                    &reply
-                        .call_method1("get", ("error", "Preset is in use"))?
-                        .str()?
-                        .to_string(),
+                    &super::packs::reason(&reply, "Preset is in use")?,
                 );
             }
             notify(&ctx.getattr("vp")?)?;

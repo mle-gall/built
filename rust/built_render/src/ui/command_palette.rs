@@ -30,6 +30,19 @@ pub fn fit_box(cursor: Pos2, size: Vec2, field_height: f32, work: Rect, screen: 
     Rect::from_min_size(pos2(x, y), size)
 }
 
+/// Sweep › L: the type list opens as a popover at the cursor chip (its
+/// left edge on the chip's, just below it; above when the screen ends),
+/// not as the palette over the model.
+pub fn popover_at_chip(chip: Rect, size: Vec2, top: f32, bottom: f32, screen: Rect) -> Rect {
+    let size = size.min(screen.size());
+    let mut min = pos2(chip.left(), chip.bottom() + 4.);
+    if min.y + size.y > bottom {
+        min.y = (chip.top() - 4. - size.y).max(top);
+    }
+    min.x = min.x.clamp(screen.left(), (screen.right() - size.x).max(screen.left()));
+    Rect::from_min_size(min, size)
+}
+
 impl Ui {
     pub fn start_commands(&mut self, text: String, scope: String) {
         self.cmd_open = true;
@@ -57,7 +70,12 @@ impl Ui {
         let mut run: Option<usize> = None;
         let mut changed = false;
         let mut change_shortcut = None;
-        let bounds = {
+        let chip = (self.cmd_scope == "Sweep types")
+            .then(|| ctx.memory(|m| m.area_rect(egui::Id::new("cursor_value"))))
+            .flatten();
+        let bounds = if let Some(chip) = chip {
+            popover_at_chip(chip, vec2(380., (CONTROL_H + 1.) * 9. + 85.), TOP_H, screen.bottom() - BOT_H, screen)
+        } else {
             let work = Rect::from_min_max(
                 pos2(GUT + 2. * CONTROL_H, TOP_H),
                 pos2(self.free_right(ctx, screen), screen.bottom() - BOT_H),
@@ -279,5 +297,22 @@ mod tests {
         chrome.actions.clear();
         chrome.key("Escape", true, 0);
         assert!(!chrome.cmd_open && chrome.actions.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod popover_tests {
+    use super::*;
+    #[test]
+    fn the_type_list_hangs_from_the_chip() {
+        let screen = Rect::from_min_size(pos2(0., 0.), vec2(1440., 900.));
+        let chip = Rect::from_min_size(pos2(500., 440.), vec2(190., 30.));
+        let r = popover_at_chip(chip, vec2(380., 300.), 40., 860., screen);
+        assert_eq!(r.min, pos2(500., 474.));
+        // Near the bottom it opens above the chip.
+        let low = Rect::from_min_size(pos2(1300., 700.), vec2(190., 30.));
+        let r = popover_at_chip(low, vec2(380., 300.), 40., 860., screen);
+        assert_eq!(r.max.y, 696.);
+        assert_eq!(r.max.x, 1440.);
     }
 }

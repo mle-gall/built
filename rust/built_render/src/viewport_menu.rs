@@ -337,6 +337,9 @@ fn read_facts_of<'py>(
         f.edited_letters = editable == Some(false);
         f.repeat_copy=one.getattr_opt("ext")?.is_some_and(|ext|ext.contains("built.repeat").unwrap_or(false));
         f.live = one.getattr_opt("ext")?.is_some_and(|ext|ext.contains("built.live").unwrap_or(false));
+        if f.live {
+            f.member = member_words(scene, one).unwrap_or_default();
+        }
         f.billboard = flag(one, "billboard");
         if is_component(one) {
             let mesh = one.getattr("mesh")?;
@@ -651,6 +654,28 @@ impl ViewportMenu {
     fn ids(&self) -> Vec<String> {
         self.all().map(|v| v.id.clone()).collect()
     }
+}
+
+/// A swept member's type and role, as the inspector names it
+/// ("HEA 200 · Column"); empty for anything else.
+fn member_words(scene: &Bound<'_, PyAny>, g: &Bound<'_, PyAny>) -> PyResult<String> {
+    let api = scene.py().import("built_core.command_protocol")?;
+    let uid = g.getattr("uid")?;
+    let row = api.call_method1("live_sweep", (scene, &uid))?;
+    if row.is_none() {
+        return Ok(String::new());
+    }
+    let profile = row.get_item("profile")?;
+    let typed = profile.get_item("type").ok().filter(|t| !t.is_none()).and_then(|t| t.get_item("name").ok()).and_then(|n| n.extract::<String>().ok());
+    let name = typed.or_else(|| row.get_item("profile_name").ok().and_then(|n| n.extract().ok())).unwrap_or_default();
+    let roles = api.call_method1("member_roles", (scene, vec![uid]))?;
+    let role = if roles.is_none() { None } else {
+        let key: Option<String> = roles.get_item("current").ok().and_then(|c| c.extract().ok());
+        key.and_then(|k| roles.get_item("roles").ok()?.try_iter().ok()?.flatten()
+            .find(|r| r.get_item("key").is_ok_and(|v| v.eq(&k).unwrap_or(false)))
+            .and_then(|r| r.get_item("label").ok()?.extract::<String>().ok()))
+    };
+    Ok([Some(name), role].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "))
 }
 
 /// The menu for the current selection, or `sel` (the right-click has

@@ -89,6 +89,26 @@ pub(super) fn keep_source(scene: &Obj<'_>, mesh: &Obj<'_>) -> PyResult<String> {
     source.getattr("uid")?.extract()
 }
 
+/// The uncut mesh a cut stack starts from: a Repeat copy's is the
+/// Repeat's source stock without its cuts (unless copies are adaptive),
+/// anything else's the mesh kept when it was first cut.
+pub(super) fn stack_source<'p>(scene: &Obj<'p>, t: &LiveTable, stack: &Row) -> PyResult<Option<Obj<'p>>> {
+    for r in stack.slots.get("repeat") {
+        if let Reference::Row { row } = r {
+            if let Some(rep) = t.rows.get(row).filter(|x| x.kind == "repeat" && x.repeat.adapt.as_deref() != Some("adaptive")) {
+                // The source's uncut stock: its own cuts are its own.
+                if let Some(uid) = rep.source.as_deref() {
+                    if group(scene.py(), t, uid).is_some_and(|g| g.getattr("children").and_then(|c| c.is_empty()).unwrap_or(false)) {
+                        if let Some(mesh) = super::junction::uncut_mesh(scene, t, uid)? {
+                            return Ok(Some(mesh));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    source(scene, stack.source.as_deref().unwrap_or("")).and_then(|g| g.map(|g| g.getattr("mesh")).transpose())
+}
 pub(super) fn source<'p>(scene: &Obj<'p>, uid: &str) -> PyResult<Option<Obj<'p>>> {
     for source in scene.getattr("kept_components")?.try_iter()? {
         let source = source?;
@@ -140,7 +160,21 @@ pub(super) fn attach(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row) -> PyRes
             return Err(PyValueError::new_err("Select a solid target"));
         }
         let uid = keep_source(scene, &g.getattr("mesh")?)?;
-        serde_json::from_value(serde_json::json!({"uid":eid::new_uid(),"kind":"cut_stack","owner":row.owner,"source":uid})).map_err(|e|PyValueError::new_err(e.to_string()))?
+        let mut stack: Row = serde_json::from_value(serde_json::json!({"uid":eid::new_uid(),"kind":"cut_stack","owner":row.owner,"source":uid})).map_err(|e|PyValueError::new_err(e.to_string()))?;
+        // A Repeat's copy: its stack follows the Repeat (re-cut after the
+        // copies are laid out again) and reads the Repeat's uncut part.
+        if let Some(repeat) = g
+            .getattr("ext")
+            .ok()
+            .filter(|e| !e.is_none())
+            .and_then(|e| e.get_item("built.repeat").ok())
+            .and_then(|m| m.get_item("row").ok())
+            .and_then(|r| r.extract::<String>().ok())
+            .filter(|r| t.rows.get(r).is_some_and(|x| x.kind == "repeat"))
+        {
+            stack.slots.insert("repeat".into(), Reference::Row { row: repeat });
+        }
+        stack
     };
     if !matches!(target.kind.as_str(), "sweep" | "cut_stack") {
         return Err(PyValueError::new_err("Select a sweep or solid target"));
@@ -542,6 +576,21 @@ fn operand<'p>(
             let store = mesh.getattr("_store")?.cast_into::<PyMeshStore>()?;
             let store = store.try_borrow()?;
             let s = &store.inner;
+            // A plain solid (a Repeat's copy trimmed by a junction along the
+            // Repeat) has no member end to say which side goes: the trim
+            // keeps the side holding the solid's middle.
+            let n = if target.kind == "cut_stack" && !bisector {
+                let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+                for i in s.live_slots(Kind::Vertex) {
+                    let p = DVec3::from(s.state.frame.definition_point(*s.state.vpos.get(i as usize)));
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+                let centre = (lo + hi) / 2.;
+                if lo.x.is_finite() && (centre - origin).dot(n) > 0. { -n } else { n }
+            } else {
+                n
+            };
             let radius = s
                 .live_slots(Kind::Vertex)
                 .into_iter()

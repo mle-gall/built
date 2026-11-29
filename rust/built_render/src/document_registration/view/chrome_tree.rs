@@ -458,8 +458,16 @@ fn tree<'py>(a: &Args<'py>) -> Reply<'py> {
         renderer.call_method1("ui_set_kinds", (sorted(py, kinds)?,))?;
         view.setattr("_ui_kinds_sent", true)?;
     }
-    let path = if structure.call_method1("_nodes", (&registry,))?.contains(&active)? {
-        " › ".into_bound_py_any(py)?.call_method1("join", (structure.call_method1("path", (&registry, &active))?,))?
+    let nodes = structure.call_method1("_nodes", (&registry,))?;
+    let path = if nodes.contains(&active)? {
+        let mut parts: Vec<String> = structure.call_method1("path", (&registry, &active))?.extract()?;
+        // Members file by their role from direction (built_core
+        // live/roles.rs): name the role nodes, not only the active one.
+        if let Some(roles) = role_nodes(&structure, &registry, &nodes, &active)? {
+            parts.pop();
+            parts.push(format!("{roles} by direction"));
+        }
+        parts.join(" › ").into_bound_py_any(py)?
     } else {
         "".into_bound_py_any(py)?
     };
@@ -914,3 +922,37 @@ pub(super) const FUNCTIONS: &[Method] = &[
     ("_measure", Mode::Function, measure, &["view", "win", "auto=False"], "", ""),
     ("_select", Mode::Function, select, &["win", "groups"], "", ""),
 ];
+
+/// When the active node files member classes of the model's role rule
+/// (Steel › Beams with Column, Beam, Brace), the sibling nodes of those
+/// classes ("Columns, Beams or Bracing"); None otherwise.
+fn role_nodes(structure: &Bound<'_, PyAny>, registry: &Bound<'_, PyAny>, nodes: &Bound<'_, PyAny>, active: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    let rule = registry.call_method1("get", ("structure",))?;
+    let rule = if rule.is_none() { return Ok(None) } else { rule.call_method1("get", ("roles",))? };
+    if rule.is_none() {
+        return Ok(None);
+    }
+    let classes: Vec<String> = rule.get_item("roles")?.try_iter()?
+        .filter_map(|r| r.ok()?.get_item("class").ok()?.extract().ok()).collect();
+    let class_of = |key: &Bound<'_, PyAny>| -> Option<String> {
+        structure.call_method1("resolve", (registry, key)).ok()?.call_method1("get", ("class",)).ok()?.extract().ok()
+    };
+    if !class_of(active).is_some_and(|c| classes.contains(&c)) {
+        return Ok(None);
+    }
+    let parent = nodes.get_item(active)?.call_method1("get", ("parent",))?;
+    let mut names = Vec::new();
+    for class in &classes {
+        for item in nodes.call_method0("items")?.try_iter()? {
+            let (key, node) = item?.extract::<(Bound<'_, PyAny>, Bound<'_, PyAny>)>()?;
+            if node.call_method1("get", ("parent",))?.eq(&parent)? && class_of(&key).as_deref() == Some(class.as_str()) {
+                names.push(node.get_item("name")?.extract::<String>()?);
+                break;
+            }
+        }
+    }
+    Ok(match names.len() {
+        0 | 1 => None,
+        n => Some(format!("{} or {}", names[..n - 1].join(", "), names[n - 1])),
+    })
+}

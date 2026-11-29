@@ -656,7 +656,7 @@ fn preset_here(win: &Bound<'_, PyAny>, e: &store::Entry) -> PyResult<String> {
     let ctx = ctx_of(py, win, &win.getattr("view")?)?;
     let reply = core(&ctx, "preset_update", &args)?;
     if !reply.get_item("ok")?.is_truthy()? {
-        return Err(err(reply.call_method1("get", ("error", "Preset update failed"))?.str()?.to_string()));
+        return Err(err(super::packs::reason(&reply, "Preset update failed")?));
     }
     notify(&ctx.getattr("vp")?)?;
     changed();
