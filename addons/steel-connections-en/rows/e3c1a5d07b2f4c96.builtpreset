@@ -175,7 +175,7 @@
             "thickness": "plate_t"
           },
           "at": {
-            "frame": "@meet"
+            "frame": "@main.contact"
           }
         }
       },
@@ -232,7 +232,7 @@
             "thickness": "stiff_t"
           },
           "at": {
-            "frame": "@meet",
+            "frame": "@main.contact",
             "axis": "x",
             "offset": [
               "-stiff_t / 2",
@@ -253,7 +253,7 @@
             "thickness": "stiff_t"
           },
           "at": {
-            "frame": "@meet",
+            "frame": "@main.contact",
             "axis": "x",
             "offset": [
               "-stiff_t / 2",
@@ -340,5 +340,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:115ac7780c5f49f35f2f57623b5b2dfe07bc6398701d0d2af673a50c46fd2f24"
+  "hash": "sha256:6dc11eb4e47a02b0cc6382ebe02477292e25d40141cd7750e3013bd788625769"
 }

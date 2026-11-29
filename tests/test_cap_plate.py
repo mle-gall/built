@@ -186,3 +186,55 @@ def test_in_the_app_a_type_swap_and_the_stiffener_switch_go_through_the_record(w
     assert owned["stiffener_1"] == owned["stiffener_2"] == 1
     history.undo()
     assert not any(r.get("key", "").startswith("stiffener") for r in live.live_rows(scene))
+
+
+@pytest.mark.parametrize("off", [0.0, 0.021, -0.03])
+def test_a_beam_off_the_column_line_keeps_the_bolts_on_its_web_line_and_drills_one_flange(off):
+    """A beam drawn from a snapped point a little off the column's axis: the
+    plate and bolts follow the beam's centre line, so every hole goes through
+    the plate and the bottom flange only (never the top flange)."""
+    scene, h = Scene(), None
+    h = History(scene)
+    apply(h, "preset_update", rows=ROWS)
+    he, ipe = addon_cases.profile("en/he200a"), addon_cases.profile("en/ipe200")
+    apply(h, "create_sweeps", sweeps=[member(he, [[0, 0, 0], [0, 0, 2.4]]), member(he, [[0, 5, 0], [0, 5, 2.4]]),
+                                      member(ipe, [[off, -0.085, 2.5], [off, 5.105, 2.5]])])
+    apply_all(scene, h)
+    beam = next(g for g in scene.groups_by_uid().values() if (g.ifc or {}).get("class") == "IfcBeam")
+    zs = {round(beam.xform.map(v.position).z(), 4) for v in beam.mesh.vertices
+          if abs(beam.xform.map(v.position).x() - off) < 0.045 and abs(beam.xform.map(v.position).y()) < 0.08}
+    assert zs <= {2.4, 2.4085}, zs
+    plate = next(g for g in scene.groups_by_uid().values() if (g.ifc or {}).get("class") == "IfcPlate")
+    xs = [plate.xform.map(v.position).x() for v in plate.mesh.vertices]
+    assert (min(xs) + max(xs)) / 2 == pytest.approx(off, abs=1e-6)
+
+
+@pytest.mark.window_size(1600, 900)
+def test_a_preset_typed_in_the_sizes_list_goes_on_to_the_presets(tmp_path):
+    """Sweep with an IPE armed: L lists IPE sizes; "chequer" is none of them,
+    so the list offers Other item…, and Enter there opens the presets with
+    "chequer" already typed: Enter picks the Chequer plate."""
+    from scripts.play_beat import compile_take, play
+    from tests.test_demo_beats import _binary, _states
+    binary = _binary()
+    beat = compile_take([("deck", """size 1600 900
+addon steel-profiles-en steel-connections-en
+click 94 146
+key l
+type ipe2
+pause 300
+key enter
+pause 300
+key l
+type chequer
+pause 300
+key enter
+pause 400
+key enter
+pause 300
+step state
+""")])
+    result = play(beat, background=True, shots=None, quit_at_end=True, binary=binary, timeout=240)
+    assert result.returncode == 0, result.stderr[-2000:]
+    state, = _states(result.stdout)
+    assert state["sweep_chip"].startswith("Chequer plate"), state["sweep_chip"]

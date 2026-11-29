@@ -1191,11 +1191,13 @@ pub(in crate::live) fn record_of(scene: &Obj<'_>, t: &LiveTable, uid: &str) -> P
             .and_then(|m| t.owners.get(m))
             .and_then(|r| t.rows.get(r))
             .and_then(|r| r.sweep.as_ref())
-            .and_then(|s| profile::label(&s.profile.library).map(String::from))
+            .and_then(|s| s.profile.name().map(String::from))
+            // A member named after its section says it once.
+            .filter(|p| *p != label)
             .unwrap_or_default();
         let how = match (b["face"].as_str(), b["end"].as_str()) {
             (Some(f), _) => f.replace('_', " "),
-            (None, Some(e)) => format!("{e} end"),
+            (None, Some(e)) => format!("its {e}"),
             _ => String::new(),
         };
         names.insert(name.clone(), label.clone());

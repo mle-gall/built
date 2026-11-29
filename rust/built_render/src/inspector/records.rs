@@ -525,7 +525,8 @@ impl Records {
             for (i, role) in j["roles"].as_array().into_iter().flatten().enumerate() {
                 let label = match role["role"].as_str().unwrap_or("") { "main" => "Main", "joining" => "Joining", r => r };
                 kit::property_control(ui, label, |ui| {
-                    ui.label(egui::RichText::new(format!("{} · {} · {}", role["name"].as_str().unwrap_or(""), role["profile"].as_str().unwrap_or(""), role["how"].as_str().unwrap_or(""))).font(tokens::meta()).color(tokens::INK_2));
+                    let words: Vec<&str> = ["name", "profile", "how"].iter().filter_map(|k| role[*k].as_str()).filter(|w| !w.is_empty()).collect();
+                    ui.label(egui::RichText::new(words.join(" · ")).font(tokens::meta()).color(tokens::INK_2));
                     if i == 0 && editable && kit::row_link(ui, "Swap").clicked() { send(out, "junction.swap", uid.clone()); }
                 });
             }
