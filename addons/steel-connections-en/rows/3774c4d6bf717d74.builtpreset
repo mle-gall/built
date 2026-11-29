@@ -3,7 +3,7 @@
   "name": "End plate, 4 bolts",
   "pack": "Steel connections · EN",
   "primitive": "junction",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "meeting": "end_face",
     "roles": {
@@ -183,6 +183,10 @@
           ]
         },
         "joining": {
+          "class": [
+            "IfcBeam",
+            "IfcMember"
+          ],
           "profile": [
             {
               "family": "i"
@@ -236,5 +240,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:63ff4e06c445e1fac4d953ffbe5deb3930fde4c482d869d130d611d565c67ffd"
+  "hash": "sha256:65fa131ba6e3aea8a56c28a4d44d751471675e47238e749216601f8ba81ed5a3"
 }

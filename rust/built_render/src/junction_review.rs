@@ -200,7 +200,8 @@ pub fn apply(scene: &Obj<'_>, history: &Obj<'_>) -> PyResult<String> {
     if reply["ok"] != true {
         return Ok(reply["error"]["message"].as_str().or(reply["error"].as_str()).unwrap_or("Could not apply").to_string());
     }
-    Ok(tr(py, "{name} applied to {count} meetings")?
+    let words = if bindings.len() == 1 { tr(py, "{name} applied to 1 meeting")? } else { tr(py, "{name} applied to {count} meetings")? };
+    Ok(words
         .replace("{name}", &name)
         .replace("{count}", &bindings.len().to_string()))
 }
@@ -245,6 +246,7 @@ fn widen(scene: &Obj<'_>, history: &Obj<'_>, index: usize) -> PyResult<String> {
     match (near["criterion"].as_str(), near["role"].as_str()) {
         (Some("angle"), _) => rule["angle"] = to,
         (Some("offset"), _) => rule["offset"] = to,
+        (Some("cover"), _) => rule["cover"] = to,
         (Some("mirror"), _) => rule["mirror"] = to,
         (Some("size"), Some(role)) => {
             for (dim, range) in to.as_object().into_iter().flatten() {
@@ -454,6 +456,7 @@ pub fn panel(py: Python<'_>, scene: &Obj<'_>) -> PyResult<Option<(String, String
                 "size" => tr(py, "Widen the size range to include it")?,
                 "profile" => tr(py, "Add this profile to the detail")?,
                 "offset" => format!("{} {} mm", tr(py, "Widen the offset to")?, n["widen_to"]["tol_mm"].as_f64().unwrap_or(0.)),
+                "cover" => format!("{} {} mm", tr(py, "Stops short of the detail: draw it on, or allow")?, n["widen_to"]["min"].as_f64().unwrap_or(0.)),
                 _ => tr(py, "Widen the detail to include it")?,
             };
             meta = what;
@@ -501,16 +504,32 @@ pub fn before_frame(view: &Obj<'_>, win: &Obj<'_>) -> PyResult<()> {
 
 /// "Knee end plate saved · 7 similar meetings · Review", when it has some.
 fn offer(win: &Obj<'_>, scene: &Obj<'_>, history: &Obj<'_>, uid: &str, name: &str) -> PyResult<()> {
+    offer_with(win, scene, history, uid, name, false)
+}
+
+/// After the Junction tool applied a detail at one meeting: "Cap plate
+/// applied · 5 more meetings fit · Review" (the review applies them all).
+#[pyfunction]
+pub fn junction_offer_after_apply(win: &Obj<'_>, detail: &str) -> PyResult<()> {
+    let vp = win.getattr("viewport")?;
+    let (scene, history) = (vp.getattr("scene")?, vp.getattr("history")?);
+    let reply = to_json(&api(win.py())?.call_method1("junction_suggest", (&scene, detail))?)?;
+    let name = reply["detail"]["name"].as_str().unwrap_or("Junction").to_string();
+    offer_with(win, &scene, &history, detail, &name, true)
+}
+
+fn offer_with(win: &Obj<'_>, scene: &Obj<'_>, history: &Obj<'_>, uid: &str, name: &str, applied: bool) -> PyResult<()> {
     let py = scene.py();
     let reply = to_json(&api(py)?.call_method1("junction_suggest", (scene, uid))?)?;
     let similar = reply["counts"]["match"].as_u64().unwrap_or(0);
     if similar == 0 {
         return Ok(());
     }
-    let text = if similar == 1 {
-        tr(py, "{name} saved · 1 similar meeting")?
-    } else {
-        tr(py, "{name} saved · {n} similar meetings")?
+    let text = match (applied, similar == 1) {
+        (false, true) => tr(py, "{name} saved · 1 similar meeting")?,
+        (false, false) => tr(py, "{name} saved · {n} similar meetings")?,
+        (true, true) => tr(py, "{name} applied · 1 more meeting fits")?,
+        (true, false) => tr(py, "{name} applied · {n} more meetings fit")?,
     }
     .replace("{name}", name)
     .replace("{n}", &similar.to_string());

@@ -1191,11 +1191,13 @@ pub(in crate::live) fn record_of(scene: &Obj<'_>, t: &LiveTable, uid: &str) -> P
             .and_then(|m| t.owners.get(m))
             .and_then(|r| t.rows.get(r))
             .and_then(|r| r.sweep.as_ref())
-            .and_then(|s| profile::label(&s.profile.library).map(String::from))
+            .and_then(|s| s.profile.name().map(String::from))
+            // A member named after its section says it once.
+            .filter(|p| *p != label)
             .unwrap_or_default();
         let how = match (b["face"].as_str(), b["end"].as_str()) {
             (Some(f), _) => f.replace('_', " "),
-            (None, Some(e)) => format!("{e} end"),
+            (None, Some(e)) => format!("its {e}"),
             _ => String::new(),
         };
         names.insert(name.clone(), label.clone());
@@ -1217,6 +1219,9 @@ pub(in crate::live) fn record_of(scene: &Obj<'_>, t: &LiveTable, uid: &str) -> P
             "relation": words(&d["expr"], &names, &defs),
             "value": j.joint.params.get(key), "override": over, "overridden_uses": differing,
             "lock": d["lock"],
+            // An on/off parameter: a content item is there only while it is on.
+            "switch": p.as_ref().and_then(|p| p.values.get("contents")).and_then(Value::as_array)
+                .is_some_and(|c| c.iter().any(|c| c["when"] == key)),
         }));
     }
     for derived in ["length", "area"] {

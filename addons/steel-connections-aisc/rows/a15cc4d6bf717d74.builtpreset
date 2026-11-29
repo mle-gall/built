@@ -3,7 +3,7 @@
   "name": "End plate, 4 bolts",
   "pack": "Steel connections · AISC",
   "primitive": "junction",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "meeting": "end_face",
     "roles": {
@@ -185,6 +185,10 @@
           ]
         },
         "joining": {
+          "class": [
+            "IfcBeam",
+            "IfcMember"
+          ],
           "profile": [
             {
               "library": "aisc/w"
@@ -242,5 +246,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:f27d549edbb268fae936560a812cef4995b4341efccf081353fbb3039d8eeeb5"
+  "hash": "sha256:a50541c5b75c6edfea7cbdcb2a978fdaae54e2382912d840dcf6902eceb8f192"
 }

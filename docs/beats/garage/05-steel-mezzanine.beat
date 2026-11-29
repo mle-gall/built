@@ -1,51 +1,129 @@
-# Beat 5 · Steel frame beside the garage: HEA 200 columns picked by typing
-# "hea2" (↑ locks blue), copied 2.5 m apart as a Repeat ("2x"); an IPE 200
-# picked by typing "ipe2" across their tops; the Junction tool on the
-# meeting. Not yet: the chequer plate deck and an applied junction (no EN
-# detail fits a beam seated on column tops; see the demo report).
-point 300 700
-zoom -1                       # room on the ground in front
+# Beat 5 · Steel frame beside the garage: six HEA 200 columns stood up
+# straight (base clicked, ↑ locks blue, 2400 typed), copied with the axes
+# locked (→ red 2500, then ← green 2500 and 2x); IPE 200 beams seated on
+# the tops (Tab: bottom) from the near column's outer flange, 5190 typed;
+# the Junction tool finds the Cap plate on the meeting, a click applies it,
+# the toast's Review lists the other five and Enter applies them all;
+# a Chequer plate deck typed 2600;5190 over both beams.
+key escape
+point 640 450
+zoom -2                       # room beside the garage
+pause 300
+orbit 140 0                   # round to its open side
 pause 400
 click 94 146                  # Sweep
 key l
-type hea2                     # HEA 200
+type hea2
 pause 300
 key enter
 pause 300
-click 300 560                 # a column: its base on the ground,
-point 300 440                 # straight up (↑ locks blue),
-key up
-type 2400                     # 2.4 m
+click 930 720                 # column base on open ground
+key up                        # blue: straight up
+point 930 560
+pause 300
+type 2400
 key enter
+pause 300
 key escape
 key space
-click 300 520                 # the column
-key m                         # copies 2.5 m apart
-click 300 560
+click 938 630                 # the column
+key m
+click 930 721                 # its base
 key cmd
-point 380 625
+key right                     # red
+point 1070 745
+pause 300
+type 2500
+key enter
+pause 400
+key escape
+key space
+click 938 630                 # the first column
+click 1195 680 left shift     # and its copy
+key m
+click 930 721
+key cmd
+key left                      # green
+point 1010 670
+pause 300
 type 2500
 key enter
 pause 300
-type 2x                       # two of them: a Repeat
+type 2x
 key enter
 pause 600
 key escape
 key space
-click 1000 800
+click 938 630 left shift      # all six columns
+click 1195 680 left shift
 pause 300
-click 94 146                  # Sweep: an IPE beam over the tops
+menu zoom_selection           # View ▸ Zoom Selection: the steel
+pause 800
+capture b5-columns
+point 700 450
+orbit -120 0                  # three-quarter view of the grid
+pause 300
+zoom -2
+pause 400
+key escape
+click 94 146                  # Sweep: IPE beams seated on the tops
 key l
 type ipe2
 pause 300
 key enter
 pause 300
-click 300 468
-click 476 616
+key tab                       # bottom: the beam sits on the path
+point 383 286
+pause 400
+click 383 286                 # the near column's outer flange
+key left                      # green: along the line
+point 860 150
+pause 300
+type 5190                     # to the far column's outer flange
+key enter
+key escape
+pause 300
+click 633 398                 # the second line, the same way
+key left
+point 1095 195
+pause 300
+type 5190
+key enter
 key escape
 pause 400
-click 27 429                  # Junction tool: the meeting's detail
-point 300 470
-pause 800
-capture b5-junction
+capture b5-beams
 key space
+click 27 429                  # Junction tool
+point 400 282                 # the near meeting: the tool finds
+pause 300                     # the detail that fits it, Cap plate
+point 402 283
+pause 800
+click 402 283                 # fits: applied
+pause 900
+click 507 838                 # the toast's Review: the other meetings, ticked
+pause 900
+capture b5-review
+key enter                     # apply to all of them
+pause 1200
+key escape
+click 94 146                  # Sweep: the Chequer plate deck
+key l                         # the IPE sizes: no "chequer" there,
+type chequer
+pause 300
+key enter                     # Other item…: the presets, "chequer" typed
+pause 400
+key enter                     # Chequer plate
+pause 300
+point 374 256
+pause 400
+click 374 256                 # the first beam's outer corner
+point 868 290                 # onto the second beam, along the span
+pause 300
+type 2600;5190                # over both beams, end to end
+key enter
+pause 600
+key escape
+key space
+click 1000 820                # nothing selected
+pause 300
+capture b5-deck

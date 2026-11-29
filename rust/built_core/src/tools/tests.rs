@@ -332,3 +332,44 @@ fn scale_retype_runs_protocol_commands_and_expires_after_another_edit() {
     assert!(!tool.event(&ToolEvent::Value(Value::Length(3.0)), &mut host).consumed);
     assert_eq!(host.0.log.len(), 3);
 }
+
+#[test]
+fn junction_down_keeps_cycling_for_the_meeting_it_started_on() {
+    // ↓ clears the hover (the new detail's fit is read on the next move);
+    // a second ↓ still asks for details that fit the same meeting.
+    #[derive(Default)]
+    struct JunctionHost(Vec<serde_json::Value>, bool);
+    impl ToolHost for JunctionHost {
+        fn call(&mut self, name: &str, args: serde_json::Value) -> serde_json::Value {
+            match name {
+                "junction_default" if self.1 => serde_json::Value::Null,
+                "junction_default" => serde_json::json!({"uid": "a", "name": "A", "primitive": "junction", "values": {"meeting": "end_face"}}),
+                // The armed detail fits, so only ↓ looks for another one
+                // (a detail the tool chose gives way on a meeting it misses).
+                "junction_hover" => serde_json::json!({"key": "m1", "fit": "match"}),
+                "junction_cycle" => {
+                    self.0.push(args["key"].clone());
+                    serde_json::json!({"uid": "b", "name": "B", "primitive": "junction", "values": {"meeting": "end_face"}})
+                }
+                _ => serde_json::Value::Null,
+            }
+        }
+        fn run(&mut self, _: &Command) -> Answer { Answer::default() }
+    }
+    let mut host = JunctionHost::default();
+    let mut tool = new_tool("junction").unwrap();
+    tool.event(&ToolEvent::Activate, &mut host);
+    tool.event(&ToolEvent::Hover(at(0., 0., 0.)), &mut host);
+    let down = ToolEvent::Key { key: "Down".into(), mods: Mods::default() };
+    tool.event(&down, &mut host);
+    tool.event(&down, &mut host);
+    assert_eq!(host.0, [serde_json::json!("m1"), serde_json::json!("m1")]);
+    // No detail armed yet (a new model): the meeting is still read on hover.
+    let mut host = JunctionHost(Vec::new(), true);
+    let mut tool = new_tool("junction").unwrap();
+    tool.event(&ToolEvent::Activate, &mut host);
+    tool.event(&ToolEvent::Hover(at(0., 0., 0.)), &mut host);
+    assert!(tool.state()["prompt"].as_str().unwrap().starts_with("↓ for a detail that fits"));
+    tool.event(&down, &mut host);
+    assert_eq!(host.0, [serde_json::json!("m1")]);
+}

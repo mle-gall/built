@@ -267,7 +267,8 @@ pub(crate) fn solid_problem_targets<'py>(
         let plan = lazy.call_method1("plan_of", (&mesh,))?;
         let bad = if !plan.is_none() {
             crate::solids::open_plan(&plan)?
-        } else if mesh.getattr("edges")?.len()? == 0 {
+        } else if mesh.getattr("edges")?.len()? == 0 || mesh.getattr("faces")?.len()? == 0 {
+            // Linework is no solid: a weld drawn as its path, guides.
             false
         } else {
             let report = plugin.call_method1("inspect_mesh", (&mesh,))?;

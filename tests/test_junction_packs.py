@@ -42,7 +42,8 @@ def test_every_starter_detail_applies_in_an_empty_document(name, tmp_path):
     assert all(r["state"] == "ok" for r in rows), [(r.get("key"), r["kind"], r["state"], r.get("reason")) for r in rows if r["state"] != "ok"]
     j = next(r for r in rows if r["uid"] == uid)
     assert j["detail"]["uid"] == p["uid"]
-    assert len(j["contents"]) >= len(p["values"]["contents"])
+    # Optional items (`when` an on/off parameter) are off by default.
+    assert len(j["contents"]) >= len([c for c in p["values"]["contents"] if "when" not in c])
     # Every owned item of the template is there, and the document reopens as it was.
     path = tmp_path / "starter.built"
     igz.save_scene(scene, path)

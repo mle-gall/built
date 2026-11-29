@@ -308,6 +308,36 @@ fn base(slab: &Member, m: &Member) -> Option<(usize, DVec3)> {
         .map(|i| (i, m.end(i)))
 }
 
+/// Within 20° of the vertical: a post. At most 45° from level: carried.
+const UPRIGHT: f64 = 0.94;
+const CARRIED: f64 = 0.71;
+
+/// The end of `post` that bears up into `m`'s underside: `post` stands
+/// within 20° of the vertical, `m` lies at most 45° from level, the post's
+/// upper end touches `m` and is not above `m`'s axis (the beam is on top),
+/// and the post's body lies below.
+fn bearing(m: &Member, post: &Member, post_r: f64) -> Option<usize> {
+    if post.shape != Shape::Bar || m.shape != Shape::Bar {
+        return None;
+    }
+    if post.dir().z.abs() < UPRIGHT || m.dir().z.abs() > CARRIED {
+        return None;
+    }
+    let top = if post.b.z >= post.a.z { 1 } else { 0 };
+    if !post.ends[top] {
+        return None;
+    }
+    // The carried member's end may stop anywhere over the post's top, short
+    // of its axis (a beam drawn to a point on the column's top face).
+    let (t, x, y) = m.local(post.end(top));
+    let reach = post_r + TOL;
+    if t < -reach || t > m.len() + reach || x.abs() > m.half[0] + reach || y.abs() > m.half[1] + reach {
+        return None;
+    }
+    let axis = m.a + m.dir() * t;
+    (post.end(top).z <= axis.z + TOL).then_some(top)
+}
+
 fn hosted(host: &Member, fill: &Member) -> Option<DVec3> {
     let centre = (fill.a + fill.b) * 0.5;
     let (t, x, y) = host.local(centre);
@@ -353,6 +383,22 @@ pub fn classify(x: &Member, y: &Member) -> Option<Found> {
     }
     let walls = x.shape == Wall && y.shape == Wall;
     let (rx, ry) = (x.radius(), y.radius());
+    // A post's top end under a member it carries (a beam on a column, a
+    // timber beam on a post) bears on its underside: the carried member's
+    // face is met, whether the beam is seated on the top or drawn through
+    // it, and whichever way either was drawn.
+    if !walls {
+        for (main, m, o, ro) in [(0, x, y, ry), (1, y, x, rx)] {
+            if let Some(j) = bearing(m, o, ro) {
+                // Borne from below: the carried member's underside, even
+                // when it sits a little off the post's line.
+                let face = if m.family == "i" { "flange_outer" } else { "top" };
+                let hand = if m.up.z >= 0. { -1 } else { 1 };
+                let at = o.end(j);
+                return Some(found("end_face", main, ["side", Member::tag(j)], at, face, hand, nearest_end(m, at)));
+            }
+        }
+    }
     // End to end: two ends together, each touching the other member.
     let mut best: Option<(f64, usize, usize)> = None;
     for i in (0..2).filter(|&i| x.ends[i]) {
@@ -725,6 +771,43 @@ pub(crate) mod tests {
         let index = Index::build(vec![rafter, p1, p2]);
         let kinds: Vec<_> = index.all().map(|(m, _, f)| (m.uid.as_str(), f.kind)).collect();
         assert_eq!(kinds, [("r", "crossing"); 2]);
+    }
+
+    #[test]
+    fn a_beam_on_a_column_top_meets_its_underside_seated_or_drawn_through() {
+        let column = bar("c", [0., 0., 0.], [0., 0., 2.4], 200., 190., [1., 0., 0.]);
+        let down = Member { a: column.b, b: column.a, ..column.clone() };
+        // Seated (its underside on the top), centred on the top point, and
+        // running past it, drawn either way; the column drawn either way.
+        for z in [2.5, 2.4] {
+            for (a, b) in [([0., 0., z], [2.5, 0., z]), ([2.5, 0., z], [0., 0., z]), ([-0.15, 0., z], [2.65, 0., z])] {
+                let beam = bar("b", a, b, 100., 200., [0., 0., 1.]);
+                for post in [&column, &down] {
+                    for (x, y, main) in [(&beam, post, 0), (post, &beam, 1)] {
+                        let f = classify(x, y).unwrap();
+                        assert_eq!((f.kind, f.main, f.face, f.tags[0]), ("end_face", main, "flange_outer", "side"), "{z} {a:?}");
+                        assert_eq!(f.hand, -1);
+                        assert!((f.angle - 90.).abs() < 1e-6);
+                        assert!(f.at.distance(DVec3::new(0., 0., 2.4)) < 1e-9);
+                    }
+                }
+            }
+        }
+        // A beam whose end stops over the column's top, short of its axis
+        // (drawn to a point on the top face), still bears on it.
+        let short = bar("b", [0.076, 0., 2.5], [2.5, 0., 2.5], 100., 200., [0., 0., 1.]);
+        let f = classify(&short, &column).unwrap();
+        assert_eq!((f.kind, f.main, f.face), ("end_face", 0, "flange_outer"));
+        // A column passing beside a beam's end, or a beam hung below the
+        // column's top (the top above its axis), is not carried by it.
+        // Off the column's line by more than the beam's half width: still
+        // its underside (the rule's offset says how far off it is).
+        let aside = bar("b", [0.09, -0.08, 2.5], [0.09, 2.5, 2.5], 100., 200., [0., 0., 1.]);
+        let f = classify(&aside, &column).unwrap();
+        assert_eq!((f.kind, f.face, f.hand), ("end_face", "flange_outer", -1));
+        assert!((f.offset - 90.).abs() < 1e-6, "{}", f.offset);
+        let below = bar("b", [0., 0., 2.2], [2.5, 0., 2.2], 100., 200., [0., 0., 1.]);
+        assert_ne!(classify(&below, &column).map(|f| (f.kind, f.main)), Some(("end_face", 0)));
     }
 
     #[test]

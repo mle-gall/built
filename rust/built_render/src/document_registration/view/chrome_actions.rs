@@ -775,8 +775,9 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
                             }
                         }else if action.get_item("plain").is_ok(){
                             machine.call_method1("set",("plain",true))?;
-                        }else if action.get_item("other_items").is_ok(){
-                            view.getattr("renderer")?.call_method1("ui_open_commands",("", "Sweep presets"))?;
+                        }else if let Ok(typed)=action.get_item("other_items"){
+                            let typed=typed.extract::<String>().unwrap_or_default();
+                            view.getattr("renderer")?.call_method1("ui_open_commands",(typed, "Sweep presets"))?;
                         }else if let Ok(preset)=action.get_item("preset"){
                             machine.call_method1("set",("preset",preset))?;
                             py.import("built_render.wgpu_library")?.call_method1("_remember",(&view,action.get_item("key")?))?;
@@ -1041,7 +1042,8 @@ fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, 
         }
     }
     results.append((crate::settings_rows::tr(py, "Other item…")?, crate::settings_rows::tr(py, "Presets and other items")?, "L L".to_owned(), true))?;
-    actions.append(fields!(py; "other_items" => true))?;
+    // What was typed goes on to the presets ("chequer" is no IPE size).
+    actions.append(fields!(py; "other_items" => query.trim()))?;
     view.setattr("_ui_cmd_hits", actions)?;
     view.getattr("renderer")?.call_method1("ui_set_command_results", (results,))?;
     Ok(none(py))

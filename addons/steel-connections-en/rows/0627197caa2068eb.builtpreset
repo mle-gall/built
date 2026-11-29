@@ -3,7 +3,7 @@
   "name": "Fin plate",
   "pack": "Steel connections · EN",
   "primitive": "junction",
-  "rev": 2,
+  "rev": 3,
   "values": {
     "meeting": "end_face",
     "roles": {
@@ -173,6 +173,10 @@
           ]
         },
         "joining": {
+          "class": [
+            "IfcBeam",
+            "IfcMember"
+          ],
           "profile": [
             {
               "family": "i"
@@ -219,5 +223,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:5364f3bf4f2d4856eceadb60cc693118c812877a02b7f73a741a22b1f3656ecb"
+  "hash": "sha256:3d858e3d7277284db8105d973808a9fb0bf9d29e88fd909c83aeb979b021b998"
 }

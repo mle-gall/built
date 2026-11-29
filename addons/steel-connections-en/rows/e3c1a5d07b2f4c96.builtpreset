@@ -1,0 +1,350 @@
+{
+  "uid": "e3c1a5d07b2f4c96",
+  "name": "Cap plate, 4 bolts",
+  "pack": "Steel connections · EN",
+  "primitive": "junction",
+  "rev": 1,
+  "values": {
+    "meeting": "end_face",
+    "roles": {
+      "main": {
+        "name": "Beam",
+        "prompt": "The beam seated on the column"
+      },
+      "joining": {
+        "name": "Column",
+        "prompt": "The column whose top carries the beam"
+      }
+    },
+    "params": [
+      {
+        "key": "bolt_d",
+        "expr": "pick([16, 20], clamp(main.height - 224, 16, 20))",
+        "name": "Bolt Ø",
+        "unit": "mm",
+        "group": "Bolts",
+        "limits": {
+          "list": [
+            12,
+            16,
+            20,
+            24
+          ]
+        },
+        "prompt": "M16 up to a 240 mm deep beam, M20 above"
+      },
+      {
+        "key": "edge",
+        "expr": "ceil(1.5 * (bolt_d + 2), 5)",
+        "name": "Edge distance",
+        "unit": "mm",
+        "group": "Plate"
+      },
+      {
+        "key": "column",
+        "expr": "max(joining.width, joining.height)",
+        "name": "Column size",
+        "unit": "mm",
+        "group": "Plate",
+        "hidden": true
+      },
+      {
+        "key": "gauge",
+        "expr": "floor(main.width / 2 + 6, 2)",
+        "name": "Bolt gauge (across the beam)",
+        "unit": "mm",
+        "group": "Bolts",
+        "prompt": "Across the beam flange, clear of its web and root radius"
+      },
+      {
+        "key": "pitch",
+        "expr": "max(ceil(2.4 * (bolt_d + 2), 5), min(joining.width, joining.height) - 2 * joining.flange - 2 * edge)",
+        "name": "Bolt pitch (along the beam)",
+        "unit": "mm",
+        "group": "Bolts",
+        "prompt": "Inside the column, clear of its flanges: the nuts sit between them"
+      },
+      {
+        "key": "plate_l",
+        "expr": "column + 30",
+        "name": "Plate length (along the beam)",
+        "unit": "mm",
+        "group": "Plate"
+      },
+      {
+        "key": "plate_w",
+        "expr": "column + 30",
+        "name": "Plate width (across the beam)",
+        "unit": "mm",
+        "group": "Plate"
+      },
+      {
+        "key": "plate_t",
+        "expr": "pick([10, 12, 15, 20, 25, 30], column / 15)",
+        "name": "Plate thickness",
+        "unit": "mm",
+        "group": "Plate",
+        "limits": {
+          "list": [
+            10,
+            12,
+            15,
+            20,
+            25,
+            30
+          ]
+        },
+        "prompt": "By column size: 15 mm on a 200 mm column"
+      },
+      {
+        "key": "weld_a",
+        "expr": "5",
+        "name": "Weld throat",
+        "unit": "mm",
+        "group": "Weld",
+        "limits": {
+          "list": [
+            3,
+            4,
+            5,
+            6,
+            8
+          ]
+        }
+      },
+      {
+        "key": "stiffeners",
+        "expr": "0",
+        "name": "End stiffeners",
+        "unit": "count",
+        "group": "Stiffeners",
+        "limits": {
+          "list": [
+            0,
+            1
+          ]
+        },
+        "prompt": "A pair of web stiffeners in the beam over the column (1: on)"
+      },
+      {
+        "key": "stiff_t",
+        "expr": "max(8, ceil(main.web + 2, 2))",
+        "name": "Stiffener thickness",
+        "unit": "mm",
+        "group": "Stiffeners"
+      },
+      {
+        "key": "stiff_h",
+        "expr": "main.height - 2 * main.flange",
+        "name": "Stiffener height",
+        "unit": "mm",
+        "group": "Stiffeners"
+      },
+      {
+        "key": "stiff_w",
+        "expr": "floor((main.width - main.web) / 2 - 2, 1)",
+        "name": "Stiffener width",
+        "unit": "mm",
+        "group": "Stiffeners"
+      }
+    ],
+    "contents": [
+      {
+        "key": "end_cut",
+        "on": "joining",
+        "row": {
+          "kind": "cut",
+          "operation": "trim",
+          "end": "@joining.end",
+          "cutter": {
+            "plane": {}
+          },
+          "anchor": {
+            "ref": "@meet",
+            "offset": "plate_t"
+          }
+        }
+      },
+      {
+        "key": "plate",
+        "part": {
+          "preset": "9090f8e107a037c2",
+          "fields": {
+            "profile.params.width": "plate_l",
+            "profile.params.height": "plate_w",
+            "thickness": "plate_t"
+          },
+          "at": {
+            "frame": "@main.contact"
+          }
+        }
+      },
+      {
+        "key": "bolts",
+        "junction": {
+          "detail": "bcb26d949f754449",
+          "roles": {
+            "ply_1": "@plate",
+            "ply_2": "@main"
+          },
+          "params": {
+            "d": "bolt_d",
+            "x": "-pitch / 2",
+            "y": "-gauge / 2"
+          },
+          "repeat": {
+            "rule": {
+              "count": 2,
+              "step": "gauge"
+            },
+            "run": "@meet.y",
+            "nest": {
+              "count": 2,
+              "step": "pitch"
+            }
+          }
+        }
+      },
+      {
+        "key": "weld",
+        "junction": {
+          "detail": "1fa8a4f99a56a112",
+          "roles": {
+            "a": "@joining",
+            "b": {
+              "placement": "@plate",
+              "face": "end"
+            }
+          },
+          "params": {
+            "throat": "weld_a"
+          }
+        }
+      },
+      {
+        "key": "stiffener_1",
+        "when": "stiffeners",
+        "part": {
+          "preset": "9090f8e107a037c2",
+          "fields": {
+            "profile.params.width": "stiff_h",
+            "profile.params.height": "stiff_w",
+            "thickness": "stiff_t"
+          },
+          "at": {
+            "frame": "@main.contact",
+            "axis": "x",
+            "offset": [
+              "-stiff_t / 2",
+              "(main.web / 2 + stiff_w / 2)",
+              "-(main.flange + stiff_h / 2)"
+            ]
+          }
+        }
+      },
+      {
+        "key": "stiffener_2",
+        "when": "stiffeners",
+        "part": {
+          "preset": "9090f8e107a037c2",
+          "fields": {
+            "profile.params.width": "stiff_h",
+            "profile.params.height": "stiff_w",
+            "thickness": "stiff_t"
+          },
+          "at": {
+            "frame": "@main.contact",
+            "axis": "x",
+            "offset": [
+              "-stiff_t / 2",
+              "-(main.web / 2 + stiff_w / 2)",
+              "-(main.flange + stiff_h / 2)"
+            ]
+          }
+        }
+      }
+    ],
+    "rule": {
+      "meeting": "end_face",
+      "roles": {
+        "main": {
+          "class": [
+            "IfcBeam",
+            "IfcMember"
+          ],
+          "profile": [
+            {
+              "family": "i"
+            }
+          ],
+          "face": [
+            "flange_outer"
+          ]
+        },
+        "joining": {
+          "class": [
+            "IfcColumn"
+          ],
+          "profile": [
+            {
+              "family": "i"
+            },
+            {
+              "family": "rhs"
+            },
+            {
+              "family": "chs"
+            }
+          ],
+          "end": "any"
+        }
+      },
+      "angle": {
+        "value": 90,
+        "tol": 5
+      },
+      "mirror": "allow",
+      "cover": {
+        "min": 70
+      },
+      "offset": {
+        "tol_mm": 30
+      }
+    }
+  },
+  "locks": {},
+  "record": {
+    "class": "IfcElementAssembly",
+    "predefined_type": "ACCESSORY_ASSEMBLY"
+  },
+  "naming": "",
+  "node": "",
+  "provenance": {
+    "created": "2026-11-29",
+    "created_with": "Built",
+    "derived_from": null,
+    "source": "Sized by rule from the member types (plate from the column, bolts from the beam); a detailing default, not a design",
+    "standard": "EN 1993-1-8 spacing and edge rules"
+  },
+  "depends": [
+    {
+      "kind": "preset",
+      "key": "9090f8e107a037c2",
+      "bundled": "rows/9090f8e107a037c2.builtpreset",
+      "rev": 1
+    },
+    {
+      "kind": "detail",
+      "key": "bcb26d949f754449",
+      "bundled": "rows/bcb26d949f754449.builtpreset",
+      "rev": 1
+    },
+    {
+      "kind": "detail",
+      "key": "1fa8a4f99a56a112",
+      "bundled": "rows/1fa8a4f99a56a112.builtpreset",
+      "rev": 1
+    }
+  ],
+  "hash": "sha256:032c203c457d62b279095bf88aa7a2a1adefa5791e445628fa03207d1c17fd46"
+}

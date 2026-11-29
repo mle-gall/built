@@ -36,6 +36,9 @@ pub struct JunctionTool {
     auto: bool,
     /// The meeting a better detail was last looked for.
     tried: Option<String>,
+    /// The meeting ↓ cycles details for, kept until the pointer finds
+    /// another one (cycling clears the hover until the next move).
+    cycling: Json,
 }
 
 impl JunctionTool {
@@ -67,6 +70,9 @@ impl JunctionTool {
             return m.clone();
         }
         if self.detail.is_null() {
+            if self.hover["key"].is_string() {
+                return "↓ for a detail that fits this meeting · L for all details".into();
+            }
             return self.pack_hint.clone().unwrap_or_else(|| "Press L for junction details".into());
         }
         if self.hover.is_null() && self.plies.is_empty() {
@@ -81,6 +87,11 @@ impl JunctionTool {
         }
         match self.hover["fit"].as_str() {
             Some("match") => "Click applies · Alt-click custom · ↓ next detail".into(),
+            Some("near") if self.hover["near"]["criterion"] == "cover" => format!(
+                "The {} stops {} mm past the meeting, short of the detail · draw it on, or Alt-click applies it as custom",
+                self.hover["near"]["role"].as_str().map(|r| self.detail["values"]["roles"][r]["name"].as_str().unwrap_or(r).to_lowercase()).unwrap_or_else(|| "member".into()),
+                self.hover["near"]["value"].as_f64().unwrap_or(0.).round()
+            ),
             Some("near") => format!(
                 "Outside the detail: {} · Alt-click applies it as custom",
                 self.hover["near"]["criterion"].as_str().unwrap_or("rule")
@@ -162,6 +173,7 @@ impl Tool for JunctionTool {
                 }
             }
             ToolEvent::Cancel | ToolEvent::Deactivate => {
+                self.cycling = Json::Null;
                 self.plies.clear();
                 self.selection_read = matches!(e, ToolEvent::Cancel);
                 self.hover = Json::Null;
@@ -171,7 +183,10 @@ impl Tool for JunctionTool {
                 host.call("junction_picker", Json::Null);
             }
             ToolEvent::Key { key, .. } if matches!(key.to_lowercase().as_str(), "down" | "arrowdown" | "key_down") => {
-                let next = host.call("junction_cycle", json!({"key": self.hover["key"], "detail": self.uid()}));
+                if self.hover["key"].is_string() {
+                    self.cycling = self.hover["key"].clone();
+                }
+                let next = host.call("junction_cycle", json!({"key": self.cycling, "detail": self.uid()}));
                 if next.is_object() {
                     self.detail = next;
                     self.hover = Json::Null;
@@ -184,6 +199,8 @@ impl Tool for JunctionTool {
                 self.message = None;
                 self.point = p.world;
                 if self.detail.is_null() {
+                    // No detail yet: the meeting under the cursor, for ↓.
+                    self.hover = host.call("junction_hover", json!({"px": p.px, "world": p.world, "detail": null}));
                     return Reply::redraw();
                 }
                 if self.parts() && self.plies.is_empty() && !self.selection_read {
