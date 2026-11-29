@@ -146,3 +146,33 @@ def test_a_steel_beat_starts_with_its_addons_in_my_library(tmp_path):
     rows = len(json.loads((Path(__file__).resolve().parents[1] / "addons/steel-profiles-en/pack.json").read_text())["rows"])
     assert f"add-on steel-profiles-en.builtpack: {rows} rows in My library" in result.stdout, result.stdout[-2000:]
     assert "add-on steel-connections-en.builtpack: " in result.stdout
+
+
+def test_beats_chain_into_one_take_with_one_start_and_a_report_per_beat():
+    from scripts.play_beat import compile_take, perf_table
+
+    take = compile_take([("one", "size 1600 900\naddon steel-profiles-en\nkey r\n"),
+                         ("two", "addon timber-joints\nkey p\n")], perf=True)
+    assert take.size == (1600, 900)
+    assert take.addons == ["steel-profiles-en", "timber-joints"]
+    # One blank model at the start; each beat goes on from the one before.
+    assert take.steps.count("key enter") == 1
+    assert take.marks == ["one", "two"]
+    assert take.steps.count("state") == 3
+    assert take.steps.index("key r") < take.steps.index("key p")
+    # Only the first beat opens a model or plays the Start page; sizes agree.
+    with pytest.raises(BeatError, match="two line 1: only the first"):
+        compile_take([("one", "key r\n"), ("two", "model examples/a.built\n")])
+    with pytest.raises(BeatError, match="differs"):
+        compile_take([("one", "size 1600 900\n"), ("two", "size 1600 1000\n")])
+    start = compile_take([("one", "start page\nkey enter\n")])
+    assert start.steps.count("key enter") == 1 and start.steps.index("menu show_keystrokes") < start.steps.index("key enter")
+    # The report: one row per beat from the perf lines the state steps print.
+    lines = "\n".join([
+        '[built] perf {"frame_ms": {"n": 5, "median": 1, "p95": 2, "max": 3}, "span_ms": 900.0}',
+        '[built] perf {"frame_ms": {"n": 60, "median": 4, "p95": 9, "max": 40}, '
+        '"step_ms": {"n": 9, "median": 1, "p95": 1, "max": 120}, "span_ms": 4200.0}',
+        '[built] perf {"frame_ms": {"n": 30, "median": 4, "p95": 6, "max": 12}, "span_ms": 2100.0}'])
+    assert perf_table(take, lines) == [
+        {"beat": "one", "seconds": 4.2, "frames": 60, "longest_ms": 120, "longest_in": "step_ms", "frame_p95_ms": 9},
+        {"beat": "two", "seconds": 2.1, "frames": 30, "longest_ms": 12, "longest_in": "frame_ms", "frame_p95_ms": 6}]
