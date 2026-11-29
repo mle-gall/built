@@ -32,6 +32,9 @@ pub struct Readback {
     pub caption: String,
     pub value: String,
     pub at: Pos2,
+    /// The segment it measures, on screen, when the tool chained on: the
+    /// pill goes beside it, never over it (a post drawn straight up).
+    segment: Option<(Pos2, Pos2)>,
     revision: u64,
 }
 
@@ -61,13 +64,13 @@ impl ValueField {
         let moved = self.revision.is_some_and(|r| r != revision);
         if let Some(prev) = self.live.as_ref().filter(|p| p.typing && !p.value.is_empty()) {
             if !typing && moved {
-                let at = match (prev.start, start) {
+                let (at, segment) = match (prev.start, start) {
                     // The tool chains on from the new end: the result is the
                     // segment between the two starts.
-                    (Some(a), Some(b)) if a.distance(b) > 4.0 => pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0 - LIFT),
-                    _ => prev.at,
+                    (Some(a), Some(b)) if a.distance(b) > 4.0 => (pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0 - LIFT), Some((a, b))),
+                    _ => (prev.at, None),
                 };
-                self.readback = Some(Readback { caption: prev.caption.clone(), value: prev.value.clone(), at, revision });
+                self.readback = Some(Readback { caption: prev.caption.clone(), value: prev.value.clone(), at, segment, revision });
             }
         }
         if typing || self.readback.as_ref().is_some_and(|r| r.revision != revision) {
@@ -91,13 +94,27 @@ impl ValueField {
                            (at.y - size.y / 2.0).clamp(free.min.y, (free.max.y - size.y).max(free.min.y)));
             Rect::from_min_size(min, size)
         };
-        let back = self.readback.as_ref().map(|r| put(r.at));
+        let back = self.readback.as_ref().map(|r| put(beside(r, size)));
         let live = self.live.as_ref()
             .filter(|l| l.typing || !l.value.is_empty())
             .map(|l| put(l.at))
             .filter(|r| back.is_none_or(|b| self.live.as_ref().is_some_and(|l| l.typing) || !b.expand(2.0).intersects(*r)));
         (back, live)
     }
+}
+
+/// Where a readback's pill centres: beside its segment, on the side away
+/// from it along the segment's screen normal (up, or right of a vertical
+/// one), far enough that the pill clears the line.
+fn beside(r: &Readback, size: egui::Vec2) -> Pos2 {
+    let Some((a, b)) = r.segment else { return r.at };
+    let d = (b - a).normalized();
+    let mut n = egui::vec2(-d.y, d.x);
+    if n.y > 0.0 || (n.y.abs() < 1e-3 && n.x < 0.0) {
+        n = -n;
+    }
+    let reach = n.x.abs() * size.x / 2.0 + n.y.abs() * size.y / 2.0 + 6.0;
+    a + (b - a) / 2.0 + n * reach
 }
 
 #[cfg(test)]
@@ -143,6 +160,23 @@ mod tests {
         // The next segment (a new revision) ends it.
         f.set("Length".into(), "0.00 m".into(), false, b, Some(b), 9);
         assert!(f.readback.is_none());
+    }
+
+    #[test]
+    fn the_readback_never_covers_the_segment_it_reads() {
+        let mut f = ValueField::default();
+        let size = vec2(170., 30.);
+        let free = Rect::from_min_max(pos2(0., 0.), pos2(1600., 900.));
+        let line = |r: Rect, a: Pos2, b: Pos2| (0..=20).any(|i| r.contains(a + (b - a) * (i as f32 / 20.0)));
+        for (a, b) in [(pos2(400., 500.), pos2(400., 300.)),     // a post straight up
+                       (pos2(300., 400.), pos2(700., 400.)),     // a level chord
+                       (pos2(300., 500.), pos2(600., 300.))] {   // a rafter
+            f.set("Length".into(), "0".into(), false, a, Some(a), 1);
+            typed(&mut f, "1500", 1, Some(a));
+            f.set("Length".into(), "0".into(), false, b, Some(b), 2);
+            let (back, _) = f.place(free, size);
+            assert!(!line(back.unwrap(), a, b), "{a:?}→{b:?}: {back:?}");
+        }
     }
 
     #[test]
