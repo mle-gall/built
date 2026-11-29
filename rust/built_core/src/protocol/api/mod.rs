@@ -221,6 +221,8 @@ const VERBS: &[&str] = &[
     "junction_adopt",
     "junction_upgrade",
     "create_sweeps",
+    "member_role",
+    "member_role_rule",
     "live_set",
     "live_release",
     "live_reevaluate",

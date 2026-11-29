@@ -209,7 +209,7 @@ pub(super) fn prepare(
                 record.set_item("name", &name)?;
             }
         }
-        crate::structure::file_sweep(scene, &part, &preset.node)?;
+        crate::structure::file_sweep(scene, &part, &preset.node, false)?;
     }
     if !preset.uid.is_empty() {
         Arc::make_mut(&mut t.presets).insert(preset.uid.clone(), preset);

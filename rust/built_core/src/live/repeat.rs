@@ -65,7 +65,7 @@ pub(super) fn prepare(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row) -> PyRe
             None => scene.getattr("groups")?,
         };
         siblings.call_method1("append", (&assembly,))?;
-        crate::structure::file_sweep(scene, &assembly, "")?;
+        crate::structure::file_sweep(scene, &assembly, "", false)?;
         row.owner = assembly.getattr("uid")?.extract()?;
         Arc::make_mut(&mut t.groups)
             .insert(row.owner.clone(), assembly.getattr("_doc_key")?.extract()?);

@@ -1577,7 +1577,7 @@ pub(super) fn ensure_assembly(
         } else {
             siblings.call_method1("append", (&g,))?;
         }
-        crate::structure::file_sweep(scene, &g, "")?;
+        crate::structure::file_sweep(scene, &g, "", false)?;
         Arc::make_mut(&mut t.groups).insert(owner.clone(), g.getattr("_doc_key")?.extract()?);
     }
     row.owner = owner;

@@ -86,7 +86,7 @@ fn templates<'py>(m: &Bound<'py, PyModule>) -> PyResult<Bound<'py, PyList>> {
         let t = t?;
         let load = |v: Bound<'_, PyAny>| -> PyResult<Py<PyAny>> { Ok(if v.is_truthy()? { json.call_method1("loads", (v,))?.unbind() } else { py.None() }) };
         let active = t.get_item(4)?;
-        out.append((t.get_item(0)?, t.get_item(1)?, t.get_item(2)?, load(t.get_item(3)?)?, if active.is_truthy()? { active.unbind() } else { py.None() }, load(t.get_item(5)?)?))?;
+        out.append((t.get_item(0)?, t.get_item(1)?, t.get_item(2)?, load(t.get_item(3)?)?, if active.is_truthy()? { active.unbind() } else { py.None() }, load(t.get_item(5)?)?, load(t.get_item(6)?)?))?;
     }
     Ok(out)
 }
@@ -1140,7 +1140,7 @@ fn create_template(win: &Bound<'_, PyAny>, tid: &str, unit: Option<usize>) -> Py
         }
     }
     let Some(t) = found else { return Ok(()) };
-    let (nodes, active, units) = (t.get_item(3)?, t.get_item(4)?, t.get_item(5)?);
+    let (nodes, active, units, roles) = (t.get_item(3)?, t.get_item(4)?, t.get_item(5)?, t.get_item(6)?);
     start(py)?.getattr("new_model")?.call((win,), Some(&[("ask_units", false)].into_py_dict(py)?))?;
     let units = match unit { Some(i) => unit_profile(py, i)?.unwrap_or(units), None => units };
     if nodes.is_none() && units.is_none() {
@@ -1152,7 +1152,7 @@ fn create_template(win: &Bound<'_, PyAny>, tid: &str, unit: Option<usize>) -> Py
         py.import("built_core.units")?.call_method1("apply_units", (&scene, units))?;
     }
     if nodes.is_truthy()? {
-        apply_structure(py, &scene, &nodes, Some(active))?;
+        apply_structure(py, &scene, &nodes, Some(active), Some(roles))?;
     }
     vp.call_method0("update")?;
     if let Some(view) = view_of(win) {
@@ -1171,14 +1171,17 @@ fn from_template_py(win: &Bound<'_, PyAny>, tid: &str) -> PyResult<()> {
 /// Seed a new document's structure (no undo step: like its units, the
 /// template is where the document starts, not an edit).
 #[pyfunction]
-#[pyo3(signature = (scene, nodes, active=None))]
-fn apply_structure(py: Python<'_>, scene: &Bound<'_, PyAny>, nodes: &Bound<'_, PyAny>, active: Option<Bound<'_, PyAny>>) -> PyResult<bool> {
+#[pyo3(signature = (scene, nodes, active=None, roles=None))]
+fn apply_structure(py: Python<'_>, scene: &Bound<'_, PyAny>, nodes: &Bound<'_, PyAny>, active: Option<Bound<'_, PyAny>>, roles: Option<Bound<'_, PyAny>>) -> PyResult<bool> {
     let bim = py.import("core.bim_registry")?;
     let registry = bim.call_method1("get", (scene,))?;
     let structure = PyDict::new(py);
     structure.set_item("nodes", py.import("copy")?.call_method1("deepcopy", (nodes,))?)?;
     if let Some(a) = active.filter(|a| a.is_truthy().unwrap_or(false)) {
         structure.set_item("active", a)?;
+    }
+    if let Some(r) = roles.filter(|r| r.is_truthy().unwrap_or(false)) {
+        structure.set_item("roles", py.import("copy")?.call_method1("deepcopy", (r,))?)?;
     }
     registry.set_item("structure", structure)?;
     if bim.call_method1("validate", (&registry,))?.is_truthy()? {

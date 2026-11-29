@@ -497,6 +497,8 @@ fn igz_load_into_inner<'p>(
     if !scene.getattr("doc_ext")?.contains("built.live").unwrap_or(false) {
         crate::hosted_openings::migrate(scene)?;
     }
+    // Members saved before roles: their role from direction (live/roles.rs).
+    crate::live::roles::migrate(scene)?;
     let total = repairs.get_item(0)?.add(new)?;
     repairs.set_item(0, &total)?;
     scene.setattr("load_repairs", total)?;

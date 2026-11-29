@@ -587,9 +587,15 @@ fn node_for_class(scene: &Obj<'_>, class: &str) -> PyResult<Option<String>> {
 /// File under the preset's named node when there is no active drawing node.
 /// A part or assembly (`OWN_CLASSES`) keeps its class: it goes to the node of
 /// that class, or stays unfiled rather than becoming the active node's kind.
-pub(crate) fn file_sweep(scene:&Obj<'_>,g:&Obj<'_>,destination:&str)->PyResult<()>{
+pub(crate) fn file_sweep(scene:&Obj<'_>,g:&Obj<'_>,destination:&str,keep_class:bool)->PyResult<()>{
     let py=scene.py();
-    if let Some(class)=own_class(g)? {
+    // A preset that fixes its class (Steel column) files like a part: under
+    // the node of that class, never as the active node's kind.
+    let kept=if keep_class {
+        let record=g.getattr("ifc")?;
+        if record.is_none() {None} else {record.call_method1("get",("class",))?.extract::<Option<String>>().unwrap_or(None)}
+    } else {None};
+    if let Some(class)=own_class(g)?.or(kept) {
         match node_for_class(scene,&class)? {
             Some(key) if key.is_empty() => return Ok(()),
             Some(key) => {
@@ -790,6 +796,64 @@ pub(crate) fn apply_folder_parents(scene: &Obj<'_>, template: &Obj<'_>) -> PyRes
         } else {
             parents.set_item(folder, parent)?;
         }
+    }
+    Ok(())
+}
+
+/// Members whose role gave them another class (live/roles.rs): each moves
+/// to the node whose recipe gives that class, a sibling of its current node
+/// first, when its current node files member classes (`classes`). Members
+/// not filed, or filed under a node that gives no member class, stay.
+pub(crate) fn file_roles(scene: &Obj<'_>, moves: &[(Obj<'_>, String)], classes: &[String]) -> PyResult<()> {
+    let py = scene.py();
+    let data = scene.getattr("plugin_data")?;
+    if !data.contains("bim_registry")? && !data.contains("project")? {
+        return Ok(());
+    }
+    let api = py.import("built_core.structure")?;
+    let registry = api.getattr("bim_registry")?.call_method1("get", (scene,))?;
+    let section = get(&registry, "structure")?;
+    if !section.is_truthy()? {
+        return Ok(());
+    }
+    let nodes = api.call_method1("_nodes", (&registry,))?;
+    let mut class_of: std::collections::HashMap<String, (Option<String>, Option<String>)> = Default::default();
+    for item in nodes.call_method0("items")?.try_iter()? {
+        let (key, n): (String, Obj<'_>) = item?.extract()?;
+        if n.contains("source")? || key.starts_with("link:") {
+            continue;
+        }
+        let class: Option<String> = api
+            .call_method1("resolve", (&registry, &key))
+            .ok()
+            .and_then(|r| r.call_method1("get", ("class",)).ok())
+            .and_then(|c| c.extract().ok());
+        let parent: Option<String> = n.call_method1("get", ("parent",))?.extract().unwrap_or(None);
+        class_of.insert(key, (class, parent));
+    }
+    let mut batches: Vec<(String, Vec<Obj<'_>>)> = Vec::new();
+    for (g, class) in moves {
+        let Some(current) = node(g)? else { continue };
+        let Some((Some(now), parent)) = class_of.get(&current).cloned() else { continue };
+        if now == *class || !classes.contains(&now) {
+            continue;
+        }
+        let mut found: Vec<(&String, bool)> = class_of
+            .iter()
+            .filter(|(_, (c, _))| c.as_deref() == Some(class.as_str()))
+            .map(|(k, (_, p))| (k, *p == parent))
+            .collect();
+        found.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        let Some((key, _)) = found.first() else { continue };
+        match batches.iter_mut().find(|(k, _)| k == *key) {
+            Some((_, groups)) => groups.push(g.clone()),
+            None => batches.push(((*key).clone(), vec![g.clone()])),
+        }
+    }
+    for (key, groups) in batches {
+        let key = PyString::new(py, &key);
+        let steps = plan_filing(scene, groups, &registry, key.as_any(), &empty(py))?;
+        api.call_method1("CompoundCommand", (steps,))?.call_method1("do", (scene,))?;
     }
     Ok(())
 }
