@@ -274,7 +274,10 @@ impl ExportSheet {
             let scene = ctx.getattr("win")?.getattr("viewport")?.getattr("scene")?;
             let sheets = scene.getattr("compositions")?;
             let missing_pdf = values.get_item("include_pdf")?.is_truthy()? && sheets.len()? == 0;
-            let unsaved = folder.is_relative()
+            // "~/…" is absolute once expanded, as the run expands it.
+            let typed = get("destination")?;
+            let home_relative = typed == "~" || typed.starts_with("~/");
+            let unsaved = folder.is_relative() && !home_relative
                 && !ctx
                     .getattr("win")?
                     .getattr_opt("_current_path")?
