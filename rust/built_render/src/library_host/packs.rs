@@ -198,6 +198,31 @@ pub(super) fn apply(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
         }
     }
     let api = proto(py)?;
+    // A Repeat picked (its assembly or one of its copies): the detail goes
+    // along it, on every copy (docs/junctions.md §2.8), bound to its source.
+    let mut along = None;
+    {
+        let groups = scene.call_method0("groups_by_uid")?;
+        let mut sources = std::collections::HashMap::new();
+        for r in api.call_method1("live_rows", (&scene,))?.try_iter()? {
+            let r = r?;
+            if r.get_item("kind")?.eq("repeat")? {
+                sources.insert(r.get_item("uid")?.extract::<String>()?, (r.get_item("owner")?.extract::<String>()?, r.get_item("source")?.extract::<Option<String>>()?));
+            }
+        }
+        for pick in picks.iter_mut() {
+            let by_owner = sources.values().find(|(owner, _)| owner == pick).and_then(|(_, s)| s.clone());
+            let by_copy = || -> Option<String> {
+                let g = groups.call_method1("get", (pick.as_str(),)).ok().filter(|g| !g.is_none())?;
+                let row: String = g.getattr("ext").ok()?.get_item("built.repeat").ok()?.get_item("row").ok()?.extract().ok()?;
+                sources.get(&row)?.1.clone()
+            };
+            if let Some(source) = by_owner.or_else(by_copy) {
+                *pick = source;
+                along = Some(json!({"end": "both"}));
+            }
+        }
+    }
     let bindings = match api.call_method1("junction_bind", (&scene, obj_of(py, p)?, picks)) {
         Ok(b) => b,
         Err(e) => return flash(ctx, &e.value(py).str()?.to_string()),
@@ -211,12 +236,15 @@ pub(super) fn apply(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
     kw.set_item("detail", text(&p["uid"]))?;
     kw.set_item("bindings", bindings)?;
     kw.set_item("definitions", definitions)?;
+    if let Some(a) = &along {
+        kw.set_item("along", obj_of(py, a)?)?;
+    }
     let reply = core(ctx, "junction_apply", &kw)?;
     if !reply.get_item("ok")?.is_truthy()? {
-        return flash(ctx, &reply.call_method1("get", ("error", "The detail does not apply here"))?.str()?.to_string());
+        return flash(ctx, &reason(&reply, "The detail does not apply here")?);
     }
     notify(&ctx.getattr("vp")?)?;
-    flash(ctx, &format!("{} applied", text(&p["name"])))
+    flash(ctx, &if along.is_some() { format!("{} applied along the Repeat, on every copy", text(&p["name"])) } else { format!("{} applied", text(&p["name"])) })
 }
 
 /// Update the model's copy of a detail to the Library's newer revision: its
@@ -232,7 +260,7 @@ pub(super) fn update_model(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
     args.set_item("rows", defs)?;
     let reply = core(ctx, "preset_update", &args)?;
     if !reply.get_item("ok")?.is_truthy()? {
-        return flash(ctx, &reply.call_method1("get", ("error", "Update failed"))?.str()?.to_string());
+        return flash(ctx, &reason(&reply, "Update failed")?);
     }
     notify(&ctx.getattr("vp")?)?;
     flash(ctx, &format!("{} updated to revision {}", text(&p["name"]), pack_rev(p)))
@@ -354,7 +382,7 @@ pub(crate) fn import(py: Python<'_>, ctx: &Bound<'_, PyAny>, path: &str, destina
         args.set_item("rows", obj_of(py, &json!(ready))?)?;
         let reply = core(ctx, "preset_update", &args)?;
         if !reply.get_item("ok")?.is_truthy()? {
-            return Err(err(reply.call_method1("get", ("error", "Import failed"))?.str()?.to_string()));
+            return Err(err(reason(&reply, "Import failed")?));
         }
         notify(&ctx.getattr("vp")?)?;
         return Ok(json!({"ok": ready.len(), "needs": 0, "skipped": needing.len(), "destination": dest.label}));
@@ -526,4 +554,16 @@ fn share_pack<'py>(win: &Bound<'py, PyAny>, uids: Vec<String>, dest: &str, meta:
 pub(super) fn register(sub: &Bound<'_, PyModule>) -> PyResult<()> {
     sub.add_function(wrap_pyfunction!(import_pack, sub)?)?;
     sub.add_function(wrap_pyfunction!(share_pack, sub)?)
+}
+
+/// Why a protocol reply failed: its error, else what rejected it, else
+/// `fallback` (a reply carries `error: None` beside its `rejected` reason).
+pub(super) fn reason(reply: &Bound<'_, PyAny>, fallback: &str) -> PyResult<String> {
+    for key in ["error", "rejected"] {
+        let v = reply.call_method1("get", (key,))?;
+        if !v.is_none() && v.is_truthy()? {
+            return Ok(v.str()?.to_string());
+        }
+    }
+    Ok(fallback.to_owned())
 }

@@ -780,6 +780,12 @@ impl Ui {
     pub fn set_command_results(&mut self, results: Vec<(String, String, String, bool)>) {
         self.cmd_results = results;
         self.cmd_at = self.cmd_results.iter().position(|row| row.3).unwrap_or(0);
+        // Sweep › L: the list opens on the armed type, in its place.
+        if self.cmd_scope == "Sweep types" && self.cmd_query.trim().is_empty() {
+            if let Some(i) = self.cmd_results.iter().position(|row| row.1 == "Current" || row.1 == crate::ui::tr("Current")) {
+                self.cmd_at = i;
+            }
+        }
         self.cmd_scroll = true;
     }
     pub fn set_palette(&mut self, items: Vec<(String, String, String, String, bool)>) { self.palette_items = items; }
@@ -1213,6 +1219,9 @@ impl Ui {
     /// fields has focus, or Escape while one of its popups is open.
     pub fn claims_key(&self, name: &str, mods: u8) -> bool {
         if self.gallery.is_some() || self.font_picker.is_some() { return true; }
+        // The inspector's swap question (a Custom member, board C4) answers
+        // Enter and Escape, not the model.
+        if matches!(name, "Enter" | "Escape") && self.panels.asking() { return true; }
         if name == "Escape" && (self.activity_open || self.menu_hits.len() > 1 || self.ctx_menu.is_some() || self.strip.menus_open() || self.egui_popup_open() || self.panels.data["terrain"].is_object() || self.panels.data["camera"].is_object()) { return true; }
         // The large sheet owns every key while it is up (Python keeps the
         // window's ⌘ shortcuts, sheet_runtime.rs).
@@ -1241,6 +1250,14 @@ impl Ui {
         // The sheet's keys are answered in Python (Enter, Esc, ⌘D); none
         // reaches what is under it.
         if self.sheet.is_some() { return true; }
+        // The inspector's swap question (board C4): Enter uses the type as
+        // listed, Escape cancels; the model never sees them.
+        if matches!(name, "Enter" | "Escape") && self.panels.asking() && !self.cmd_open && self.dialog.is_none() {
+            if let Some(key) = egui::Key::from_name(name) {
+                self.events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: mods_from(mods) });
+            }
+            return true;
+        }
         if name == "Escape" && self.activity_open && !self.cmd_open && self.dialog.is_none() {
             if pressed { self.activity_open = false; }
             return true;
@@ -3863,6 +3880,16 @@ fn organiser_uses_a_dismissible_sheet() {
     assert_eq!(ui.large_sheet_state().0, "scene-organiser");
     assert!(ui.lsheet_key("Escape", true, 0));
     assert!(!ui.large_sheet_shown());
+}
+
+#[test]
+fn the_custom_swap_question_answers_enter_and_escape_not_the_model() {
+    let Some(mut ui) = test_chrome() else { return };
+    assert!(!ui.claims_key("Enter", 0));
+    ui.panels.ask_for_test("en/he220a");
+    assert!(ui.claims_key("Enter", 0) && ui.claims_key("Escape", 0));
+    assert!(ui.key("Enter", true, 0));
+    assert!(ui.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, .. })));
 }
 
 #[test]

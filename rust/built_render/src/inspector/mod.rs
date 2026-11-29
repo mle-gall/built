@@ -304,6 +304,14 @@ impl Panels {
     pub fn junction(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
         self.records.junction_record(ui, out);
     }
+    /// The Type section asks whether a Custom member keeps its edits.
+    pub fn asking(&self) -> bool {
+        self.types.asking()
+    }
+    #[cfg(test)]
+    pub fn ask_for_test(&mut self, id: &str) {
+        self.types.ask_for_test(id);
+    }
     pub fn has_records(&self) -> bool {
         !self.records.rows.is_empty()
     }

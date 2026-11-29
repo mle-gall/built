@@ -307,11 +307,11 @@ mod popover_tests {
     fn the_type_list_hangs_from_the_chip() {
         let screen = Rect::from_min_size(pos2(0., 0.), vec2(1440., 900.));
         let chip = Rect::from_min_size(pos2(500., 440.), vec2(190., 30.));
-        let r = popover_at_chip(chip, vec2(380., 400.), 40., 860., screen);
+        let r = popover_at_chip(chip, vec2(380., 300.), 40., 860., screen);
         assert_eq!(r.min, pos2(500., 474.));
         // Near the bottom it opens above the chip.
         let low = Rect::from_min_size(pos2(1300., 700.), vec2(190., 30.));
-        let r = popover_at_chip(low, vec2(380., 400.), 40., 860., screen);
+        let r = popover_at_chip(low, vec2(380., 300.), 40., 860., screen);
         assert_eq!(r.max.y, 696.);
         assert_eq!(r.max.x, 1440.);
     }

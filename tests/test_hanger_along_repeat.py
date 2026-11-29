@@ -87,3 +87,40 @@ def test_the_joist_hanger_applies_along_a_repeat_and_follows_its_count(tmp_path)
     assert not stale, (stale, [(r["kind"], r["owner"]) for r in cp.live_rows(scene) if r["kind"] == "cut_stack"])
     for copy in copies(back):
         assert span_y(copy) == pytest.approx((0.0345, 2.9655), abs=1e-6)
+
+
+from tests.shell_isolation import restore_shell_patches  # noqa: E402,F401
+from tests.test_library_destinations import Renderer, win  # noqa: E402,F401
+
+
+def test_library_apply_with_a_repeat_selected_goes_along_it(win, tmp_path):
+    """Library › Presets › Joist hanger › Apply with a beam and the joists'
+    Repeat selected applies on every copy (it was refused as "None")."""
+    from tests import addon_cases
+    from built_render import wgpu_library as L
+    addon_cases.install(win, "timber-joints", tmp_path)
+    scene, h = win.viewport.scene, win.viewport.history
+
+    def sweep(p, pts):
+        apply(h, "create_sweeps", sweeps=[dict(profile=p, path=dict(points=pts))])
+        return scene.groups[-1]
+
+    beam = sweep(rect(63, 200), [[0, 0, 0], [4, 0, 0]])
+    sweep(rect(63, 200), [[0, 3, 0], [4, 3, 0]])
+    joist = sweep(rect(45, 195), [[0.4, 0.0315, 0], [0.4, 2.9685, 0]])
+    apply(h, "live_set", row=dict(kind="repeat", v=1, source=joist.uid, uid=REPEAT,
+                                   run={"points": [[0.4, 0, 0], [3.6, 0, 0]]}, rule={"divide": 4}))
+    ctx = L.Ctx(win, win.view)
+    hanger = next(r for r in L.PresetsProvider().items(ctx) if r["name"] == "Joist hanger")
+    owner = next(r for r in cp.live_rows(scene) if r["uid"] == REPEAT)["owner"]
+    flashes = []
+    win.viewport.flash_status = lambda text, *a, **k: flashes.append(text)
+    for picked in ([beam, scene.groups_by_uid()[owner]], [beam, scene.groups_by_uid()[owner].children[1]]):
+        scene.select(picked)
+        L.PresetsProvider().run(ctx, "apply", hanger)
+        rows = cp.live_rows(scene)
+        along = [r for r in rows if r["kind"] == "junction" and r.get("along")]
+        assert len(along) == 1 and along[0]["state"] == "ok", (flashes, [r.get("state") for r in rows])
+        assert len([r for r in rows if r.get("parent") == along[0]["uid"]]) == 2 * len(copies(scene))
+        assert "None" not in flashes[-1]
+        apply(h, "undo")
