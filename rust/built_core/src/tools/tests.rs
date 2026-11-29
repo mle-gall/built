@@ -344,7 +344,9 @@ fn junction_down_keeps_cycling_for_the_meeting_it_started_on() {
             match name {
                 "junction_default" if self.1 => serde_json::Value::Null,
                 "junction_default" => serde_json::json!({"uid": "a", "name": "A", "primitive": "junction", "values": {"meeting": "end_face"}}),
-                "junction_hover" => serde_json::json!({"key": "m1", "fit": "other"}),
+                // The armed detail fits, so only ↓ looks for another one
+                // (a detail the tool chose gives way on a meeting it misses).
+                "junction_hover" => serde_json::json!({"key": "m1", "fit": "match"}),
                 "junction_cycle" => {
                     self.0.push(args["key"].clone());
                     serde_json::json!({"uid": "b", "name": "B", "primitive": "junction", "values": {"meeting": "end_face"}})
