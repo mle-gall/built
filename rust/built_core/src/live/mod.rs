@@ -173,10 +173,10 @@ fn evaluate(
         origin += point;
     }
     let mesh = if row.kind == "cut_stack" {
-        let Some(source) = cut::source(scene, row.source.as_deref().unwrap_or(""))? else {
+        let Some(mesh) = cut::stack_source(scene, t, row)? else {
             return Ok("ref_lost");
         };
-        source.getattr("mesh")?
+        mesh
     } else {
         py.import("built_core.mesh")?.call_method0("Mesh")?
     };
@@ -278,6 +278,26 @@ fn evaluate(
     }
     g.setattr("mesh", mesh)?;
     g.setattr("ext", ext)?;
+    // A Repeat copy cut on its own: the Repeat's stamp covers its copies,
+    // so it is taken again with this copy's cut geometry.
+    if let Some(table::Reference::Row { row: rid }) = row.slots.get("repeat").filter(|_| row.kind == "cut_stack") {
+        if let Some(rep) = t.rows.get(rid) {
+            if let Some(owner) = group(py, t, &rep.owner) {
+                let ext = metadata(&owner)?;
+                if let Some(marker) = ext.get_item(EXT)?.filter(|m| m.get_item("row").is_ok_and(|r| r.eq(rid).unwrap_or(false))) {
+                    let stamp = if rep.junction.is_some() {
+                        repeat::stamp_shared(&owner, &mut repeat::MeshStamps::new())?
+                    } else {
+                        repeat::stamp(&owner)?
+                    };
+                    let marker = marker.cast_into::<PyDict>()?.copy()?;
+                    marker.set_item("stamp", stamp)?;
+                    ext.set_item(EXT, marker)?;
+                    owner.setattr("ext", ext)?;
+                }
+            }
+        }
+    }
     Ok("ok")
 }
 fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<()> {

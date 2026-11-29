@@ -2,6 +2,7 @@
 pub(crate) mod bevel;
 mod parts;
 mod records;
+mod role;
 mod types;
 mod record_editor;
 mod rule;
@@ -295,6 +296,8 @@ impl Panels {
     /// identity card (docs/general-base.md, Types).
     pub fn types(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
         self.types.draw(ui, out, &mut self.popup_layers);
+        let role = self.data["selection"]["role"].clone();
+        role::draw(ui, &role, out, &mut self.popup_layers);
     }
     /// A selected junction's record, first in the inspector (§11).
     pub fn junction(&mut self, ui: &mut Ui, out: &mut Vec<String>) {

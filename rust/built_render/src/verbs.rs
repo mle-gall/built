@@ -80,6 +80,9 @@ pub struct Facts {
     pub filed: String,
     pub context: String,
     pub instances: usize,
+    /// A swept member: its type and role ("HEA 200 · Column"), read like
+    /// the inspector, instead of "Component · 1 instance".
+    pub member: String,
     pub file: String,
     pub host_file: String,
     pub area: String,
@@ -141,6 +144,13 @@ pub fn header(f: &Facts, kind: &str) -> (String, String) {
         "group" | "component" => {
             let mut what = if kind == "component" { "Component".to_owned() } else { "Group".to_owned() };
             let name = if f.name.is_empty() { what.clone() } else { f.name.clone() };
+            if !f.member.is_empty() {
+                let mut what = f.member.clone();
+                if f.instances > 1 {
+                    what = format!("{what} · {}", plural(f.instances, "copy").replace("copys", "copies"));
+                }
+                return (name, format!("{what} · {}", f.filed));
+            }
             if kind == "component" {
                 what = format!("{what} · {}", plural(f.instances, "instance"));
             }
@@ -927,6 +937,13 @@ mod tests {
         f.instances = 3;
         f.filed = "Unfiled".into();
         assert_eq!(header(&f, "component"), ("Door".into(), "Component · 3 instances · Unfiled".into()));
+        // A catalogue member reads by its type and role, as the inspector.
+        let mut f = facts_for("component");
+        f.name = "B-1".into();
+        f.instances = 1;
+        f.member = "HEA 200 · Beam".into();
+        f.filed = "Steel › Beams".into();
+        assert_eq!(header(&f, "component"), ("B-1".into(), "HEA 200 · Beam · Steel › Beams".into()));
         let mut f = facts_for("annotation");
         f.text = "Slab edge".into();
         assert_eq!(header(&f, "annotation"), ("Text".into(), "“Slab edge”".into()));

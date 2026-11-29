@@ -975,11 +975,85 @@ error bar in the editor.
 
 Not done in this lane (left for a follow-up):
 
-- Sweep › L lists the types in the picker below the chip rather than in a
-  popover at it; L L is the list's Other item… row;
+- L L is the type list's Other item… row (since feat/member-roles, Sweep ›
+  L opens the list as a popover hanging from the cursor chip);
 - the table editor's undo stack lives with the open Library (closing the
   app forgets it);
-- a Repeat's copies follow a swap of its source; junctions applied *along*
-  a Repeat (one hanger per copy) were not exercised: applying the Joist
-  hanger along a Repeat is refused by the detail ("Select a sweep or solid
-  target"), so the joist frame shows hangers on the source only.
+- a Repeat's copies follow a swap of its source. (Junctions applied
+  *along* a Repeat that cut the copies, such as the Joist hanger, apply
+  since feat/member-roles; see below.)
+
+## Member roles (feat/member-roles)
+
+A profile (HEA 200) says nothing about use: a swept member's **role**
+comes from where it is placed. Owner decision 2026-11-29.
+
+**The rule is data.** Direction bands, each giving one role with an IFC
+class and predefined type:
+
+```json
+{"tolerance": 5, "roles": [
+ {"key": "column", "label": "Column", "when": "vertical",   "class": "IfcColumn", "predefined_type": "COLUMN"},
+ {"key": "beam",   "label": "Beam",   "when": "horizontal", "class": "IfcBeam",   "predefined_type": "BEAM"},
+ {"key": "brace",  "label": "Brace",  "when": "other",      "class": "IfcMember", "predefined_type": "BRACE"}]}
+```
+
+An axis within `tolerance` degrees of the vertical is `vertical`, within
+`tolerance` of the horizontal plane `horizontal`, anything else `other`.
+Each band has exactly one role; extra roles with no `when` are chosen by
+hand only (a timber rule may add Stud). The axis is the member's evaluated
+path, first point to last, in world coordinates (`live/roles.rs`).
+
+| Where the rule lives | Used for |
+|---|---|
+| A preset's `values.roles` | members placed with that preset (a timber preset: Post, Joist, Brace) |
+| The model's `structure.roles` (registry) | every other swept member; the Steel fabrication template writes it |
+| Built-in default (the table above) | models without one |
+
+A preset that **fixes its class** (`locks.class = fixed`: Steel column,
+Timber joist) keeps it, and files under the node of that class rather than
+the active node. Walls (`basic/wall`), extrusions (slabs, footings) and
+junction parts have no role. A member whose class is not one of the rule's
+(the user made it an IfcRailing) is left alone.
+
+**Filing.** The Project Structure files a member under the node whose
+recipe gives its role's class, a sibling of its current node first (Steel ›
+Columns, Beams, Bracing). A member filed under a node that gives no member
+class (Existing Structure), or not filed, stays where it is.
+
+**Following.** Without a manual role the role follows the member: placing
+it, moving or rotating it (or a group holding it), or re-drawing its path
+re-derives in the same History step (the live commit hook, `finish`):
+class, predefined type, node, and the junctions that read its class. One
+undo step restores all of it.
+
+**Manual role.** The inspector's Role control (under Type) lists *From
+direction · Column* and the rule's roles; a choice is stored on the
+placement's record as `ifc.role` (persistent with the placement, undoable,
+saved) and sticks through later moves; *From direction* clears it. Picking
+a member class in the record's IFC class picker, or dragging the member to
+another member node of the tree, is a manual choice too. Verbs:
+`member_role(history, owners, role=None)`, `member_role_rule(history,
+rule)` (re-derives every member without a manual role) and
+`member_roles(scene, owners)` (the inspector's data). The right-click
+header reads the type and role: *HEA 200 · Column · Steel › Columns*.
+
+**Older files.** A member saved before roles whose class is IfcBeam (the
+old default for every sweep) takes its role from its direction on open; a
+member saved with another member class keeps it as its manual role.
+
+**Exports.** IFC writes the record's class and predefined type, so the
+three classes round-trip; the quantity takeoff groups by class.
+
+Budget: rotating 200 members so they all change role costs a few ms over
+the rotation itself (`test_rotating_200_members_re_derives_roles_within_the_live_budget`).
+
+## Junctions along a Repeat that cut the copies (feat/member-roles)
+
+A detail whose contents cut the joining member (the Joist hanger's end
+trim) now applies along a Repeat: each station's cut goes on that copy,
+which becomes a plain solid cut target (§5.6) whose stack follows the
+Repeat (`slots.repeat`) and starts from the Repeat source's uncut stock. A
+plane trim on a plain solid keeps the side holding the solid's middle. A
+count change adds or removes the stations' hangers and cuts in the same
+step; the Repeat's stamp is taken again after its copies are cut.
