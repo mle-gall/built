@@ -295,10 +295,30 @@ impl Panels {
     /// The selected members' type (Profile = item | type), under the
     /// identity card (docs/general-base.md, Types).
     pub fn types(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
-        // The role first, under the identity card's Kind (it decides it).
+        // A role that may be chosen sits in the identity card, in Kind's
+        // place (identity); one a preset fixes reads here.
         let role = self.data["selection"]["role"].clone();
-        role::draw(ui, &role, out, &mut self.popup_layers);
+        if !role::in_card(&role) {
+            role::draw(ui, &role, out, &mut self.popup_layers);
+        }
         self.types.draw(ui, out, &mut self.popup_layers);
+    }
+    /// The identity card. A member's Kind is its role: one row, "Role ·
+    /// Column · from direction", editable, with the reason under the card.
+    pub fn identity(&mut self, ui: &mut Ui, rows: &[(String, String, String, Option<bool>)], actions: &mut Vec<String>, out: &mut Vec<String>) {
+        let role = self.data["selection"]["role"].clone();
+        if !role::in_card(&role) || !rows.iter().any(|r| r.0 == "Kind") {
+            kit::identity_card(ui, rows, actions);
+            if role::in_card(&role) {
+                // No Kind row to take (a custom identity): the control alone.
+                role::draw(ui, &role, out, &mut self.popup_layers);
+            }
+            return;
+        }
+        let layers = &mut self.popup_layers;
+        let mut draw = |ui: &mut Ui| role::card_row(ui, &role, out, layers);
+        kit::identity_card_with(ui, rows, actions, Some(("Kind", "Role", &mut draw)));
+        role::hint(ui, &role);
     }
     /// A selected junction's record, first in the inspector (§11).
     pub fn junction(&mut self, ui: &mut Ui, out: &mut Vec<String>) {

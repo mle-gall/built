@@ -3163,7 +3163,11 @@ impl Ui {
                             }
                             return;
                         }
-                        kit::identity_card(ui, &col.identity, &mut actions);
+                        if col.mode.is_empty() {
+                            self.panels.identity(ui, &col.identity, &mut actions, &mut cmds);
+                        } else {
+                            kit::identity_card(ui, &col.identity, &mut actions);
+                        }
                         if col.mode.is_empty() {
                             self.panels.junction(ui, &mut cmds);
                             self.panels.types(ui, &mut cmds);

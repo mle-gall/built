@@ -1412,11 +1412,29 @@ pub mod organisms {
     /// Selection addresses share a fixed label column; the full path remains
     /// available on hover even in the narrow Filing lens.
     pub fn identity_card(ui: &mut egui::Ui, rows: &[(String, String, String, Option<bool>)], actions: &mut Vec<String>) {
+        identity_card_with(ui, rows, actions, None);
+    }
+
+    /// The identity card with one row drawn by its owner: `swap` names the
+    /// row it replaces, its own label, and draws the value (the member's
+    /// Role in place of its Kind, which the role decides).
+    pub fn identity_card_with(ui: &mut egui::Ui, rows: &[(String, String, String, Option<bool>)], actions: &mut Vec<String>,
+                              mut swap: Option<(&str, &str, &mut dyn FnMut(&mut egui::Ui))>) {
         if rows.is_empty() { return; }
         egui::Frame::NONE.fill(CARD).corner_radius(R_ROW).inner_margin(Margin::same(SPACE_XS as i8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 0.;
             for (label, value, target, visible) in rows {
+                if let Some((replaced, own, draw)) = swap.as_mut().filter(|s| s.0 == label.as_str()) {
+                    ui.horizontal(|ui| {
+                        ui.add_space(SPACE_S);
+                        ui.add_sized([62., PROP_H], egui::Label::new(egui::RichText::new(*own).font(meta()).color(DIM))
+                            .halign(egui::Align::Min));
+                        let _ = replaced;
+                        draw(ui);
+                    });
+                    continue;
+                }
                 ui.horizontal(|ui| {
                     ui.add_space(SPACE_S);
                     ui.add_sized([62., PROP_H], egui::Label::new(egui::RichText::new(label).font(meta()).color(DIM))
