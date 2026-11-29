@@ -94,6 +94,45 @@ and beats are that lane's, so nothing here was changed.
 | M7 | `addons/steel-connections-en` Chequer plate | A deck as an 8 mm extrusion preset | A plate or deck placed over members (sized from the members it covers, like `fit`) | A placement over a selection of members, any plate preset (grating, deck, plywood sheathing) | M |
 | M8 | `tools/cut.rs` hints | "Pick the cutting section" | Profiles (L1) | "Pick the cutting profile" | S |
 
-## Status
+## Status (phase 2, refactor/audit-library)
 
-Filled in after phase 2 (below).
+| # | Status | Where it landed |
+|---|---|---|
+| L1 | **Done** | `library_store.rs` (`RETIRED`, `canonical`, `folders`, `retire_kinds`; list, read, copy, remove read the old folder), `library_host/destinations.rs` (model entries of both keys, `model_put`, `retire_once`, old browser keys), `library_host.rs` (Profiles lists every drawing; `SectionsProvider` and the tab removed), `library_view.rs`, `sketch_workspace.rs` and `ui/sketch.rs` (*Use in · Sweep \| Cut*, *Saves to Library › Profiles*, *New profile*), Draw › *New Profile for Cut…*. A drawing used in Sweep from the Library is captured as a sweep profile (`sweep_drawing`), so a drawing for Cut never becomes a second cutter in the model |
+| L2 | Library side done with L1; Cut side is M1 | — |
+| L3 | **Done** | *Edit profile* in the verbs, the details and the empty-state primary |
+| L4 | **Done** | `structure.rs` `node_named` (key, then name ignoring case and spacing). Matching by class was left out: it would file a new wall under an *Existing* node of the same class |
+| L5 | **Done** | `library_collections.rs` `family_class` (the type's *Export to IFC As*, else a category table) and `is_filling`; `library_host.rs` `hosted_detail_in` (the detail whose rule takes the class, else the generic hosted one); *Place in a wall* from the item's Host row |
+| L6 | **Not changed** | The list names shape groups, not a trade, and an installed pack's row order is not kept (the store lists by name), so "the pack's own order" has nothing to read yet. Groups outside the list sort alphabetically. Revisit with a `group_order` in the pack format |
+| L7 | **Done** | `chrome_actions.rs`: profile rows read family and source; preset rows read the profile's type, catalogue or size name (no `basic/…` keys) |
+| L8 | **Done** | The host sends the rows' material colours (this model's material, else Built's of that name: `ui_set_material_colours`); the three name-keyed tokens are gone |
+| L9 | **Done** | `starter.builtprofile` sizes carry `listed: false` and the preset they belong to; Profiles and the picker list 12 shapes |
+| L10 | **Not done** | Converting Timber joist, Timber stud and Duct to type-table items changes how junction rules match those members (a typed member fits by its ticked types) and the garage beat 04 places Timber joist: needs the modelling lane's matching checked first. Old rows keep working |
+| L11 | **Done** | The bundled Rectangular section has a *Finish* choice (Raw, Painted, Coated) and size-only aliases; no timber grades |
+| L12, L13, L17 | Owner decision | Questions above |
+| L14 | Waits on M5 | — |
+| L15 | **Done** | *Save view as template…* |
+| L16 | **Done** | *Open for editing* for a model component (Library) and a junction (record) |
+
+Hands-on frames: `frames-audit-library/` in the worktree (lived-in profile:
+nine recents, three missing; an older My library with a `sections/` item
+and an older loose drawing for Cut). Steps: Library › Profiles (12 bundled
+shapes, no Wall/Rail/Gutter/Moulding sizes), My library › *For Cut* (both
+migrated, *Use in · Cut*, *Use in Sweep*), Enter arms Sweep, two clicks
+place a member (row `ok`, the model's copy `use: profile`), Sweep › L
+"notch" (rows read *This model*, *My library*, not *IfcBeam*), Library
+after placing, New profile… (*Use in · Sweep | Cut*, *Saves to Library ›
+Profiles*), the header at 1280 × 800 (eight tabs fit).
+
+What was unclear on the way, and what happened to it:
+
+- the drawing swept from the Library came into the model as a cutter
+  (fixed: `sweep_drawing`);
+- the picker's preset rows printed `basic/rectangle`, `basic/gutter`
+  (fixed: profile names);
+- the chip says *Drawn member · Notch 40 × 30* (M6, modelling lane);
+- a saved drawing's details show only *Use in Sweep*; *Edit profile* is in
+  its ⋯ menu (kept: one primary per item, as every kind);
+- new words (*Use in*, *For Cut*, *New Profile for Cut…*, *Place in a
+  wall*, *Save view as template…*, *Edit profile*) are English in the
+  other languages until translated.
