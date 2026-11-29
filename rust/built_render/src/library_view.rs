@@ -185,15 +185,14 @@ pub const REVEAL: &str = "Show in folder";
 
 
 /// What differs per resource type: (id, apply label, empty text).
-const TYPES: [(&str, &str, &str); 9] = [
+const TYPES: [(&str, &str, &str); 8] = [
     ("styles", "Use this style", "Save a style from the Display panel: Save style…"),
     ("presets","Use in Sweep","No presets in this collection."),
     ("materials", "Paint with it", "No materials yet."),
     ("components", "Place a copy", "No components yet."),
     ("families", "Place type", "Import a collection folder to browse its family types."),
     ("profiles", "Use in Sweep", "No profiles in this collection."),
-    ("sections", "Edit drawing", "No sections yet: New section… draws one."),
-    ("scenes", "Apply to this view", "No view templates yet: Save current view… keeps this view's camera kind, style, tags and section."),
+    ("scenes", "Apply to this view", "No view templates yet: Save view as template… keeps this view's camera kind, style, tags and section."),
     ("title_blocks", "Use on this sheet", "No title blocks yet: on a sheet, right-click its title block › Save to Library…"),
 ];
 
@@ -205,7 +204,7 @@ fn kind(t: &str) -> (&'static str, &'static str, &'static str) {
 pub fn verbs_of(t: &str) -> Vec<(String, String)> {
     let apply = kind(t).1;
     let mut out: Vec<(String, String)> = VERBS.iter().filter(|v| v.0 != "-")
-        .map(|(k, v)| (k.to_string(), if *k == "apply" { apply } else if *k == "edit" && matches!(t, "profiles" | "sections") { "Edit drawing" } else { v }.to_string())).collect();
+        .map(|(k, v)| (k.to_string(), if *k == "apply" { apply } else if *k == "edit" && t == "profiles" { "Edit profile" } else { v }.to_string())).collect();
     if t == "materials" {
         out.push(("name".into(), "Name these colours".into()));
     }
@@ -614,7 +613,7 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
     for (id, label) in &mut menu {
         *label = match id.as_str() {
             "apply" if t == "presets" => preset_apply_label(e).into(),
-            "edit" if e.key.starts_with("cm:") => "Open definition".into(),
+            "edit" if e.key.starts_with("cm:") => "Open for editing".into(),
             "select" if e.key.starts_with("cm:") => format!("Select copies ({})", e.uses),
             "rename" if e.key.starts_with("cm:") => "Rename…".into(),
             "review" => "Review similar…".into(),
@@ -686,18 +685,15 @@ pub(crate) fn detail(inp: &Input, e: &Item, thumbs: &mut Vec<String>) -> Vec<Val
         return types::detail(inp, e, out);
     }
     if inp.kind=="profiles" {
-        out.push(block("buttons",json!({"buttons":[verb("apply","Use in Sweep","↩",PRIMARY)],"align":"fill"})));
-        out.push(block("kv",json!({"rows":e.defaults})));
-        return out;
-    }
-    if inp.kind=="sections" {
-        out.push(block("buttons",json!({"buttons":[verb("apply","Edit drawing","↩",PRIMARY)],"align":"fill"})));
+        // A drawing this model cuts with is edited, not swept from here.
+        let primary = if e.verbs.iter().any(|v| v == "apply") { verb("apply","Use in Sweep","↩",PRIMARY) } else { verb("edit","Edit profile","↩",PRIMARY) };
+        out.push(block("buttons",json!({"buttons":[primary],"align":"fill"})));
         out.push(block("kv",json!({"rows":e.defaults})));
         return out;
     }
     if inp.kind == "families" {
-        let category = e.defaults.iter().find(|r| r.0 == "Category").map(|r| r.1.to_ascii_lowercase());
-        let action = match category.as_deref() { Some("door"|"doors") => "Place door", Some("window"|"windows") => "Place window", _ => "Place type" };
+        // Hosted by a wall (a door, a window): said by the item's Host row.
+        let action = if e.defaults.iter().any(|r| r.0 == "Host" && r.1 == "Wall") { "Place in a wall" } else { "Place type" };
         out.push(block("buttons", json!({"buttons": [verb("apply", action, "↩", PRIMARY)], "align": "fill"})));
         out.push(block("kv", json!({"rows": e.defaults})));
         return out;
@@ -772,7 +768,7 @@ fn saved_detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
         first.push(verb("apply", primary, "↩", PRIMARY));
     }
     if first.is_empty() && e.verbs.iter().any(|v| v == "edit") {
-        let label = if inp.kind == "presets" { "Edit…" } else { "Open the drawing" };
+        let label = if inp.kind == "presets" { "Edit…" } else { "Edit profile" };
         first.push(verb("edit", label, "↩", PRIMARY));
     }
     if !first.is_empty() {
@@ -868,7 +864,7 @@ pub(crate) fn sheet_rows(inp: &Input, mut native: Option<&mut RowGroups>) -> Val
         let typed: usize = listed.iter().filter_map(|e| e.types.as_ref()).map(|t| t.rows.len()).sum();
         let count = if typed > 0 { format!("{n} items · {} types", types::thousands(typed)) } else { n.to_string() };
         let sub = [where_.to_owned(), count].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
-        json!({"title": scope_title(&scope), "sub": sub, "empty": if matches!(t, "families" | "sections" | "scenes" | "title_blocks") { kind(t).2.into() } else { empty_text(t, &scope) }})
+        json!({"title": scope_title(&scope), "sub": sub, "empty": if matches!(t, "families" | "scenes" | "title_blocks") { kind(t).2.into() } else { empty_text(t, &scope) }})
     };
     let current = inp.current.as_deref();
     let labels = verbs_of(t).into_iter().collect();

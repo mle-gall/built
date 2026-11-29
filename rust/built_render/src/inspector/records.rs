@@ -596,7 +596,7 @@ impl Records {
             }
             ui.add_enabled_ui(editable, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if kit::quiet(ui, "Edit inside").on_hover_text("Double-click the junction marker or its row").clicked() { send(out, "junction.edit", uid.clone()); }
+                    if kit::quiet(ui, "Open for editing").on_hover_text("Double-click the junction marker or its row").clicked() { send(out, "junction.edit", uid.clone()); }
                     if uses > 1 && kit::quiet(ui, &format!("Select all {uses}")).clicked() { send(out, "junction.select_all", j["detail"]["uid"].clone()); }
                     if !j["detail"].is_null() && kit::quiet(ui, "Similar…").clicked() { send(out, "junction.review", j["detail"]["uid"].clone()); }
                     if j["overrides"].as_array().is_some_and(|o| !o.is_empty()) {

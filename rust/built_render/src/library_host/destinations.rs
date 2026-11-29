@@ -116,17 +116,44 @@ fn model_map(py: Python<'_>, scene: &Bound<'_, PyAny>) -> PyResult<Value> {
     Ok(if raw.is_none() { json!({}) } else { to_value(py, &raw)? })
 }
 
+/// The model's entries of `kind`, a retired kind's included (read as
+/// `kind`; an id in both is the newer revision).
 pub(crate) fn model_entries(py: Python<'_>, scene: &Bound<'_, PyAny>, kind: &str) -> PyResult<Vec<store::Entry>> {
     let map = model_map(py, scene)?;
-    let mut out: Vec<store::Entry> = map[kind]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(_, v)| serde_json::from_value::<store::Entry>(v.clone()).ok())
-        .filter(|e| e.check().is_ok() && e.kind == kind)
-        .collect();
+    let kind = store::canonical(kind);
+    let mut out: Vec<store::Entry> = Vec::new();
+    for folder in store::folders(kind) {
+        for e in map[folder]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, v)| serde_json::from_value::<store::Entry>(v.clone()).ok())
+            .map(store::Entry::current)
+            .filter(|e| e.check().is_ok() && e.kind == kind)
+        {
+            match out.iter_mut().find(|o| o.id == e.id) {
+                Some(o) if e.rev > o.rev => *o = e,
+                Some(_) => {}
+                None => out.push(e),
+            }
+        }
+    }
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(out)
+}
+
+/// Put an entry into the model's map under its kind (a retired kind's
+/// copy of the same id goes).
+fn model_put(map: &mut Value, entry: &store::Entry, value: Value) {
+    for old in store::folders(&entry.kind).into_iter().skip(1) {
+        if let Some(m) = map[old].as_object_mut() {
+            m.remove(&entry.id);
+        }
+    }
+    if !map[&entry.kind].is_object() {
+        map[&entry.kind] = json!({});
+    }
+    map[&entry.kind][&entry.id] = value;
 }
 
 /// Change the model's entries in one History step.
@@ -224,11 +251,30 @@ pub(crate) struct Listed {
     pub entry: store::Entry,
 }
 
+/// Folders whose retired kinds were moved in this process.
+static RETIRED_DONE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Move a writable folder's retired kinds (sections) into their current
+/// kind once per process (library_store.rs `retire_kinds`); a folder that
+/// cannot be written keeps them and they are read where they are.
+fn retire_once(dest: &store::Destination) {
+    let Some(root) = dest.root.as_ref().filter(|_| dest.writable) else { return };
+    let Ok(mut done) = RETIRED_DONE.lock() else { return };
+    if done.contains(root) {
+        return;
+    }
+    done.push(root.clone());
+    if store::retire_kinds(root).is_ok_and(|n| n > 0) {
+        changed();
+    }
+}
+
 /// Every saved item of `kinds` in every destination (the model's first).
 pub(crate) fn entries(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&str]) -> PyResult<Vec<Listed>> {
     ensure_migrated(py)?;
     let mut out = Vec::new();
     for dest in all(py, scene)? {
+        retire_once(&dest);
         for kind in kinds {
             if dest.key == "model" {
                 if let Some(scene) = live_scene(scene) {
@@ -256,7 +302,8 @@ pub(crate) fn item_key(dest: &str, kind: &str, id: &str) -> String {
 pub(crate) fn parse_key(key: &str) -> Option<(String, String, String)> {
     let (kind, rest) = key.strip_prefix("saved:")?.split_once(':')?;
     let (id, dest) = rest.split_once(':')?;
-    Some((dest.to_owned(), kind.to_owned(), id.to_owned()))
+    // A key kept from before a kind was folded (recents: `saved:sections:…`).
+    Some((dest.to_owned(), store::canonical(kind).to_owned(), id.to_owned()))
 }
 
 /// A path inside an item's files, absolute (a material's image).
@@ -357,20 +404,26 @@ pub(crate) fn items(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&
                 }
                 row["recipe"] = recipe;
             }
-            "profiles" | "sections" => {
+            "profiles" => {
                 let mut sketch = e.data["sketch"].clone();
                 sketch["name"] = json!(e.name);
                 // The tile shows the drawing itself, as saved (sketch_thumbs.rs).
                 if thumb.is_none() {
                     row["thumb"] = json!(crate::sketch_thumbs::key(&sketch));
                 }
+                // Every closed drawing sweeps; one drawn for Cut says so
+                // and groups as such when it has no tag of its own.
+                if e.data["use"] == "section" {
+                    if let Some(d) = row["defaults"].as_array_mut() {
+                        d.insert(1, json!(["Use in", "Cut", ""]));
+                    }
+                    if e.tags.is_empty() {
+                        row["category"] = json!("For Cut");
+                    }
+                }
                 row["sketch"] = sketch;
                 let mut v = verbs.clone();
-                if e.kind == "sections" {
-                    // The Cut tool takes presets: a section opens as its drawing.
-                    v.retain(|x| *x != "apply");
-                    v.insert(0, "edit");
-                } else if writable {
+                if writable {
                     v.insert(1, "edit");
                 }
                 row["verbs"] = json!(v);
@@ -429,12 +482,7 @@ pub(crate) fn save(py: Python<'_>, win: &Bound<'_, PyAny>, key: &str, mut entry:
         let old = model_entries(py, &scene, &entry.kind)?.into_iter().find(|e| e.id == entry.id);
         entry.rev = store::next_revision(old.as_ref(), entry.rev);
         let value = serde_json::to_value(&entry).map_err(|e| err(e.to_string()))?;
-        model_edit(py, &vp, &scene, |map| {
-            if !map[&entry.kind].is_object() {
-                map[&entry.kind] = json!({});
-            }
-            map[&entry.kind][&entry.id] = value;
-        })?;
+        model_edit(py, &vp, &scene, |map| model_put(map, &entry, value))?;
     } else {
         let root = dest.root.clone().expect("folder destination");
         store::probe_writable(&root).map_err(|e| err(format!("{} cannot be written: {e}", dest.label)))?;
@@ -589,6 +637,8 @@ fn drawer(win: &Bound<'_, PyAny>, title: &str, name: &str, description: &str, ta
 pub(crate) fn save_to_library(win: &Bound<'_, PyAny>, kind: &str, name: &str, data: &str, id: Option<String>, rev: u64, description: &str, tags: Option<Vec<String>>,
                               thumb: Option<PathBuf>, files: Option<Vec<(String, PathBuf)>>, exclude: Option<Vec<String>>, title: Option<String>) -> PyResult<()> {
     let py = win.py();
+    // A retired kind (sections) saves as the kind it was folded into.
+    let kind = store::canonical(kind);
     store::kind(kind).ok_or_else(|| err(format!("Unknown Library kind “{kind}”")))?;
     let data: Value = serde_json::from_str(data).map_err(|e| err(e.to_string()))?;
     let id = id.filter(|i| store::valid_id(i)).unwrap_or_else(store::new_id);
@@ -615,7 +665,7 @@ fn save_item(win: &Bound<'_, PyAny>, kind: &str, destination: &str, name: &str, 
     let py = win.py();
     let data: Value = serde_json::from_str(data).map_err(|e| err(e.to_string()))?;
     let id = id.filter(|i| store::valid_id(i)).unwrap_or_else(store::new_id);
-    let mut e = store::Entry::new(kind, &id, name, data);
+    let mut e = store::Entry::new(store::canonical(kind), &id, name, data);
     e.description = description.into();
     e.tags = tags.unwrap_or_default();
     save(py, win, destination, e.clone(), None, files.unwrap_or_default())?;
@@ -721,10 +771,6 @@ fn apply(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>, kind: &str, entry: &st
             let machine = win.getattr("_tools")?.get_item("sweep")?.getattr("_machine")?;
             machine.call_method1("set", ("sketch", item.get_item("sketch")?))?;
         }
-        "sections" => {
-            let arg = json!({"id": entry.id, "rev": entry.rev, "data": entry.data}).to_string();
-            crate::sketch_workspace::enter(&win, "library", &arg)?;
-        }
         "presets" => {
             let p = item.get_item("preset")?;
             let primitive: String = p.get_item("primitive")?.extract()?;
@@ -800,12 +846,7 @@ fn transfer(py: Python<'_>, win: &Bound<'_, PyAny>, from: &Listed, to: &store::D
                 let there = model_entries(py, &scene, &e.kind)?.into_iter().find(|x| x.id == e.id);
                 store::compare(e, there.as_ref()).map_err(|r| err(r.to_string()))?;
                 let value = serde_json::to_value(&entry).map_err(|x| err(x.to_string()))?;
-                model_edit(py, &vp, &scene, |map| {
-                    if !map[&entry.kind].is_object() {
-                        map[&entry.kind] = json!({});
-                    }
-                    map[&entry.kind][&entry.id] = value;
-                })?;
+                model_edit(py, &vp, &scene, |map| model_put(map, &entry, value))?;
             }
             if moving {
                 remove(py, win, from)?;
@@ -849,8 +890,10 @@ fn remove(py: Python<'_>, win: &Bound<'_, PyAny>, l: &Listed) -> PyResult<()> {
             let scene = vp.getattr("scene")?;
             let (kind, id) = (l.entry.kind.clone(), l.entry.id.clone());
             model_edit(py, &vp, &scene, |map| {
-                if let Some(m) = map[&kind].as_object_mut() {
-                    m.remove(&id);
+                for folder in store::folders(&kind) {
+                    if let Some(m) = map[folder].as_object_mut() {
+                        m.remove(&id);
+                    }
                 }
             })?;
         }

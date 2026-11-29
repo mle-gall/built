@@ -615,6 +615,11 @@ pub(crate) fn file_sweep(scene:&Obj<'_>,g:&Obj<'_>,destination:&str,keep_class:b
     let section=registry.call_method1("setdefault",("structure",PyDict::new(py)))?;
     if get(&section,"active")?.is_truthy()?{file_created_placement(scene,g)?;return Ok(());}
     let nodes=section.call_method1("setdefault",("nodes",PyDict::new(py)))?;
+    // A preset names its node by its label ("Slabs"): a node with that key,
+    // else one of this model with that name (any key: a template's, one
+    // made or renamed by hand), before a new one is made.
+    let found=node_named(&nodes,destination)?;
+    let destination=found.as_deref().unwrap_or(destination);
     if !nodes.contains(destination)?{
         let node=PyDict::new(py);
         node.set_item("name",destination)?;
@@ -638,6 +643,22 @@ pub(crate) fn file_sweep(scene:&Obj<'_>,g:&Obj<'_>,destination:&str,keep_class:b
     let steps=plan_filing(scene,vec![g.clone()],&registry,key.as_any(),&empty(py))?;
     api.call_method1("CompoundCommand",(steps,))?.call_method1("do",(scene,))?;
     Ok(())
+}
+/// The key of the node a preset's `node` names: the key itself when there
+/// is one, else the first node of this model (not linked, not a source's)
+/// whose name is the same, ignoring case and spacing.
+fn node_named(nodes:&Obj<'_>,name:&str)->PyResult<Option<String>>{
+    if nodes.contains(name)? {return Ok(Some(name.to_owned()));}
+    let fold=|t:&str|t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let wanted=fold(name);
+    if wanted.is_empty() {return Ok(None);}
+    for item in nodes.call_method0("items")?.try_iter()? {
+        let (key,node):(String,Obj<'_>)=item?.extract()?;
+        if key.starts_with("link:") || !node.is_instance_of::<PyDict>() || node.contains("source")? {continue;}
+        let label:Option<String>=node.call_method1("get",("name",))?.extract().unwrap_or(None);
+        if label.is_some_and(|l|fold(&l)==wanted) {return Ok(Some(key));}
+    }
+    Ok(None)
 }
 pub(crate) fn sweep_default(scene:&Obj<'_>,set:Option<&str>)->PyResult<Option<String>>{
     let data=scene.getattr("plugin_data")?;

@@ -3362,6 +3362,10 @@ impl Renderer {
     fn ui_set_command_details(&mut self, details: Vec<(String, bool, bool)>) {
         if let Some(ui) = self.ui.as_mut() { ui.command_details(details); }
     }
+    /// The picker rows' material colours, (name, "#rrggbb").
+    fn ui_set_material_colours(&mut self, colours: Vec<(String, String)>) {
+        if let Some(ui) = self.ui.as_mut() { ui.material_colours(colours); }
+    }
     fn ui_set_command_results(&mut self, results: Vec<(String, String, String, bool)>) {
         if let Some(ui) = self.ui.as_mut() { ui.set_command_results(results); }
     }

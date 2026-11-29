@@ -2064,7 +2064,7 @@ mod tests {
     /// search field's text box.
     fn library_header(width: f32, on: usize, verb: &str, menus: &[&str], placeholder: &str) -> (Vec<(String, Rect)>, Rect) {
         let ctx = super::super::test_context();
-        let names = ["Materials", "Components", "Families", "Profiles", "Sections", "Presets", "Styles", "View templates", "Title blocks"];
+        let names = ["Materials", "Components", "Families", "Profiles", "Presets", "Styles", "View templates", "Title blocks"];
         let tabs: Vec<_> = names.iter().enumerate().map(|(i, n)| serde_json::json!({"id": n, "label": n, "on": i == on})).collect();
         let menus: Vec<_> = menus.iter().map(|m| serde_json::json!({"id": m, "label": m})).collect();
         let spec: Spec = serde_json::from_value(serde_json::json!({"id": "library", "title": "Library", "tabs": tabs,
@@ -2090,13 +2090,13 @@ mod tests {
         (texts, field)
     }
 
-    /// How many of the Library's nine tabs show before More in a window
+    /// How many of the Library's eight tabs show before More in a window
     /// `window` wide, on the tab `on` with its verb and menus.
     fn library_tabs_shown(window: f32, on: usize, verb: &str, menus: &[&str]) -> (usize, u8) {
         let available = Rect::from_min_max(pos2(0., TOP_H), pos2(window, 800.));
         let width = sheet_bounds(available, 1240., 1.).width();
         let (texts, _) = library_header(width, on, verb, menus, "Search all materials");
-        let names = ["Materials", "Components", "Families", "Profiles", "Sections", "Presets", "Styles", "View templates", "Title blocks"];
+        let names = ["Materials", "Components", "Families", "Profiles", "Presets", "Styles", "View templates", "Title blocks"];
         let shown = names.iter().filter(|n| texts.iter().any(|(t, _)| t == *n)).count();
         LAST_COMPACT.with(|c| (shown, c.get()))
     }
@@ -2111,16 +2111,16 @@ mod tests {
             (0, "Import collection…", &["Sort: Name", "Show: Every base"]),
             (1, "Import collection…", &["Sort: Name", "Group: None"]),
             (3, "Import pack…", &["Sort: Name"]),
-            (5, "Import pack…", &["Sort: Name"]),
-            (8, "Save title block…", &["Sort: Name"]),
+            (4, "Import pack…", &["Sort: Name"]),
+            (7, "Save title block…", &["Sort: Name"]),
         ];
         let mut report = Vec::new();
         for window in [1000.0_f32, 1280.0] {
             for (on, verb, menus) in tabs {
                 let (shown, level) = library_tabs_shown(window, on, verb, menus);
-                report.push(format!("{window}: tab {on} shows {shown}/9 (compact {level})"));
-                let least = if window >= 1280.0 { 9 } else { 7 };
-                assert!(shown >= least, "{window} pt, tab {on}: {shown} of 9 tabs before More");
+                report.push(format!("{window}: tab {on} shows {shown}/8 (compact {level})"));
+                let least = if window >= 1280.0 { 8 } else { 7 };
+                assert!(shown >= least, "{window} pt, tab {on}: {shown} of 8 tabs before More");
             }
         }
         eprintln!("{}", report.join("\n"));

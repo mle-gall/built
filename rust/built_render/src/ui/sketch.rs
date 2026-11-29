@@ -1023,7 +1023,7 @@ impl Ui {
             self.sketch.leave_prompt = true;
         }
         let mut crumbs = self.sketch.crumbs.clone();
-        let name = if self.sketch.doc.name.is_empty() { tr(if self.sketch.doc.usage == Use::Section { "New section" } else { "New profile" }) } else { self.sketch.doc.name.clone() };
+        let name = if self.sketch.doc.name.is_empty() { tr("New profile") } else { self.sketch.doc.name.clone() };
         if crumbs.last() != Some(&name) && self.sketch.cleaning.is_none() {
             crumbs.push(name);
         }
@@ -1822,7 +1822,7 @@ fn inset_paint(painter: &egui::Painter, s: &SketchWs, r: Rect) {
 /// The settings pane: the sketch's record, its problems, the import list.
 fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
     let w = ui.available_width();
-    let title = if s.doc.name.is_empty() { tr(if s.doc.usage == Use::Section { "New section" } else { "New profile" }) } else { s.doc.name.clone() };
+    let title = if s.doc.name.is_empty() { tr("New profile") } else { s.doc.name.clone() };
     ui.label(egui::RichText::new(title).font(title_font()).color(INK));
     ui.add_space(SPACE_S);
     let row = |ui: &mut egui::Ui, label: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
@@ -1832,11 +1832,12 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| add(ui));
         });
     };
-    // Use.
+    // Use: the tool that takes the drawing (a profile either way; one
+    // drawn for Cut also has an extent).
     let mut usage = None;
-    row(ui, "Use", &mut |ui| {
+    row(ui, "Use in", &mut |ui| {
         let at = usize::from(s.doc.usage == Use::Section);
-        if let Some(i) = kit::segmented(ui, &[&tr("Profile"), &tr("Section")], at, 150.0) {
+        if let Some(i) = kit::segmented(ui, &[&tr("Sweep"), &tr("Cut")], at, 150.0) {
             usage = Some(if i == 1 { Use::Section } else { Use::Profile });
         }
     });
@@ -1965,9 +1966,8 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
     }
     ui.add_space(SPACE_S);
     sep(ui);
-    let saves_to = tr(if s.doc.usage == Use::Section { "Sections" } else { "Profiles" });
     row(ui, "Saves to", &mut |ui| {
-        ui.label(egui::RichText::new(format!("{} › {}", tr("Library"), saves_to)).font(body()).color(INK));
+        ui.label(egui::RichText::new(format!("{} › {}", tr("Library"), tr("Profiles"))).font(body()).color(INK));
     });
     if s.users.is_empty() || s.doc.usage == Use::Profile {
         let users = if s.users.is_empty() { tr("nothing yet") } else { s.users.clone() };
@@ -1977,7 +1977,7 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
     }
     ui.add_space(SPACE_XS);
     if kit::panel_button(ui, &tr("Save to Library…"), "", 0, None).clicked() {
-        let name = if s.doc.name.is_empty() { tr(if s.doc.usage == Use::Section { "Section" } else { "Profile" }) } else { s.doc.name.clone() };
+        let name = if s.doc.name.is_empty() { tr("Profile") } else { s.doc.name.clone() };
         let file = built_draft2d::file::ProfileFile::drawn(&name, s.doc.clone());
         out.push(format!("sketch:save{SEP_S}{}", file.to_string()));
     }

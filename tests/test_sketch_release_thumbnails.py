@@ -129,14 +129,17 @@ def store(root, kind, name, curves, rev=1):
 
 
 def test_sections_show_a_thumbnail_of_their_drawing_cached_and_refreshed_on_edit(tmp_path, monkeypatch):
-    from built_render.wgpu_library import SectionsProvider, sketch_thumbnail
+    # Saved into the older `sections/` folder: read as profiles (one kind
+    # since docs/audit/library.md), moved into `profiles/` once.
+    from built_render.wgpu_library import ProfilesProvider, sketch_thumbnail
 
     monkeypatch.setenv("BUILT_SETTINGS_DIR", str(tmp_path))
     first = store(tmp_path, "sections", "Notch", rect(40, 30))
     scene = Scene()
     h = History(scene)
     apply(h, "sketch_commit", row=sketch(rect(10, 60), uid="5ce7c400000000b1", use="section", name="Cope"))
-    listed = lambda: {i["name"]: i for i in SectionsProvider().items(SimpleNamespace(scene=scene))}  # noqa: E731
+    listed = lambda: {i["name"]: i for i in ProfilesProvider().items(SimpleNamespace(scene=scene))  # noqa: E731
+                      if i["name"] in ("Notch", "Cope")}
     items = listed()
     assert set(items) == {"Notch", "Cope"}
     # Every section has a thumbnail of its own drawing: saved and in the model.
@@ -162,13 +165,13 @@ def test_sections_show_a_thumbnail_of_their_drawing_cached_and_refreshed_on_edit
 
 
 def test_saved_sections_and_drawn_profiles_carry_their_thumbnail(tmp_path, monkeypatch):
-    from built_render.wgpu_library import ProfilesProvider, SectionsProvider
+    from built_render.wgpu_library import ProfilesProvider
 
     monkeypatch.setenv("BUILT_SETTINGS_DIR", str(tmp_path))
     store(tmp_path, "sections", "Slot", rect(12, 80))
     store(tmp_path, "profiles", "Bar", rect(50, 8))
     scene = Scene()
-    slot = next(i for i in SectionsProvider().items(SimpleNamespace(scene=scene)) if i["name"] == "Slot")
+    slot = next(i for i in ProfilesProvider().items(SimpleNamespace(scene=scene)) if i["name"] == "Slot")
     assert slot["source"] == "mine" and slot["thumb"].startswith("sketch:")
     bar = next(i for i in ProfilesProvider().items(SimpleNamespace(scene=scene)) if i["name"] == "Bar")
     assert bar["thumb"].startswith("sketch:") and bar["thumb"] != slot["thumb"]

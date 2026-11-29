@@ -25,7 +25,7 @@
    "name": "Rectangular section",
    "pack": "Generic examples",
    "primitive": "sweep",
-   "rev": 1,
+   "rev": 2,
    "profile_item": true,
    "record": {
     "class": "IfcMember"
@@ -65,14 +65,13 @@
       "drives": "height"
      },
      {
-      "key": "grade",
-      "label": "Grade",
+      "key": "finish",
+      "label": "Finish",
       "kind": "choice",
       "choices": [
-       "C16",
-       "C24",
-       "GL24h",
-       "GL28h"
+       "Raw",
+       "Painted",
+       "Coated"
       ]
      },
      {
@@ -89,12 +88,11 @@
       "values": {
        "b": 38,
        "h": 89,
-       "grade": "C24",
-       "mass": 1.42
+       "mass": 1.42,
+       "finish": "Raw"
       },
       "aliases": [
-       "38x89",
-       "2x4"
+       "38x89"
       ]
      },
      {
@@ -102,12 +100,11 @@
       "values": {
        "b": 38,
        "h": 140,
-       "grade": "C24",
-       "mass": 2.23
+       "mass": 2.23,
+       "finish": "Raw"
       },
       "aliases": [
-       "38x140",
-       "2x6"
+       "38x140"
       ]
      },
      {
@@ -115,8 +112,8 @@
       "values": {
        "b": 45,
        "h": 95,
-       "grade": "C24",
-       "mass": 1.8
+       "mass": 1.8,
+       "finish": "Raw"
       },
       "aliases": [
        "45x95"
@@ -127,8 +124,8 @@
       "values": {
        "b": 45,
        "h": 145,
-       "grade": "C24",
-       "mass": 2.74
+       "mass": 2.74,
+       "finish": "Raw"
       },
       "aliases": [
        "45x145"
@@ -139,8 +136,8 @@
       "values": {
        "b": 45,
        "h": 195,
-       "grade": "C24",
-       "mass": 3.69
+       "mass": 3.69,
+       "finish": "Raw"
       },
       "aliases": [
        "45x195"
@@ -151,8 +148,8 @@
       "values": {
        "b": 45,
        "h": 220,
-       "grade": "C24",
-       "mass": 4.16
+       "mass": 4.16,
+       "finish": "Raw"
       },
       "aliases": [
        "45x220"
@@ -163,8 +160,8 @@
       "values": {
        "b": 45,
        "h": 245,
-       "grade": "C24",
-       "mass": 4.63
+       "mass": 4.63,
+       "finish": "Raw"
       },
       "aliases": [
        "45x245"
@@ -175,8 +172,8 @@
       "values": {
        "b": 63,
        "h": 150,
-       "grade": "C24",
-       "mass": 3.97
+       "mass": 3.97,
+       "finish": "Raw"
       },
       "aliases": [
        "63x150"
@@ -187,8 +184,8 @@
       "values": {
        "b": 63,
        "h": 200,
-       "grade": "C24",
-       "mass": 5.29
+       "mass": 5.29,
+       "finish": "Raw"
       },
       "aliases": [
        "63x200"
@@ -199,8 +196,8 @@
       "values": {
        "b": 75,
        "h": 200,
-       "grade": "C24",
-       "mass": 6.3
+       "mass": 6.3,
+       "finish": "Raw"
       },
       "aliases": [
        "75x200"
@@ -211,8 +208,8 @@
       "values": {
        "b": 75,
        "h": 225,
-       "grade": "C24",
-       "mass": 7.09
+       "mass": 7.09,
+       "finish": "Raw"
       },
       "aliases": [
        "75x225"
@@ -223,8 +220,8 @@
       "values": {
        "b": 90,
        "h": 90,
-       "grade": "C24",
-       "mass": 3.4
+       "mass": 3.4,
+       "finish": "Raw"
       },
       "aliases": [
        "90x90"
@@ -235,8 +232,8 @@
       "values": {
        "b": 100,
        "h": 100,
-       "grade": "C24",
-       "mass": 4.2
+       "mass": 4.2,
+       "finish": "Raw"
       },
       "aliases": [
        "100x100"
@@ -247,8 +244,8 @@
       "values": {
        "b": 140,
        "h": 140,
-       "grade": "C24",
-       "mass": 8.23
+       "mass": 8.23,
+       "finish": "Raw"
       },
       "aliases": [
        "140x140"

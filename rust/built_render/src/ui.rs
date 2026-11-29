@@ -216,6 +216,8 @@ pub struct Ui {
     cmd_scope: String,
     cmd_anchor: Option<Pos2>,
     cmd_extra: Vec<(String, bool, bool)>,
+    /// The Sweep picker rows' material colours, by material name.
+    cmd_swatches: std::collections::HashMap<String, egui::Color32>,
     cmd_results: Vec<(String, String, String, bool)>,
     cmd_at: usize,
     cmd_focus: bool,
@@ -440,6 +442,7 @@ impl Ui {
             cmd_scope: String::new(),
             cmd_anchor: None,
             cmd_extra: Vec::new(),
+            cmd_swatches: Default::default(),
             cmd_results: Vec::new(),
             cmd_at: 0,
             cmd_focus: false,

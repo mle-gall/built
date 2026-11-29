@@ -292,7 +292,7 @@ def test_end_zone_depth_is_independent_of_the_middle_length():
     assert changed_b[1][1] - b[1][1] == pytest.approx(4)
 
 
-def test_library_lists_saved_profiles_and_filters_cutter_sections(tmp_path, monkeypatch):
+def test_library_lists_saved_profiles_for_sweep_and_for_cut(tmp_path, monkeypatch):
     from built_render.wgpu_library import ProfilesProvider
 
     monkeypatch.setenv("BUILT_SETTINGS_DIR", str(tmp_path))
@@ -305,9 +305,12 @@ def test_library_lists_saved_profiles_and_filters_cutter_sections(tmp_path, monk
             "format": "built.profile", "v": 1, "name": name, "use": usage, "sketch": drawing,
         }))
     items = provider.items(None)
-    # From the older folder, or My library once migrated; never the section.
-    local, = [entry for entry in items if entry["source"] in ("local", "mine")]
-    assert local["name"] == "Round section"
+    # From the older folder, or My library once migrated; a drawing for Cut
+    # is a profile too (docs/audit/library.md) and says what it was drawn for.
+    saved = {entry["name"]: entry for entry in items if entry["source"] in ("local", "mine")}
+    assert set(saved) == {"Round section", "Pocket"}
+    assert ["Use in", "Cut", ""] in [list(r) for r in saved["Pocket"]["defaults"]]
+    local = saved["Round section"]
     s = Scene()
     apply(History(s), "create_sweeps", sweeps=[dict(spec(""), profile={"drawing": local["sketch"]})])
     sketch, member = queries.live_rows(s)

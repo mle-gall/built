@@ -21,11 +21,13 @@ from built_render import chrome_sheet as cs
 from built_render import wgpu_library as L
 
 KINDS = [k for k, _ in L.KINDS]
+# A drawing for Cut: a profile whose use is `section` (Sections were
+# folded into Profiles, docs/audit/library.md).
+CUTTER = {"format": "built.profile", "v": 1, "name": "Cutter", "use": "section", "sketch": {"curves": []}}
 DATA = {
     "materials": {"name": "Oak", "color": [0.6, 0.4, 0.2]},
     "components": {"file": "component.built"},
     "profiles": {"format": "built.profile", "v": 1, "name": "Notch", "use": "profile", "sketch": {"curves": []}},
-    "sections": {"format": "built.profile", "v": 1, "name": "Cutter", "use": "section", "sketch": {"curves": []}},
     "presets": {"name": "Rail", "primitive": "sweep", "values": {}, "record": {}, "locks": {}, "pack": "Mine"},
     "styles": {"name": "Clay", "face_mode": "shaded"},
     "scenes": {"camera": {}},
@@ -207,7 +209,7 @@ def test_migration_copies_old_saved_items_once_and_keeps_them(tmp_path, monkeypa
     old = Path(ProfilesProvider.saved_directory())
     old.mkdir(parents=True)
     (old / "Notch.builtprofile").write_text(json.dumps(DATA["profiles"]))
-    (old / "Cutter.builtprofile").write_text(json.dumps(DATA["sections"]))
+    (old / "Cutter.builtprofile").write_text(json.dumps(CUTTER))
     presets = old.with_name("presets")
     presets.mkdir()
     (presets / "rail.builtpreset").write_text(json.dumps(dict(DATA["presets"], uid="00000001000000aa", rev=2)))
@@ -216,7 +218,7 @@ def test_migration_copies_old_saved_items_once_and_keeps_them(tmp_path, monkeypa
     st.setValue("styles/user", json.dumps([{"name": "Clay", "face_mode": "shaded"}]))
     assert L.migrate() == 4
     root = Path(L.settings_state()[1])
-    assert {p.parent.name for p in root.glob("*/*.json")} == {"profiles", "sections", "presets", "materials", "styles"}
+    assert {p.parent.name for p in root.glob("*/*.json")} == {"profiles", "presets", "materials", "styles"}
     assert (old / "Notch.builtprofile").exists() and (presets / "rail.builtpreset").exists()
     assert L.migrate() is None                                        # once
     assert ("mine", "Oak") in keys("materials", None)
@@ -337,24 +339,24 @@ def test_styles_tab_and_display_panel_use_saved_styles(win, monkeypatch):
     assert used == ["Clay"]
 
 
-def test_saved_sections_stay_out_of_the_sweep_pickers(win):
+def test_a_drawing_for_cut_is_a_profile_that_also_sweeps(win):
     from types import SimpleNamespace
     from built_render.wgpu_library import ProfilesProvider
-    L.save_item(win, "sections", "mine", "Cutter", json.dumps(DATA["sections"]))
+    # Scripts that still say "sections" save a profile.
+    L.save_item(win, "sections", "mine", "Cutter", json.dumps(CUTTER))
     L.save_item(win, "profiles", "mine", "Notch", json.dumps(DATA["profiles"]))
-    picker = [i["name"] for i in ProfilesProvider().items(SimpleNamespace(scene=win.viewport.scene))]
-    assert "Notch" in picker and "Cutter" not in picker
+    root = Path(L.settings_state()[1])
+    assert sorted(p.parent.name for p in root.glob("*/*.json")) == ["profiles", "profiles"]
+    listed = {i["name"]: i for i in ProfilesProvider().items(SimpleNamespace(scene=win.viewport.scene))}
+    cutter = listed["Cutter"]
+    assert "apply" in cutter["verbs"] and "Notch" in listed
+    assert cutter["category"] == "For Cut" and ["Use in", "Cut", ""] in cutter["defaults"]
     L.open_library(win, "profiles")
     frame(win)
     act(win, "side", "s:mine")
     labels = {t["label"] for t in tiles(frame(win))}
-    assert "Notch" in labels and "Cutter" not in labels
-    # Saved sections have their own tab (Library › Sections).
-    L.open_library(win, "sections")
-    frame(win)
-    act(win, "side", "s:mine")
-    labels = {t["label"] for t in tiles(frame(win))}
-    assert "Cutter" in labels and "Notch" not in labels
+    assert {"Notch", "Cutter"} <= labels
+    assert "sections" not in [p.id for p in L.PROVIDERS]
 
 
 def test_settings_library_pane_sets_folders_and_shared_libraries(win, tmp_path, monkeypatch):

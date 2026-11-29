@@ -398,7 +398,7 @@ Generated from the fixture (`(system …)` rows are AppKit's own).
 | Draw ▸ Arcs | Center Arc | `tool:center_arc` |  |
 | Draw ▸ Arcs | Pie | `tool:pie` |  |
 | Draw | New Profile… | `sketch:new` |  |
-| Draw | New Section… | `sketch:new:section` |  |
+| Draw | New Profile for Cut… | `sketch:new:section` |  |
 | Tools | Select | `tool:select` |  |
 | Tools | Eraser | `tool:eraser` |  |
 | Tools | Paint | `tool:paint` |  |

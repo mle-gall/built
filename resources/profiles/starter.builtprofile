@@ -61,6 +61,8 @@
       },
       {
         "key": "basic/wall",
+        "listed": false,
+        "preset": "Wall",
         "label": "Wall 200 × 2700",
         "family": "rectangle",
         "params": {
@@ -74,6 +76,8 @@
       },
       {
         "key": "basic/rail",
+        "listed": false,
+        "preset": "Handrail",
         "label": "Round rail 42 × 2",
         "family": "chs",
         "params": {
@@ -88,6 +92,8 @@
       },
       {
         "key": "basic/gutter",
+        "listed": false,
+        "preset": "Gutter",
         "label": "Channel 100 × 75 × 2",
         "family": "channel",
         "params": {
@@ -102,6 +108,8 @@
       },
       {
         "key": "basic/moulding",
+        "listed": false,
+        "preset": "Moulding",
         "label": "Rebated trim 30 × 20",
         "family": "angle",
         "params": {

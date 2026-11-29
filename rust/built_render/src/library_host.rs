@@ -1453,23 +1453,30 @@ impl FamiliesProvider {
         let key = (&file, index);
         let mut template = cache.call_method1("get", (key,))?;
         let category: String = item.get_item("family_category")?.extract()?;
-        let class = match category.to_lowercase().as_str() {
-            "door" | "doors" => Some("IfcDoor"), "window" | "windows" => Some("IfcWindow"), _ => None,
+        let class: Option<String> = item.get_item("class").ok().and_then(|c| c.extract().ok()).flatten()
+            .or_else(|| crate::library_collections::family_class(None, &category));
+        // A filling (door, window) is hosted by the detail whose rule takes
+        // its class, never by a fixed preset.
+        let detail = match class.as_deref() {
+            Some(c) if crate::library_collections::is_filling(c) => hosted_detail(ctx, c)?,
+            _ => None,
         };
         if template.is_none() {
             let payload = json(py)?.call_method1("loads", (std::fs::read_to_string(&file)?,))?;
             payload.set_item("types", PyList::new(py, [payload.get_item("types")?.get_item(index)?])?)?;
             template = py.import("built_core")?.call_method1("rfa_library_definitions", (payload,))?.get_item(0)?;
             template.getattr("ext")?.set_item("library_family_type", item.get_item("key")?)?;
-            if let Some(class) = class {
+            if let Some(class) = &class {
                 template.getattr("ifc")?.set_item("class", class)?;
+            }
+            if let Some(detail) = &detail {
                 template.getattr("ext")?.set_item("library_host", "wall")?;
-                template.getattr("ext")?.set_item("junction", if class == "IfcDoor" { "30e27bad196ea165" } else { "5c9f9bb202d14a8c" })?;
+                template.getattr("ext")?.set_item("junction", detail)?;
             }
             cache.set_item(key, &template)?;
         }
         let group = py.import("built_core.kept_components")?.call_method1("place_copy", (template,))?;
-        ctx.getattr("win")?.call_method1("_start_place", (group, class.is_some()))?;
+        ctx.getattr("win")?.call_method1("_start_place", (group, detail.is_some()))?;
         Ok(())
     }
 
@@ -1484,6 +1491,21 @@ impl FamiliesProvider {
         ctx.getattr("view")?.setattr("_library_collections", Bound::new(py, FamilyCollections(manifests))?)?;
         json(py)?.call_method1("loads", (serde_json::Value::Array(rows).to_string(),))
     }
+}
+
+/// The hosted detail (a junction meeting `hosted`) whose rule takes
+/// `class` for its hosted role, from the details this model can use; a
+/// detail without a class for that role is the fallback.
+fn hosted_detail(ctx: &Bound<'_, PyAny>, class: &str) -> PyResult<Option<String>> {
+    Ok(hosted_detail_in(&presets::listed(ctx)?.into_iter().map(|(p, _)| p).collect::<Vec<_>>(), class))
+}
+
+pub(crate) fn hosted_detail_in(rows: &[serde_json::Value], class: &str) -> Option<String> {
+    let hosted = |p: &&serde_json::Value| p["primitive"] == "junction" && p["values"]["meeting"] == "hosted";
+    let takes = |p: &&serde_json::Value| p["values"]["rule"]["roles"]["hosted"]["class"].as_array().is_some_and(|c| c.iter().any(|c| c == class));
+    let open = |p: &&serde_json::Value| p["values"]["rule"]["roles"]["hosted"]["class"].as_array().is_none_or(|c| c.is_empty());
+    let pick = |f: &dyn Fn(&&serde_json::Value) -> bool| rows.iter().filter(hosted).find(|p| f(p)).and_then(|p| p["uid"].as_str().map(str::to_owned));
+    pick(&takes).or_else(|| pick(&open))
 }
 
 /// Display styles: Built's own, then the saved ones wherever they are.
@@ -1574,7 +1596,10 @@ impl ProfilesProvider {
     fn items<'p>(&self,py:Python<'p>,ctx:&Bound<'p,PyAny>)->PyResult<Bound<'p,PyAny>> {
         let catalogue:serde_json::Value=serde_json::from_str(include_str!("../../../resources/profiles/starter.builtprofile")).expect("bundled profiles");
         let title=|family:&str| family_title(py,family);
-        let mut items:Vec<_>=catalogue["table"]["sizes"].as_array().unwrap().iter().map(|size|{
+        // A size that is a preset's own (the Wall's 200 × 2700, the
+        // Handrail's tube) is listed with its preset, not as a shape; its
+        // key stays readable for the files that use it.
+        let mut items:Vec<_>=catalogue["table"]["sizes"].as_array().unwrap().iter().filter(|size|size["listed"]!=false).map(|size|{
             let mut details=vec![("Family".to_owned(),title(size["family"].as_str().unwrap()),"")];
             for (key,v) in size["params"].as_object().unwrap(){
                 if v.as_f64()!=Some(0.){details.push((key.to_owned(),format!("{v} mm"),""));}
@@ -1588,27 +1613,37 @@ impl ProfilesProvider {
                 "source":"bundled","dimensions":size["params"],"verbs":["apply","size"]})
         }).collect();
         let scene=ctx.getattr_opt("scene")?.filter(|s|!s.is_none() && s.hasattr("_root").unwrap_or(false));
-        let saved:std::collections::HashSet<String>=destinations::saved_ids(py,scene.as_ref(),"profiles")?.into_iter().chain(destinations::saved_ids(py,scene.as_ref(),"sections")?).collect();
+        let saved=destinations::saved_ids(py,scene.as_ref(),"profiles")?;
+        // Older loose files not yet in the store, for Sweep or for Cut.
         if let Ok(files)=std::fs::read_dir(Self::saved_directory()?){
             let mut files:Vec<_>=files.flatten().map(|e|e.path()).filter(|p|p.extension().is_some_and(|s|s=="builtprofile")).collect();
             files.sort();
             for file in files{
                 let Some(data)=std::fs::read_to_string(&file).ok().and_then(|text|serde_json::from_str::<serde_json::Value>(&text).ok()) else{continue};
-                if data["format"]!="built.profile" || data["v"]!=1 || data["use"]!="profile" || !data["sketch"]["curves"].is_array(){continue;}
+                if data["format"]!="built.profile" || data["v"]!=1 || !data["sketch"]["curves"].is_array(){continue;}
                 let name=data["name"].as_str().unwrap_or("Drawn profile");
                 let mut sketch=data["sketch"].clone();
                 sketch["name"]=serde_json::json!(name);
                 if saved.contains(&crate::library_store::legacy_profile_id(&file)) {continue;}
                 let thumb=crate::sketch_thumbs::key(&sketch);
-                items.push(serde_json::json!({"key":format!("local:{}",file.file_name().unwrap_or_default().to_string_lossy()),"name":name,"category":"My profiles","source":"local","sketch":sketch,"thumb":thumb,"verbs":["apply","edit"]}));
+                let cut=data["use"]=="section";
+                let mut details=section_rows(&data["sketch"]);
+                if cut { details.insert(0,("Use in".into(),"Cut".into(),String::new())); }
+                items.push(serde_json::json!({"key":format!("local:{}",file.file_name().unwrap_or_default().to_string_lossy()),"name":name,"category":if cut {"For Cut"} else {"My profiles"},"source":"local","sketch":sketch,"thumb":thumb,"defaults":details,"verbs":["apply","edit"]}));
             }
         }
         if let Some(scene)=ctx.getattr_opt("scene")?.filter(|s|!s.is_none() && s.hasattr("_root").unwrap_or(false)){
             let rows=py.import("built_core.command_protocol")?.call_method1("live_rows",(scene,))?;
             let rows:Vec<serde_json::Value>=serde_json::from_str(&json(py)?.call_method1("dumps",(rows,))?.extract::<String>()?).unwrap_or_default();
-            // A member's frozen copy of a released sketch is its own, not a choice.
-            for row in rows.iter().filter(|r|r["kind"]=="sketch" && r["use"]!="section" && r["state"]=="ok" && r["frozen"]!=true){
-                items.push(serde_json::json!({"key":format!("sketch:{}",row["uid"].as_str().unwrap_or_default()),"name":row["name"].as_str().unwrap_or("Drawn profile"),"category":"Sketches","source":"model","sketch":row,"thumb":crate::sketch_thumbs::key(row),"verbs":["apply","edit"]}));
+            // This model's drawings. A member's frozen copy of a released
+            // sketch is its own, not a choice; a drawing that cuts (it sits
+            // on a face) is edited here, its outline used through the
+            // Library copy it was saved as.
+            for row in rows.iter().filter(|r|r["kind"]=="sketch" && (r["use"]=="section" || (r["state"]=="ok" && r["frozen"]!=true))){
+                let cut=row["use"]=="section";
+                let mut details=section_rows(row);
+                if cut { details.insert(0,("Use in".into(),"Cut".into(),String::new())); }
+                items.push(serde_json::json!({"key":format!("sketch:{}",row["uid"].as_str().unwrap_or_default()),"name":row["name"].as_str().unwrap_or(if cut {"Drawn for Cut"} else {"Drawn profile"}),"category":"Sketches","source":"model","sketch":row,"thumb":crate::sketch_thumbs::key(row),"defaults":details,"verbs":if cut {serde_json::json!(["edit"])} else {serde_json::json!(["apply","edit"])}}));
             }
         }
         let mut catalog = presets::listed(ctx)?;
@@ -1624,8 +1659,14 @@ impl ProfilesProvider {
                     "profile_preset":preset,"thumb":presets::profile_thumb(profile),"verbs":["apply"]}));
             }
         }
-        // Saved profiles; saved sections are Library › Sections (SectionsProvider).
-        for row in destinations::items(py,scene.as_ref(),&["profiles"])? {
+        // Saved profiles, in every destination (a drawing for Cut included:
+        // sections were folded into profiles, docs/audit/library.md).
+        for mut row in destinations::items(py,scene.as_ref(),&["profiles"])? {
+            if let Some(sketch) = row.get("sketch").filter(|s| s["curves"].is_array()).cloned() {
+                let mut details: Vec<serde_json::Value> = row["defaults"].as_array().cloned().unwrap_or_default();
+                details.extend(section_rows(&sketch).into_iter().map(|r| serde_json::json!(r)));
+                row["defaults"] = serde_json::json!(details);
+            }
             items.push(row);
         }
         // One item per series with its types (docs/general-base.md, Types).
@@ -1642,6 +1683,10 @@ impl ProfilesProvider {
         if verb == "size" {
             return profile_dimensions(ctx, item);
         }
+        // Enter or a double-click on a drawing that only edits (one this
+        // model cuts with) opens it.
+        let only_edits = item.get_item("verbs").ok().and_then(|v| v.extract::<Vec<String>>().ok()).is_some_and(|v| !v.iter().any(|x| x == "apply") && v.iter().any(|x| x == "edit"));
+        let verb = if verb == "apply" && only_edits { "edit" } else { verb };
         if verb=="apply" && item.contains("type_item")? {
             let key:String=item.get_item("key")?.extract()?;
             if let Some(f)=types::find_item(ctx,&key)? {
@@ -1821,8 +1866,8 @@ fn profile_dimensions(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> PyResu
     Ok(())
 }
 
-/// New and Import from the Profiles and Sections tabs: the sheet goes and
-/// the Sketch workspace comes (Import asks for the file first).
+/// New and Import from the Profiles tab: the sheet goes and the Sketch
+/// workspace comes (Import asks for the file first).
 fn sketch_entry(ctx: &Bound<'_, PyAny>, action: &str, section: bool) -> PyResult<()> {
     let py = ctx.py();
     let win = ctx.getattr("win")?;
@@ -1840,104 +1885,8 @@ fn sketch_entry(ctx: &Bound<'_, PyAny>, action: &str, section: bool) -> PyResult
     Ok(())
 }
 
-/// Drawn cutter sections (a sketch with `use: section`): the Library's
-/// own files and this model's sketch rows. Cut uses them; here they are
-/// drawn, imported and edited.
-#[pyclass(module = "built_render.wgpu_library", extends = LibraryProvider, dict)]
-pub struct SectionsProvider;
-
-#[pymethods]
-impl SectionsProvider {
-    #[new]
-    fn new() -> PyClassInitializer<Self> {
-        PyClassInitializer::from(LibraryProvider).add_subclass(SectionsProvider)
-    }
-
-    #[classattr]
-    fn id() -> &'static str {
-        "sections"
-    }
-
-    #[classattr]
-    fn label() -> &'static str {
-        "Sections"
-    }
-
-    fn items<'p>(&self, py: Python<'p>, ctx: &Bound<'p, PyAny>) -> PyResult<Bound<'p, PyAny>> {
-        let scene = ctx.getattr_opt("scene")?.filter(|s| !s.is_none() && s.hasattr("_root").unwrap_or(false));
-        // Saved sections, in every destination (docs/library.md).
-        let mut items = destinations::items(py, scene.as_ref(), &["sections"])?;
-        for row in &mut items {
-            if let Some(sketch) = row.get("sketch").filter(|s| s["curves"].is_array()).cloned() {
-                let mut details: Vec<serde_json::Value> = row["defaults"].as_array().cloned().unwrap_or_default();
-                details.extend(section_rows(&sketch).into_iter().map(|r| serde_json::json!(r)));
-                row["defaults"] = serde_json::json!(details);
-            }
-        }
-        // Older loose files not yet in the store.
-        let saved = destinations::saved_ids(py, scene.as_ref(), "sections")?;
-        if let Ok(files) = std::fs::read_dir(ProfilesProvider::saved_directory()?) {
-            let mut files: Vec<_> = files.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|s| s == "builtprofile")).collect();
-            files.sort();
-            for file in files {
-                let Some(data) = std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok()) else { continue };
-                if data["format"] != "built.profile" || data["v"] != 1 || data["use"] != "section" || !data["sketch"]["curves"].is_array() {
-                    continue;
-                }
-                if saved.contains(&crate::library_store::legacy_profile_id(&file)) {
-                    continue;
-                }
-                let name = data["name"].as_str().unwrap_or("Drawn section");
-                items.push(serde_json::json!({"key": format!("local:{}", file.file_name().unwrap_or_default().to_string_lossy()), "name": name,
-                    "category": "", "source": "mine", "defaults": section_rows(&data["sketch"]), "thumb": crate::sketch_thumbs::key(&data["sketch"]), "verbs": ["edit"]}));
-            }
-        }
-        // This model's section sketches (a member's frozen copy included:
-        // a section is edited here, never picked for a sweep).
-        if let Some(scene) = scene {
-            let rows = py.import("built_core.command_protocol")?.call_method1("live_rows", (scene,))?;
-            let rows: Vec<serde_json::Value> = serde_json::from_str(&json(py)?.call_method1("dumps", (rows,))?.extract::<String>()?).unwrap_or_default();
-            for row in rows.iter().filter(|r| r["kind"] == "sketch" && r["use"] == "section") {
-                items.push(serde_json::json!({"key": format!("sketch:{}", row["uid"].as_str().unwrap_or_default()), "name": row["name"].as_str().unwrap_or("Drawn section"),
-                    "category": "Sketches", "source": "model", "defaults": section_rows(row), "thumb": crate::sketch_thumbs::key(row), "verbs": ["edit"]}));
-            }
-        }
-        json(py)?.call_method1("loads", (serde_json::Value::Array(items).to_string(),))
-    }
-
-    /// The header's New section… (sketch_workspace.rs).
-    fn type_action(&self, ctx: &Bound<'_, PyAny>, action: &str) -> PyResult<()> {
-        sketch_entry(ctx, action, true)
-    }
-
-    #[pyo3(signature=(ctx, verb, item, _arg=""))]
-    fn run(&self, ctx: &Bound<'_, PyAny>, verb: &str, item: &Bound<'_, PyAny>, _arg: &str) -> PyResult<()> {
-        // Enter or a double-click edits: a section has no place in the model
-        // of its own (Cut places it).
-        if !matches!(verb, "apply" | "edit") {
-            return Ok(());
-        }
-        let py = ctx.py();
-        let key: String = item.get_item("key")?.extract()?;
-        let win = ctx.getattr("win")?;
-        cs(py)?.call_method1("close", (&win,))?;
-        if key.starts_with("saved:") {
-            let (Some((dest, kind, id)), scene) = (destinations::parse_key(&key), ctx.getattr("scene")?) else { return Ok(()) };
-            if let Some(l) = destinations::entries(py, Some(&scene), &[kind.as_str()])?.into_iter().find(|l| l.dest.key == dest && l.entry.id == id) {
-                let arg = serde_json::json!({"id": l.entry.id, "rev": l.entry.rev, "data": l.entry.data}).to_string();
-                crate::sketch_workspace::enter(&win, "library", &arg)?;
-            }
-        } else if let Some(file) = key.strip_prefix("local:") {
-            let path = ProfilesProvider::saved_directory()?.join(file);
-            crate::sketch_workspace::enter(&win, "open", &path.to_string_lossy())?;
-        } else if let Some(uid) = key.strip_prefix("sketch:") {
-            crate::sketch_workspace::enter(&win, "edit", uid)?;
-        }
-        Ok(())
-    }
-}
-
-/// A section's facts for the detail pane: extent and size.
+/// A drawing's facts for the detail pane: size, and the extent of one
+/// drawn for Cut.
 fn section_rows(sketch: &serde_json::Value) -> Vec<(String, String, String)> {
     let mut rows = Vec::new();
     if let Ok(s) = built_draft2d::Sketch::from_json(sketch) {
@@ -2509,7 +2458,7 @@ impl LibrarySheet {
         } else {
             loads(py, &render(py)?.call_method1("library_sheet", (dumps(py, spec.as_any())?,))?)?
         };
-        if !native || matches!(prov_id.as_str(),"profiles"|"presets"|"sections"|"scenes"|"title_blocks") {
+        if !native || matches!(prov_id.as_str(),"profiles"|"presets"|"scenes"|"title_blocks") {
             if prov_id != "families" {
                 for path in out.get_item("thumbs")?.try_iter()? { thumb(&view, &path?)?; }
             } else if let Some(key) = out.get_item("cursor")?.extract::<Option<String>>()? {
@@ -2542,10 +2491,8 @@ impl LibrarySheet {
             sheet.call_method1("verb",("typeact:import","Import pack…"))?;
         }else if prov_id=="profiles" {
             sheet.call_method1("verb",("typeact:pack","Import pack…"))?;
-        }else if prov_id=="sections" {
-            sheet.call_method1("verb",("typeact:new","New section…"))?;
         }else if prov_id=="scenes" {
-            sheet.call_method1("verb",("typeact:save","Save current view…"))?;
+            sheet.call_method1("verb",("typeact:save","Save view as template…"))?;
         }else if prov_id=="title_blocks" {
             sheet.call_method1("verb",("typeact:save","Save title block…"))?;
         }else if !has_target {
@@ -2887,7 +2834,7 @@ impl LibrarySheet {
                 }
                 if ok {
                     st.set_item("type", &arg)?;
-                    st.set_item("scope", if matches!(arg.as_str(), "styles") {"s:bundled"} else if matches!(arg.as_str(), "families" | "sections" | "presets" | "profiles" | "scenes" | "title_blocks") { "s:all" } else { "s:model" })?;
+                    st.set_item("scope", if matches!(arg.as_str(), "styles") {"s:bundled"} else if matches!(arg.as_str(), "families" | "presets" | "profiles" | "scenes" | "title_blocks") { "s:all" } else { "s:model" })?;
                     st.set_item("cursor", py.None())?;
                     _save_state(&st)?;
                 }
@@ -3104,7 +3051,7 @@ fn open_library(py: Python<'_>, win: &Bound<'_, PyAny>, type_id: Option<String>,
     let st = _state(&view)?;
     _land(&view, win)?;
     if let Some(t) = type_id.filter(|t| !t.is_empty()) {
-        if matches!(t.as_str(), "families" | "sections" | "profiles" | "presets" | "scenes" | "title_blocks") && !st.get_item("type")?.eq(&t)? { st.set_item("scope", "s:all")?; }
+        if matches!(t.as_str(), "families" | "profiles" | "presets" | "scenes" | "title_blocks") && !st.get_item("type")?.eq(&t)? { st.set_item("scope", "s:all")?; }
         st.set_item("type", t)?;
     }
     if let Some(sc) = scope.filter(|s| !s.is_empty()) {
@@ -3510,7 +3457,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sub.add_function(wrap_pyfunction!(collections::import_collection, &sub)?)?;
     sub.add_class::<FamiliesProvider>()?;
     sub.add_class::<ProfilesProvider>()?;
-    sub.add_class::<SectionsProvider>()?;
     sub.add_class::<PresetsProvider>()?;
     sub.add_class::<StylesProvider>()?;
     sub.add_class::<LibrarySheet>()?;
@@ -3519,7 +3465,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         Bound::new(py, ComponentsProvider::new())?.into_any(),
         Bound::new(py, FamiliesProvider::new())?.into_any(),
         Bound::new(py, ProfilesProvider::new())?.into_any(),
-        Bound::new(py, SectionsProvider::new())?.into_any(),
         Bound::new(py, PresetsProvider::new())?.into_any(),
         Bound::new(py, StylesProvider::new())?.into_any(),
         Bound::new(py, ViewTemplatesProvider::new())?.into_any(),
@@ -3586,5 +3531,22 @@ mod param_label_tests {
         ] {
             assert_eq!(param_label(family, key), words, "{family} {key}");
         }
+    }
+}
+
+#[cfg(test)]
+mod hosted_detail_tests {
+    /// An imported door or window finds its hosted detail by the details'
+    /// own rules (audit L5): the bundled Door and Window openings, the
+    /// generic Hosted opening for a filling no detail names.
+    #[test]
+    fn a_filling_finds_the_detail_whose_rule_takes_its_class() {
+        let pack: serde_json::Value = serde_json::from_str(include_str!("../../../resources/presets/starter.builtpreset")).unwrap();
+        let rows = pack["rows"].as_array().unwrap();
+        let name = |uid: Option<String>| rows.iter().find(|r| Some(r["uid"].as_str().unwrap().to_owned()) == uid).map(|r| r["name"].as_str().unwrap().to_owned());
+        assert_eq!(name(super::hosted_detail_in(rows, "IfcDoor")).as_deref(), Some("Door opening"));
+        assert_eq!(name(super::hosted_detail_in(rows, "IfcWindow")).as_deref(), Some("Window opening"));
+        assert_eq!(name(super::hosted_detail_in(rows, "IfcDoorStandardCase")).as_deref(), Some("Hosted opening"));
+        assert_eq!(super::hosted_detail_in(&[], "IfcDoor"), None);
     }
 }
