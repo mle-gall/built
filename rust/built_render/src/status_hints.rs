@@ -60,6 +60,9 @@ const TOOLS: &[(&str, Phases)] = &[
         ("corner","Click the opposite corner, or type width;height and Enter. One number is the thickness."),
         // A preset sized from its host (a footing): the pointer gives the host.
         ("host","Click a column or a wall to size it from that member, or click a free point. Type the thickness. L = presets."),
+        // A preset that draws upright (a Column): base, then top or height.
+        ("base","Click the base of the column. L = sizes and presets."),
+        ("top","Click the top, or type the height and Enter."),
     ]),
     ("line_on_surface", &[
         ("idle", "Click the start point on a curved face."),
@@ -227,6 +230,8 @@ fn phase_of(key: &str, tool: &Bound<PyAny>) -> PyResult<&'static str> {
                 "host"
             } else if state("extruding")? {
                 "outline"
+            } else if state("vertical")? {
+                if started("start_point")? { "top" } else { "base" }
             } else if started("start_point")? {
                 "started"
             } else {

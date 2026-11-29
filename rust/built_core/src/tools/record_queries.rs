@@ -467,6 +467,28 @@ impl ViewportToolHost {
                 Value::Null
             }
             "sweep_default" => crate::live::default_preset(&view.getattr("scene")?)?,
+            // The pointer's ray (origin, unit direction) at `px`, world.
+            "sweep_ray" => {
+                let px: (f64, f64) = args(arg)?;
+                match hit(view, "_pixel_to_ray", px)? {
+                    Some(ray) if !ray.get_item(1)?.is_none() => json!([xyz(&ray.get_item(0)?)?.to_array(), xyz(&ray.get_item(1)?)?.to_array()]),
+                    _ => Value::Null,
+                }
+            }
+            // An upright member's first point: the view's axis lock holds
+            // the pointer to the vertical, as ↑ does.
+            "sweep_axis_lock" => {
+                if let Some(axis) = arg.as_str().filter(|a| matches!(*a, "x" | "y" | "z")) {
+                    // The document viewport holds the lock (keys.rs sets it
+                    // there for ↑); a tool host's view stands in for it.
+                    let target = view.getattr_opt("source_viewport")?.filter(|v| !v.is_none()).unwrap_or_else(|| view.clone());
+                    target.setattr("axis_lock", axis)?;
+                    if target.hasattr("_refresh_snap")? {
+                        target.call_method0("_refresh_snap")?;
+                    }
+                }
+                Value::Null
+            }
             "cut_picker" => {
                 let canvas=view.call_method0("window")?.getattr("_host")?.getattr("view")?;
                 canvas.getattr("renderer")?.call_method1("ui_open_commands",("", "Cut presets"))?;

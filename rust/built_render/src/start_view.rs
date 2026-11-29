@@ -81,7 +81,17 @@ pub struct Template {
     /// role → IFC class, stored as the model's `structure.roles`. The
     /// Structure files each member under the node of its role's class.
     pub roles: Option<&'static str>,
+    /// Presets the model starts with in "This model" (built_core
+    /// live/presets.rs rows, a JSON list).
+    pub presets: Option<&'static str>,
 }
+
+/// Steel: a Column that starts upright (click the base, type the height or
+/// click the top) on whatever profile is in hand. Beams and braces are the
+/// Sweep as it is: two points, their role from their direction.
+const STEEL_PRESETS: &str = r#"[{"uid": "5c01a0000000c01a", "name": "Column", "pack": "Steel fabrication", "primitive": "sweep", "rev": 1,
+ "values": {"direction": "vertical", "attachment": "centre"},
+ "record": {"class": "IfcColumn", "predefined_type": "COLUMN"}, "naming": "", "node": "", "locks": {}}]"#;
 
 /// Steel: vertical within 5° is a column, horizontal within 5° a beam,
 /// anything else a brace.
@@ -120,13 +130,14 @@ const ARCH: &[Node] = &[
 /// structure preset (core/structure.py nodes with recipes) and units.
 pub const TEMPLATES: &[Template] = &[
     Template { id: "survey", name: "As-built survey", desc: "Existing structure, envelope, services and survey references.",
-               nodes: SURVEY, active: "existing.structure", units: Some(("m", 3)), roles: None },
+               nodes: SURVEY, active: "existing.structure", units: Some(("m", 3)), roles: None, presets: None },
     Template { id: "steel", name: "Steel fabrication", desc: "Columns, beams, bracing, plates and fasteners.",
-               nodes: STEEL, active: "steel.beams", units: Some(("mm", 0)), roles: Some(STEEL_ROLES) },
+               nodes: STEEL, active: "steel.beams", units: Some(("mm", 0)), roles: Some(STEEL_ROLES),
+               presets: Some(STEEL_PRESETS) },
     Template { id: "arch_mm", name: "Architectural mm", desc: "Walls, slabs, doors, windows and roof.",
-               nodes: ARCH, active: "building.walls", units: Some(("mm", 0)), roles: None },
+               nodes: ARCH, active: "building.walls", units: Some(("mm", 0)), roles: None, presets: None },
     Template { id: "blank", name: "Blank", desc: "Start with an empty model.", nodes: &[], active: "",
-               units: None, roles: None },
+               units: None, roles: None, presets: None },
 ];
 
 /// The structure nodes as core/structure.py stores them.
@@ -629,13 +640,14 @@ pub fn start_missing(state: &str) -> PyResult<Vec<String>> {
 }
 
 /// The templates: (id, name, description, structure nodes JSON or "",
-/// active node, units JSON or "", member role rule JSON or "").
+/// active node, units JSON or "", member role rule JSON or "", presets
+/// JSON or "").
 #[pyfunction]
-pub fn start_templates() -> Vec<(String, String, String, String, String, String, String)> {
+pub fn start_templates() -> Vec<(String, String, String, String, String, String, String, String)> {
     TEMPLATES.iter().map(|t| (t.id.into(), t.name.into(), t.desc.into(),
         if t.nodes.is_empty() { String::new() } else { nodes_json(t.nodes).to_string() }, t.active.into(),
         t.units.map(|(l, p)| json!({"length": l, "precision": p}).to_string()).unwrap_or_default(),
-        t.roles.unwrap_or_default().to_owned())).collect()
+        t.roles.unwrap_or_default().to_owned(), t.presets.unwrap_or_default().to_owned())).collect()
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

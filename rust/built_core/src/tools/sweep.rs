@@ -153,6 +153,10 @@ pub struct SweepTool {
     /// The Library item whose type the profile is (HEA › 200): its row with
     /// the type table, for ↑↓, L and to embed with the first member.
     type_item: Option<Json>,
+    /// The preset's `direction` is `vertical` (a Column): after the first
+    /// point the path keeps to the vertical, a click gives the top and a
+    /// typed length the height; each base makes its own member.
+    vertical: bool,
 }
 impl Default for SweepTool {
     fn default() -> Self {
@@ -180,8 +184,22 @@ impl Default for SweepTool {
             target: Json::Null,
             normal: None,
             type_item: None,
+            vertical: false,
         }
     }
+}
+/// The point of the vertical through `a` nearest the ray from `o` along
+/// `d`; None when the ray runs along the vertical.
+fn vertical_from_ray(a: DVec3, o: DVec3, d: DVec3) -> Option<DVec3> {
+    let d = d.try_normalize()?;
+    let b = DVec3::Z.dot(d);
+    let denom = 1. - b * b;
+    if denom < 1e-9 {
+        return None;
+    }
+    let w = a - o;
+    let t = (b * d.dot(w) - DVec3::Z.dot(w)) / denom;
+    Some(a + DVec3::Z * t)
 }
 /// The section frame the generator gives a path direction (live/sweep.rs).
 fn section_frame(dir: DVec3) -> (DVec3, DVec3) {
@@ -419,6 +437,29 @@ impl SweepTool {
     }
 }
 impl SweepTool {
+    /// The armed preset gives no profile of its own: it acts on the profile
+    /// in hand (a Column preset on HEA 200).
+    fn preset_keeps_profile(&self) -> bool {
+        self.chosen.as_ref().is_some_and(|p| p["values"]["profile"].is_null())
+    }
+    /// Where the pointer puts the top of an upright member: on the vertical
+    /// through the first point, at the height of what it snapped to (an
+    /// end, a midpoint, an edge), else where the pointer's ray passes
+    /// closest to that vertical (the view's axis lock does the same for ↑).
+    fn upright(&self, p: &Pointer, host: &mut dyn ToolHost) -> Option<P3> {
+        let (Some(a), true) = (self.start, self.vertical) else { return p.world };
+        let snapped = p.snap.as_ref().filter(|s| matches!(s.kind.as_str(), "endpoint" | "midpoint" | "on_edge" | "intersection" | "center" | "guide"));
+        if let Some(s) = snapped {
+            return Some([a[0], a[1], s.point[2]]);
+        }
+        let ray: Option<[P3; 2]> = serde_json::from_value(host.call("sweep_ray", json!(p.px))).ok();
+        if let Some([o, d]) = ray {
+            if let Some(top) = vertical_from_ray(a.into(), o.into(), d.into()) {
+                return Some(top.to_array());
+            }
+        }
+        p.world.map(|w| [a[0], a[1], w[2]])
+    }
     fn attachment_name(&self) -> &str {
         ATTACH
             .get(self.attachment)
@@ -590,22 +631,29 @@ impl Tool for SweepTool {
             self.chip()
         };
         json!({"section_inset":inset,"length":length,"start_point":if extruding { None } else { self.start },"corner_point":if extruding { self.start } else { None },"hover_point":self.hover,"profile":self.profile.library,"chip":chip,"attachment":self.attachment_name(),"rotation":self.rotation,"mirror":self.mirror,
-            "caption":if extruding { "Thickness" } else { "Length" },"depth":self.depth,
+            "caption":if extruding { "Thickness" } else if self.vertical { "Height" } else { "Length" },"vertical":self.vertical,"depth":self.depth,
             "type":self.profile.type_ref.as_ref().map(|r| json!({"item":r.item,"id":r.id,"item_name":r.item_name,"label":r.shown(&self.profile.params),"custom":r.custom(&self.profile.params),"steps":self.type_item.is_some()})),"extruding":extruding,"sized":self.fit.is_object() && self.edit.is_none(),"target":if self.target["host"].is_object() && self.fit.is_object() { "host" } else if self.target["face"].is_object() { "face" } else { "" }})
     }
     fn set(&mut self, key: &str, value: &Json) -> bool {
         match key {
             "preset" => {
                 let fields = &value["values"];
-                let Ok(profile) = serde_json::from_value::<Profile>(fields["profile"].clone())
-                else {
-                    return false;
-                };
-                if value["primitive"] != "sweep" || profile.outline(24).is_err() {
+                if value["primitive"] != "sweep" {
                     return false;
                 }
-                self.profile = profile;
-                self.type_item = None;
+                // A preset with no profile acts on the profile in hand.
+                if !fields["profile"].is_null() {
+                    let Ok(profile) = serde_json::from_value::<Profile>(fields["profile"].clone())
+                    else {
+                        return false;
+                    };
+                    if profile.outline(24).is_err() {
+                        return false;
+                    }
+                    self.profile = profile;
+                    self.type_item = None;
+                }
+                self.vertical = fields["direction"] == "vertical";
                 self.edit = None;
                 self.rotation = fields["rotation"].as_f64().unwrap_or(0.);
                 self.mirror = fields["mirror"] == true;
@@ -615,7 +663,9 @@ impl Tool for SweepTool {
                     .chain(self.extra_attachments())
                     .position(|s| fields["attachment"] == s)
                     .unwrap_or(0);
-                self.attachment = index;
+                if !fields["profile"].is_null() || fields["attachment"].is_string() {
+                    self.attachment = index;
+                }
                 self.chosen = Some(value.clone());
                 self.depth = fields["depth"].as_f64().filter(|d| *d > 0.);
                 self.edge = if fields["edge"].is_object() { fields["edge"].clone() } else { Json::Null };
@@ -635,7 +685,12 @@ impl Tool for SweepTool {
                 self.profile = profile;
                 self.type_item = Some(item.clone());
                 self.edit = None;
-                self.chosen = None;
+                // A preset that keeps the profile in hand stays armed: a
+                // Column takes HEA 200 as its section.
+                if !self.preset_keeps_profile() {
+                    self.chosen = None;
+                    self.vertical = false;
+                }
                 (self.depth, self.edge, self.fit) = (None, Json::Null, Json::Null);
                 self.start = None;
                 self.normal = None;
@@ -709,6 +764,7 @@ impl Tool for SweepTool {
                     return false;
                 };
                 self.chosen = None;
+                self.vertical = false;
                 self.type_item = None;
                 (self.depth, self.edge, self.fit) = (None, Json::Null, Json::Null);
                 self.profile = Profile { type_ref: None,
@@ -748,7 +804,7 @@ impl Tool for SweepTool {
                 }
             }
             ToolEvent::Hover(p) => {
-                self.hover = p.world;
+                self.hover = self.upright(p, host);
                 self.inset = false;
                 let aware = self.depth.is_some() || self.fit.is_object();
                 if aware && self.edit.is_none() && self.start.is_none() {
@@ -820,6 +876,17 @@ impl Tool for SweepTool {
                         return Reply::redraw();
                     }
                 }
+                if let (true, Some(a)) = (self.vertical, self.start) {
+                    // The top of an upright member: the click's height on
+                    // the vertical through the base.
+                    let Some(top) = self.upright(p, host) else { return Reply::ignored() };
+                    if (top[2] - a[2]).abs() > 1e-6 && self.commit(vec![vec![a, top]], Some([self.start_anchor.clone(), None]), host) {
+                        self.start = None;
+                        self.start_anchor = None;
+                        return Reply::committed();
+                    }
+                    return Reply::redraw();
+                }
                 if let Some(mut end) = p.world {
                     let plate = self.chosen.as_ref().is_some_and(|c| c["record"]["class"] == "IfcPlate");
                     let anchor = if p.mods.alt {
@@ -846,6 +913,11 @@ impl Tool for SweepTool {
                     } else {
                         self.start = Some(end);
                         self.start_anchor = anchor;
+                        if self.vertical {
+                            // The pointer keeps to the vertical (the blue
+                            // axis, as ↑ would): no key needed for a column.
+                            host.call("sweep_axis_lock", json!("z"));
+                        }
                     }
                 }
             }
@@ -870,6 +942,16 @@ impl Tool for SweepTool {
                         self.normal = None;
                         return Reply::committed();
                     }
+                }
+            }
+            ToolEvent::Value(Value::Length(n)) if self.vertical && self.start.is_some() => {
+                // An upright member's height, up from its base.
+                let a = self.start.unwrap_or_default();
+                let top = [a[0], a[1], a[2] + *n];
+                if *n != 0. && self.commit(vec![vec![a, top]], Some([self.start_anchor.clone(), None]), host) {
+                    self.start = None;
+                    self.start_anchor = None;
+                    return Reply::committed();
                 }
             }
             ToolEvent::Value(Value::Length(n)) => {
@@ -1015,5 +1097,77 @@ impl Tool for SweepTool {
             label: label(&self.profile.library).unwrap_or("Sweep"),
         });
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Host {
+        made: Vec<Json>,
+        ray: Option<[P3; 2]>,
+    }
+    impl ToolHost for Host {
+        fn run(&mut self, cmd: &Command) -> Answer {
+            if cmd.name == "create_sweeps" {
+                self.made.extend(cmd.args["sweeps"].as_array().cloned().unwrap_or_default());
+            }
+            Answer { ok: true, ..Default::default() }
+        }
+        fn call(&mut self, verb: &str, _args: Json) -> Json {
+            match verb {
+                "sweep_ray" => self.ray.map_or(Json::Null, |r| json!(r)),
+                _ => Json::Null,
+            }
+        }
+    }
+    fn at(p: P3) -> Pointer {
+        Pointer { world: Some(p), ..Default::default() }
+    }
+    fn column() -> Json {
+        json!({"uid": "5c01a0000000c01a", "name": "Column", "primitive": "sweep",
+               "values": {"direction": "vertical", "attachment": "centre"}, "record": {"class": "IfcColumn"}})
+    }
+    fn path(spec: &Json) -> Vec<P3> {
+        serde_json::from_value(spec["path"]["points"].clone()).unwrap()
+    }
+
+    #[test]
+    fn a_column_preset_starts_upright_on_the_profile_in_hand() {
+        // Steel template's Column (fix/presets-1129): no ↑ needed. Click the
+        // base, type the height or click the top; each base its own member.
+        let mut t = SweepTool::default();
+        assert!(t.set("profile", &json!("basic/tube")));
+        assert!(t.set("preset", &column()));
+        assert_eq!(t.profile.library, "basic/tube", "the profile in hand stays");
+        assert!(t.chip().starts_with("Column · "), "{}", t.chip());
+        assert_eq!(t.state()["caption"], "Height");
+        let mut h = Host::default();
+        t.event(&ToolEvent::Click(at([1., 2., 0.])), &mut h);
+        // The pointer anywhere: a typed length is the height, upwards.
+        t.event(&ToolEvent::Hover(at([5., 9., 0.])), &mut h);
+        t.event(&ToolEvent::Value(Value::Length(3.)), &mut h);
+        assert_eq!(path(&h.made[0]), vec![[1., 2., 0.], [1., 2., 3.]]);
+        assert!(t.start.is_none(), "a column does not chain into the next");
+        // The top by the pointer: where its ray passes the base's vertical.
+        h.ray = Some([[14., 0., 10.], [-10., 0., -7.]]);
+        t.event(&ToolEvent::Click(at([4., 0., 0.])), &mut h);
+        t.event(&ToolEvent::Hover(at([2., 0., 0.])), &mut h);
+        assert_eq!(t.hover.map(|p| [p[0], p[1]]), Some([4., 0.]));
+        t.event(&ToolEvent::Click(at([2., 0., 0.])), &mut h);
+        let top = path(&h.made[1]);
+        assert_eq!(top.len(), 2);
+        assert!((top[1][2] - 3.).abs() < 1e-9 && top[1][0] == 4. && top[1][1] == 0., "{top:?}");
+        // A snapped end gives its height.
+        h.ray = None;
+        t.event(&ToolEvent::Click(at([8., 0., 0.])), &mut h);
+        let snapped = Pointer { world: Some([9., 1., 2.5]), snap: Some(Snap { point: [9., 1., 2.5], kind: "endpoint".into() }), ..Default::default() };
+        t.event(&ToolEvent::Click(snapped), &mut h);
+        assert_eq!(path(&h.made[2]), vec![[8., 0., 0.], [8., 0., 2.5]]);
+        // Another preset or a plain profile draws as before: two points.
+        assert!(t.set("profile", &json!("basic/i")));
+        assert!(!t.vertical);
     }
 }

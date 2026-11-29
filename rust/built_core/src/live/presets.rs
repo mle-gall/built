@@ -224,7 +224,13 @@ impl Preset {
             {
                 return Err(error("Choose an IFC class"));
             }
-            let probe = self.apply_values(json!({"path":{"points":[]}}), false)?;
+            // A preset with no profile acts on the profile in hand: probe it
+            // with a plain section.
+            let start = if self.values.contains_key("profile") { json!({"path":{"points":[]}}) } else { json!({"path":{"points":[]},"profile":{"library":"basic/i"}}) };
+            if self.values.get("direction").is_some_and(|d| d != "vertical") {
+                return Err(error("Unknown direction"));
+            }
+            let probe = self.apply_values(start, false)?;
             let section = probe.profile.outline(probe.segments).map_err(error)?;
             section.attachment(&probe.attachment).map_err(error)?;
         }
@@ -248,10 +254,12 @@ impl Preset {
                     // The member role rule (roles.rs): read from the preset,
                     // not written on the element.
                     | "roles"
+                    // How the tool draws the path (`vertical`: a column).
+                    | "direction"
             ) {
                 return Err(error("Unknown sweep preset field"));
             }
-            if key == "roles" {
+            if key == "roles" || key == "direction" {
                 continue;
             }
             if !fixed_only || self.locks.get(key).is_some_and(|lock| lock == "fixed") {

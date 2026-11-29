@@ -1168,6 +1168,10 @@ impl Mutation {
                                 }
                             }
                             p.naming.replace("{n}", &next.to_string())
+                        } else if !p.values.contains_key("profile") {
+                            // A preset on the profile in hand (Column on HEA
+                            // 200) names the member by its profile.
+                            name.to_owned()
                         } else {
                             p.name.clone()
                         };
@@ -1961,7 +1965,7 @@ fn create_sweeps<'p>(
                             fit.entry("values").or_insert(v["values"].clone());
                         }
                     }
-                    "roles" => {}
+                    "roles" | "direction" => {}
                     _ => {
                         obj.entry(k).or_insert(v);
                     }
@@ -2237,7 +2241,32 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(profile_sketch, m)?)?;
     m.add_function(wrap_pyfunction!(profile_properties, m)?)?;
     m.add_function(wrap_pyfunction!(live_reevaluate, m)?)?;
+    m.add_function(wrap_pyfunction!(live_seed_presets, m)?)?;
     m.add_function(wrap_pyfunction!(live_rows, m)?)
+}
+
+/// A template's presets in a new model's "This model" presets (a Steel
+/// fabrication model starts with its Column preset). No History step: like
+/// its units and structure, the template is where the document starts.
+#[pyfunction]
+fn live_seed_presets(scene: &Obj<'_>, presets: &Obj<'_>) -> PyResult<()> {
+    let rows: Vec<presets::Preset> = json(presets)?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let document = root(scene)?;
+    let mut t = current(scene.py(), document).unwrap_or_else(|| LiveTable {
+        groups: Arc::new(index(document)),
+        ..Default::default()
+    });
+    for p in &rows {
+        p.validate()?;
+    }
+    let table = Arc::make_mut(&mut t.presets);
+    for p in rows {
+        table.insert(p.uid.clone(), p);
+    }
+    put(scene, t)
 }
 pub(crate) fn default_preset(scene: &Obj<'_>) -> PyResult<serde_json::Value> {
     let t = current(scene.py(), root(scene)?).unwrap_or_default();
