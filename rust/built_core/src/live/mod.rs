@@ -1966,7 +1966,14 @@ fn create_sweeps<'p>(
 ) -> PyResult<Bound<'p, PyDict>> {
     let raw: Vec<serde_json::Value> = json(sweeps)?;
     let mut specs = Vec::with_capacity(raw.len());
+    // Loose faces whose outline an extrusion took (a slab from a drawn
+    // rectangle): they go in the same step, as Push/Pull's face does,
+    // instead of staying as a stray face on the slab.
+    let mut consumed: Vec<String> = Vec::new();
     for mut value in raw {
+        if let Some(key) = value.as_object_mut().and_then(|o| o.remove("consume")).and_then(|c| c["face"].as_str().map(str::to_owned)) {
+            consumed.push(key);
+        }
         if let Some(uid) = value["preset_uid"].as_str() {
             let scene = history.getattr("scene")?;
             let t = current(scene.py(), root(&scene)?).unwrap_or_default();
@@ -2028,7 +2035,49 @@ fn create_sweeps<'p>(
             return Err(PyValueError::new_err("invalid_path"));
         }
     }
-    edit(history, Edit::Create(specs, wall_junctions))
+    if consumed.is_empty() {
+        return edit(history, Edit::Create(specs, wall_junctions));
+    }
+    let py = history.py();
+    let create = Bound::new(py, Mutation(Edit::Create(specs, wall_junctions)))?.into_any();
+    let erase = consume_faces(history, &consumed)?;
+    let steps = pyo3::types::PyList::new(py, [create].into_iter().chain(erase))?;
+    let compound = py.import("built_core.history")?.call_method1("CompoundCommand", (steps,))?;
+    crate::protocol::execute(history, &compound)
+}
+
+/// The erase of loose faces (decimal store keys) and of their edges no
+/// other face uses, as a History command; None when none is live.
+fn consume_faces<'p>(history: &Obj<'p>, keys: &[String]) -> PyResult<Option<Obj<'p>>> {
+    let py = history.py();
+    let mesh = history.getattr("scene")?.getattr("mesh")?;
+    let store = mesh.getattr("_store")?;
+    let views = py.import("built_core.store_mesh")?;
+    let (faces, edges) = (pyo3::types::PyList::empty(py), pyo3::types::PyList::empty(py));
+    let mut seen = HashSet::new();
+    for text in keys {
+        let Ok(key) = text.parse::<u128>() else { continue };
+        if !store.call_method1("is_live", (key,))?.is_truthy()? {
+            continue;
+        }
+        let face = views.getattr("FaceView")?.call1((&mesh, key))?;
+        // Its boundary, holes included: the edges only it uses go with it.
+        for ring in store.call_method1("face_rings", (key,))?.extract::<Vec<Vec<u128>>>()? {
+            for (i, a) in ring.iter().enumerate() {
+                let b = ring[(i + 1) % ring.len()];
+                let Some(e) = store.call_method1("find_edge", (*a, b, py.None()))?.extract::<Option<u128>>()? else { continue };
+                let users: Vec<u128> = store.call_method1("edge_faces", (e,))?.extract()?;
+                if users == [key] && seen.insert(e) {
+                    edges.append(views.getattr("EdgeView")?.call1((&mesh, e))?)?;
+                }
+            }
+        }
+        faces.append(face)?;
+    }
+    if faces.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(py.import("built_core.history")?.call_method1("EraseSelectionCommand", (edges, faces))?))
 }
 #[pyfunction]
 fn live_set<'p>(history: &Obj<'p>, row: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {

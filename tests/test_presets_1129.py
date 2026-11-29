@@ -165,3 +165,33 @@ def test_an_assembly_rule_is_data_a_ladder_reuses_it():
     assert roles_of(scene, parts) == [("IfcMember", "BRACE", None), ("IfcMember", "USERDEFINED", "RUNG"),
                                       ("IfcMember", "MEMBER", None)]
     assert _find(scene, ladder.uid).ifc["class"] == "IfcElementAssembly"
+
+
+# ---- 4. No stray face under a slab ---------------------------------------------------------
+
+def test_a_slab_from_a_loose_face_takes_the_face_with_it_in_one_step():
+    from built_core import Vec3
+    scene = Scene()
+    history = History(scene)
+    face = scene.mesh.add_face([Vec3(0, 0, 0), Vec3(4, 0, 0), Vec3(4, 3, 0), Vec3(0, 3, 0)])
+    other = scene.mesh.add_face([Vec3(4, 0, 0), Vec3(6, 0, 0), Vec3(6, 3, 0), Vec3(4, 3, 0)])  # shares an edge
+    faces_before, edges_before = len(list(scene.mesh.faces)), len(list(scene.mesh.edges))
+    slab = next(p for p, _ in cp.preset_catalog(scene) if p["name"] == "Slab")
+    curves = [{"id": i + 1, "kind": "line", "a": a, "b": b} for i, (a, b) in enumerate(
+        [([0, 0], [4000, 0]), ([4000, 0], [4000, 3000]), ([4000, 3000], [0, 3000]), ([0, 3000], [0, 0])])]
+    spec = {"preset_uid": slab["uid"], "path": {"points": [[0, 0, 0]], "depth": 200, "dir": [0, 0, -1]},
+            "profile": {"drawing": {"name": "Slab outline", "use": "profile", "curves": curves, "next_id": 5, "origin": [0, 0]}},
+            "attachment": "origin", "consume": {"face": str(face.key)}}
+    before = {g.uid for g in scene.groups}
+    steps = len(history.undo_stack)
+    apply(history, "create_sweeps", sweeps=[spec])
+    assert len(history.undo_stack) == steps + 1
+    assert len(new_groups(scene, before)) == 1
+    keys = {f.key for f in scene.mesh.faces}
+    assert face.key not in keys and other.key in keys
+    # Its own three edges went; the one it shared with the other face stays.
+    assert len(list(scene.mesh.edges)) == edges_before - 3
+    apply(history, "undo")
+    assert len(list(scene.mesh.faces)) == faces_before and not new_groups(scene, before)
+    apply(history, "redo")
+    assert len(list(scene.mesh.faces)) == faces_before - 1 and len(new_groups(scene, before)) == 1

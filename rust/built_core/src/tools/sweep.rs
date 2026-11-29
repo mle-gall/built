@@ -283,6 +283,11 @@ impl SweepTool {
         spec["attachment"] = json!("origin");
         spec["rotation"] = json!(0.);
         spec["mirror"] = json!(false);
+        // A loose face becomes the element (as Push/Pull's does): it would
+        // stay behind as a stray face on the slab.
+        if face["loose"] == true && face["key"].as_str().is_some_and(|k| !k.is_empty()) {
+            spec["consume"] = json!({"face": face["key"]});
+        }
         Some(spec)
     }
     /// The preset's profile as it is, extruded at a point.

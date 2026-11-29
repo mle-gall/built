@@ -191,7 +191,9 @@ impl ViewportToolHost {
                         normal = -normal;
                     }
                 }
-                json!({"host": host, "face": {"rings": rings, "normal": normal.to_array(), "live": live, "loose": owner.is_none()}})
+                // A loose face's store key: an outline taken from it consumes it.
+                let key = if owner.is_none() { face.getattr("key")?.str()?.to_string() } else { String::new() };
+                json!({"host": host, "face": {"rings": rings, "normal": normal.to_array(), "live": live, "loose": owner.is_none(), "key": key}})
             }
             "sweep_fit" => crate::live::fit::resolve(&arg["values"], &arg["dims"]),
             "repeat_edge" => {
