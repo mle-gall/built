@@ -62,8 +62,10 @@ impl Ui {
         self.cmd_extra = details;
     }
 
-    pub fn material_colours(&mut self, colours: Vec<(String, String)>) {
-        self.cmd_swatches = colours.into_iter().filter_map(|(n, h)| Some((n, egui::Color32::from_hex(&h).ok()?))).collect();
+    /// The Sweep picker rows' material colours (the host reads them from
+    /// the materials themselves).
+    pub fn material_colours(&mut self, colours: Vec<(String, egui::Color32)>) {
+        self.cmd_swatches = colours.into_iter().collect();
     }
 
     /// ⌘K / F3: every command of the window by name, at the top of the model.

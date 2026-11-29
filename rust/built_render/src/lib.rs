@@ -3364,6 +3364,8 @@ impl Renderer {
     }
     /// The picker rows' material colours, (name, "#rrggbb").
     fn ui_set_material_colours(&mut self, colours: Vec<(String, String)>) {
+        // Data colours (a material's own), parsed here, not chrome.
+        let colours = colours.into_iter().filter_map(|(n, h)| Some((n, egui::Color32::from_hex(&h).ok()?))).collect();
         if let Some(ui) = self.ui.as_mut() { ui.material_colours(colours); }
     }
     fn ui_set_command_results(&mut self, results: Vec<(String, String, String, bool)>) {
