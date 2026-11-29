@@ -53,26 +53,27 @@
         "expr": "floor(main.width / 2 + 6, 2)",
         "name": "Bolt gauge (across the beam)",
         "unit": "mm",
-        "group": "Bolts"
+        "group": "Bolts",
+        "prompt": "Across the beam flange, clear of its web and root radius"
       },
       {
         "key": "pitch",
-        "expr": "column + 2 * edge",
+        "expr": "max(ceil(2.4 * (bolt_d + 2), 5), min(joining.width, joining.height) - 2 * joining.flange - 2 * edge)",
         "name": "Bolt pitch (along the beam)",
         "unit": "mm",
         "group": "Bolts",
-        "prompt": "The bolts sit outside the column, one edge distance from its faces"
+        "prompt": "Inside the column, clear of its flanges: the nuts sit between them"
       },
       {
         "key": "plate_l",
-        "expr": "pitch + 2 * edge",
+        "expr": "column + 30",
         "name": "Plate length (along the beam)",
         "unit": "mm",
         "group": "Plate"
       },
       {
         "key": "plate_w",
-        "expr": "column + 20",
+        "expr": "column + 30",
         "name": "Plate width (across the beam)",
         "unit": "mm",
         "group": "Plate"
@@ -339,5 +340,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:5cae2aa83df7e2ebc598d135a202848312886fae4b66080005af44621222dcf1"
+  "hash": "sha256:115ac7780c5f49f35f2f57623b5b2dfe07bc6398701d0d2af673a50c46fd2f24"
 }

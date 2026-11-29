@@ -1305,11 +1305,13 @@ and anchor details. Both metric and inch fastener tables ship with the
 generator so embedded junctions retain their geometry.
 
 **Cap plate, 4 bolts** is for a beam seated on a column top (the
-`end_face` above, the beam main). The plate is square to the column's
-larger size plus 20 mm across the beam and runs one edge distance past
-the bolts along it; the bolts sit outside the column, M16 up to a 240 mm
-deep beam and M20 above, at a gauge from the beam's flange width; the
-thickness steps with the column (15 mm on a 200 mm column). The column is
+`end_face` above, the beam main). The plate is the column's larger size
+plus 30 mm square; the four bolts sit inside the column outline, either
+side of its web and clear of its flanges (the nuts between them), M16 up
+to a 240 mm deep beam and M20 above, at a gauge from the beam's flange
+width; the thickness steps with the column (15 mm on a 200 mm column).
+The beam's end must cover the bolts: draw it to the column's far face; a
+beam stopped at the column's axis reports its holes missing. The column is
 trimmed one plate below the beam's underside and welded to the plate.
 End stiffeners are an on/off parameter, off by default: a content item
 with `"when": "<parameter>"` is expanded only while that parameter (a

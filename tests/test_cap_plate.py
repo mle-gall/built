@@ -24,7 +24,7 @@ ROWS = addon_cases.rows("steel-connections-en")
 DETAILS = {r["uid"]: r for r in ROWS}
 
 
-def frame(beam_z=2.5, reverse=False, beam="en/ipe200", column="en/he200a", overhang=0.15):
+def frame(beam_z=2.5, reverse=False, beam="en/ipe200", column="en/he200a", overhang=0.1):
     """Two columns 2.5 m apart and a beam over their tops, as the garage
     beat draws them; the EN connections installed in the model."""
     scene = Scene()
@@ -81,7 +81,8 @@ def test_applied_to_all_it_trims_the_columns_and_drills_plate_and_flange():
     params = cap["params"]
     # HEA 200 (190 × 200): a 15 mm plate, 30 mm edges; IPE 200: M16 at 56 mm.
     assert (params["plate_t"], params["bolt_d"], params["edge"], params["gauge"]) == (15, 16, 30, 56)
-    assert (params["pitch"], params["plate_l"], params["plate_w"]) == (260, 320, 220)
+    # Bolts inside the column (between its flanges); the plate 15 mm proud.
+    assert (params["pitch"], params["plate_l"], params["plate_w"]) == (110, 230, 230)
     assert params["stiffeners"] == 0
     keys = Counter(r.get("key") for r in rows if r.get("junction") == cap["uid"])
     assert keys["end_cut"] == 1 and keys["plate"] == 1 and not keys["stiffener_1"]
@@ -99,8 +100,7 @@ def test_applied_to_all_it_trims_the_columns_and_drills_plate_and_flange():
 
 
 def test_a_type_swap_resizes_and_stiffeners_switch_on_for_one_use(tmp_path):
-    # The beam runs over the columns to the far bolts of the larger plate.
-    scene, h = frame(overhang=0.25)
+    scene, h = frame()
     _, rows = apply_all(scene, h)
     beam = next(r for r in rows if r["kind"] == "sweep" and r["profile"].get("library", "").startswith("en/ipe"))
     columns = [r for r in rows if r["kind"] == "sweep" and r["profile"].get("library", "").startswith("en/he")]
@@ -112,7 +112,7 @@ def test_a_type_swap_resizes_and_stiffeners_switch_on_for_one_use(tmp_path):
     rows = live.live_rows(scene)
     assert all(r["state"] == "ok" for r in rows), [(r.get("key"), r["state"], r.get("reason")) for r in rows if r["state"] != "ok"]
     p = caps(rows)[0]["params"]
-    assert (p["bolt_d"], p["plate_t"], p["plate_w"], p["gauge"]) == (20, 20, 320, 80)
+    assert (p["bolt_d"], p["plate_t"], p["plate_w"], p["gauge"], p["pitch"]) == (20, 20, 330, 80, 192)
     # Stiffeners on this use only: two plates in the beam web, then off again.
     one = caps(rows)[0]
     apply(h, "junction_set", row=dict(one, overrides={**one.get("overrides", {}), "stiffeners": 1}))
@@ -167,7 +167,7 @@ def test_in_the_app_a_type_swap_and_the_stiffener_switch_go_through_the_record(w
     hea, ipe = _item(win, "HEA"), _item(win, "IPE")
     _member(win, hea, "en/he200a", 0.0, [[0, 0, 0], [0, 0, 2.4]])
     _member(win, hea, "en/he200a", 0.0, [[2.5, 0, 0], [2.5, 0, 2.4]])
-    beam = _member(win, ipe, "en/ipe200", 0.0, [[-.2, 0, 2.5], [2.7, 0, 2.5]])
+    beam = _member(win, ipe, "en/ipe200", 0.0, [[-.1, 0, 2.5], [2.6, 0, 2.5]])
     found = matches(scene, DETAILS[CAP])
     assert len(found) == 2
     # What the Junction tool sends for a Library detail: it and what it uses.
