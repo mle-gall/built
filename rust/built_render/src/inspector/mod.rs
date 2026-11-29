@@ -295,9 +295,10 @@ impl Panels {
     /// The selected members' type (Profile = item | type), under the
     /// identity card (docs/general-base.md, Types).
     pub fn types(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
-        self.types.draw(ui, out, &mut self.popup_layers);
+        // The role first, under the identity card's Kind (it decides it).
         let role = self.data["selection"]["role"].clone();
         role::draw(ui, &role, out, &mut self.popup_layers);
+        self.types.draw(ui, out, &mut self.popup_layers);
     }
     /// A selected junction's record, first in the inspector (§11).
     pub fn junction(&mut self, ui: &mut Ui, out: &mut Vec<String>) {

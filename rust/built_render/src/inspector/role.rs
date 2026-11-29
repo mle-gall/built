@@ -30,6 +30,9 @@ pub(super) fn draw(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, layers: 
     };
     let roles: Vec<(String, String)> = d["roles"].as_array().into_iter().flatten()
         .map(|r| (label(&r["key"]).to_owned(), label(&r["label"]).to_owned())).collect();
+    // From direction reads as such (the first entry), a manual choice by its
+    // role's name.
+    let shown = if !mixed && !manual { from_direction.clone() } else { shown };
     let mut names = vec![from_direction.as_str()];
     names.extend(roles.iter().map(|(_, l)| l.as_str()));
     kit::property_control(ui, "Role", |ui| {
@@ -39,19 +42,20 @@ pub(super) fn draw(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, layers: 
             let role = if i == 0 { Value::Null } else { json!(roles[i - 1].0) };
             send(out, "role.set", json!({"owners": d["owners"], "role": role}));
         }
-        let hint = if mixed {
-            String::new()
-        } else if manual {
-            match derived {
-                "" | "mixed" => "set here".to_owned(),
-                k if k == current => "set here".to_owned(),
-                k => format!("set here · direction gives {}", role_label(d, k)),
-            }
-        } else {
-            format!("from direction · ±{}°", d["tolerance"].as_f64().unwrap_or(5.))
-        };
-        if !hint.is_empty() {
-            ui.label(egui::RichText::new(hint).font(tokens::meta()).color(tokens::DIM));
-        }
     });
+    // Why it is this role, on its own line (never cut at the dock's edge).
+    let hint = if mixed {
+        String::new()
+    } else if manual {
+        match derived {
+            "" | "mixed" => "Set here".to_owned(),
+            k if k == current => "Set here".to_owned(),
+            k => format!("Set here · its direction gives {}", role_label(d, k)),
+        }
+    } else {
+        format!("From its direction · vertical or level within {}°", d["tolerance"].as_f64().unwrap_or(5.))
+    };
+    if !hint.is_empty() {
+        ui.add(egui::Label::new(egui::RichText::new(hint).font(tokens::meta()).color(tokens::DIM)).wrap());
+    }
 }

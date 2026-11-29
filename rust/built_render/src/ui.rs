@@ -2475,12 +2475,14 @@ impl Ui {
                         ui.add_space(SPACE_XS);
                     } else if col.path.len() <= 1 && !col.proposal_available {
                         if let Some((target,_,_)) = &delivery {
-                            ui.horizontal(|ui| {
-                                ui.set_height(BUTTON_H);
+                            // Wraps at the dock's width (members by direction
+                            // name three nodes), never widening the dock.
+                            ui.allocate_ui_with_layout(vec2(W - SPACE_S, BUTTON_H), egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
+                                ui.set_max_width(W - 2.0 * SPACE_S);
                                 ui.spacing_mut().item_spacing.x = SPACE_XS;
                                 ui.add_space(SPACE_S);
                                 kit::caption_plain(ui,"New items go to");
-                                ui.label(if target.is_empty() { "No filing target" } else { target });
+                                ui.add(egui::Label::new(if target.is_empty() { "No filing target" } else { target }).wrap());
                             });
                             ui.add_space(SPACE_XS);
                         }

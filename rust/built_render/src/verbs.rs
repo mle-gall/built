@@ -145,7 +145,8 @@ pub fn header(f: &Facts, kind: &str) -> (String, String) {
             let mut what = if kind == "component" { "Component".to_owned() } else { "Group".to_owned() };
             let name = if f.name.is_empty() { what.clone() } else { f.name.clone() };
             if !f.member.is_empty() {
-                let mut what = f.member.clone();
+                // A member named after its type reads it once.
+                let mut what = f.member.strip_prefix(&format!("{name} · ")).unwrap_or(&f.member).to_owned();
                 if f.instances > 1 {
                     what = format!("{what} · {}", plural(f.instances, "copy").replace("copys", "copies"));
                 }
@@ -944,6 +945,8 @@ mod tests {
         f.member = "HEA 200 · Beam".into();
         f.filed = "Steel › Beams".into();
         assert_eq!(header(&f, "component"), ("B-1".into(), "HEA 200 · Beam · Steel › Beams".into()));
+        f.name = "HEA 200".into();
+        assert_eq!(header(&f, "component").1, "Beam · Steel › Beams");
         let mut f = facts_for("annotation");
         f.text = "Slab edge".into();
         assert_eq!(header(&f, "annotation"), ("Text".into(), "“Slab edge”".into()));
