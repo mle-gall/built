@@ -195,3 +195,49 @@ def test_a_slab_from_a_loose_face_takes_the_face_with_it_in_one_step():
     assert len(list(scene.mesh.faces)) == faces_before and not new_groups(scene, before)
     apply(history, "redo")
     assert len(list(scene.mesh.faces)) == faces_before - 1 and len(new_groups(scene, before)) == 1
+
+
+# ---- 3. Extrusions with an edge export as solids ------------------------------------------
+
+def _slabs(edges):
+    scene = Scene()
+    history = History(scene)
+    catalog = {p["name"]: p for p, _ in cp.preset_catalog(scene)}
+    for i, (name, edge) in enumerate(edges):
+        spec = {"preset_uid": catalog[name]["uid"], "path": {"points": [[i * 6, 0, 0]], "depth": 250, "dir": [0, 0, -1]},
+                "profile": {"library": "basic/flat", "params": {"width": 4000, "height": 3000}}, "attachment": "bottom_left"}
+        if edge:
+            spec["edge"] = edge
+        apply(history, "create_sweeps", sweeps=[spec])
+    return scene
+
+
+def test_an_extrusion_with_an_edge_exports_as_its_closed_solid_and_round_trips(tmp_path):
+    import pytest
+    ifcopenshell = pytest.importorskip("ifcopenshell")
+    geom = pytest.importorskip("ifcopenshell.geom")
+    import numpy as np
+    from built_core.geometry_arrays import merged, quantities, world_arrays
+    from formats.ifc.export import save_ifc
+    scene = _slabs([("Slab", None), ("Raft slab", None), ("Slab", {"shape": "chamfer", "size": 50, "side": "both"}),
+                    ("Slab", {"shape": "round", "size": 60, "side": "start"}),
+                    ("Slab", {"shape": "step", "size": -200, "depth": 100, "side": "end"})])
+    volumes = {g.name: quantities(merged(world_arrays(g, None)))[2] for g in scene.groups if g.name[:2] in ("SL", "RS")}
+    path = tmp_path / "slabs.ifc"
+    report = save_ifc(scene, path)
+    assert not [p for p in getattr(report, "problems", []) if "Edged" in str(p)]
+    model = ifcopenshell.open(str(path))
+    settings = geom.settings()
+    for slab in model.by_type("IfcSlab"):
+        body = next(r for r in slab.Representation.Representations if r.RepresentationIdentifier == "Body")
+        items = [i.is_a() for i in body.Items]
+        edged = slab.Name != "SL-1"
+        # The edge is in the solid: a closed brep; a plain slab stays a swept area.
+        assert items == (["IfcFacetedBrep"] if edged else ["IfcExtrudedAreaSolid"]), (slab.Name, items)
+        shape = geom.create_shape(settings, slab)
+        v = np.array(shape.geometry.verts).reshape(-1, 3)
+        f = np.array(shape.geometry.faces).reshape(-1, 3)
+        volume = abs(np.einsum("ij,ij->i", v[f[:, 0]], np.cross(v[f[:, 1]], v[f[:, 2]])).sum()) / 6
+        assert abs(volume - volumes[slab.Name]) < 1e-6 * max(1, volumes[slab.Name]), (slab.Name, volume, volumes[slab.Name])
+    # Their volumes differ from the plain box's: the edge was not dropped.
+    assert len({round(v, 6) for v in volumes.values()}) == len(volumes)
