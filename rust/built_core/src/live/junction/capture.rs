@@ -1217,6 +1217,9 @@ pub(in crate::live) fn record_of(scene: &Obj<'_>, t: &LiveTable, uid: &str) -> P
             "relation": words(&d["expr"], &names, &defs),
             "value": j.joint.params.get(key), "override": over, "overridden_uses": differing,
             "lock": d["lock"],
+            // An on/off parameter: a content item is there only while it is on.
+            "switch": p.as_ref().and_then(|p| p.values.get("contents")).and_then(Value::as_array)
+                .is_some_and(|c| c.iter().any(|c| c["when"] == key)),
         }));
     }
     for derived in ["length", "area"] {

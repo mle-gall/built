@@ -3,7 +3,7 @@
   "name": "Fin plate",
   "pack": "Steel connections · AISC",
   "primitive": "junction",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "meeting": "end_face",
     "roles": {
@@ -176,6 +176,10 @@
           ]
         },
         "joining": {
+          "class": [
+            "IfcBeam",
+            "IfcMember"
+          ],
           "profile": [
             {
               "library": "aisc/w"
@@ -226,5 +230,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:54e90cecced2a000fe36465c76fdb7644c73af62d06af2bcaf6de1f0e9541743"
+  "hash": "sha256:a388743be6cfd2ab91274076f62b40cb3ee4ca96c49d549770269948279680a1"
 }

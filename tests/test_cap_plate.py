@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The EN cap plate (addons/steel-connections-en): a beam seated on column
+tops. The meeting is found however the beam was drawn (seated on the tops or
+through them, either way); the detail is the one suggested there, sizes its
+plate from the column type and its bolts from the beam type, follows a swap
+of either, switches its stiffeners on per use, and is counted in the bolt,
+plate and weld schedules and exported as an IFC assembly."""
+from collections import Counter
+
+import pytest
+
+from built_core import command_protocol as live
+from built_core.history import History
+from built_core.scene import Scene
+from formats import igz
+from tests import addon_cases
+from tests.test_live_recipes import apply
+from tests.test_sketch_rows import member
+from tests.shell_isolation import restore_shell_patches  # noqa: F401
+from tests.test_library_destinations import win  # noqa: F401
+
+CAP = "e3c1a5d07b2f4c96"
+ROWS = addon_cases.rows("steel-connections-en")
+DETAILS = {r["uid"]: r for r in ROWS}
+
+
+def frame(beam_z=2.5, reverse=False, beam="en/ipe200", column="en/he200a", overhang=0.15):
+    """Two columns 2.5 m apart and a beam over their tops, as the garage
+    beat draws them; the EN connections installed in the model."""
+    scene = Scene()
+    h = History(scene)
+    apply(h, "preset_update", rows=ROWS)
+    he, ipe = addon_cases.profile(column), addon_cases.profile(beam)
+    path = [[-overhang, 0, beam_z], [2.5 + overhang, 0, beam_z]]
+    if reverse:
+        path.reverse()
+    apply(h, "create_sweeps", sweeps=[member(he, [[0, 0, 0], [0, 0, 2.4]]), member(he, [[2.5, 0, 0], [2.5, 0, 2.4]]),
+                                      member(ipe, path)])
+    return scene, h
+
+
+def matches(scene, uid=CAP):
+    return [s for s in live.junction_suggest(scene, uid)["suggestions"] if s["fit"] == "match"]
+
+
+def apply_all(scene, h):
+    found = matches(scene)
+    assert len(found) == 2
+    reply = apply(h, "junction_apply", detail=CAP, bindings=[s["roles"] for s in found])
+    rows = live.live_rows(scene)
+    assert all(r["state"] == "ok" for r in rows), [(r.get("key"), r["kind"], r["state"], r.get("reason")) for r in rows if r["state"] != "ok"]
+    return reply, rows
+
+
+def caps(rows):
+    return [r for r in rows if r["kind"] == "junction" and (r.get("detail") or {}).get("uid") == CAP]
+
+
+@pytest.mark.parametrize("beam_z", [2.5, 2.4], ids=["seated", "through the tops"])
+@pytest.mark.parametrize("reverse", [False, True], ids=["drawn left to right", "drawn right to left"])
+def test_a_beam_on_column_tops_is_suggested_the_cap_plate_and_no_other_detail(beam_z, reverse):
+    scene, _ = frame(beam_z, reverse)
+    seated = [m for m in live.meetings(scene) if m["kind"] == "end_face"]
+    assert len(seated) == 2
+    assert all(m["roles"]["main"]["face"] == "flange_outer" for m in seated)
+    assert len(matches(scene)) == 2
+    # No other steel detail, and no architecture one (Wall corner…), fits it;
+    # End plate and Fin plate are near misses (their joining member is a
+    # beam). Generic details without a rule (Butt with screws) fit any end.
+    for p, _ in live.preset_catalog(scene):
+        if p["primitive"] == "junction" and p["uid"] != CAP and p["values"].get("meeting") != "parts" \
+                and p["pack"] != "Generic":
+            assert not matches(scene, p["uid"]), p["name"]
+
+
+def test_applied_to_all_it_trims_the_columns_and_drills_plate_and_flange():
+    scene, h = frame()
+    _, rows = apply_all(scene, h)
+    assert len(caps(rows)) == 2
+    cap = caps(rows)[0]
+    params = cap["params"]
+    # HEA 200 (190 × 200): a 15 mm plate, 30 mm edges; IPE 200: M16 at 56 mm.
+    assert (params["plate_t"], params["bolt_d"], params["edge"], params["gauge"]) == (15, 16, 30, 56)
+    assert (params["pitch"], params["plate_l"], params["plate_w"]) == (260, 320, 220)
+    assert params["stiffeners"] == 0
+    keys = Counter(r.get("key") for r in rows if r.get("junction") == cap["uid"])
+    assert keys["end_cut"] == 1 and keys["plate"] == 1 and not keys["stiffener_1"]
+    groups = scene.groups_by_uid()
+    columns = [g for g in groups.values() if (g.ifc or {}).get("class") == "IfcColumn"]
+    for c in columns:
+        top = max(c.xform.map(v.position).z() for v in c.mesh.vertices)
+        # The seated beam's underside is at 2.4: the column stops a plate below.
+        assert top == pytest.approx(2.4 - 0.015, abs=1e-6)
+    bolts = [g for g in groups.values() if (g.ifc or {}).get("class") == "IfcMechanicalFastener"]
+    assert len(bolts) == 8 and {g.ifc.get("d") for g in bolts} == {16}
+    holes = Counter(r["owner"] for r in rows if r["kind"] == "cut" and "hole" in (r.get("cutter") or {}))
+    beam = next(g.uid for g in groups.values() if (g.ifc or {}).get("class") == "IfcBeam")
+    assert sum(holes.values()) >= 4 and beam in holes
+
+
+def test_a_type_swap_resizes_and_stiffeners_switch_on_for_one_use(tmp_path):
+    # The beam runs over the columns to the far bolts of the larger plate.
+    scene, h = frame(overhang=0.25)
+    _, rows = apply_all(scene, h)
+    beam = next(r for r in rows if r["kind"] == "sweep" and r["profile"].get("library", "").startswith("en/ipe"))
+    columns = [r for r in rows if r["kind"] == "sweep" and r["profile"].get("library", "").startswith("en/he")]
+    # A deeper beam takes M20; a bigger column a bigger, thicker plate.
+    bigger = dict(beam, profile=addon_cases.profile("en/ipe300"))
+    apply(h, "live_set", row=bigger)
+    for c in columns:
+        apply(h, "live_set", row=dict(c, profile=addon_cases.profile("en/he300a")))
+    rows = live.live_rows(scene)
+    assert all(r["state"] == "ok" for r in rows), [(r.get("key"), r["state"], r.get("reason")) for r in rows if r["state"] != "ok"]
+    p = caps(rows)[0]["params"]
+    assert (p["bolt_d"], p["plate_t"], p["plate_w"], p["gauge"]) == (20, 20, 320, 80)
+    # Stiffeners on this use only: two plates in the beam web, then off again.
+    one = caps(rows)[0]
+    apply(h, "junction_set", row=dict(one, overrides={**one.get("overrides", {}), "stiffeners": 1}))
+    rows = live.live_rows(scene)
+    owned = Counter(r.get("key") for r in rows if r.get("junction") == one["uid"])
+    assert owned["stiffener_1"] == owned["stiffener_2"] == 1
+    other = caps(rows)[1]
+    assert not any(r.get("key", "").startswith("stiffener") for r in rows if r.get("junction") == other["uid"])
+    path = tmp_path / "cap.built"
+    igz.save_scene(scene, path)
+    back = Scene()
+    igz.load_into(back, path)
+    assert sorted(r["uid"] for r in live.live_rows(back)) == sorted(r["uid"] for r in rows)
+    one = next(r for r in caps(rows) if r["uid"] == one["uid"])
+    apply(h, "junction_set", row=dict(one, overrides={k: v for k, v in one["overrides"].items() if k != "stiffeners"}))
+    assert not any(r.get("key", "").startswith("stiffener") for r in live.live_rows(scene))
+
+
+def test_schedules_and_ifc_assemblies_count_it(tmp_path):
+    from core.bim import junction_schedules
+    scene, h = frame()
+    apply_all(scene, h)
+    tables = junction_schedules(scene)
+    assert {r[0]: r[1] for r in tables["fasteners"][1:]} == {16: 8}
+    plates = {r[-1]: r[4] for r in tables["plates"][1:]}
+    assert plates.get("Cap plate, 4 bolts") == 2, tables["plates"]
+    assert len(tables["welds"]) > 1
+    assert sum(r[-1] for r in tables["holes"][1:]) == 16
+    ifc = pytest.importorskip("ifcopenshell")
+    from formats.ifc import save_ifc
+    path = tmp_path / "cap.ifc"
+    assert not save_ifc(scene, path).problems
+    model = ifc.open(str(path))
+    assemblies = model.by_type("IfcElementAssembly")
+    caps_ifc = [a for a in assemblies if a.IsTypedBy and a.IsTypedBy[0].RelatingType.Name == "Cap plate, 4 bolts"]
+    assert len(caps_ifc) == 2
+    parts = caps_ifc[0].IsDecomposedBy[0].RelatedObjects
+    assert Counter(e.is_a() for e in parts) == {"IfcMechanicalFastener": 4, "IfcPlate": 1, "IfcFastener": 1}
+    assert len(model.by_type("IfcVoidingFeature")) == 16
+
+
+def test_in_the_app_a_type_swap_and_the_stiffener_switch_go_through_the_record(win, tmp_path):
+    """As a person does it: packs imported, members drawn with their types,
+    the detail applied to both meetings, then Types › swap on the beam and
+    the record's End stiffeners switch on one use."""
+    import json
+    import built_render
+    from tests.test_types import _act, _item, _member
+    addon_cases.install(win, "steel-profiles-en", tmp_path)
+    addon_cases.install(win, "steel-connections-en", tmp_path)
+    scene, history = win.viewport.scene, win.viewport.history
+    hea, ipe = _item(win, "HEA"), _item(win, "IPE")
+    _member(win, hea, "en/he200a", 0.0, [[0, 0, 0], [0, 0, 2.4]])
+    _member(win, hea, "en/he200a", 0.0, [[2.5, 0, 0], [2.5, 0, 2.4]])
+    beam = _member(win, ipe, "en/ipe200", 0.0, [[-.2, 0, 2.5], [2.7, 0, 2.5]])
+    found = matches(scene, DETAILS[CAP])
+    assert len(found) == 2
+    # What the Junction tool sends for a Library detail: it and what it uses.
+    defs = live.junction_definitions(DETAILS[CAP], ROWS)
+    apply(history, "junction_apply", detail=CAP, bindings=[s["roles"] for s in found], definitions=defs)
+    _act(win, "swap", {"owners": [beam], "item": ipe["key"], "id": "en/ipe270", "keep": False})
+    rows = live.live_rows(scene)
+    assert all(r["state"] == "ok" for r in rows), [(r.get("key"), r["state"], r.get("reason")) for r in rows if r["state"] != "ok"]
+    assert {c["params"]["bolt_d"] for c in caps(rows)} == {20}
+    one = caps(rows)[0]
+    record = live.junction_record(scene, one["uid"])
+    switch = next(p for p in record["params"] if p["key"] == "stiffeners")
+    assert switch["switch"] is True and switch["value"] == 0
+    built_render.inspector_action(win, win.view, json.dumps(["junction.param", {"uid": one["uid"], "key": "stiffeners", "value": 1.0, "scope": "one"}]))
+    owned = Counter(r.get("key") for r in live.live_rows(scene) if r.get("junction") == one["uid"])
+    assert owned["stiffener_1"] == owned["stiffener_2"] == 1
+    history.undo()
+    assert not any(r.get("key", "").startswith("stiffener") for r in live.live_rows(scene))

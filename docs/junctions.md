@@ -547,7 +547,7 @@ gives candidate pairs. A classifier labels each pair:
 
 | Kind | Test |
 |---|---|
-| `end_face` | an end of B lies within tolerance of A's envelope surface, B's axis is at ≥ 10° to A's; main = A |
+| `end_face` | an end of B lies within tolerance of A's envelope surface, B's axis is at ≥ 10° to A's; main = A. A post's top end under a member it carries (B within 20° of the vertical, A at most 45° from level, B's top not above A's axis) is always this kind with A main and its underside the face, whether A is seated on the top or drawn through it and whichever way either was drawn: a beam on a column top |
 | `end_end` | two ends within the larger envelope radius; mitre or apex when the axes are at < 175°, splice when nearly collinear |
 | `crossing` | the axes' closest points are interior to both (outside their end zones) and within the sum of half depths + tolerance: purlin on rafter (stacked), half-lap (interpenetrating). A **seated end** (a purlin end bearing on a rafter's top flange, its axis along the face) is a crossing with the end named, because `end_face`'s frame needs the axis to pierce the face; two ends that both sit on one member meet that member, not each other |
 | `corner` | `end_end` or `end_face` between two planar members (walls: height ≫ thickness): an L (two ends) or a tee (an end on a run) |
@@ -1303,6 +1303,19 @@ The generic Bolt group exposes diameter, rows, columns, pitch and gauge.
 Steel connections · EN carries the original M16 group and the steel bolt
 and anchor details. Both metric and inch fastener tables ship with the
 generator so embedded junctions retain their geometry.
+
+**Cap plate, 4 bolts** is for a beam seated on a column top (the
+`end_face` above, the beam main). The plate is square to the column's
+larger size plus 20 mm across the beam and runs one edge distance past
+the bolts along it; the bolts sit outside the column, M16 up to a 240 mm
+deep beam and M20 above, at a gauge from the beam's flange width; the
+thickness steps with the column (15 mm on a 200 mm column). The column is
+trimmed one plate below the beam's underside and welded to the plate.
+End stiffeners are an on/off parameter, off by default: a content item
+with `"when": "<parameter>"` is expanded only while that parameter (a
+plain 0 or 1, this use's own value first) is on, and the record shows it
+as a switch. End plate and Fin plate now name their joining member's
+class (beam or member), so a column end under a beam is not offered them.
 
 **Fin plate** drills the fin and joining web together. Its pitch follows
 the fin height. For **Purlin cleat**, pick the rafter first and the purlin

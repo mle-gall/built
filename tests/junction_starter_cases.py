@@ -56,6 +56,10 @@ def arrangement(scene, h, p):
         return None
     if name in ("End plate, 4 bolts", "Fin plate"):
         return sweeps(h, (HE, [[0, 0, 0], [0, 0, 3]]), (IPE, [[0, 0, 2], [0, 2, 2]]))
+    if name == "Cap plate, 4 bolts":
+        # A beam seated across a column top (picked beam first, the main).
+        column = sweeps(h, (HE, [[0, 0, 0], [0, 0, 3]]))
+        return sweeps(h, (IPE, [[-.3, 0, 3.12], [2, 0, 3.12]])) + column
     if name in ("Base plate", "Wall on slab", "Wall on slab · trim"):
         slab = box(scene, "Slab", "IfcSlab", (-1, -1, 0), (3, 3, .25))
         if name == "Base plate":

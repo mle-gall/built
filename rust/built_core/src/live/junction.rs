@@ -1096,6 +1096,24 @@ fn seat_member(scene: &Obj<'_>, t: &mut LiveTable, j: &Row, seat: &Value) -> PyR
     Ok(())
 }
 
+/// An optional content item (`"when": "<parameter>"`) is expanded only
+/// while that on/off parameter is non-zero: this use's own value, else the
+/// detail's. The parameter is a plain number (0 or 1), so expansion needs
+/// no evaluation; a missing parameter keeps the item.
+pub(super) fn switched_on(row: &Row, p: &presets::Preset, when: &Value) -> bool {
+    let Some(key) = when.as_str() else { return true };
+    let detail = p
+        .values
+        .get("params")
+        .and_then(Value::as_array)
+        .and_then(|defs| defs.iter().find(|d| d["key"] == key))
+        .map(|d| d["expr"].clone());
+    let value = row.joint.overrides.get(key).cloned().or(detail);
+    let Some(value) = value else { return true };
+    let number = value.as_f64().or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()));
+    number.is_none_or(|n| n != 0.)
+}
+
 pub(super) fn prepare(
     scene: &Obj<'_>,
     t: &mut LiveTable,
@@ -1217,6 +1235,9 @@ pub(super) fn prepare(
             .as_array()
             .is_some_and(|a| a.contains(&json!(key)))
         {
+            continue;
+        }
+        if !switched_on(row, p, &item["when"]) {
             continue;
         }
         if item["hosted_opening"] == true {

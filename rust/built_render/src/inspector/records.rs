@@ -543,6 +543,21 @@ impl Records {
                 let key = p["key"].as_str().unwrap_or("");
                 let overridden = !p["override"].is_null();
                 let label = format!("{}{}", if overridden { "● " } else { "" }, p["name"].as_str().unwrap_or(key));
+                if p["switch"] == true {
+                    let mut on = p["value"].as_f64().unwrap_or(0.) != 0.;
+                    kit::property_control(ui, &label, |ui| {
+                        ui.add_enabled_ui(editable, |ui| {
+                            let word = if on { "On" } else { "Off" };
+                            if kit::toggle(ui, &mut on, word).changed() {
+                                send(out, "junction.param", json!({"uid": uid, "key": key, "value": if on { 1. } else { 0. }, "scope": scope}));
+                            }
+                        });
+                        if overridden {
+                            ui.label(egui::RichText::new("this one").font(tokens::meta()).color(tokens::WARN));
+                        }
+                    });
+                    continue;
+                }
                 kit::property_control(ui, &label, |ui| {
                     let before = p["value"].as_f64().unwrap_or(0.);
                     // The draft lives in memory while the field is edited.
