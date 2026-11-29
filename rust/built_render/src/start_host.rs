@@ -86,7 +86,7 @@ fn templates<'py>(m: &Bound<'py, PyModule>) -> PyResult<Bound<'py, PyList>> {
         let t = t?;
         let load = |v: Bound<'_, PyAny>| -> PyResult<Py<PyAny>> { Ok(if v.is_truthy()? { json.call_method1("loads", (v,))?.unbind() } else { py.None() }) };
         let active = t.get_item(4)?;
-        out.append((t.get_item(0)?, t.get_item(1)?, t.get_item(2)?, load(t.get_item(3)?)?, if active.is_truthy()? { active.unbind() } else { py.None() }, load(t.get_item(5)?)?, load(t.get_item(6)?)?))?;
+        out.append((t.get_item(0)?, t.get_item(1)?, t.get_item(2)?, load(t.get_item(3)?)?, if active.is_truthy()? { active.unbind() } else { py.None() }, load(t.get_item(5)?)?, load(t.get_item(6)?)?, load(t.get_item(7)?)?))?;
     }
     Ok(out)
 }
@@ -1153,6 +1153,12 @@ fn create_template(win: &Bound<'_, PyAny>, tid: &str, unit: Option<usize>) -> Py
     }
     if nodes.is_truthy()? {
         apply_structure(py, &scene, &nodes, Some(active), Some(roles))?;
+    }
+    // The template's presets (a Steel model's Column), in This model.
+    if let Ok(presets) = t.get_item(7) {
+        if presets.is_truthy()? {
+            py.import("built_core.command_protocol")?.call_method1("live_seed_presets", (&scene, presets))?;
+        }
     }
     vp.call_method0("update")?;
     if let Some(view) = view_of(win) {

@@ -166,10 +166,15 @@ impl ViewportToolHost {
                     Some(placement.getattr_opt("source_occurrence")?.filter(|o| !o.is_none()).unwrap_or(placement.clone()))
                 };
                 let mut host = Value::Null;
+                let mut run = Value::Null;
                 let mut live = false;
                 if let Some(owner) = &owner {
                     if let Some(uid) = owner.getattr_opt("uid")?.and_then(|u| u.extract::<String>().ok()) {
                         host = crate::live::fit::host(&scene, &uid)?;
+                        // A wall: the run of walls it is drawn in.
+                        if !host.is_null() {
+                            run = crate::live::along::wall_run(&scene, &uid)?;
+                        }
                         live = !host.is_null() || owner.getattr_opt("ext")?.is_some_and(|e| !e.is_none() && e.contains("built.live").unwrap_or(false));
                     }
                 }
@@ -191,9 +196,16 @@ impl ViewportToolHost {
                         normal = -normal;
                     }
                 }
-                json!({"host": host, "face": {"rings": rings, "normal": normal.to_array(), "live": live, "loose": owner.is_none()}})
+                // A loose face's store key: an outline taken from it consumes it.
+                let key = if owner.is_none() { face.getattr("key")?.str()?.to_string() } else { String::new() };
+                json!({"host": host, "run": run, "face": {"rings": rings, "normal": normal.to_array(), "live": live, "loose": owner.is_none(), "key": key}})
             }
             "sweep_fit" => crate::live::fit::resolve(&arg["values"], &arg["dims"]),
+            // The ring of walls around a point (a slab clicked in the room).
+            "sweep_room" => match serde_json::from_value::<[f64; 3]>(arg["at"].clone()) {
+                Ok(at) => crate::live::along::room_at(&view.getattr("scene")?, at)?,
+                Err(_) => Value::Null,
+            },
             "repeat_edge" => {
                 let px: (f64, f64) = args(arg)?;
                 let Some(edge) = hit(view, "pick_edge_any", px)? else {
@@ -467,6 +479,36 @@ impl ViewportToolHost {
                 Value::Null
             }
             "sweep_default" => crate::live::default_preset(&view.getattr("scene")?)?,
+            // The pointer's ray (origin, unit direction) at `px`, world.
+            "sweep_ray" => {
+                let px: (f64, f64) = args(arg)?;
+                match hit(view, "_pixel_to_ray", px)? {
+                    Some(ray) if !ray.get_item(1)?.is_none() => json!([xyz(&ray.get_item(0)?)?.to_array(), xyz(&ray.get_item(1)?)?.to_array()]),
+                    _ => Value::Null,
+                }
+            }
+            // The axis the view's lock holds (↑ → → ←), or null.
+            "view_axis_lock" => {
+                let target = view.getattr_opt("source_viewport")?.filter(|v| !v.is_none()).unwrap_or_else(|| view.clone());
+                match target.getattr_opt("axis_lock")?.and_then(|a| a.extract::<String>().ok()) {
+                    Some(a) => json!(a),
+                    None => Value::Null,
+                }
+            }
+            // An upright member's first point: the view's axis lock holds
+            // the pointer to the vertical, as ↑ does.
+            "sweep_axis_lock" => {
+                if let Some(axis) = arg.as_str().filter(|a| matches!(*a, "x" | "y" | "z")) {
+                    // The document viewport holds the lock (keys.rs sets it
+                    // there for ↑); a tool host's view stands in for it.
+                    let target = view.getattr_opt("source_viewport")?.filter(|v| !v.is_none()).unwrap_or_else(|| view.clone());
+                    target.setattr("axis_lock", axis)?;
+                    if target.hasattr("_refresh_snap")? {
+                        target.call_method0("_refresh_snap")?;
+                    }
+                }
+                Value::Null
+            }
             "cut_picker" => {
                 let canvas=view.call_method0("window")?.getattr("_host")?.getattr("view")?;
                 canvas.getattr("renderer")?.call_method1("ui_open_commands",("", "Cut presets"))?;
@@ -529,6 +571,15 @@ impl ViewportToolHost {
                 for edge in scene.getattr("selection")?.try_iter()?{
                     let edge=edge?;
                     if edge.hasattr("v0")? && edge.hasattr("v1")? {
+                        if owner.is_none() {
+                            // Loose lines become the members (as Follow Me's
+                            // path does): drawn along them, then erased in
+                            // the same step; one undo brings them back.
+                            let a:P3=edge.getattr("v0")?.call_method0("position_tuple")?.extract()?;
+                            let b:P3=edge.getattr("v1")?.call_method0("position_tuple")?.extract()?;
+                            paths.push(json!({"points":[a,b],"consume":{"edges":[edge.getattr("key")?.str()?.to_string()]}}));
+                            continue;
+                        }
                         let id=store.call_method1("id_of",("edge",edge.getattr("key")?))?.extract()?;
                         paths.push(json!({"chain":[{"path":path,"id":crate::element_ids::to_text('e',id)}]}));
                     }

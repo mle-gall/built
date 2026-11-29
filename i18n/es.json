@@ -3957,5 +3957,9 @@
  "Throat": "Garganta",
  "Offset X": "Desfase X",
  "Offset Y": "Desfase Y",
- "Unhid {items}": "Has mostrado {items}"
+ "Unhid {items}": "Has mostrado {items}",
+ "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Clic en un pilar o un muro para dimensionarlo a partir de esa pieza (un muro de una serie: bajo toda la serie), o en un punto libre. Teclea el espesor. L = ajustes.",
+ "Click the base of the column. L = sizes and presets.": "Clic en la base del pilar. L = tamaños y ajustes.",
+ "Click the top, or type the height and Enter.": "Clic en la cabeza, o teclea la altura y Enter.",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Clic en una cara para tomar su contorno, en dos esquinas opuestas o dentro de un anillo de muros (Tab: caras interiores, exteriores, ejes). Teclea el espesor. F = encima. Alt+clic = dibujar sobre una cara."
 }

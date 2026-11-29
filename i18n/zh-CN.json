@@ -3958,5 +3958,9 @@
  "Throat": "焊喉",
  "Offset X": "偏移 X",
  "Offset Y": "偏移 Y",
- "Unhid {items}": "已取消隐藏：{items}"
+ "Unhid {items}": "已取消隐藏：{items}",
+ "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "点击柱或墙以按该构件确定尺寸（一段连续墙中的一面：位于整段之下），或点击任意一点。输入厚度。L = 预设。",
+ "Click the base of the column. L = sizes and presets.": "点击柱脚。L = 尺寸和预设。",
+ "Click the top, or type the height and Enter.": "点击柱顶，或输入高度并按 Enter。",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "点击一个面以采用其轮廓，或点击两个对角点，或在一圈墙内点击（Tab：内侧面、外侧面、轴线）。输入厚度。F = 上方。Alt+点击 = 在面上绘制。"
 }

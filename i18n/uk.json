@@ -3974,5 +3974,9 @@
  "{n} guides [few]": "{n} напрямні",
  "{n} annotations [one]": "{n} анотація",
  "{n} annotations [few]": "{n} анотації",
- "Unhid {items}": "Показано: {items}"
+ "Unhid {items}": "Показано: {items}",
+ "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Клацніть колону або стіну, щоб задати розміри за цим елементом (стіна з ланцюжка: під усім ланцюжком), або вільну точку. Введіть товщину. L — набори.",
+ "Click the base of the column. L = sizes and presets.": "Клацніть основу колони. L — розміри та набори.",
+ "Click the top, or type the height and Enter.": "Клацніть верх або введіть висоту та Enter.",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Клацніть грань, щоб узяти її контур, два протилежні кути або всередині кільця стін (Tab: внутрішні, зовнішні грані, осі). Введіть товщину. F = зверху. Alt+клацання = малювати на грані."
 }

@@ -345,7 +345,16 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
             sweep = sweeps.get(group.uid) if group is not None else None
             reference_view = view.startswith('ReferenceView')
             target = sweep or (stacks.get(group.uid) if group is not None else None)
-            if target and not reference_view:
+            # An extrusion with an edge profile (a raft slab's edge beam, a
+            # chamfered or stepped slab) is no single extruded area: it is
+            # written as the closed solid its evaluated faces make, never a
+            # plain box, nor loose faces.
+            edged = bool(sweep and (sweep.get('path') or {}).get('depth') and sweep.get('edge')) and not reference_view
+            if edged:
+                rep = array_body(w, arrays, body, 'brep')
+                if not w.last_closed:
+                    problems.append({'uid': group.uid, 'name': group.name, 'messages': ['Edged extrusion is not closed: written as faces']})
+            if target and not reference_view and not edged:
                 reason = 'Sweep exported from its evaluated faces'
                 marker = group.ext.get('built.live', {})
                 # In Design Transfer the voiding feature cuts the analytic stock.

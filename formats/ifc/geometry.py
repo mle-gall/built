@@ -52,6 +52,7 @@ def array_body(w, arrays, context_id, geometry='brep'):
     from built_core.geometry_arrays import Arrays, merged, quantities
     a = arrays if isinstance(arrays, Arrays) else merged(arrays)
     closed = quantities(a)[3]
+    w.last_closed = bool(closed)
     pos, inverse = np.unique(np.round(a.pos[a.corners], 6), axis=0, return_inverse=True)
     coords = np.char.mod('%.6f', pos)
     rows = np.char.add(np.char.add(np.char.add(np.char.add(coords[:, 0], ','), coords[:, 1]), ','), coords[:, 2])

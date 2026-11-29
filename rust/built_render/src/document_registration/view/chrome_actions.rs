@@ -773,6 +773,8 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
                             if !machine.call_method1("set",("type",&t))?.is_truthy()? {
                                 win.call_method1("notify",("info",crate::settings_rows::tr(py,"This type cannot be drawn")?))?;
                             }
+                        }else if action.get_item("plain").is_ok(){
+                            machine.call_method1("set",("plain",true))?;
                         }else if action.get_item("other_items").is_ok(){
                             view.getattr("renderer")?.call_method1("ui_open_commands",("", "Sweep presets"))?;
                         }else if let Ok(preset)=action.get_item("preset"){
@@ -826,7 +828,10 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
             let name=entry.get_item("name")?.str()?.to_string();
             let pack=entry.get_item("category")?.str()?.to_string();
             let record=p.get_item("record")?;
-            let profile=if junction {p.get_item("values")?.call_method1("get",("meeting","junction"))?.str()?.to_string().replace('_'," ")} else if cut {p.get_item("values")?.get_item("cutter_kind")?.str()?.to_string()} else {p.get_item("values")?.get_item("profile")?.call_method1("get",("library","Drawn profile"))?.str()?.to_string()};
+            let profile=if junction {p.get_item("values")?.call_method1("get",("meeting","junction"))?.str()?.to_string().replace('_'," ")} else if cut {p.get_item("values")?.get_item("cutter_kind")?.str()?.to_string()} else {match p.get_item("values")?.call_method1("get",("profile",))? {
+                pr if pr.is_none() => crate::settings_rows::tr(py,"profile in hand")?,
+                pr => pr.call_method1("get",("library","Drawn profile"))?.str()?.to_string(),
+            }};
             let class=record.call_method1("get",("class",""))?.str()?.to_string();
             let subtype=record.call_method1("get",("predefined_type",""))?.str()?.to_string();
             let detail=format!("{} · {} · {} {}",profile,record.call_method1("get",("material",""))?.str()?,class,subtype);
@@ -972,6 +977,36 @@ fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, 
     let state: serde_json::Value = serde_json::from_str(&py.import("json")?.call_method1("dumps", (tool.call_method1("_state", ("type",))?,))?.extract::<String>()?).unwrap_or_default();
     let uid = state["item"].as_str().unwrap_or("").to_owned();
     let ctx = py.import("types")?.getattr("SimpleNamespace")?.call((), Some(&fields!(py; "scene" => win.getattr("viewport")?.getattr("scene")?)))?;
+    // Presets that act on the profile in hand (a Steel model's Column):
+    // first, so the armed size can be drawn upright without leaving it.
+    let needle = query.trim().to_lowercase();
+    let armed: String = state["item_name"].as_str().map(|n| format!("{n} {}", state["label"].as_str().unwrap_or(""))).unwrap_or_default();
+    for entry in py.import("built_render.wgpu_library")?.getattr("PresetsProvider")?.call0()?.call_method1("items", (&ctx,))?.try_iter()? {
+        let entry = entry?;
+        let Ok(preset) = entry.get_item("preset") else { continue };
+        let values = preset.get_item("values")?;
+        if !preset.get_item("primitive")?.eq("sweep")? || values.contains("profile")? {
+            continue;
+        }
+        let name: String = entry.get_item("name")?.str()?.to_string();
+        if !needle.is_empty() && !name.to_lowercase().contains(&needle) {
+            continue;
+        }
+        let how = if values.call_method1("get", ("direction",))?.eq("vertical")? { crate::settings_rows::tr(py, "upright")? } else { String::new() };
+        let detail = [how, if armed.trim().is_empty() { String::new() } else { format!("{} {}", crate::settings_rows::tr(py, "as")?, armed.trim()) }]
+            .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        results.append((name, crate::settings_rows::tr(py, "Draw as")?, detail, true))?;
+        // The Library entry itself (its key goes to the recent list).
+        actions.append(&entry)?;
+    }
+    // A preset on the profile in hand is armed (a Column): one row leaves it.
+    let on_profile = tool.call_method1("_state", ("on_profile",))?;
+    if !on_profile.is_none() && (needle.is_empty() || "member".contains(&needle)) {
+        let detail = [crate::settings_rows::tr(py, "two points")?, if armed.trim().is_empty() { String::new() } else { format!("{} {}", crate::settings_rows::tr(py, "as")?, armed.trim()) }]
+            .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        results.append((crate::settings_rows::tr(py, "Member")?, crate::settings_rows::tr(py, "Draw as")?, detail, true))?;
+        actions.append(fields!(py; "plain" => true))?;
+    }
     if let Some(f) = crate::library_host::types::found(&ctx)?.into_iter().find(|f| f.row["uid"] == uid.as_str()) {
         let name = f.row["name"].as_str().unwrap_or("").to_owned();
         let rows = crate::library_view::types::visible(&f.table, &name, &Default::default(), query);

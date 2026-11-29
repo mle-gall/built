@@ -3967,5 +3967,9 @@
  "{n} guides [few]": "{n} направляющие",
  "{n} annotations [one]": "{n} аннотация",
  "{n} annotations [few]": "{n} аннотации",
- "Unhid {items}": "Показано: {items}"
+ "Unhid {items}": "Показано: {items}",
+ "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Кликните колонну или стену, чтобы задать размеры по этому элементу (стена из цепочки: под всей цепочкой), или свободную точку. Введите толщину. L — наборы.",
+ "Click the base of the column. L = sizes and presets.": "Кликните основание колонны. L — размеры и наборы.",
+ "Click the top, or type the height and Enter.": "Кликните верх или введите высоту и Enter.",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Кликните грань, чтобы взять её контур, два противоположных угла или внутри кольца стен (Tab: внутренние, наружные грани, оси). Введите толщину. F = сверху. Alt+клик = рисовать на грани."
 }

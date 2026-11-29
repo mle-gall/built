@@ -3960,5 +3960,9 @@
  "Throat": "ความหนาคอเชื่อม",
  "Offset X": "เลื่อน X",
  "Offset Y": "เลื่อน Y",
- "Unhid {items}": "แสดงอีกครั้ง: {items}"
+ "Unhid {items}": "แสดงอีกครั้ง: {items}",
+ "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "คลิกเสาหรือผนังเพื่อกำหนดขนาดตามชิ้นส่วนนั้น (ผนังหนึ่งในแนวต่อเนื่อง: ใต้แนวทั้งหมด) หรือคลิกจุดอิสระ พิมพ์ความหนา L = ค่าที่ตั้งไว้",
+ "Click the base of the column. L = sizes and presets.": "คลิกฐานของเสา L = ขนาดและค่าที่ตั้งไว้",
+ "Click the top, or type the height and Enter.": "คลิกด้านบน หรือพิมพ์ความสูงแล้วกด Enter",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "คลิกหน้าเพื่อใช้เส้นขอบของหน้านั้น สองมุมตรงข้าม หรือด้านในวงผนัง (Tab: หน้าด้านใน ด้านนอก แนวกึ่งกลาง) พิมพ์ความหนา F = ด้านบน Alt+คลิก = วาดบนหน้า"
 }

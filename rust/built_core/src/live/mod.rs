@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The root's journalled attribute holds a frozen, structurally shared table.
 //! Definition replacements and placement markers are ordinary document ops.
+pub(crate) mod along;
 mod cut;
 pub(crate) mod cut_display;
 pub(crate) mod cut_fit;
@@ -325,6 +326,7 @@ fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<(
                     continue;
                 }
                 fit::apply(scene, t, id)?;
+                along::apply(scene, t, id)?;
                 let downstream = t.next_nodes(&node);
                 if t.rows[id].kind != "repeat" && downstream.len() == 1 {
                     t.stock.remove(id);
@@ -357,6 +359,7 @@ fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<(
         }
         reference::bind_frames(t, &uid);
         fit::apply(scene, t, &uid)?;
+        along::apply(scene, t, &uid)?;
         if t.rows[&uid].kind == "junction" {
             if junction::evaluate(scene, t, &uid)? {
                 dirty.extend(t.next_nodes(&node));
@@ -503,6 +506,9 @@ pub(crate) fn finish(
     let mut record_owners = Vec::new();
     let mut structure = false;
     let mut records = HashSet::new();
+    // Groups put somewhere new or retagged: their members may now be in an
+    // assembly (a stair) or out of one (roles.rs).
+    let mut regrouped = HashSet::new();
     let ifc = doc::attr_id("ifc").map_err(PyValueError::new_err)?;
     {
         let d = doc::lock();
@@ -542,8 +548,12 @@ pub(crate) fn finish(
                     k,
                     list: doc::ListId::Children,
                     ..
+                } => {
+                    add(*k);
+                    regrouped.insert(*k);
+                    structure = true;
                 }
-                | Op::Rem {
+                Op::Rem {
                     k,
                     list: doc::ListId::Children,
                     ..
@@ -551,6 +561,10 @@ pub(crate) fn finish(
                     add(*k);
                     structure = true;
                 }
+                Op::Set { k, f: Field::Tag, old, new } if old != new => {
+                    regrouped.insert(*k);
+                }
+                Op::SetMany { keys, f: Field::Tag, .. } => regrouped.extend(keys.iter().copied()),
                 Op::Rep {
                     list: doc::ListId::Children,
                     old,
@@ -582,9 +596,23 @@ pub(crate) fn finish(
             seeds.extend(t.frames.get(key).into_iter().flatten().cloned());
         }
     }
+    // A group's record changed (classed IfcStair): its members may be in
+    // an assembly now.
+    {
+        let d = doc::lock();
+        for k in &records {
+            if let Some(Data::Placement(p)) = d.node(*k).map(|n| &n.data) {
+                if p.uid.as_ref().is_some_and(|u| !t.owners.contains_key(u)) {
+                    regrouped.insert(*k);
+                }
+            }
+        }
+    }
     // Members whose direction may have changed: made or re-drawn in this
-    // step, or moved with what holds them (roles.rs).
-    let role_owners = role_candidates(&t, &moved, &created);
+    // step, or moved with what holds them; or regrouped (roles.rs).
+    let mut walked = moved.clone();
+    walked.extend(regrouped.iter().copied());
+    let role_owners = role_candidates(&t, &walked, &created);
     // A hosted door or window whose type changed its size: the opening it
     // cuts follows in the same step (docs/general-base.md, Types).
     if types::refresh_hosted(scene, &t, &seeds)? {
@@ -1168,6 +1196,10 @@ impl Mutation {
                                 }
                             }
                             p.naming.replace("{n}", &next.to_string())
+                        } else if !p.values.contains_key("profile") {
+                            // A preset on the profile in hand (Column on HEA
+                            // 200) names the member by its profile.
+                            name.to_owned()
                         } else {
                             p.name.clone()
                         };
@@ -1937,7 +1969,16 @@ fn create_sweeps<'p>(
 ) -> PyResult<Bound<'p, PyDict>> {
     let raw: Vec<serde_json::Value> = json(sweeps)?;
     let mut specs = Vec::with_capacity(raw.len());
+    // Loose faces whose outline an extrusion took (a slab from a drawn
+    // rectangle): they go in the same step, as Push/Pull's face does,
+    // instead of staying as a stray face on the slab.
+    let mut consumed: Vec<String> = Vec::new();
+    let mut consumed_edges: Vec<String> = Vec::new();
     for mut value in raw {
+        if let Some(c) = value.as_object_mut().and_then(|o| o.remove("consume")) {
+            consumed.extend(c["face"].as_str().map(str::to_owned));
+            consumed_edges.extend(c["edges"].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(str::to_owned)));
+        }
         if let Some(uid) = value["preset_uid"].as_str() {
             let scene = history.getattr("scene")?;
             let t = current(scene.py(), root(&scene)?).unwrap_or_default();
@@ -1961,7 +2002,7 @@ fn create_sweeps<'p>(
                             fit.entry("values").or_insert(v["values"].clone());
                         }
                     }
-                    "roles" => {}
+                    "roles" | "direction" => {}
                     _ => {
                         obj.entry(k).or_insert(v);
                     }
@@ -1999,7 +2040,56 @@ fn create_sweeps<'p>(
             return Err(PyValueError::new_err("invalid_path"));
         }
     }
-    edit(history, Edit::Create(specs, wall_junctions))
+    if consumed.is_empty() && consumed_edges.is_empty() {
+        return edit(history, Edit::Create(specs, wall_junctions));
+    }
+    let py = history.py();
+    let create = Bound::new(py, Mutation(Edit::Create(specs, wall_junctions)))?.into_any();
+    let erase = consume_faces(history, &consumed, &consumed_edges)?;
+    let steps = pyo3::types::PyList::new(py, [create].into_iter().chain(erase))?;
+    let compound = py.import("built_core.history")?.call_method1("CompoundCommand", (steps,))?;
+    crate::protocol::execute(history, &compound)
+}
+
+/// The erase of loose faces (decimal store keys) and of their edges no
+/// other face uses, as a History command; None when none is live.
+fn consume_faces<'p>(history: &Obj<'p>, keys: &[String], lines: &[String]) -> PyResult<Option<Obj<'p>>> {
+    let py = history.py();
+    let mesh = history.getattr("scene")?.getattr("mesh")?;
+    let store = mesh.getattr("_store")?;
+    let views = py.import("built_core.store_mesh")?;
+    let (faces, edges) = (pyo3::types::PyList::empty(py), pyo3::types::PyList::empty(py));
+    let mut seen = HashSet::new();
+    for text in keys {
+        let Ok(key) = text.parse::<u128>() else { continue };
+        if !store.call_method1("is_live", (key,))?.is_truthy()? {
+            continue;
+        }
+        let face = views.getattr("FaceView")?.call1((&mesh, key))?;
+        // Its boundary, holes included: the edges only it uses go with it.
+        for ring in store.call_method1("face_rings", (key,))?.extract::<Vec<Vec<u128>>>()? {
+            for (i, a) in ring.iter().enumerate() {
+                let b = ring[(i + 1) % ring.len()];
+                let Some(e) = store.call_method1("find_edge", (*a, b, py.None()))?.extract::<Option<u128>>()? else { continue };
+                let users: Vec<u128> = store.call_method1("edge_faces", (e,))?.extract()?;
+                if users == [key] && seen.insert(e) {
+                    edges.append(views.getattr("EdgeView")?.call1((&mesh, e))?)?;
+                }
+            }
+        }
+        faces.append(face)?;
+    }
+    // Loose lines a member was drawn along.
+    for text in lines {
+        let Ok(e) = text.parse::<u128>() else { continue };
+        if store.call_method1("is_live", (e,))?.is_truthy()? && seen.insert(e) {
+            edges.append(views.getattr("EdgeView")?.call1((&mesh, e))?)?;
+        }
+    }
+    if faces.is_empty() && edges.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(py.import("built_core.history")?.call_method1("EraseSelectionCommand", (edges, faces))?))
 }
 #[pyfunction]
 fn live_set<'p>(history: &Obj<'p>, row: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
@@ -2237,7 +2327,34 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(profile_sketch, m)?)?;
     m.add_function(wrap_pyfunction!(profile_properties, m)?)?;
     m.add_function(wrap_pyfunction!(live_reevaluate, m)?)?;
+    m.add_function(wrap_pyfunction!(live_seed_presets, m)?)?;
+    m.add_function(wrap_pyfunction!(along::live_wall_run, m)?)?;
+    m.add_function(wrap_pyfunction!(along::live_room_at, m)?)?;
     m.add_function(wrap_pyfunction!(live_rows, m)?)
+}
+
+/// A template's presets in a new model's "This model" presets (a Steel
+/// fabrication model starts with its Column preset). No History step: like
+/// its units and structure, the template is where the document starts.
+#[pyfunction]
+fn live_seed_presets(scene: &Obj<'_>, presets: &Obj<'_>) -> PyResult<()> {
+    let rows: Vec<presets::Preset> = json(presets)?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let document = root(scene)?;
+    let mut t = current(scene.py(), document).unwrap_or_else(|| LiveTable {
+        groups: Arc::new(index(document)),
+        ..Default::default()
+    });
+    for p in &rows {
+        p.validate()?;
+    }
+    let table = Arc::make_mut(&mut t.presets);
+    for p in rows {
+        table.insert(p.uid.clone(), p);
+    }
+    put(scene, t)
 }
 pub(crate) fn default_preset(scene: &Obj<'_>) -> PyResult<serde_json::Value> {
     let t = current(scene.py(), root(scene)?).unwrap_or_default();

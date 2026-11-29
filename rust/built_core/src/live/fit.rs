@@ -144,15 +144,20 @@ pub(crate) fn resolve(values: &serde_json::Value, dims: &serde_json::Value) -> s
 /// a capping on it): its row, its axis and section frame in the world, its
 /// section's size and where the section's centre sits off the axis.
 pub(crate) fn host(scene: &Obj<'_>, owner: &str) -> PyResult<serde_json::Value> {
+    let Some(t) = current(scene.py(), root(scene)?) else {
+        return Ok(serde_json::Value::Null);
+    };
+    host_in(scene, &t, owner)
+}
+
+/// As `host`, read from a table being evaluated.
+pub(super) fn host_in(scene: &Obj<'_>, t: &LiveTable, owner: &str) -> PyResult<serde_json::Value> {
     let py = scene.py();
     let none = serde_json::Value::Null;
-    let Some(t) = current(py, root(scene)?) else {
-        return Ok(none);
-    };
     let Some(row) = t.owners.get(owner).and_then(|uid| t.rows.get(uid)).filter(|r| r.kind == "sweep" && r.state == "ok") else {
         return Ok(none);
     };
-    let (Some(s), Some(g), Some(k)) = (row.sweep.as_deref(), group(py, &t, owner), t.groups.get(owner)) else {
+    let (Some(s), Some(g), Some(k)) = (row.sweep.as_deref(), group(py, t, owner), t.groups.get(owner)) else {
         return Ok(none);
     };
     let Some(path) = metadata(&g)?

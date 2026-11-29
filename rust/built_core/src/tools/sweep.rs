@@ -153,6 +153,13 @@ pub struct SweepTool {
     /// The Library item whose type the profile is (HEA › 200): its row with
     /// the type table, for ↑↓, L and to embed with the first member.
     type_item: Option<Json>,
+    /// The preset's `direction` is `vertical` (a Column): after the first
+    /// point the path keeps to the vertical, a click gives the top and a
+    /// typed length the height; each base makes its own member.
+    vertical: bool,
+    /// Which faces of a run of walls an extrusion follows (Tab): 0 inner,
+    /// 1 outer, 2 centre.
+    face_mode: usize,
 }
 impl Default for SweepTool {
     fn default() -> Self {
@@ -180,8 +187,25 @@ impl Default for SweepTool {
             target: Json::Null,
             normal: None,
             type_item: None,
+            vertical: false,
+            face_mode: 0,
         }
     }
+}
+/// The faces of a run of walls an extrusion may follow, in Tab order.
+const FACES: [&str; 3] = ["inner", "outer", "centre"];
+/// The point of the vertical through `a` nearest the ray from `o` along
+/// `d`; None when the ray runs along the vertical.
+fn vertical_from_ray(a: DVec3, o: DVec3, d: DVec3) -> Option<DVec3> {
+    let d = d.try_normalize()?;
+    let b = DVec3::Z.dot(d);
+    let denom = 1. - b * b;
+    if denom < 1e-9 {
+        return None;
+    }
+    let w = a - o;
+    let t = (b * d.dot(w) - DVec3::Z.dot(w)) / denom;
+    Some(a + DVec3::Z * t)
 }
 /// The section frame the generator gives a path direction (live/sweep.rs).
 fn section_frame(dir: DVec3) -> (DVec3, DVec3) {
@@ -265,6 +289,11 @@ impl SweepTool {
         spec["attachment"] = json!("origin");
         spec["rotation"] = json!(0.);
         spec["mirror"] = json!(false);
+        // A loose face becomes the element (as Push/Pull's does): it would
+        // stay behind as a stray face on the slab.
+        if face["loose"] == true && face["key"].as_str().is_some_and(|k| !k.is_empty()) {
+            spec["consume"] = json!({"face": face["key"]});
+        }
         Some(spec)
     }
     /// The preset's profile as it is, extruded at a point.
@@ -340,6 +369,25 @@ impl SweepTool {
     /// and their risers, or a run's section along its host.
     fn ghost(&self, spec: &Json, out: &mut Preview) {
         let host = &self.target["host"];
+        if spec["path"]["along"].is_object() && spec["path"]["depth"].is_null() {
+            // A strip along a run: its centre line and its two sides.
+            let pts: Vec<P3> = serde_json::from_value(spec["path"]["points"].clone()).unwrap_or_default();
+            let width = self.fitted(host)["profile.params.width"].as_f64()
+                .or_else(|| self.profile.params.get("width").copied()).unwrap_or(500.) / 1000.;
+            let closed = spec["path"]["closed"] == true;
+            let n = pts.len();
+            let segs = if closed { n } else { n.saturating_sub(1) };
+            for i in 0..segs {
+                let (a, b) = (DVec3::from(pts[i]), DVec3::from(pts[(i + 1) % n]));
+                let Some(d) = (b - a).try_normalize() else { continue };
+                let side = DVec3::Z.cross(d) * (width / 2.);
+                out.lines.push(Preview::rubber(a.to_array(), b.to_array()));
+                for s in [side, -side] {
+                    out.lines.push(Preview::rubber((a + s).to_array(), (b + s).to_array()));
+                }
+            }
+            return;
+        }
         let fitted = if spec["fit"].is_object() { self.fitted(host) } else { Json::Null };
         let mut profile = spec["profile"].clone();
         for (field, n) in fitted.as_object().into_iter().flatten() {
@@ -396,9 +444,73 @@ impl SweepTool {
             }
         }
     }
+    /// The run of walls under the pointer (a wall of it, or the room it
+    /// rings), when one applies to the armed preset: a closed ring for an
+    /// extrusion (a slab within its walls), two walls or more for a member
+    /// sized from its host (a strip footing under the whole run). Err: the
+    /// preset is already placed along that run.
+    fn along(&self) -> Option<Result<&Json, &'static str>> {
+        let run = &self.target["run"];
+        if !run.is_object() || self.start.is_some() || self.edit.is_some() {
+            return None;
+        }
+        let n = run["members"].as_array().map_or(0, Vec::len);
+        let applies = match (self.depth.is_some(), self.fit.is_object()) {
+            (true, false) => run["closed"] == true && n >= 3,
+            (false, true) => n >= 2,
+            _ => false,
+        };
+        if !applies {
+            return None;
+        }
+        let uid = self.chosen.as_ref().map(|c| &c["uid"]);
+        if uid.is_some_and(|u| run["taken"].as_array().is_some_and(|t| t.contains(u))) {
+            return Some(Err("already along these walls"));
+        }
+        Some(Ok(run))
+    }
+    fn along_spec(&self, run: &Json) -> Option<Json> {
+        let members: Vec<Json> = run["members"].as_array()?.iter().map(|m| json!({"sweep": m, "at": "start"})).collect();
+        if self.depth.is_some() {
+            let face = FACES[self.face_mode % 3];
+            let corners: Vec<P3> = serde_json::from_value(run["faces"][face].clone()).ok()?;
+            if corners.len() < 3 {
+                return None;
+            }
+            let dir = self.extrude_dir(DVec3::Z);
+            let (across, up) = section_frame(dir);
+            let origin = DVec3::from(corners[0]);
+            let xy = |p: &P3| { let v = DVec3::from(*p) - origin; [v.dot(across) * 1000., v.dot(up) * 1000.] };
+            let curves: Vec<Json> = (0..corners.len())
+                .map(|i| json!({"id": i + 1, "kind": "line", "a": xy(&corners[i]), "b": xy(&corners[(i + 1) % corners.len()])}))
+                .collect();
+            let mut spec = self.spec(json!({"points": [corners[0]], "depth": self.depth?, "dir": dir.to_array(),
+                                            "along": {"members": members, "face": face, "closed": true}}));
+            spec["profile"] = json!({"drawing": {"name": format!("{} outline", self.preset()), "use": "profile", "curves": curves, "next_id": corners.len() + 1, "origin": [0., 0.]}});
+            spec["attachment"] = json!("origin");
+            spec["rotation"] = json!(0.);
+            spec["mirror"] = json!(false);
+            return Some(spec);
+        }
+        // Under the run's centre lines, at their base: one element, mitred.
+        let corners: Vec<P3> = serde_json::from_value(run["faces"]["centre"].clone()).ok()?;
+        let closed = run["closed"] == true;
+        let mut spec = self.spec(json!({"points": corners, "closed": closed,
+                                        "along": {"members": members, "face": "centre", "closed": closed}}));
+        spec["attachment"] = json!("top");
+        spec["rotation"] = json!(0.);
+        spec["mirror"] = json!(false);
+        spec["fit"] = json!({"host": members[0], "values": self.fit["values"]});
+        Some(spec)
+    }
     /// What a click would make, here and now, in the extrusion and
     /// sized-from modes (None: the path mode's own points).
     fn pending(&self) -> Option<Json> {
+        match self.along() {
+            Some(Ok(run)) => return self.along_spec(run),
+            Some(Err(_)) => return None,
+            None => {}
+        }
         let host = &self.target["host"];
         if self.fit.is_object() && host.is_object() && self.start.is_none() {
             return self.host_spec(host);
@@ -419,6 +531,47 @@ impl SweepTool {
     }
 }
 impl SweepTool {
+    /// An extrusion over the floor of a ring of walls: that ring.
+    fn room(&mut self, at: Option<P3>, host: &mut dyn ToolHost) {
+        if self.depth.is_none() || self.fit.is_object() || self.target["run"].is_object() {
+            return;
+        }
+        if self.target["face"].is_object() && self.target["face"]["live"] != true {
+            return; // a drawn face: its outline
+        }
+        if let Some(at) = at {
+            let room = host.call("sweep_room", json!({"at": at}));
+            if room.is_object() {
+                if !self.target.is_object() {
+                    self.target = json!({});
+                }
+                self.target["run"] = room;
+            }
+        }
+    }
+    /// The armed preset gives no profile of its own: it acts on the profile
+    /// in hand (a Column preset on HEA 200).
+    fn preset_keeps_profile(&self) -> bool {
+        self.chosen.as_ref().is_some_and(|p| p["values"]["profile"].is_null())
+    }
+    /// Where the pointer puts the top of an upright member: on the vertical
+    /// through the first point, at the height of what it snapped to (an
+    /// end, a midpoint, an edge), else where the pointer's ray passes
+    /// closest to that vertical (the view's axis lock does the same for ↑).
+    fn upright(&self, p: &Pointer, host: &mut dyn ToolHost) -> Option<P3> {
+        let (Some(a), true) = (self.start, self.vertical) else { return p.world };
+        let snapped = p.snap.as_ref().filter(|s| matches!(s.kind.as_str(), "endpoint" | "midpoint" | "on_edge" | "intersection" | "center" | "guide"));
+        if let Some(s) = snapped {
+            return Some([a[0], a[1], s.point[2]]);
+        }
+        let ray: Option<[P3; 2]> = serde_json::from_value(host.call("sweep_ray", json!(p.px))).ok();
+        if let Some([o, d]) = ray {
+            if let Some(top) = vertical_from_ray(a.into(), o.into(), d.into()) {
+                return Some(top.to_array());
+            }
+        }
+        p.world.map(|w| [a[0], a[1], w[2]])
+    }
     fn attachment_name(&self) -> &str {
         ATTACH
             .get(self.attachment)
@@ -481,7 +634,19 @@ impl SweepTool {
         }
     }
     fn run_paths(&self, paths: Vec<Json>, host: &mut dyn ToolHost) -> bool {
-        self.run_specs(paths.into_iter().map(|path| self.spec(path)).collect(), host)
+        let specs = paths
+            .into_iter()
+            .map(|mut path| {
+                // What the path consumes (loose lines it was drawn on).
+                let consume = path.as_object_mut().and_then(|o| o.remove("consume"));
+                let mut spec = self.spec(path);
+                if let Some(c) = consume {
+                    spec["consume"] = c;
+                }
+                spec
+            })
+            .collect();
+        self.run_specs(specs, host)
     }
     fn commit(
         &self,
@@ -560,7 +725,19 @@ impl Tool for SweepTool {
             None => self.start.zip(self.hover).map(|(a, b)| DVec3::from(a).distance(b.into())),
         };
         let chip = if extruding || (self.fit.is_object() && self.target["host"].is_object()) {
-            let what = if self.target["host"].is_object() && self.fit.is_object() && self.start.is_none() {
+            let walls = self.target["run"]["members"].as_array().map_or(0, Vec::len);
+            let what = if let Some(Err(why)) = self.along() {
+                why.to_owned()
+            } else if self.along().is_some() && self.depth.is_some() {
+                match FACES[self.face_mode % 3] {
+                    "inner" => "within the walls · Tab",
+                    "outer" => "under the walls · Tab",
+                    _ => "to the walls' centres · Tab",
+                }
+                .to_owned()
+            } else if self.along().is_some() {
+                format!("along {walls} walls")
+            } else if self.target["host"].is_object() && self.fit.is_object() && self.start.is_none() {
                 "sized from the member".to_owned()
             } else if self.start.is_some() {
                 match self.pending() {
@@ -590,22 +767,30 @@ impl Tool for SweepTool {
             self.chip()
         };
         json!({"section_inset":inset,"length":length,"start_point":if extruding { None } else { self.start },"corner_point":if extruding { self.start } else { None },"hover_point":self.hover,"profile":self.profile.library,"chip":chip,"attachment":self.attachment_name(),"rotation":self.rotation,"mirror":self.mirror,
-            "caption":if extruding { "Thickness" } else { "Length" },"depth":self.depth,
+            "caption":if extruding && self.start.is_some() { "Width;height" } else if extruding { "Thickness" } else if self.vertical { "Height" } else { "Length" },"vertical":self.vertical,
+            "on_profile":if self.preset_keeps_profile() { self.chosen.as_ref().map(|p| p["name"].clone()) } else { None },"depth":self.depth,
             "type":self.profile.type_ref.as_ref().map(|r| json!({"item":r.item,"id":r.id,"item_name":r.item_name,"label":r.shown(&self.profile.params),"custom":r.custom(&self.profile.params),"steps":self.type_item.is_some()})),"extruding":extruding,"sized":self.fit.is_object() && self.edit.is_none(),"target":if self.target["host"].is_object() && self.fit.is_object() { "host" } else if self.target["face"].is_object() { "face" } else { "" }})
     }
     fn set(&mut self, key: &str, value: &Json) -> bool {
         match key {
             "preset" => {
                 let fields = &value["values"];
-                let Ok(profile) = serde_json::from_value::<Profile>(fields["profile"].clone())
-                else {
-                    return false;
-                };
-                if value["primitive"] != "sweep" || profile.outline(24).is_err() {
+                if value["primitive"] != "sweep" {
                     return false;
                 }
-                self.profile = profile;
-                self.type_item = None;
+                // A preset with no profile acts on the profile in hand.
+                if !fields["profile"].is_null() {
+                    let Ok(profile) = serde_json::from_value::<Profile>(fields["profile"].clone())
+                    else {
+                        return false;
+                    };
+                    if profile.outline(24).is_err() {
+                        return false;
+                    }
+                    self.profile = profile;
+                    self.type_item = None;
+                }
+                self.vertical = fields["direction"] == "vertical";
                 self.edit = None;
                 self.rotation = fields["rotation"].as_f64().unwrap_or(0.);
                 self.mirror = fields["mirror"] == true;
@@ -615,7 +800,9 @@ impl Tool for SweepTool {
                     .chain(self.extra_attachments())
                     .position(|s| fields["attachment"] == s)
                     .unwrap_or(0);
-                self.attachment = index;
+                if !fields["profile"].is_null() || fields["attachment"].is_string() {
+                    self.attachment = index;
+                }
                 self.chosen = Some(value.clone());
                 self.depth = fields["depth"].as_f64().filter(|d| *d > 0.);
                 self.edge = if fields["edge"].is_object() { fields["edge"].clone() } else { Json::Null };
@@ -635,7 +822,12 @@ impl Tool for SweepTool {
                 self.profile = profile;
                 self.type_item = Some(item.clone());
                 self.edit = None;
-                self.chosen = None;
+                // A preset that keeps the profile in hand stays armed: a
+                // Column takes HEA 200 as its section.
+                if !self.preset_keeps_profile() {
+                    self.chosen = None;
+                    self.vertical = false;
+                }
                 (self.depth, self.edge, self.fit) = (None, Json::Null, Json::Null);
                 self.start = None;
                 self.normal = None;
@@ -709,6 +901,7 @@ impl Tool for SweepTool {
                     return false;
                 };
                 self.chosen = None;
+                self.vertical = false;
                 self.type_item = None;
                 (self.depth, self.edge, self.fit) = (None, Json::Null, Json::Null);
                 self.profile = Profile { type_ref: None,
@@ -720,6 +913,15 @@ impl Tool for SweepTool {
                     family: String::new(),
                 };
                 self.attachment = if k == "basic/wall" { 2 } else { 0 };
+            }
+            // Back to the plain Sweep on the same profile (leave a Column).
+            "plain" => {
+                if !self.preset_keeps_profile() {
+                    return false;
+                }
+                self.chosen = None;
+                self.vertical = false;
+                self.start = None;
             }
             "hover_point" => self.hover = json_p3(value),
             "start_point" | "corner_point" => self.start = json_p3(value),
@@ -748,11 +950,12 @@ impl Tool for SweepTool {
                 }
             }
             ToolEvent::Hover(p) => {
-                self.hover = p.world;
+                self.hover = self.upright(p, host);
                 self.inset = false;
                 let aware = self.depth.is_some() || self.fit.is_object();
                 if aware && self.edit.is_none() && self.start.is_none() {
                     self.target = host.call("sweep_target", json!({"px":p.px}));
+                    self.room(p.world, host);
                 }
                 if self.edit.is_none() && self.hover.is_some() && self.depth.is_none() {
                     let pre = self.preview();
@@ -786,14 +989,21 @@ impl Tool for SweepTool {
                 if self.depth.is_some() || self.fit.is_object() {
                     if self.start.is_none() {
                         self.target = host.call("sweep_target", json!({"px":p.px}));
+                        self.room(p.world, host);
                         // Alt keeps a plain point: the face only gives its plane.
                         if p.mods.alt && self.target["face"].is_object() {
                             self.target["face"]["live"] = json!(true);
                             self.target["host"] = Json::Null;
+                            self.target["run"] = Json::Null;
                         }
                     }
                     self.hover = p.world.or(self.hover);
-                    let hosted = self.fit.is_object() && self.target["host"].is_object();
+                    let walled = self.along().is_some();
+                    if walled && self.pending().is_none() {
+                        // Already placed along these walls: nothing to add.
+                        return Reply::redraw();
+                    }
+                    let hosted = walled || (self.fit.is_object() && self.target["host"].is_object());
                     let from_face = self.depth.is_some() && !self.fit.is_object() && self.target["face"].is_object() && self.target["face"]["live"] != true;
                     let drawn = self.depth.is_some() && self.rectangular() && !self.fit.is_object();
                     if self.start.is_some() || hosted || from_face || (self.depth.is_some() && !drawn) {
@@ -819,6 +1029,17 @@ impl Tool for SweepTool {
                     if self.set("sketch", &sketch) {
                         return Reply::redraw();
                     }
+                }
+                if let (true, Some(a)) = (self.vertical, self.start) {
+                    // The top of an upright member: the click's height on
+                    // the vertical through the base.
+                    let Some(top) = self.upright(p, host) else { return Reply::ignored() };
+                    if (top[2] - a[2]).abs() > 1e-6 && self.commit(vec![vec![a, top]], Some([self.start_anchor.clone(), None]), host) {
+                        self.start = None;
+                        self.start_anchor = None;
+                        return Reply::committed();
+                    }
+                    return Reply::redraw();
                 }
                 if let Some(mut end) = p.world {
                     let plate = self.chosen.as_ref().is_some_and(|c| c["record"]["class"] == "IfcPlate");
@@ -846,6 +1067,11 @@ impl Tool for SweepTool {
                     } else {
                         self.start = Some(end);
                         self.start_anchor = anchor;
+                        if self.vertical {
+                            // The pointer keeps to the vertical (the blue
+                            // axis, as ↑ would): no key needed for a column.
+                            host.call("sweep_axis_lock", json!("z"));
+                        }
                     }
                 }
             }
@@ -872,6 +1098,16 @@ impl Tool for SweepTool {
                     }
                 }
             }
+            ToolEvent::Value(Value::Length(n)) if self.vertical && self.start.is_some() => {
+                // An upright member's height, up from its base.
+                let a = self.start.unwrap_or_default();
+                let top = [a[0], a[1], a[2] + *n];
+                if *n != 0. && self.commit(vec![vec![a, top]], Some([self.start_anchor.clone(), None]), host) {
+                    self.start = None;
+                    self.start_anchor = None;
+                    return Reply::committed();
+                }
+            }
             ToolEvent::Value(Value::Length(n)) => {
                 // A plate started on a face: its thickness goes along the
                 // face's normal, wherever the pointer is.
@@ -886,7 +1122,22 @@ impl Tool for SweepTool {
                     }
                 }
                 if let (Some(a), Some(b)) = (self.start, self.hover) {
-                    if let Some(dir) = (DVec3::from(b) - DVec3::from(a)).try_normalize() {
+                    // An axis locked after the last pointer move (↑ then a
+                    // typed length): the length goes along the lock, not the
+                    // stale hover (a column drawn as a beam lying on the
+                    // ground, read back as a Beam).
+                    let towards = DVec3::from(b) - DVec3::from(a);
+                    let locked = match host.call("view_axis_lock", Json::Null).as_str() {
+                        Some("x") => Some(DVec3::X),
+                        Some("y") => Some(DVec3::Y),
+                        Some("z") => Some(DVec3::Z),
+                        _ => None,
+                    };
+                    let dir = match locked {
+                        Some(axis) => Some(if towards.dot(axis) < -1e-9 { -axis } else { axis }),
+                        None => towards.try_normalize(),
+                    };
+                    if let Some(dir) = dir {
                         let end = (DVec3::from(a) + dir * *n).to_array();
                         if *n != 0.
                             && self.commit(
@@ -903,6 +1154,9 @@ impl Tool for SweepTool {
                 }
             }
             ToolEvent::Key { key, .. } => match key.to_lowercase().as_str() {
+                // Along a ring of walls: the faces it follows; else the
+                // section's point on the path.
+                "tab" if self.depth.is_some() && matches!(self.along(), Some(Ok(_))) => self.face_mode = (self.face_mode + 1) % 3,
                 "tab" => {
                     self.attachment = (self.attachment + 1) % (9 + self.extra_attachments().count())
                 }
@@ -1015,5 +1269,126 @@ impl Tool for SweepTool {
             label: label(&self.profile.library).unwrap_or("Sweep"),
         });
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Host {
+        made: Vec<Json>,
+        ray: Option<[P3; 2]>,
+    }
+    impl ToolHost for Host {
+        fn run(&mut self, cmd: &Command) -> Answer {
+            if cmd.name == "create_sweeps" {
+                self.made.extend(cmd.args["sweeps"].as_array().cloned().unwrap_or_default());
+            }
+            Answer { ok: true, ..Default::default() }
+        }
+        fn call(&mut self, verb: &str, _args: Json) -> Json {
+            match verb {
+                "sweep_ray" => self.ray.map_or(Json::Null, |r| json!(r)),
+                _ => Json::Null,
+            }
+        }
+    }
+    fn at(p: P3) -> Pointer {
+        Pointer { world: Some(p), ..Default::default() }
+    }
+    fn column() -> Json {
+        json!({"uid": "5c01a0000000c01a", "name": "Column", "primitive": "sweep",
+               "values": {"direction": "vertical", "attachment": "centre"}, "record": {"class": "IfcColumn"}})
+    }
+    fn path(spec: &Json) -> Vec<P3> {
+        serde_json::from_value(spec["path"]["points"].clone()).unwrap()
+    }
+
+    #[test]
+    fn a_column_preset_starts_upright_on_the_profile_in_hand() {
+        // Steel template's Column (fix/presets-1129): no ↑ needed. Click the
+        // base, type the height or click the top; each base its own member.
+        let mut t = SweepTool::default();
+        assert!(t.set("profile", &json!("basic/tube")));
+        assert!(t.set("preset", &column()));
+        assert_eq!(t.profile.library, "basic/tube", "the profile in hand stays");
+        assert!(t.chip().starts_with("Column · "), "{}", t.chip());
+        assert_eq!(t.state()["caption"], "Height");
+        let mut h = Host::default();
+        t.event(&ToolEvent::Click(at([1., 2., 0.])), &mut h);
+        // The pointer anywhere: a typed length is the height, upwards.
+        t.event(&ToolEvent::Hover(at([5., 9., 0.])), &mut h);
+        t.event(&ToolEvent::Value(Value::Length(3.)), &mut h);
+        assert_eq!(path(&h.made[0]), vec![[1., 2., 0.], [1., 2., 3.]]);
+        assert!(t.start.is_none(), "a column does not chain into the next");
+        // The top by the pointer: where its ray passes the base's vertical.
+        h.ray = Some([[14., 0., 10.], [-10., 0., -7.]]);
+        t.event(&ToolEvent::Click(at([4., 0., 0.])), &mut h);
+        t.event(&ToolEvent::Hover(at([2., 0., 0.])), &mut h);
+        assert_eq!(t.hover.map(|p| [p[0], p[1]]), Some([4., 0.]));
+        t.event(&ToolEvent::Click(at([2., 0., 0.])), &mut h);
+        let top = path(&h.made[1]);
+        assert_eq!(top.len(), 2);
+        assert!((top[1][2] - 3.).abs() < 1e-9 && top[1][0] == 4. && top[1][1] == 0., "{top:?}");
+        // A snapped end gives its height.
+        h.ray = None;
+        t.event(&ToolEvent::Click(at([8., 0., 0.])), &mut h);
+        let snapped = Pointer { world: Some([9., 1., 2.5]), snap: Some(Snap { point: [9., 1., 2.5], kind: "endpoint".into() }), ..Default::default() };
+        t.event(&ToolEvent::Click(snapped), &mut h);
+        assert_eq!(path(&h.made[2]), vec![[8., 0., 0.], [8., 0., 2.5]]);
+        // Another preset or a plain profile draws as before: two points.
+        assert!(t.set("profile", &json!("basic/i")));
+        assert!(!t.vertical);
+    }
+}
+
+#[cfg(test)]
+mod plain_tests {
+    use super::*;
+
+    #[test]
+    fn plain_leaves_a_preset_on_the_profile_in_hand() {
+        let mut t = SweepTool::default();
+        assert!(t.set("profile", &json!("basic/tube")));
+        assert!(!t.set("plain", &json!(true)), "nothing to leave");
+        assert!(t.set("preset", &json!({"uid": "5c01a0000000c01a", "name": "Column", "primitive": "sweep",
+                                        "values": {"direction": "vertical"}, "record": {"class": "IfcColumn"}})));
+        assert_eq!(t.state()["on_profile"], "Column");
+        assert!(t.set("plain", &json!(true)));
+        assert!(!t.vertical && t.chosen.is_none());
+        assert_eq!(t.profile.library, "basic/tube");
+        assert!(t.state()["on_profile"].is_null());
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    struct Locked(Vec<Json>);
+    impl ToolHost for Locked {
+        fn run(&mut self, cmd: &Command) -> Answer {
+            self.0.extend(cmd.args["sweeps"].as_array().cloned().unwrap_or_default());
+            Answer { ok: true, ..Default::default() }
+        }
+        fn call(&mut self, verb: &str, _args: Json) -> Json {
+            if verb == "view_axis_lock" { json!("z") } else { Json::Null }
+        }
+    }
+
+    #[test]
+    fn a_length_typed_after_a_lock_follows_the_locked_axis() {
+        // The garage beat: base clicked, pointer moved on the ground, ↑,
+        // then 2400 typed. The hover predates the lock: the member went
+        // along the ground and read as a Beam.
+        let mut t = SweepTool::default();
+        let mut h = Locked(Vec::new());
+        t.event(&ToolEvent::Click(Pointer { world: Some([0., 0., 0.]), ..Default::default() }), &mut h);
+        t.event(&ToolEvent::Hover(Pointer { world: Some([3., 4., 0.]), ..Default::default() }), &mut h);
+        t.event(&ToolEvent::Value(Value::Length(2.4)), &mut h);
+        let pts: Vec<P3> = serde_json::from_value(h.0[0]["path"]["points"].clone()).unwrap();
+        assert_eq!(pts, vec![[0., 0., 0.], [0., 0., 2.4]]);
     }
 }

@@ -253,6 +253,9 @@ pub struct LargeSheet {
     raise: bool,
     /// The sheet's rect as last drawn (tests, captures).
     pub rect: Option<Rect>,
+    /// How far the header compacted to keep its tabs (0: as designed; 1
+    /// glyph menus, 2 and a magnifier for the search, 3 and short verbs).
+    pub compact: u8,
 }
 
 fn search_id() -> egui::Id { egui::Id::new("lsheet_search") }
@@ -263,6 +266,44 @@ const TITLE_RESERVE: f32 = 520.0;
 const SEARCH_LEAST: f32 = 80.0;
 /// The header menu of the tabs that did not fit.
 const MORE_TABS: &str = "tabs-more";
+/// A header menu shown as a glyph and its chevron (a compact header).
+const MENU_GLYPH_W: f32 = 44.0;
+
+/// A verb's compact label: its first word ("Import pack…" → "Import…").
+fn short_verb(label: &str) -> String {
+    match label.split_once(' ') {
+        Some((first, _)) if label.ends_with('…') => format!("{first}…"),
+        Some((first, _)) => first.to_owned(),
+        None => label.to_owned(),
+    }
+}
+
+fn paint_magnifier(ui: &egui::Ui, c: Pos2, ink: Color32) {
+    let mc = c + vec2(-1.5, -1.5);
+    ui.painter().circle_stroke(mc, 4.5, Stroke::new(1.3_f32, ink));
+    ui.painter().line_segment([mc + vec2(3.3, 3.3), mc + vec2(6.8, 6.8)], Stroke::new(1.3_f32, ink));
+}
+
+/// A header menu in a compact header: a glyph for what it does (sort lines
+/// for a Sort menu, a funnel for the others) and its chevron; the label is
+/// its tooltip. Returns its rect when clicked.
+fn menu_glyph_button(ui: &mut egui::Ui, label: &str, open: bool) -> Option<Rect> {
+    let (rect, resp) = ui.allocate_exact_size(vec2(MENU_GLYPH_W, CONTROL_H), Sense::click());
+    paint_state(ui, rect, if open { State::Press } else { state_of(&resp, false, true) }, R_CONTROL);
+    let c = pos2(rect.min.x + 15.0, rect.center().y);
+    let pen = Stroke::new(1.3_f32, INK);
+    if label.starts_with(super::tr("Sort").as_str()) || label.starts_with("Sort") {
+        for (i, w) in [10.0_f32, 7.0, 4.0].into_iter().enumerate() {
+            let y = c.y - 4.0 + 4.0 * i as f32;
+            ui.painter().line_segment([pos2(c.x - 5.0, y), pos2(c.x - 5.0 + w, y)], pen);
+        }
+    } else {
+        let pts = vec![pos2(c.x - 6.0, c.y - 4.5), pos2(c.x + 6.0, c.y - 4.5), pos2(c.x + 1.2, c.y + 0.8), pos2(c.x + 1.2, c.y + 4.5), pos2(c.x - 1.2, c.y + 4.5), pos2(c.x - 1.2, c.y + 0.8)];
+        ui.painter().add(egui::Shape::closed_line(pts, pen));
+    }
+    ui.painter().text(pos2(rect.max.x - 12.0, rect.center().y), egui::Align2::CENTER_CENTER, "▾", meta(), FAINT);
+    resp.on_hover_text(label).clicked().then_some(rect)
+}
 
 impl LargeSheet {
     pub(super) fn choice_open(&self) -> bool {
@@ -1499,8 +1540,38 @@ impl Ui {
         // What the left group needs at the least: its tabs drawn close
         // together, its verbs and menus whole. The title is the first to go.
         let title = if spec.title.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(spec.title.clone(), heading(), INK).size().x + SPACE_S + SPACE_M };
-        let verbs: f32 = spec.verbs.iter().filter(|_| spec.id != "start").map(|v| kit::panel_button_width(ui, &v.label, &v.key) + SPACE_S).sum();
         let tabs_width = |ui: &egui::Ui, least: bool| if tabs.is_empty() { 0.0 } else { kit::underline_tabs_width(ui, &tabs, current, least) + 2.0 * SPACE_S };
+        // A narrow header makes room for its tabs before any folds into
+        // More: the menus beside the search show a glyph, the search a
+        // magnifier until it is used, the verbs their first word.
+        let searching = !st.search.is_empty() || st.focus_search || ui.memory(|m| m.has_focus(search_id()));
+        let shown_verbs = |level: u8| -> Vec<Verb> {
+            spec.verbs.iter().filter(|_| spec.id != "start").map(|v| {
+                let mut v = v.clone();
+                if level >= 3 {
+                    let short = short_verb(&v.label);
+                    if short != v.label && v.tip.is_empty() { v.tip = v.label.clone(); }
+                    v.label = short;
+                }
+                v
+            }).collect()
+        };
+        let verbs_at = |ui: &egui::Ui, level: u8| -> f32 { shown_verbs(level).iter().map(|v| kit::panel_button_width(ui, &v.label, &v.key) + SPACE_S).sum() };
+        let right_at = |ui: &egui::Ui, level: u8| -> f32 {
+            let close = if spec.closable { CONTROL_H + SPACE_S } else { 0.0 };
+            let search = match &spec.search {
+                Some(_) if spec.id != "start" => if level >= 2 && !searching { CONTROL_H + SPACE_S } else { SEARCH_LEAST + SPACE_S + SPACE_XS },
+                _ => 0.0,
+            };
+            let menus = if level >= 1 { spec.menus.iter().filter(|m| !m.left).count() as f32 * (MENU_GLYPH_W + SPACE_S) } else { menu_width(ui, false) };
+            close + search + menus
+        };
+        let level = if tabs.len() < 2 { 0 } else {
+            (0..=3u8).find(|&l| tabs_width(ui, true) + verbs_at(ui, l) + menu_width(ui, true) + right_at(ui, l) + SPACE_S <= inner.width()).unwrap_or(3)
+        };
+        st.compact = level;
+        let verb_list = shown_verbs(level);
+        let verbs: f32 = verbs_at(ui, level);
         let left_least = tabs_width(ui, true) + verbs + menu_width(ui, true);
         // Room goes to the tabs' usual spacing and the title before the
         // search grows past its least.
@@ -1525,16 +1596,26 @@ impl Ui {
                     if button(ui, v, None) { out.push(format!("verb{SEP}{}", v.id)); }
                 }
             }
+            let right_menus = if level >= 1 { spec.menus.iter().filter(|m| !m.left).count() as f32 * (MENU_GLYPH_W + SPACE_S) } else { menu_width(ui, false) };
             if let Some(s) = spec.search.as_ref().filter(|_| spec.id != "start") {
-                let sw = (inner.width() * 0.30).clamp(200.0, 320.0);
-                // The search yields to the tabs, verbs and menus beside it.
-                let width = sw.min((ui.available_width() - menu_width(ui, false) - SPACE_M - left_easy).max(SEARCH_LEAST));
-                Self::lsheet_search(ui, st, s, width);
+                if level >= 2 && !searching {
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(CONTROL_H), Sense::click());
+                    paint_state(ui, r, state_of(&resp, false, true), R_CONTROL);
+                    paint_magnifier(ui, r.center(), DIM);
+                    let tip = if s.key.is_empty() { s.placeholder.clone() } else { format!("{} ({})", s.placeholder, s.key) };
+                    if resp.on_hover_text(tip).clicked() { st.focus_search = true; ui.ctx().request_repaint(); }
+                } else {
+                    let sw = (inner.width() * 0.30).clamp(200.0, 320.0);
+                    // The search yields to the tabs, verbs and menus beside it.
+                    let width = sw.min((ui.available_width() - right_menus - SPACE_M - left_easy).max(SEARCH_LEAST));
+                    Self::lsheet_search(ui, st, s, width);
+                }
             }
             if spec.search.is_some() { ui.add_space(SPACE_XS); }
             for m in spec.menus.iter().rev().filter(|m| !m.left) {
                 let open = st.head_menu.as_ref().is_some_and(|h| h.0 == m.id);
-                if let Some(r) = menu_button(ui, &m.label, open) {
+                let clicked = if level >= 1 { menu_glyph_button(ui, &m.label, open) } else { menu_button(ui, &m.label, open) };
+                if let Some(r) = clicked {
                     st.head_menu = if open { None } else { Some((m.id.clone(), r)) };
                 }
             }
@@ -1597,7 +1678,7 @@ impl Ui {
                 }
                 ui.add_space(SPACE_S);
             }
-            for v in spec.verbs.iter().filter(|_| spec.id != "start") {
+            for v in &verb_list {
                 if button(ui, v, None) { out.push(format!("verb{SEP}{}", v.id)); }
             }
             for m in spec.menus.iter().filter(|m| m.left) {
@@ -2000,12 +2081,56 @@ mod tests {
                 egui::CentralPanel::default().show(ctx, |ui| Ui::lsheet_header(ui, &spec, &mut st, head, &mut out));
             });
             field = ctx.read_response(search_id()).map_or(Rect::NOTHING, |r| r.rect);
+            LAST_COMPACT.with(|c| c.set(st.compact));
             texts = frame.shapes.into_iter().filter_map(|s| match s.shape {
                 egui::Shape::Text(t) => Some((t.galley.text().to_owned(), Rect::from_min_size(t.pos, t.galley.size()))),
                 _ => None,
             }).collect();
         }
         (texts, field)
+    }
+
+    /// How many of the Library's nine tabs show before More in a window
+    /// `window` wide, on the tab `on` with its verb and menus.
+    fn library_tabs_shown(window: f32, on: usize, verb: &str, menus: &[&str]) -> (usize, u8) {
+        let available = Rect::from_min_max(pos2(0., TOP_H), pos2(window, 800.));
+        let width = sheet_bounds(available, 1240., 1.).width();
+        let (texts, _) = library_header(width, on, verb, menus, "Search all materials");
+        let names = ["Materials", "Components", "Families", "Profiles", "Sections", "Presets", "Styles", "View templates", "Title blocks"];
+        let shown = names.iter().filter(|n| texts.iter().any(|(t, _)| t == *n)).count();
+        LAST_COMPACT.with(|c| (shown, c.get()))
+    }
+    thread_local! { static LAST_COMPACT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }; }
+
+    #[test]
+    fn a_narrow_library_header_compacts_before_its_tabs_fold() {
+        // At 1000 pt wide only three tabs showed before More on Materials
+        // (fix/presets-1129): the menus, the search and the verb now give
+        // way first. Measured: tabs shown of nine per tab.
+        let tabs: [(usize, &str, &[&str]); 5] = [
+            (0, "Import collection…", &["Sort: Name", "Show: Every base"]),
+            (1, "Import collection…", &["Sort: Name", "Group: None"]),
+            (3, "Import pack…", &["Sort: Name"]),
+            (5, "Import pack…", &["Sort: Name"]),
+            (8, "Save title block…", &["Sort: Name"]),
+        ];
+        let mut report = Vec::new();
+        for window in [1000.0_f32, 1280.0] {
+            for (on, verb, menus) in tabs {
+                let (shown, level) = library_tabs_shown(window, on, verb, menus);
+                report.push(format!("{window}: tab {on} shows {shown}/9 (compact {level})"));
+                let least = if window >= 1280.0 { 9 } else { 7 };
+                assert!(shown >= least, "{window} pt, tab {on}: {shown} of 9 tabs before More");
+            }
+        }
+        eprintln!("{}", report.join("\n"));
+    }
+
+    #[test]
+    fn a_compact_verb_keeps_its_first_word() {
+        assert_eq!(short_verb("Import pack…"), "Import…");
+        assert_eq!(short_verb("Save title block…"), "Save…");
+        assert_eq!(short_verb("Import"), "Import");
     }
 
     #[test]

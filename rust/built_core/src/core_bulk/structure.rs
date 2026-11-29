@@ -249,9 +249,38 @@ fn _patch<'p>(group: &Obj<'p>, recipe: &Obj<'p>, registry: &Obj<'p>) -> PyResult
             }
         }
     }
+    // The node gives the class; the element keeps its own predefined type,
+    // object type and type where the node gives none (a Slab preset's FLOOR
+    // in a Slabs node), unless its predefined type is not one of the new
+    // class's.
+    let keeps = |k: &str| -> PyResult<bool> {
+        let given = match k {
+            "predefined_type" => pre.is_truthy()?,
+            "object_type" => recipe.call_method1("get", ("object_type", ""))?.is_truthy()?,
+            _ => get(recipe, k)?.is_truthy()?,
+        };
+        if given {
+            return Ok(false);
+        }
+        if k == "predefined_type" {
+            let own = get(&old, k)?;
+            if !own.is_truthy()? {
+                return Ok(true);
+            }
+            let api = py.import("core.ifc_tables")?;
+            let Ok(schemas) = api.getattr("TABLES")?.get_item(&cls).and_then(|t| t.get_item("schemas")) else { return Ok(false) };
+            for s in schemas.try_iter()? {
+                if api.call_method1("predefined_types", (&cls, s?))?.contains(&own)? {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        Ok(true)
+    };
     for (k, v) in [
-        ("class", cls),
-        ("predefined_type", pre),
+        ("class", cls.clone()),
+        ("predefined_type", pre.clone()),
         ("type", get(recipe, "type")?),
         (
             "object_type",
@@ -261,6 +290,9 @@ fn _patch<'p>(group: &Obj<'p>, recipe: &Obj<'p>, registry: &Obj<'p>) -> PyResult
         ("classifications", all.into_any()),
         ("psets", psets),
     ] {
+        if matches!(k, "predefined_type" | "object_type" | "type") && keeps(k)? {
+            continue;
+        }
         if !get(&old, k)?.eq(&v)? && (v.is_truthy()? || old.contains(k)?) {
             out.set_item(k, v)?;
         }

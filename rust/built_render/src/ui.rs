@@ -2544,10 +2544,13 @@ impl Ui {
                         actions.push(format!("filter\u{1f}{}", col.filter));
                     }
                     ui.add_space(SPACE_XS);
-                    // Enter files the selection at the first matching destination.
+                    // Enter files the selection at the destination the typed
+                    // name gives: the node of that name, else the first whose
+                    // name holds it, else the first shown. (Typing "Stairs"
+                    // showed Steel › Stairs and filed into Steel, the parent.)
                     if enter {
                         if col.filing.is_some() {
-                            if let Some(n) = col.ordered.iter().map(|&i| &col.nodes[i]).find(|n| n.row == 0 && n.key.len() > 2 && !n.key.starts_with("n:link:")) {
+                            if let Some(n) = filing_target(col.ordered.iter().map(|&i| &col.nodes[i]), &col.filter) {
                                 actions.push(format!("file\u{1f}{}", n.key));
                                 col.filing = None;
                                 col.filter.clear();
@@ -3163,7 +3166,11 @@ impl Ui {
                             }
                             return;
                         }
-                        kit::identity_card(ui, &col.identity, &mut actions);
+                        if col.mode.is_empty() {
+                            self.panels.identity(ui, &col.identity, &mut actions, &mut cmds);
+                        } else {
+                            kit::identity_card(ui, &col.identity, &mut actions);
+                        }
                         if col.mode.is_empty() {
                             self.panels.junction(ui, &mut cmds);
                             self.panels.types(ui, &mut cmds);
@@ -3806,6 +3813,29 @@ fn inspector_rows(ui: &mut egui::Ui, rows: &[(String, String)], edits: &mut std:
 /// down to the bottom bar, less a gutter and the menu's own margin.
 fn view_menu_room(screen: Rect, top: f32) -> f32 {
     (screen.bottom() - BOT_H - GUT - 6.0 - top).max(ROW_H * 3.)
+}
+
+/// Where File to… files on Enter: the shown node named as typed, else the
+/// first whose name holds it, else the first shown destination.
+fn filing_target<'a>(shown: impl Iterator<Item = &'a Node>, typed: &str) -> Option<&'a Node> {
+    let typed = typed.trim().to_lowercase();
+    let places: Vec<&Node> = shown.filter(|n| n.row == 0 && n.key.len() > 2 && !n.key.starts_with("n:link:")).collect();
+    let named = |exact: bool| places.iter().copied().find(|n| !typed.is_empty() && if exact { n.name.to_lowercase() == typed } else { n.name.to_lowercase().contains(&typed) });
+    named(true).or_else(|| named(false)).or_else(|| places.first().copied())
+}
+
+#[cfg(test)]
+mod filing_tests {
+    use super::*;
+    #[test]
+    fn enter_files_into_the_node_named_not_its_parent() {
+        // Typing "Stairs" showed Steel › Stairs and Enter filed into Steel.
+        let node = |key: &str, name: &str| Node { key: key.into(), name: name.into(), ..Default::default() };
+        let shown = [node("n:steel", "Steel"), node("n:steel.stairs", "Stairs"), node("n:steel.stair_rails", "Stair rails")];
+        assert_eq!(filing_target(shown.iter(), "stairs").map(|n| n.key.as_str()), Some("n:steel.stairs"));
+        assert_eq!(filing_target(shown.iter(), "rail").map(|n| n.key.as_str()), Some("n:steel.stair_rails"));
+        assert_eq!(filing_target(shown.iter(), "").map(|n| n.key.as_str()), Some("n:steel"));
+    }
 }
 
 /// A bar button that opens a menu: label and ▾; returns its rect when clicked.
