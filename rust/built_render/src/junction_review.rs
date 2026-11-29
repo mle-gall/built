@@ -200,8 +200,8 @@ pub fn apply(scene: &Obj<'_>, history: &Obj<'_>) -> PyResult<String> {
     if reply["ok"] != true {
         return Ok(reply["error"]["message"].as_str().or(reply["error"].as_str()).unwrap_or("Could not apply").to_string());
     }
-    let words = if bindings.len() == 1 { "{name} applied to 1 meeting" } else { "{name} applied to {count} meetings" };
-    Ok(tr(py, words)?
+    let words = if bindings.len() == 1 { tr(py, "{name} applied to 1 meeting")? } else { tr(py, "{name} applied to {count} meetings")? };
+    Ok(words
         .replace("{name}", &name)
         .replace("{count}", &bindings.len().to_string()))
 }

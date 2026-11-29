@@ -2830,6 +2830,7 @@
  "{m} too large: {r} fits.",
  "{m} {r}",
  "{m} {r}: {t} does not fit this selection.",
+ "{name} applied to 1 meeting",
  "{name} applied to this view",
  "{name} applied to {count} meetings",
  "{name} carries no georeference (no map transform or an unknown coordinate system). Import it with File ▸ Import ▸ Image and size it by hand.",
