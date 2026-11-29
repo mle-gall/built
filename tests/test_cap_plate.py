@@ -255,3 +255,31 @@ def test_a_beam_stopped_at_the_column_axis_is_a_near_miss_that_says_why():
     # Running on over the far face (100 mm past the axis) covers the bolts.
     scene, _ = frame(beam_z=2.4, overhang=0.1)
     assert len(matches(scene)) == 2
+
+
+def test_a_beam_framing_into_a_column_side_is_offered_the_end_plate_not_the_cap_plate():
+    """Item 2 of the brief: the EN pack already covers a beam into a column's
+    flange (End plate, 4 bolts) or side (Fin plate); the cap plate is only
+    for a beam on the column's top."""
+    scene = Scene()
+    h = History(scene)
+    apply(h, "preset_update", rows=ROWS)
+    he, ipe = addon_cases.profile("en/he200a"), addon_cases.profile("en/ipe200")
+    apply(h, "create_sweeps", sweeps=[member(he, [[0, 0, 0], [0, 0, 3]]), member(ipe, [[0, 0.095, 2.2], [0, 3, 2.2]])])
+    fits = {p["name"] for p in ROWS if p["primitive"] == "junction" and p["values"].get("meeting") != "parts"
+            and matches(scene, p)}
+    assert {"End plate, 4 bolts", "Fin plate"} <= fits and "Cap plate, 4 bolts" not in fits
+
+
+def test_a_beam_drawn_to_points_on_the_column_tops_is_found_and_told_it_stops_short():
+    """A first try: the beam clicked on each column's top face, a little
+    inside the axes (2.848 m between columns 3 m apart). The meetings are
+    found and are near misses on cover, so the Junction tool says why."""
+    scene = Scene()
+    h = History(scene)
+    apply(h, "preset_update", rows=ROWS)
+    he, ipe = addon_cases.profile("en/he200a"), addon_cases.profile("en/ipe200")
+    apply(h, "create_sweeps", sweeps=[member(he, [[0, 0, 0], [0, 0, 2.4]]), member(he, [[0, 3, 0], [0, 3, 2.4]]),
+                                      member(ipe, [[0, 0.076, 2.5], [0, 2.924, 2.5]])])
+    found = live.junction_suggest(scene, CAP)["suggestions"]
+    assert [(s["fit"], s["near"]["criterion"]) for s in found] == [("near", "cover")] * 2

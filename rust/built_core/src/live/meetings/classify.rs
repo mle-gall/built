@@ -324,10 +324,16 @@ fn bearing(m: &Member, post: &Member, post_r: f64) -> Option<usize> {
         return None;
     }
     let top = if post.b.z >= post.a.z { 1 } else { 0 };
-    if !post.ends[top] || !touches(m, post.end(top), post_r) {
+    if !post.ends[top] {
         return None;
     }
-    let (t, _, _) = m.local(post.end(top));
+    // The carried member's end may stop anywhere over the post's top, short
+    // of its axis (a beam drawn to a point on the column's top face).
+    let (t, x, y) = m.local(post.end(top));
+    let reach = post_r + TOL;
+    if t < -reach || t > m.len() + reach || x.abs() > m.half[0] + reach || y.abs() > m.half[1] + reach {
+        return None;
+    }
     let axis = m.a + m.dir() * t;
     (post.end(top).z <= axis.z + TOL).then_some(top)
 }
@@ -784,6 +790,11 @@ pub(crate) mod tests {
                 }
             }
         }
+        // A beam whose end stops over the column's top, short of its axis
+        // (drawn to a point on the top face), still bears on it.
+        let short = bar("b", [0.076, 0., 2.5], [2.5, 0., 2.5], 100., 200., [0., 0., 1.]);
+        let f = classify(&short, &column).unwrap();
+        assert_eq!((f.kind, f.main, f.face), ("end_face", 0, "flange_outer"));
         // A column passing beside a beam's end, or a beam hung below the
         // column's top (the top above its axis), is not carried by it.
         let below = bar("b", [0., 0., 2.2], [2.5, 0., 2.2], 100., 200., [0., 0., 1.]);

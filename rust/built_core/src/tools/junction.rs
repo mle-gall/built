@@ -70,6 +70,9 @@ impl JunctionTool {
             return m.clone();
         }
         if self.detail.is_null() {
+            if self.hover["key"].is_string() {
+                return "↓ for a detail that fits this meeting · L for all details".into();
+            }
             return self.pack_hint.clone().unwrap_or_else(|| "Press L for junction details".into());
         }
         if self.hover.is_null() && self.plies.is_empty() {
@@ -196,6 +199,8 @@ impl Tool for JunctionTool {
                 self.message = None;
                 self.point = p.world;
                 if self.detail.is_null() {
+                    // No detail yet: the meeting under the cursor, for ↓.
+                    self.hover = host.call("junction_hover", json!({"px": p.px, "world": p.world, "detail": null}));
                     return Reply::redraw();
                 }
                 if self.parts() && self.plies.is_empty() && !self.selection_read {

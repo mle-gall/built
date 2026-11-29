@@ -54,6 +54,12 @@ fn catalog(scene: &Obj<'_>) -> PyResult<Vec<Value>> {
     }
     Ok(rows)
 }
+/// How much a match rule asks: criteria per role and on the meeting.
+fn rule_terms(rule: &Value) -> i64 {
+    let roles: usize = rule["roles"].as_object().into_iter().flatten().map(|(_, r)| r.as_object().map_or(0, |o| o.len())).sum();
+    let meeting = ["angle", "offset", "cover", "arrangement"].iter().filter(|k| !rule[**k].is_null()).count();
+    (roles + meeting) as i64
+}
 fn details(scene: &Obj<'_>) -> PyResult<Vec<Value>> {
     Ok(catalog(scene)?.into_iter().filter(|p| p["primitive"] == "junction").collect())
 }
@@ -201,18 +207,34 @@ impl ViewportToolHost {
                 let key = arg["key"].as_str().unwrap_or_default();
                 let current = arg["detail"].as_str().unwrap_or_default();
                 let all: Vec<Value> = details(&scene)?.into_iter().filter(|p| p["values"]["meeting"] != "parts").collect();
-                let start = all.iter().position(|p| p["uid"] == current).map_or(0, |i| i + 1);
                 let mut found = Value::Null;
-                for i in 0..all.len() {
-                    let p = &all[(start + i) % all.len()];
-                    if p["uid"] == current {
-                        continue;
+                if key.is_empty() {
+                    let start = all.iter().position(|p| p["uid"] == current).map_or(0, |i| i + 1);
+                    found = all.get(start % all.len().max(1)).filter(|p| p["uid"] != current).cloned().unwrap_or(Value::Null);
+                } else {
+                    // The details for this meeting: those whose rule names
+                    // what meets that fit, then their near misses (which say
+                    // what is off: a length or an angle before another kind
+                    // of member), then rule-free generic details, which fit
+                    // anything; the most specific rule first in each.
+                    let mut ranked = Vec::new();
+                    for (i, p) in all.iter().enumerate() {
+                        let reply = to_json(&api(py)?.call_method1("junction_suggest", (&scene, to_py(py, p)?))?)?;
+                        let Some(s) = reply["suggestions"].as_array().into_iter().flatten().find(|s| s["key"] == key) else { continue };
+                        let near = match s["fit"].as_str() { Some("match" | "skipped") => false, Some("near") => true, _ => continue };
+                        let terms = rule_terms(&p["values"]["rule"]);
+                        let generic = terms <= 1;
+                        let bucket = 2 * u8::from(generic) + u8::from(near);
+                        let kind = u8::from(matches!(s["near"]["criterion"].as_str(), Some("class" | "profile" | "types")));
+                        ranked.push(((bucket, kind, -terms, i), p.clone()));
                     }
-                    let reply = to_json(&api(py)?.call_method1("junction_suggest", (&scene, to_py(py, p)?))?)?;
-                    if key.is_empty() || reply["suggestions"].as_array().into_iter().flatten().any(|s| s["key"] == key && s["fit"] == "match") {
-                        found = p.clone();
-                        break;
+                    ranked.sort_by_key(|(rank, _)| *rank);
+                    let at = ranked.iter().position(|(_, p)| p["uid"] == current);
+                    found = match at {
+                        Some(i) => ranked.iter().cycle().skip(i + 1).take(ranked.len() - 1).next().map(|(_, p)| p.clone()),
+                        None => ranked.first().map(|(_, p)| p.clone()),
                     }
+                    .unwrap_or(Value::Null);
                 }
                 if let Some(uid) = found["uid"].as_str() {
                     view.setattr("_junction_detail", uid)?;
