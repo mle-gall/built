@@ -4006,5 +4006,9 @@
  "{n} guides [many]": "{n} خط إرشاد",
  "{n} annotations [few]": "{n} تعليقات توضيحية",
  "{n} annotations [many]": "{n} تعليقًا توضيحيًا",
- "Unhid {items}": "تم إظهار {items}"
+ "Unhid {items}": "تم إظهار {items}",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt = draw on a face.": "انقر على وجه لأخذ محيطه، أو على زاويتين متقابلتين، أو داخل حلقة من الجدران (Tab: الأوجه الداخلية، الخارجية، المحاور). اكتب السمك. F = أعلى. Alt = الرسم على وجه.",
+ "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "انقر على عمود أو جدار لتحديد المقاس من ذلك العنصر (جدار من سلسلة: تحت السلسلة كلها)، أو انقر على نقطة حرة. اكتب السمك. L = الإعدادات المسبقة.",
+ "Click the base of the column. L = sizes and presets.": "انقر على قاعدة العمود. L = المقاسات والإعدادات المسبقة.",
+ "Click the top, or type the height and Enter.": "انقر على القمة، أو اكتب الارتفاع ثم أدخل."
 }

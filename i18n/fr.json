@@ -4111,5 +4111,9 @@
  "Throat": "Gorge",
  "Offset X": "Décalage X",
  "Offset Y": "Décalage Y",
- "Unhid {items}": "Vous avez affiché {items}"
+ "Unhid {items}": "Vous avez affiché {items}",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt = draw on a face.": "Cliquez sur une face pour reprendre son contour, sur deux coins opposés ou à l’intérieur d’un anneau de murs (Tab : faces intérieures, extérieures, axes). Saisissez l’épaisseur. F = au-dessus. Alt = dessiner sur une face.",
+ "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Cliquez sur un poteau ou un mur pour le dimensionner d’après cet élément (un mur d’une suite : sous toute la suite), ou sur un point libre. Saisissez l’épaisseur. L = préréglages.",
+ "Click the base of the column. L = sizes and presets.": "Cliquez sur le pied du poteau. L = tailles et préréglages.",
+ "Click the top, or type the height and Enter.": "Cliquez sur la tête, ou saisissez la hauteur et Entrée."
 }

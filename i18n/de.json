@@ -3957,5 +3957,9 @@
  "Throat": "Kehlnaht",
  "Offset X": "Versatz X",
  "Offset Y": "Versatz Y",
- "Unhid {items}": "Eingeblendet: {items}"
+ "Unhid {items}": "Eingeblendet: {items}",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt = draw on a face.": "Klicke eine Fläche an, um ihren Umriss zu übernehmen, zwei gegenüberliegende Ecken oder in einen Ring aus Wänden (Tab: Innen-, Außenflächen, Achsen). Gib die Dicke ein. F = darüber. Alt = auf einer Fläche zeichnen.",
+ "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Klicke eine Stütze oder eine Wand an, um die Größe von diesem Bauteil abzuleiten (Wand eines Wandzugs: unter dem ganzen Zug), oder einen freien Punkt. Gib die Dicke ein. L = Vorgaben.",
+ "Click the base of the column. L = sizes and presets.": "Klicke den Fußpunkt der Stütze an. L = Größen und Vorgaben.",
+ "Click the top, or type the height and Enter.": "Klicke den Kopf an oder gib die Höhe ein und drücke Enter."
 }
