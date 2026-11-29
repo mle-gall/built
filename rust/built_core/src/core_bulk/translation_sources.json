@@ -2903,6 +2903,7 @@
  "«{keys}» is already used by: {names}. Give it to «{action}» instead?",
  "«{keys}» is not a key combination Built knows (write it like Ctrl+Shift+K).",
  "«{name}» seems to be installed by hand already, in: {folders}.\n\nIf you continue, that copy is set aside (renamed with a dot in front, not deleted) so the extension does not load twice.",
+ "—",
  "“{name}” has no geometry.",
  "“{name}” is a linked document, and its file was not found:\n{path}",
  "“{name}” is no longer linked: its geometry is now part of this model",

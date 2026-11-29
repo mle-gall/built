@@ -64,6 +64,9 @@ pub struct Spec {
     pub title: String,
     pub tabs: Vec<Tab>,
     pub default_verb: String,
+    /// Enter in one of these fields (by field id) runs this verb, as a
+    /// search field's Search button.
+    pub enter_verbs: HashMap<String, String>,
     pub backdrop_icon: String,
     pub verbs: Vec<Verb>,
     pub search: Option<Search>,
@@ -1100,6 +1103,13 @@ impl Ui {
     /// Over the sheet: the question sheet, a form, the command palette.
     fn lsheet_covered(&self) -> bool { self.sheet.is_some() || self.dialog.is_some() || self.cmd_open }
 
+    /// The verb Enter runs in the focused field, when its sheet names one.
+    fn lsheet_enter_verb(&self, focused: Option<egui::Id>) -> Option<String> {
+        let spec = self.lsheet.spec.as_ref()?;
+        self.lsheet.forms.values().find_map(|d| d.focused_field(focused))
+            .and_then(|field| spec.enter_verbs.get(field)).cloned()
+    }
+
     /// Keys while the sheet is up (the caller checked it is, and nothing over it).
     pub(super) fn lsheet_key(&mut self, name: &str, pressed: bool, mods: u8) -> bool {
         let focused = self.ctx.memory(|m| m.focused());
@@ -1144,6 +1154,12 @@ impl Ui {
                 true
             }
             "Enter" if self.lsheet.id() == "start" && (in_search || self.lsheet.choice_open() || self.lsheet.menu.is_some() || self.lsheet.head_menu.is_some()) => forward(self),
+            "Enter" if in_field && mods & (2 | 8) == 0 && self.lsheet_enter_verb(focused).is_some() => {
+                if let Some(verb) = self.lsheet_enter_verb(focused) {
+                    self.actions.push(self.lsheet.act("verb", &[&verb]));
+                }
+                true
+            }
             "Enter" if in_field && self.lsheet.spec.as_ref().is_some_and(|spec| !spec.default_verb.is_empty()) => {
                 if mods & (2 | 8) == 0 && self.lsheet.forms.values().any(|d| d.multiline_focused(focused)) {
                     return forward(self);

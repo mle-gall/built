@@ -315,6 +315,9 @@ pub struct Sheet {
     backdrop_icon: Py<PyAny>,
     #[pyo3(get, set)]
     default_verb: Py<PyAny>,
+    /// {field id: verb id}: Enter in that field runs the verb.
+    #[pyo3(get, set)]
+    enter_verbs: Py<PyAny>,
     #[pyo3(get, set)]
     verbs: Py<PyAny>,
     #[pyo3(get, set)]
@@ -345,6 +348,7 @@ impl Sheet {
             tabs: PyList::empty(py).into_any().unbind(),
             backdrop_icon: empty_str(py),
             default_verb: empty_str(py),
+            enter_verbs: PyDict::new(py).into_any().unbind(),
             verbs: PyList::empty(py).into_any().unbind(),
             menus: PyList::empty(py).into_any().unbind(),
             side: PyList::empty(py).into_any().unbind(),
@@ -506,6 +510,7 @@ impl Sheet {
         out.set_item("width", self.width)?;
         out.set_item("backdrop_icon", &self.backdrop_icon)?;
         out.set_item("default_verb", &self.default_verb)?;
+        out.set_item("enter_verbs", &self.enter_verbs)?;
         out.set_item("tabs", &self.tabs)?;
         out.set_item("verbs", &self.verbs)?;
         out.set_item("menus", &self.menus)?;

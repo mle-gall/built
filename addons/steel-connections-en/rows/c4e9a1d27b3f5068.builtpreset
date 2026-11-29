@@ -1,0 +1,43 @@
+{
+  "uid": "c4e9a1d27b3f5068",
+  "name": "Chequer plate",
+  "pack": "Steel plates",
+  "primitive": "sweep",
+  "rev": 1,
+  "values": {
+    "profile": {
+      "library": "basic/flat",
+      "params": {
+        "width": 3000,
+        "height": 2000
+      }
+    },
+    "attachment": "bottom_left",
+    "depth": 8
+  },
+  "record": {
+    "class": "IfcPlate",
+    "predefined_type": "SHEET",
+    "material": "S235",
+    "object_type": "Chequer plate"
+  },
+  "naming": "CP-{n}",
+  "node": "Plates",
+  "locks": {
+    "profile": "free",
+    "depth": "free",
+    "material": "free",
+    "class": "fixed"
+  },
+  "depends": [
+    {
+      "kind": "profile",
+      "key": "basic/flat",
+      "bundled": null
+    }
+  ],
+  "provenance": {
+    "created_with": "Built"
+  },
+  "hash": "sha256:f5a86786c1a117c4c367398560537d1316117b27cbb32d6f0ea64cf51081796b"
+}

@@ -23,6 +23,7 @@ screen. `--shots` only asks the app for its own frames, for tests.
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import os
 import random
@@ -50,6 +51,8 @@ class Beat:
         self.model: str | None = None
         self.addons: list[str] = []
         self.keystrokes = True
+        self.start_page = False        # the beat plays the Start page itself
+        self.marks: list[str] = []     # beat names, in take order (--perf)
         self.at = (800.0, 500.0)
         self.rng = random.Random(seed)
 
@@ -146,27 +149,56 @@ def _split_tail(words, line):
 
 def compile_beat(text: str, seed: int = 7) -> Beat:
     """The beat's text as script steps (see docs/recording-beats.md)."""
+    return compile_take([("beat", text)], seed)
+
+
+def _header(beat: Beat, words: list[str], n: int, first: bool, name: str) -> bool:
+    """A header line (size, model, addon, keystrokes): True when it was one."""
+    verb = words[0]
+    if verb == "size":
+        size = (int(_num(words[1], n)), int(_num(words[2], n)))
+        if not first and size != beat.size:
+            raise BeatError(f"{name} line {n}: size {size[0]} {size[1]} differs from the take's "
+                            f"{beat.size[0]} {beat.size[1]}")
+        beat.size = size
+    elif verb == "model":
+        if not first:
+            raise BeatError(f"{name} line {n}: only the first beat of a take opens a model")
+        beat.model = words[1]
+    elif verb == "addon":
+        beat.addons += [w for w in words[1:] if w not in beat.addons]
+    elif verb == "keystrokes":
+        beat.keystrokes = words[1:] != ["off"]
+    elif verb == "start" and words[1:] == ["page"]:
+        if not first:
+            raise BeatError(f"{name} line {n}: only the first beat of a take starts on the Start page")
+        beat.start_page = True
+    else:
+        return False
+    return True
+
+
+def compile_take(beats: list[tuple[str, str]], seed: int = 7, perf: bool = False) -> Beat:
+    """Several beats played one after the other in one window, as one take:
+    each continues from where the one before left the model. Headers (size,
+    addon, keystrokes) merge; only the first beat may name a `model`. With
+    `perf`, a `state` step before each beat and at the end reports what the
+    beat cost (`perf_table`)."""
     beat = Beat(seed)
-    body: list[tuple[int, list[str]]] = []
-    for n, raw in enumerate(text.splitlines(), 1):
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        words = shlex.split(line)
-        verb = words[0]
-        if verb == "size":
-            beat.size = (int(_num(words[1], n)), int(_num(words[2], n)))
-        elif verb == "model":
-            beat.model = words[1]
-        elif verb == "addon":
-            beat.addons += [w for w in words[1:] if w not in beat.addons]
-        elif verb == "keystrokes":
-            beat.keystrokes = words[1:] != ["off"]
-        else:
-            body.append((n, words))
+    bodies: list[tuple[str, list[tuple[int, list[str]]]]] = []
+    for i, (name, text) in enumerate(beats):
+        body: list[tuple[int, list[str]]] = []
+        for n, raw in enumerate(text.splitlines(), 1):
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            words = shlex.split(line)
+            if not _header(beat, words, n, i == 0, name):
+                body.append((n, words))
+        bodies.append((name, body))
     beat.at = (beat.size[0] / 2, beat.size[1] / 2)
     beat.wait(900)                                      # the window settles
-    if beat.model is None:
+    if beat.model is None and not beat.start_page:
         # A fresh profile opens on the Start page: Enter makes a blank model.
         beat.steps.append("key enter")
         beat.wait(800)
@@ -174,6 +206,20 @@ def compile_beat(text: str, seed: int = 7) -> Beat:
         beat.steps.append("menu show_keystrokes")
     beat.steps.append(f"move {beat.at[0]:.1f} {beat.at[1]:.1f}")
     beat.wait(400)
+    for name, body in bodies:
+        if perf:
+            beat.steps.append("state")
+            beat.marks.append(name)
+        try:
+            _compile_body(beat, body)
+        except BeatError as e:
+            raise BeatError(f"{name} {e}" if len(bodies) > 1 else str(e)) from None
+    if perf:
+        beat.steps.append("state")
+    return beat
+
+
+def _compile_body(beat: Beat, body: list[tuple[int, list[str]]]):
     for n, words in body:
         verb, args = words[0], words[1:]
         if verb == "pause":
@@ -215,7 +261,24 @@ def compile_beat(text: str, seed: int = 7) -> Beat:
             beat.steps.append(" ".join(args))           # a raw script step
         else:
             raise BeatError(f"line {n}: unknown verb {verb!r}")
-    return beat
+
+
+def perf_table(beat: Beat, stdout: str) -> list[dict]:
+    """Per beat of a `--perf` take: its length, frames drawn and the longest
+    stall (the slowest frame, scripted input step or pointer move), from the
+    `[built] perf` reports the take's `state` steps print."""
+    reports = [json.loads(line.split(" ", 2)[2]) for line in stdout.splitlines()
+               if line.startswith("[built] perf ")]
+    # The first report closes the start (window, blank model); each next one
+    # closes a beat.
+    rows = []
+    for name, rep in zip(beat.marks, reports[1:]):
+        worst = max((rep.get(k, {}).get("max", 0.0), k) for k in ("frame_ms", "step_ms", "move_ms"))
+        rows.append({"beat": name, "seconds": round(rep.get("span_ms", 0.0) / 1e3, 1),
+                     "frames": rep.get("frame_ms", {}).get("n", 0),
+                     "longest_ms": round(worst[0]), "longest_in": worst[1],
+                     "frame_p95_ms": rep.get("frame_ms", {}).get("p95", 0.0)})
+    return rows
 
 
 ADDON_PLUGIN = """\
@@ -255,7 +318,8 @@ def _binary() -> Path:
 
 
 def play(beat: Beat, *, background: bool, shots: Path | None, quit_at_end: bool,
-         binary: Path | None = None, timeout: float | None = None) -> subprocess.CompletedProcess:
+         binary: Path | None = None, timeout: float | None = None,
+         perf: bool = False) -> subprocess.CompletedProcess:
     """Run Built on the compiled steps with a fresh, private profile."""
     binary = binary or _binary()
     if not binary.is_file():
@@ -287,6 +351,10 @@ def play(beat: Beat, *, background: bool, shots: Path | None, quit_at_end: bool,
             BUILT_CAMERA_MOTION="1",
             BUILT_BACKGROUND="1" if background else "0",
         )
+        if perf:
+            # Frame, input-step and pointer-move times, reported by each
+            # `state` step (rust/built_app/src/main.rs, mod perf).
+            env.update(BUILT_PERF="1", BUILT_PERF_LOG=str(settings / "logs" / "perf.log"))
         args = [str(binary), "--new-instance", "--root", str(ROOT),
                 "--venv", str(ROOT / ".venv"), "--settings", str(settings),
                 "--size", f"{beat.size[0]}x{beat.size[1]}", "--script", str(script)]
@@ -294,12 +362,14 @@ def play(beat: Beat, *, background: bool, shots: Path | None, quit_at_end: bool,
             args.append("--present")
         if shots:
             args += ["--shots", str(shots)]
-        return subprocess.run(args, env=env, capture_output=background, text=True, timeout=timeout)
+        return subprocess.run(args, env=env, capture_output=background or perf, text=True,
+                              timeout=timeout)
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("beat", type=Path)
+    ap.add_argument("beat", type=Path, nargs="+",
+                    help="a beat, or several played one after the other as one take")
     ap.add_argument("--print", action="store_true", help="print the script steps and stop")
     ap.add_argument("--background", action="store_true",
                     help="play behind other windows and quit at the end (tests)")
@@ -308,20 +378,28 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=7, help="another, still repeatable, human timing")
     ap.add_argument("--addon", action="append", default=[], metavar="PACK",
                     help="install this add-on from addons/ into My library first (repeatable)")
+    ap.add_argument("--perf", action="store_true",
+                    help="print each beat's length, frames and longest stall at the end")
     a = ap.parse_args(argv)
     try:
-        beat = compile_beat(a.beat.read_text(), a.seed)
+        beat = compile_take([(p.stem, p.read_text()) for p in a.beat], a.seed, perf=a.perf)
     except BeatError as e:
-        print(f"{a.beat}: {e}", file=sys.stderr)
+        print(f"{a.beat[0] if len(a.beat) == 1 else 'take'}: {e}", file=sys.stderr)
         return 2
     beat.addons += [p for p in a.addon if p not in beat.addons]
     if a.print:
         print("\n".join(beat.steps))
         return 0
-    result = play(beat, background=a.background, shots=a.shots, quit_at_end=a.quit or a.background)
+    result = play(beat, background=a.background, shots=a.shots, quit_at_end=a.quit or a.background,
+                  perf=a.perf)
     if a.background:
         sys.stdout.write(result.stdout)
         sys.stderr.write(result.stderr)
+    if a.perf:
+        print(f"{'beat':<28} {'s':>6} {'frames':>7} {'longest ms':>11}  in")
+        for row in perf_table(beat, result.stdout):
+            print(f"{row['beat']:<28} {row['seconds']:>6} {row['frames']:>7} {row['longest_ms']:>11}"
+                  f"  {row['longest_in']}")
     return result.returncode
 
 

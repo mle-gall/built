@@ -63,6 +63,7 @@ on a 2× display the frames are twice that). Times are milliseconds.
 | Step | What a hand does |
 |---|---|
 | `size 1600 1000` | the window's size (once, at the top; default 1600 × 1000) |
+| `start page` | play the Start page itself (template, units) instead of pressing Enter for a blank model; first beat of a take only |
 | `model examples/x.built` | start from a copy of this model (default: a blank model) |
 | `addon steel-profiles-en steel-connections-en` | install these add-ons from addons/ into the fresh profile's My library before the first step (also `--addon`) |
 | `keystrokes off` | do not show the keystroke overlay (default: shown) |
@@ -113,3 +114,37 @@ about two seconds before its first step.
 To find coordinates, play the beat with `--background --shots DIR` and a
 `capture` step where you are unsure, and look at the frames (2× size on a
 Retina display: halve the pixel positions).
+
+## A take: several beats in one window
+
+Give the player several beats and it plays them one after the other in
+the same window, each going on from where the one before left the model,
+with one start (one blank model, or the Start page when the first beat
+says `start page`). Headers merge: `addon` lines add up, the `size` must
+agree, only the first beat may name a `model`.
+
+```sh
+scripts/play_beat.py docs/beats/garage/*.beat            # the garage take
+scripts/play_beat.py docs/beats/garage/*.beat --perf     # and what each beat cost
+```
+
+`--perf` prints, per beat, its length in seconds, the frames drawn and the
+longest stall: the slowest frame, scripted input step or pointer move (the
+app's `BUILT_PERF` report, read at each beat's start and at the end).
+
+### The garage take (docs/beats/garage/)
+
+| Beat | File | What it plays |
+|---|---|---|
+| 1 Blank start | `01-blank-start.beat` | Start page, Blank in mm, Site placement from the command search: coordinates typed, Enter, Use map centre, Apply |
+| 3 Slab, walls, footings | `03-footing-slab-walls.beat` | Sweep presets by name (L): Slab 9000;6000, four Walls clicked around it, Strip footings sized from each wall |
+| 4 Roof trusses | `04-roof-trusses.beat` | a king post and rafters as lines (↑ locks blue), swept as Timber joists, the chord, ⌘G, a Move copy, `/12`, then `600`: a live Repeat |
+| 5 Steel | `05-steel-mezzanine.beat` | `hea2` picks HEA 200, a column (↑), a Move copy and `2x` (a Repeat), `ipe2` picks IPE 200 across the tops, the Junction tool on the meeting |
+| 10 Handover | `10-handover.beat` | Deliveries › New, a `~/` destination typed, PDF off (no sheets yet), Run |
+| 11 Blender | `11-blender.beat` | the Render drawer; Open in Blender is left to the person recording (it opens Blender) |
+
+The window is 1600 × 900 (16:9): on a Retina screen the recording is
+3200 × 1800 and scales to 1920 × 1080 or 2560 × 1440. The steel and timber
+packs are installed into the fresh profile before the take (`addon`), as
+for a person who imported them once with Library › Import pack… (whose
+path field is typed or chosen); the take itself starts from a blank model.

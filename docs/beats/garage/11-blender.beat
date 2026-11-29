@@ -1,0 +1,10 @@
+# Beat 11 · Beauty shot: the Render drawer, Open in Blender. The rest is
+# filmed in Blender by hand (materials tweaked there come back as
+# "New material" rows to Apply); see tests/test_blender_link_e2e.py.
+key escape
+click 974 20                  # Render
+pause 800
+capture b11-render
+# Open in Blender starts Blender with the link (not played by the tests:
+# it opens Blender's own window).
+# click 191 696

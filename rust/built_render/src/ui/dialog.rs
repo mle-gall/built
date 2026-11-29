@@ -87,7 +87,7 @@ impl Dialog {
 
     pub(super) fn update(&mut self, title: String, note: String, width: f32, fields: Vec<Field>, buttons: Vec<Button>) {
         for f in &fields {
-            if f.1 == "edit" || f.1 == "number" {
+            if f.1 == "edit" || f.1 == "number" || f.1 == "path" {
                 if self.sent.get(&f.0) != Some(&f.3) {
                     self.bufs.insert(f.0.clone(), f.3.clone());
                     self.sent.insert(f.0.clone(), f.3.clone());
@@ -138,6 +138,12 @@ impl Dialog {
     pub(super) fn multiline_focused(&self, focused: Option<egui::Id>) -> bool {
         self.fields.iter().any(|field| field.8 & MULTILINE != 0
             && focused == Some(egui::Id::new(("dlg_edit", &self.seq, &field.0))))
+    }
+
+    /// The field that has the keyboard, by its id.
+    pub(super) fn focused_field(&self, focused: Option<egui::Id>) -> Option<&str> {
+        self.fields.iter().find(|field| focused == Some(egui::Id::new(("dlg_edit", &self.seq, &field.0))))
+            .map(|field| field.0.as_str())
     }
 
     fn button_of(&self, role: u8) -> Option<String> {
@@ -555,16 +561,17 @@ pub(super) fn fields(ui: &mut egui::Ui, d: &mut Dialog, out: &mut Vec<String>) {
                     let choose = options.first().cloned().unwrap_or_else(|| "Choose…".to_owned());
                     let cw = ui.painter().layout_no_wrap(choose.clone(), meta(), INK).size().x + 28.0;
                     let w = (ui.available_width() - cw - 8.0).max(40.0);
-                    let (r, _) = ui.allocate_exact_size(vec2(w, CONTROL_H), Sense::hover());
-                    ui.painter().rect_filled(r, CornerRadius::same(R_ROW), FIELD);
-                    let mut job = egui::text::LayoutJob::single_section(
-                        if text.is_empty() { "—".to_owned() } else { text.clone() },
-                        egui::TextFormat { font_id: body(), color: if text.is_empty() { FAINT } else { INK }, ..Default::default() });
-                    job.wrap.max_width = w - 12.0;
-                    job.wrap.max_rows = 1;
-                    job.wrap.break_anywhere = true;
-                    let g = ui.painter().layout_job(job);
-                    ui.painter().galley(pos2(r.min.x + 6.0, r.center().y - g.size().y / 2.0), g, INK);
+                    // A path can be typed (~/ and absolute paths) or chosen;
+                    // the typed one is sent when the field is left or on Enter.
+                    let tid = egui::Id::new(("dlg_edit", &seq, id));
+                    let buf = d.bufs.entry(id.clone()).or_insert_with(|| text.clone());
+                    let edit = super::kit::field(buf).id(tid).font(body()).margin(Margin::symmetric(6, 4))
+                        .desired_width(w).clip_text(true)
+                        .hint_text(egui::RichText::new("—").color(FAINT));
+                    let resp = ui.add_enabled_ui(enabled, |ui| edit.show(ui)).inner.response;
+                    if resp.lost_focus() && *buf != *text {
+                        out.push(format!("{prefix}\u{1f}v\u{1f}{id}\u{1f}{buf}"));
+                    }
                     ui.add_space(SPACE_S);
                     if enabled && chip_button(ui, &choose) { out.push(format!("{prefix}\u{1f}b\u{1f}{id}")); }
                 });

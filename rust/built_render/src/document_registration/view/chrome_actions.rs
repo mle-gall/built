@@ -757,7 +757,7 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
                         }
                         view.call_method0("update")?;
                     }
-                } else if cut || attr(&view, "_ui_command_scope")?.eq("Sweep presets")? {
+                } else if cut || attr(&view, "_ui_command_scope")?.eq("Sweep presets")? || attr(&view, "_ui_command_scope")?.eq("Sweep types")? {
                     if verb == "cmdrun" {
                         let tool=win.getattr("_tools")?.get_item(if cut {"cut"} else {"sweep"})?;
                         let machine=tool.getattr("_machine")?;
@@ -856,9 +856,14 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                 let name:String=profile.get_item("name")?.extract()?;
                 let pack:String=profile.get_item("category")?.extract()?;
                 let sub:String=profile.get_item("sub")?.extract().unwrap_or_default();
-                if format!("{name} {pack}").to_lowercase().contains(&needle) || built_types::norm(&name).starts_with(&built_types::norm(&needle)) {
+                let table:built_types::Table=serde_json::from_str(&py.import("json")?.call_method1("dumps",(profile.get_item("types")?,))?.extract::<String>()?).unwrap_or_default();
+                let item_hit=format!("{name} {pack}").to_lowercase().contains(&needle) || built_types::norm(&name).starts_with(&built_types::norm(&needle));
+                if !item_hit && !needle.trim().is_empty() {
+                    typed_sizes(py, &profile, &item, &table, &needle, results.as_any(), actions.as_any())?;
+                    continue;
+                }
+                if item_hit {
                     let uid:String=item.get_item("uid")?.extract()?;
-                    let table:built_types::Table=serde_json::from_str(&py.import("json")?.call_method1("dumps",(profile.get_item("types")?,))?.extract::<String>()?).unwrap_or_default();
                     let item=py.import("builtins")?.getattr("dict")?.call1((&item,))?;
                     item.set_item("types",profile.get_item("types")?)?;
                     let last=crate::library_host::types::last_type(py,&uid)?;
@@ -941,6 +946,26 @@ pub(super) const FUNCTIONS: &[Method] = &[
 /// Sweep › L: the armed item's types in the palette (board B6): typing
 /// filters at once ("2" keeps 200–280; sizes, ranges, aliases), the current
 /// type first in its place, then Other item… (L L).
+/// A size typed with its series ("hea2", "ipe 240"): the item's types the
+/// table's search finds, best first, as rows that pick that type.
+fn typed_sizes<'py>(py: Python<'py>, profile: &Bound<'py, PyAny>, item: &Bound<'py, PyAny>, table: &built_types::Table, needle: &str,
+                    results: &Bound<'py, PyAny>, actions: &Bound<'py, PyAny>) -> PyResult<usize> {
+    let name: String = profile.get_item("name")?.extract()?;
+    let pack: String = profile.get_item("category")?.extract()?;
+    let sub: String = profile.get_item("sub")?.extract().unwrap_or_default();
+    let item = py.import("builtins")?.getattr("dict")?.call1((item,))?;
+    item.set_item("types", profile.get_item("types")?)?;
+    let hits = table.search(&name, needle);
+    for hit in hits.iter().take(8) {
+        let r = &table.rows[hit.row];
+        let pick = py.import("json")?.call_method1("loads", (serde_json::json!({"item": serde_json::Value::Null, "id": r.id}).to_string(),))?;
+        pick.set_item("item", &item)?;
+        results.call_method1("append", ((table.type_name(&name, r), pack.clone(), sub.clone(), true),))?;
+        actions.call_method1("append", (fields!(py; "type_pick" => pick),))?;
+    }
+    Ok(hits.len().min(8))
+}
+
 fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, PyAny>, query: &str) -> Reply<'py> {
     let (actions, results) = (empty(py), empty(py));
     let tool = win.getattr("_tools")?.get_item("sweep")?;
@@ -967,6 +992,17 @@ fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, 
             let pick = py.import("json")?.call_method1("loads", (serde_json::json!({"id": r.id}).to_string(),))?;
             pick.set_item("item", &item)?;
             actions.append(fields!(py; "type_pick" => pick))?;
+        }
+    }
+    // Nothing of this item matches: another item's size typed with its
+    // series ("ipe2" while an HEA is armed) is listed from the Library.
+    if results.len() == 0 && !query.trim().is_empty() {
+        let provider = py.import("built_render.wgpu_library")?.getattr("ProfilesProvider")?.call0()?;
+        for profile in provider.call_method1("items", (&ctx,))?.try_iter()? {
+            let profile = profile?;
+            let Ok(item) = profile.get_item("type_item") else { continue };
+            let table: built_types::Table = serde_json::from_str(&py.import("json")?.call_method1("dumps", (profile.get_item("types")?,))?.extract::<String>()?).unwrap_or_default();
+            typed_sizes(py, &profile, &item, &table, &query.to_lowercase(), results.as_any(), actions.as_any())?;
         }
     }
     results.append((crate::settings_rows::tr(py, "Other item…")?, crate::settings_rows::tr(py, "Presets and other items")?, "L L".to_owned(), true))?;

@@ -1,0 +1,44 @@
+# Beat 3 · Slab, walls, strip footings: Sweep with the Slab, Wall and
+# Strip footing presets, sizes typed in mm; each element files itself.
+pause 300
+click 94 146                  # Sweep (rail)
+key l                         # presets
+type slab
+key enter
+pause 300
+click 800 450                 # first corner at the origin
+point 900 520
+type 9000;6000                # 9 x 6 m
+key enter
+pause 600
+key z shift                   # Zoom Extents
+pause 700
+capture b3-slab
+key l
+type wall
+key enter
+pause 300
+click 640 244                 # around the slab's top, walls inside
+click 238 364
+click 752 762
+click 1182 454
+click 640 244
+key escape
+pause 600
+key z shift
+pause 800
+capture b3-walls
+key l
+type strip
+key enter
+pause 400
+click 700 500                 # under each wall: sized from it
+click 960 600
+click 920 240
+click 416 240
+key escape
+pause 400
+point 800 700
+orbit 0 -120 1200             # look under: the footings
+pause 600
+capture b3-footings
