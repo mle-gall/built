@@ -15,23 +15,68 @@ use super::*;
 use glam::DVec2;
 
 /// One member's line in plan: its axis moved onto its section's centre,
-/// half its thickness, the height of its base.
+/// half its thickness, the height of its underside and of its top.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Line {
     pub a: DVec2,
     pub b: DVec2,
     pub half: f64,
     pub z: f64,
+    pub top: f64,
 }
 
 /// A member's line, from what it offers something placed against it.
 fn line_of(host: &serde_json::Value) -> Option<Line> {
     let pts: Vec<[f64; 3]> = serde_json::from_value(host["points"].clone()).ok()?;
     let centre: [f64; 3] = serde_json::from_value(host["centre"].clone()).ok()?;
+    let up: [f64; 3] = serde_json::from_value(host["y"].clone()).unwrap_or([0., 0., 1.]);
     let (first, last) = (DVec3::from(*pts.first()?), DVec3::from(*pts.last()?));
     let c = DVec2::new(centre[0], centre[1]);
     let width = host["dims"]["width"].as_f64()? / 1000.;
-    Some(Line { a: first.truncate() + c, b: last.truncate() + c, half: width / 2., z: first.z.min(last.z) })
+    let rise = up[2].abs() * host["dims"]["height"].as_f64().unwrap_or(0.) / 2000.;
+    Some(Line {
+        a: first.truncate() + c,
+        b: last.truncate() + c,
+        half: width / 2.,
+        z: first.z.min(last.z) + centre[2] - rise,
+        top: first.z.max(last.z) + centre[2] + rise,
+    })
+}
+
+/// The convex hull of points in plan, anticlockwise.
+fn hull(mut pts: Vec<DVec2>) -> Vec<DVec2> {
+    pts.sort_by(|p, q| p.x.total_cmp(&q.x).then(p.y.total_cmp(&q.y)));
+    pts.dedup_by(|p, q| p.distance(*q) < 1e-9);
+    if pts.len() < 3 {
+        return pts;
+    }
+    let mut out: Vec<DVec2> = Vec::with_capacity(pts.len() * 2);
+    for pass in 0..2 {
+        let start = out.len();
+        let it: Box<dyn Iterator<Item = &DVec2>> = if pass == 0 { Box::new(pts.iter()) } else { Box::new(pts.iter().rev()) };
+        for &p in it {
+            while out.len() >= start + 2 && cross(out[out.len() - 1] - out[out.len() - 2], p - out[out.len() - 2]) <= 1e-12 {
+                out.pop();
+            }
+            out.push(p);
+        }
+        out.pop();
+    }
+    out
+}
+
+/// The polygon over members in plan: a ring's outer faces, else the hull
+/// of their footprints (a deck over two beams, boards over joists).
+pub(super) fn over(lines: &[Line], closed: bool) -> Vec<DVec2> {
+    if closed && lines.len() >= 3 {
+        return corners(lines, true, "outer", 0.);
+    }
+    let mut pts = Vec::with_capacity(lines.len() * 4);
+    for l in lines {
+        let n = (l.b - l.a).normalize_or_zero().perp() * l.half;
+        pts.extend([l.a + n, l.a - n, l.b + n, l.b - n]);
+    }
+    hull(pts)
 }
 
 fn cross(a: DVec2, b: DVec2) -> f64 {
@@ -144,8 +189,8 @@ fn member_uids(along: &sweep::Along) -> Vec<String> {
 
 /// The underside of the extrusions (slabs) the run stands on: those whose
 /// top is at `z` and under every member's middle; else `z`. Stacked slabs
-/// are followed down.
-fn under_slabs(scene: &Obj<'_>, t: &LiveTable, uid: &str, lines: &[Line], mut z: f64) -> PyResult<f64> {
+/// are followed down. Also the slabs it went under, as row uids.
+fn under_slabs(scene: &Obj<'_>, t: &LiveTable, uid: &str, lines: &[Line], mut z: f64) -> PyResult<(f64, Vec<String>)> {
     let py = scene.py();
     let mut boxes = Vec::new();
     for r in t.rows.values() {
@@ -162,10 +207,11 @@ fn under_slabs(scene: &Obj<'_>, t: &LiveTable, uid: &str, lines: &[Line], mut z:
         }
         let lo: [f64; 3] = pos.call_method1("min", (0,))?.call_method0("tolist")?.extract()?;
         let hi: [f64; 3] = pos.call_method1("max", (0,))?.call_method0("tolist")?.extract()?;
-        boxes.push((DVec3::from(lo), DVec3::from(hi)));
+        boxes.push((DVec3::from(lo), DVec3::from(hi), r.uid.clone()));
     }
+    let mut under = Vec::new();
     for _ in 0..boxes.len() {
-        let below = boxes.iter().find(|(lo, hi)| {
+        let below = boxes.iter().find(|(lo, hi, _)| {
             (hi.z - z).abs() < 1e-4
                 && lines.iter().all(|l| {
                     let m = (l.a + l.b) / 2.;
@@ -173,11 +219,14 @@ fn under_slabs(scene: &Obj<'_>, t: &LiveTable, uid: &str, lines: &[Line], mut z:
                 })
         });
         match below {
-            Some((lo, _)) if lo.z < z - 1e-9 => z = lo.z,
+            Some((lo, _, slab)) if lo.z < z - 1e-9 => {
+                z = lo.z;
+                under.push(slab.clone());
+            }
             _ => break,
         }
     }
-    Ok(z)
+    Ok((z, under))
 }
 
 /// The section frame an extrusion's direction gives (live/sweep.rs).
@@ -198,11 +247,16 @@ pub(super) fn apply(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<(
         return Ok(());
     }
     let mut z = lines.iter().map(|l| l.z).fold(f64::INFINITY, f64::min);
-    if spec.path.depth.is_none() {
-        // A footing goes under what the walls stand on (a slab), not into it.
-        z = under_slabs(scene, t, uid, &lines, z)?;
+    let on_top = along.face == "over";
+    if on_top {
+        z = lines.iter().map(|l| l.top).fold(f64::NEG_INFINITY, f64::max);
     }
-    let plan = corners(&lines, along.closed, &along.face, along.offset);
+    let mut under = Vec::new();
+    if spec.path.depth.is_none() && !on_top {
+        // A footing goes under what the walls stand on (a slab), not into it.
+        (z, under) = under_slabs(scene, t, uid, &lines, z)?;
+    }
+    let plan = if on_top { over(&lines, along.closed) } else { corners(&lines, along.closed, &along.face, along.offset) };
     let world: Vec<DVec3> = plan.iter().map(|p| p.extend(z)).collect();
     // The frame the row's points are written in: the member's own in
     // definition space, else its parent's.
@@ -246,7 +300,19 @@ pub(super) fn apply(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<(
         next.path.ends = None;
     }
     let moved = |a: &[[f64; 3]], b: &[[f64; 3]]| a.len() != b.len() || a.iter().zip(b).any(|(p, q)| DVec3::from(*p).distance(DVec3::from(*q)) > 1e-9);
-    let changed = moved(&next.path.points, &spec.path.points) || next.path.closed != spec.path.closed;
+    // The slabs it goes under are its inputs from now on: editing one
+    // re-evaluates it in the same step.
+    let under: Vec<Reference> = under
+        .iter()
+        .filter_map(|s| serde_json::from_value(serde_json::json!({"sweep": s, "at": "start"})).ok())
+        .collect();
+    let mut changed = moved(&next.path.points, &spec.path.points) || next.path.closed != spec.path.closed;
+    if let Some(a) = next.path.along.as_mut() {
+        if a.under != under {
+            a.under = under.clone();
+            changed = true;
+        }
+    }
     if let (Some(curves), Some(sketch)) = (&outline, spec.profile.sketch.clone()) {
         if let Some(s) = t.rows.get(&sketch) {
             if s.curves.as_ref() != Some(&serde_json::json!(curves)) {
@@ -257,17 +323,55 @@ pub(super) fn apply(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<(
     }
     if changed {
         Arc::make_mut(t.rows.get_mut(uid).unwrap()).sweep = Some(Box::new(next));
+        for r in &under {
+            if let Reference::Axis { sweep, .. } = r {
+                t.users.entry(Key::Stock(sweep.clone())).or_default().insert(uid.to_owned());
+            }
+        }
     }
     Ok(())
 }
 
+/// What a run is made of: walls, or members of one class (beams,
+/// joists, purlins); None for what is not a linear member.
+fn run_kind(t: &LiveTable, r: &Row, placed: Option<&str>) -> Option<String> {
+    if !kind::linear(r) {
+        return None;
+    }
+    if kind::is_wall_as(t, r, placed) {
+        return Some("wall".into());
+    }
+    kind::class_of(t, r, placed)
+}
+
+/// The plural a run's members are called by in the chip.
+pub(crate) fn noun(kind: &str) -> &'static str {
+    match kind {
+        "wall" => "walls",
+        "IfcBeam" => "beams",
+        "IfcColumn" => "columns",
+        "IfcSlab" => "slabs",
+        "IfcRailing" => "railings",
+        _ => "members",
+    }
+}
+
+/// Every member of `kind` in the model with its line in plan (members
+/// standing upright have none).
+fn members_of(scene: &Obj<'_>, t: &LiveTable, kind: &str) -> Vec<(String, Line)> {
+    let linear: Vec<&Row> = t.rows.values().filter(|r| kind::linear(r)).map(|r| &**r).collect();
+    let classes = kind::placement_classes(t, linear.iter().map(|r| r.owner.as_str()));
+    linear
+        .into_iter()
+        .filter(|r| run_kind(t, r, classes.get(&r.owner).map(String::as_str)).as_deref() == Some(kind))
+        .filter_map(|r| Some((r.uid.clone(), line_of(&fit::host_in(scene, t, &r.owner).ok()?)?)))
+        .filter(|(_, l)| l.a.distance(l.b) > 1e-6)
+        .collect()
+}
+
 /// Every wall of the model and its line.
 fn walls_of(scene: &Obj<'_>, t: &LiveTable) -> Vec<(String, Line)> {
-    t.rows
-        .values()
-        .filter(|r| is_wall(r))
-        .filter_map(|r| Some((r.uid.clone(), line_of(&fit::host_in(scene, t, &r.owner).ok()?)?)))
-        .collect()
+    members_of(scene, t, "wall")
 }
 
 /// A run as a tool shows it: its members in order, whether it closes, the
@@ -277,10 +381,12 @@ fn run_json(t: &LiveTable, walls: &[(String, Line)], ids: &[String], closed: boo
     let mut lines: Vec<Line> = ids.iter().filter_map(|id| walls.iter().find(|(u, _)| u == id).map(|w| w.1)).collect();
     chain(&mut lines);
     let z = lines.iter().map(|l| l.z).fold(f64::INFINITY, f64::min);
-    let faces: serde_json::Map<String, serde_json::Value> = ["inner", "outer", "centre"]
+    let top = lines.iter().map(|l| l.top).fold(f64::NEG_INFINITY, f64::max);
+    let mut faces: serde_json::Map<String, serde_json::Value> = ["inner", "outer", "centre"]
         .iter()
         .map(|f| (f.to_string(), serde_json::json!(corners(&lines, closed, f, 0.).iter().map(|p| [p.x, p.y, z]).collect::<Vec<_>>())))
         .collect();
+    faces.insert("over".into(), serde_json::json!(over(&lines, closed).iter().map(|p| [p.x, p.y, top]).collect::<Vec<_>>()));
     let taken: Vec<String> = t
         .rows
         .values()
@@ -290,21 +396,55 @@ fn run_json(t: &LiveTable, walls: &[(String, Line)], ids: &[String], closed: boo
             member_uids(a).iter().any(|m| ids.contains(m)).then(|| s.preset_uid.clone().unwrap_or_default())
         })
         .collect();
-    serde_json::json!({"members": ids, "closed": closed, "z": z, "faces": faces, "taken": taken})
+    serde_json::json!({"members": ids, "closed": closed, "z": z, "top": top, "faces": faces, "taken": taken})
 }
 
-/// The run of walls a wall belongs to: walls drawn end to end with it, in
-/// order, and whether they close into a ring (`run_json`); None when the
-/// placement is no wall.
+/// The run a member belongs to: members of its kind (walls, or beams of
+/// one class) drawn end to end with it, in order, and whether they close
+/// into a ring (`run_json`, with `kind` and its `noun`); None when the
+/// placement is no linear member.
 pub(crate) fn wall_run(scene: &Obj<'_>, owner: &str) -> PyResult<serde_json::Value> {
     let Some(t) = current(scene.py(), root(scene)?) else { return Ok(serde_json::Value::Null) };
     let Some(start) = t.owners.get(owner).cloned() else { return Ok(serde_json::Value::Null) };
-    if !t.rows.get(&start).is_some_and(|r| is_wall(r)) {
+    let Some(row) = t.rows.get(&start) else { return Ok(serde_json::Value::Null) };
+    let placed = kind::placement_classes(&t, [owner]);
+    let Some(k) = run_kind(&t, row, placed.get(owner).map(String::as_str)) else { return Ok(serde_json::Value::Null) };
+    let members = members_of(scene, &t, &k);
+    if !members.iter().any(|(u, _)| u == &start) {
         return Ok(serde_json::Value::Null);
     }
-    let walls = walls_of(scene, &t);
-    let (ids, closed) = run_from(&walls, &start);
-    Ok(run_json(&t, &walls, &ids, closed))
+    let (ids, closed) = run_from(&members, &start);
+    let mut run = run_json(&t, &members, &ids, closed);
+    run["kind"] = serde_json::json!(k);
+    run["noun"] = serde_json::json!(noun(&k));
+    Ok(run)
+}
+
+/// Members picked one by one (a deck over two beams): their lines, the
+/// polygon over them at their top (`faces.over`), as `run_json` gives it.
+pub(crate) fn over_members(scene: &Obj<'_>, owners: &[String]) -> PyResult<serde_json::Value> {
+    let Some(t) = current(scene.py(), root(scene)?) else { return Ok(serde_json::Value::Null) };
+    let placed = kind::placement_classes(&t, owners.iter().map(String::as_str));
+    let mut found: Vec<(String, Line)> = Vec::new();
+    let mut kinds = Vec::new();
+    for owner in owners {
+        let Some(row) = t.owners.get(owner).and_then(|u| t.rows.get(u)) else { continue };
+        let Some(k) = run_kind(&t, row, placed.get(owner).map(String::as_str)) else { continue };
+        let Some(line) = line_of(&fit::host_in(scene, &t, owner)?) else { continue };
+        if found.iter().all(|(u, _)| u != &row.uid) {
+            found.push((row.uid.clone(), line));
+            kinds.push(k);
+        }
+    }
+    if found.is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
+    let ids: Vec<String> = found.iter().map(|(u, _)| u.clone()).collect();
+    let mut run = run_json(&t, &found, &ids, false);
+    let k = if kinds.iter().all(|k| *k == kinds[0]) { kinds[0].clone() } else { String::new() };
+    run["noun"] = serde_json::json!(noun(&k));
+    run["kind"] = serde_json::json!(k);
+    Ok(run)
 }
 
 /// The ring of walls whose inside holds `at` in plan (the smallest, for
@@ -341,6 +481,12 @@ pub(crate) fn live_wall_run<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p
     to_py(scene.py(), &wall_run(scene, owner)?)
 }
 
+/// The polygon over picked members, for scripts and tests (`over_members`).
+#[pyfunction]
+pub(crate) fn live_over_members<'p>(scene: &Obj<'p>, placements: Vec<String>) -> PyResult<Obj<'p>> {
+    to_py(scene.py(), &over_members(scene, &placements)?)
+}
+
 /// The ring of walls around a point, for scripts and tests (`room_at`).
 #[pyfunction]
 pub(crate) fn live_room_at<'p>(scene: &Obj<'p>, at: [f64; 3]) -> PyResult<Obj<'p>> {
@@ -357,12 +503,6 @@ fn inside(ring: &[DVec2], p: DVec2) -> bool {
         }
     }
     odd
-}
-
-fn is_wall(r: &Row) -> bool {
-    r.kind == "sweep"
-        && r.junction.is_none()
-        && r.sweep.as_deref().is_some_and(|s| s.path.depth.is_none() && s.path.along.is_none() && s.profile.library == "basic/wall")
 }
 
 /// The walls end to end with `start`, in order along the run (walking

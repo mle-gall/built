@@ -15,6 +15,7 @@ mod geometry;
 mod hole;
 mod joints;
 pub(crate) mod junction;
+pub(crate) mod kind;
 pub(crate) use junction::hosting::{opening_conflict,wall_faces_changed};
 mod meetings;
 mod pack;
@@ -2329,6 +2330,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(live_reevaluate, m)?)?;
     m.add_function(wrap_pyfunction!(live_seed_presets, m)?)?;
     m.add_function(wrap_pyfunction!(along::live_wall_run, m)?)?;
+    m.add_function(wrap_pyfunction!(along::live_over_members, m)?)?;
     m.add_function(wrap_pyfunction!(along::live_room_at, m)?)?;
     m.add_function(wrap_pyfunction!(live_rows, m)?)
 }

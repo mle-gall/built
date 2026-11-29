@@ -208,12 +208,18 @@ impl ViewportToolHost {
                     .collect::<PyResult<Vec<_>>>()?;
                 let builder = gesture.borrow().builder.as_ref().unwrap().clone_ref(py);
                 if let (Some(run), Some(rule)) = (arg.get("run"), arg.get("rule")) {
-                    if let Some(source) = builder
-                        .bind(py)
-                        .cast::<super::copy_history::MoveCopies>()
-                        .ok()
-                        .and_then(|b| b.borrow().repeat_source(py))
-                    {
+                    let copies = builder.bind(py).cast::<super::copy_history::MoveCopies>().ok().cloned();
+                    let mut wrapped = false;
+                    let mut source = copies.as_ref().and_then(|b| b.borrow().repeat_source(py));
+                    if source.is_none() {
+                        // Several objects, or members and loose lines: one
+                        // source group, folded with the Repeat into one step.
+                        if let Some(b) = &copies {
+                            source = b.borrow().wrap_source(&view.getattr("history")?)?;
+                            wrapped = source.is_some();
+                        }
+                    }
+                    if let Some(source) = source {
                         let cmd = crate::live::repeat_command(
                             py,
                             source.bind(py),
@@ -221,11 +227,22 @@ impl ViewportToolHost {
                             rule.clone(),
                             gesture.borrow().repeat_uid.clone(),
                         )?;
-                        let result = crate::protocol::execute(&view.getattr("history")?, &cmd)?;
+                        let history = view.getattr("history")?;
+                        let result = crate::protocol::execute(&history, &cmd)?;
+                        let ok = result.get_item("ok")?.is_some_and(|v| v.is_truthy().unwrap_or(false));
+                        if wrapped {
+                            if ok {
+                                // The group and its Repeat: one undo entry.
+                                history.getattr("_native")?.call_method1(
+                                    "fold_last",
+                                    (2, py.import("built_core.history")?.getattr("CompoundCommand")?),
+                                )?;
+                            } else {
+                                history.call_method0("undo")?;
+                            }
+                        }
                         return Ok(Some(
-                            if result
-                                .get_item("ok")?
-                                .is_some_and(|v| v.is_truthy().unwrap_or(false))
+                            if ok
                             {
                                 json!(self.history_token(py)?)
                             } else {

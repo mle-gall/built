@@ -32,10 +32,7 @@ key l
 type strip
 key enter
 pause 400
-click 700 500                 # under each wall: sized from it
-click 960 600
-click 920 240
-click 416 240
+click 700 500                 # one wall: one footing under the whole ring, sized from it
 key escape
 pause 400
 point 800 700

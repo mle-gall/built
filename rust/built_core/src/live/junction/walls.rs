@@ -30,9 +30,13 @@ fn priority(scene: &Obj<'_>, t: &LiveTable, row: &Row) -> (bool, i64, std::cmp::
 pub(in crate::live) fn apply_ends(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<()> {
     let new = t.rows[uid].clone();
     let spec = new.sweep.as_ref().unwrap();
-    if spec.profile.library != "basic/wall" || spec.path.points.len() < 2 {
+    if !kind::is_wall(t, &new) || spec.path.points.len() < 2 {
         return Ok(());
     }
+    // The other walls, owned: the loop below adds rows as it goes.
+    let others: Vec<Arc<Row>> = t.rows.values().filter(|r| r.uid != uid && kind::linear(r)).cloned().collect();
+    let classes = kind::placement_classes(t, others.iter().map(|r| r.owner.as_str()));
+    let walls: Vec<Arc<Row>> = others.into_iter().filter(|r| kind::is_wall_as(t, r, classes.get(&r.owner).map(String::as_str))).collect();
     let m = reference::frame(t.groups[&new.owner]);
     let points = &spec.path.points;
     let mut connected = false;
@@ -53,12 +57,7 @@ pub(in crate::live) fn apply_ends(scene: &Obj<'_>, t: &mut LiveTable, uid: &str)
             .transform_vector3(DVec3::from(points[i]) - DVec3::from(points[k]))
             .normalize_or_zero();
         let mut best = None;
-        for other in t.rows.values().filter(|r| {
-            r.uid != uid
-                && r.sweep
-                    .as_ref()
-                    .is_some_and(|s| s.profile.library == "basic/wall")
-        }) {
+        for other in &walls {
             let s = other.sweep.as_ref().unwrap();
             let matrix = reference::frame(t.groups[&other.owner]);
             for (span, ab) in s.path.points.windows(2).enumerate() {

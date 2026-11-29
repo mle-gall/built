@@ -253,9 +253,10 @@ pub(crate) fn model_rule(scene: &Obj<'_>) -> PyResult<Rule> {
 /// when its preset fixes the class, else the model's. Walls, extrusions
 /// (slabs, pads) and junction parts have no role.
 /// Inside an assembly its rule decides, over the preset's and the model's.
-pub(crate) fn rule_in<'a>(t: &'a LiveTable, row: &Row, model: &'a Rule, assembly: Option<&'a Assembly>) -> Option<Cow<'a, Rule>> {
+/// `class`: the member's placement class, as read.
+pub(crate) fn rule_in<'a>(t: &'a LiveTable, row: &Row, class: Option<&str>, model: &'a Rule, assembly: Option<&'a Assembly>) -> Option<Cow<'a, Rule>> {
     let spec = row.sweep.as_deref()?;
-    if row.kind != "sweep" || row.junction.is_some() || spec.path.depth.is_some() || spec.profile.library == "basic/wall" {
+    if row.kind != "sweep" || row.junction.is_some() || spec.path.depth.is_some() || kind::is_wall_as(t, row, class) {
         return None;
     }
     if let Some(a) = assembly {
@@ -410,7 +411,7 @@ fn target_in<'r>(rule: &'r Rule, m: &Member, also: Option<&Rule>) -> Option<&'r 
 fn decide<'a>(t: &'a LiveTable, m: &Member, model: &'a Rule, rules: &'a [Assembly]) -> Option<(Cow<'a, Rule>, Option<(&'a Assembly, String)>)> {
     let row = &t.rows[&t.owners[&m.owner]];
     let assembly = m.assembly(rules).map(|(a, uid)| (a, uid.to_owned()));
-    let rule = rule_in(t, row, model, assembly.as_ref().map(|a| a.0))?;
+    let rule = rule_in(t, row, m.class.as_deref(), model, assembly.as_ref().map(|a| a.0))?;
     Some((rule, assembly))
 }
 

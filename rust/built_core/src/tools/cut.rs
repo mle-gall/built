@@ -98,6 +98,16 @@ impl Grip {
     }
 }
 impl CutTool {
+    /// A section drawn with D cuts with the armed preset (a notch, a
+    /// penetration with its clearance), its cutter now that section; with
+    /// nothing armed it is an Opening.
+    fn section_drawn(&mut self) {
+        if self.preset.is_object() {
+            self.preset["values"]["cutter_kind"] = json!("section");
+        } else {
+            self.preset = json!({"name":"Opening","values":{"cutter_kind":"section"}});
+        }
+    }
     /// The cut rows for every target, cut by `self.hover`, set in one step.
     /// `None` when they were refused (the reason is the prompt).
     fn commit(&mut self, host: &mut dyn ToolHost, anchor: Json, kind: &str, automatic: bool, placed: &Json) -> Option<Reply> {
@@ -316,7 +326,7 @@ impl Tool for CutTool {
                     return Reply::redraw();
                 };
                 self.section = Some(id.clone());
-                self.preset = json!({"name":"Opening","values":{"cutter_kind":"section"}});
+                self.section_drawn();
                 if self.targets.is_empty() {
                     return Reply::redraw();
                 }
@@ -340,7 +350,7 @@ impl Tool for CutTool {
                             .unwrap_or_default();
                     if let Some(id) = sections.into_iter().rev().find(|id| !previous.contains(id)) {
                         self.section = Some(id);
-                        self.preset = json!({"name":"Opening","values":{"cutter_kind":"section"}});
+                        self.section_drawn();
                     }
                 }
                 self.refusal = None;

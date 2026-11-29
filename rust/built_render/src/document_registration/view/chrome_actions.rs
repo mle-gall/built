@@ -773,8 +773,8 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
                             if !machine.call_method1("set",("type",&t))?.is_truthy()? {
                                 win.call_method1("notify",("info",crate::settings_rows::tr(py,"This type cannot be drawn")?))?;
                             }
-                        }else if action.get_item("plain").is_ok(){
-                            machine.call_method1("set",("plain",true))?;
+                        }else if let Ok(on)=action.get_item("upright"){
+                            machine.call_method1("set",("upright",on))?;
                         }else if let Ok(typed)=action.get_item("other_items"){
                             let typed=typed.extract::<String>().unwrap_or_default();
                             view.getattr("renderer")?.call_method1("ui_open_commands",(typed, "Sweep presets"))?;
@@ -1021,13 +1021,17 @@ fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, 
         // The Library entry itself (its key goes to the recent list).
         actions.append(&entry)?;
     }
-    // A preset on the profile in hand is armed (a Column): one row leaves it.
-    let on_profile = tool.call_method1("_state", ("on_profile",))?;
-    if !on_profile.is_none() && (needle.is_empty() || "member".contains(&needle)) {
-        let detail = [crate::settings_rows::tr(py, "two points")?, if armed.trim().is_empty() { String::new() } else { format!("{} {}", crate::settings_rows::tr(py, "as")?, armed.trim()) }]
+    // Upright is the tool's placement mode for any profile (posts, piles,
+    // hangers: the base, then the height); one row turns it on or off.
+    let vertical = tool.call_method1("_state", ("vertical",))?.is_truthy()?;
+    let extruding = tool.call_method1("_state", ("extruding",))?.is_truthy()?;
+    let mode = crate::settings_rows::tr(py, if vertical { "Two points" } else { "Upright" })?;
+    if !extruding && (needle.is_empty() || mode.to_lowercase().contains(&needle)) {
+        let how = crate::settings_rows::tr(py, if vertical { "start and end" } else { "the base, then the height" })?;
+        let detail = [how, if armed.trim().is_empty() { String::new() } else { format!("{} {}", crate::settings_rows::tr(py, "as")?, armed.trim()) }]
             .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-        results.append((crate::settings_rows::tr(py, "Member")?, crate::settings_rows::tr(py, "Draw as")?, detail, true))?;
-        actions.append(fields!(py; "plain" => true))?;
+        results.append((mode, crate::settings_rows::tr(py, "Draw")?, detail, true))?;
+        actions.append(fields!(py; "upright" => !vertical))?;
     }
     if let Some(f) = crate::library_host::types::found(&ctx)?.into_iter().find(|f| f.row["uid"] == uid.as_str()) {
         let name = f.row["name"].as_str().unwrap_or("").to_owned();

@@ -158,8 +158,11 @@ pub struct SweepTool {
     /// typed length the height; each base makes its own member.
     vertical: bool,
     /// Which faces of a run of walls an extrusion follows (Tab): 0 inner,
-    /// 1 outer, 2 centre.
+    /// 1 outer, 2 centre, 3 over.
     face_mode: usize,
+    /// Members picked with Shift for an extrusion over them (a deck over
+    /// beams, boards over joists): their placements.
+    over: Vec<String>,
 }
 impl Default for SweepTool {
     fn default() -> Self {
@@ -189,11 +192,13 @@ impl Default for SweepTool {
             type_item: None,
             vertical: false,
             face_mode: 0,
+            over: Vec::new(),
         }
     }
 }
-/// The faces of a run of walls an extrusion may follow, in Tab order.
-const FACES: [&str; 3] = ["inner", "outer", "centre"];
+/// The faces of a run an extrusion may follow, in Tab order: within it,
+/// under its outer faces, to its centres, or over it (at its top).
+const FACES: [&str; 4] = ["inner", "outer", "centre", "over"];
 /// The point of the vertical through `a` nearest the ray from `o` along
 /// `d`; None when the ray runs along the vertical.
 fn vertical_from_ray(a: DVec3, o: DVec3, d: DVec3) -> Option<DVec3> {
@@ -237,12 +242,18 @@ impl SweepTool {
             && host
                 .run(&Command {
                     name: "create_sweeps",
-                    args: if self.profile.library == "basic/wall" { json!({"sweeps":specs,"wall_junctions":true}) } else { json!({"sweeps":specs}) },
+                    args: if self.walls() { json!({"sweeps":specs,"wall_junctions":true}) } else { json!({"sweeps":specs}) },
                 })
                 .ok
     }
     /// The way an extrusion goes from a plane seen from `normal`: into it
     /// (a slab below the outline), or out of it once flipped (F).
+    /// What is drawn is a wall: the armed preset's class says so (any
+    /// section), or with no preset the Wall profile.
+    fn walls(&self) -> bool {
+        let class = self.chosen.as_ref().and_then(|p| p["record"]["class"].as_str());
+        self.depth.is_none() && crate::live::kind::wall_class(class, &self.profile.library)
+    }
     fn extrude_dir(&self, normal: DVec3) -> DVec3 {
         if self.mirror { normal } else { -normal }
     }
@@ -283,7 +294,7 @@ impl SweepTool {
                 curves.push(json!({"id":curves.len()+1,"kind":"line","a":xy(a),"b":xy(b)}));
             }
         }
-        let name = format!("{} outline", self.preset());
+        let name = format!("{} outline", self.title());
         let mut spec = self.spec(json!({"points":[origin.to_array()],"depth":self.depth?,"dir":dir.to_array()}));
         spec["profile"] = json!({"drawing":{"name":name,"use":"profile","curves":curves,"next_id":curves.len()+1,"origin":[0.,0.]}});
         spec["attachment"] = json!("origin");
@@ -456,7 +467,7 @@ impl SweepTool {
         }
         let n = run["members"].as_array().map_or(0, Vec::len);
         let applies = match (self.depth.is_some(), self.fit.is_object()) {
-            (true, false) => run["closed"] == true && n >= 3,
+            (true, false) => run["picked"] == true || run["closed"] == true && n >= 3,
             (false, true) => n >= 2,
             _ => false,
         };
@@ -465,28 +476,30 @@ impl SweepTool {
         }
         let uid = self.chosen.as_ref().map(|c| &c["uid"]);
         if uid.is_some_and(|u| run["taken"].as_array().is_some_and(|t| t.contains(u))) {
-            return Some(Err("already along these walls"));
+            return Some(Err("already along these members"));
         }
         Some(Ok(run))
     }
     fn along_spec(&self, run: &Json) -> Option<Json> {
         let members: Vec<Json> = run["members"].as_array()?.iter().map(|m| json!({"sweep": m, "at": "start"})).collect();
         if self.depth.is_some() {
-            let face = FACES[self.face_mode % 3];
+            let face = if run["picked"] == true { "over" } else { FACES[self.face_mode % FACES.len()] };
             let corners: Vec<P3> = serde_json::from_value(run["faces"][face].clone()).ok()?;
             if corners.len() < 3 {
                 return None;
             }
-            let dir = self.extrude_dir(DVec3::Z);
+            // Over the members it lies on them, its thickness upwards.
+            let dir = if face == "over" { DVec3::Z } else { self.extrude_dir(DVec3::Z) };
             let (across, up) = section_frame(dir);
             let origin = DVec3::from(corners[0]);
             let xy = |p: &P3| { let v = DVec3::from(*p) - origin; [v.dot(across) * 1000., v.dot(up) * 1000.] };
             let curves: Vec<Json> = (0..corners.len())
                 .map(|i| json!({"id": i + 1, "kind": "line", "a": xy(&corners[i]), "b": xy(&corners[(i + 1) % corners.len()])}))
                 .collect();
+            let closed = run["closed"] == true || face != "over";
             let mut spec = self.spec(json!({"points": [corners[0]], "depth": self.depth?, "dir": dir.to_array(),
-                                            "along": {"members": members, "face": face, "closed": true}}));
-            spec["profile"] = json!({"drawing": {"name": format!("{} outline", self.preset()), "use": "profile", "curves": curves, "next_id": corners.len() + 1, "origin": [0., 0.]}});
+                                            "along": {"members": members, "face": face, "closed": closed}}));
+            spec["profile"] = json!({"drawing": {"name": format!("{} outline", self.title()), "use": "profile", "curves": curves, "next_id": corners.len() + 1, "origin": [0., 0.]}});
             spec["attachment"] = json!("origin");
             spec["rotation"] = json!(0.);
             spec["mirror"] = json!(false);
@@ -547,6 +560,45 @@ impl SweepTool {
                 }
                 self.target["run"] = room;
             }
+        }
+    }
+    /// The member under the pointer an extrusion may lie over: a linear
+    /// member (not a wall, not an extrusion), its placement.
+    fn overable(&self) -> Option<String> {
+        let h = &self.target["host"];
+        let class = h["class"].as_str().filter(|c| !c.is_empty());
+        if !h.is_object() || h["extruded"] == true || crate::live::kind::wall_class(class, "") {
+            return None;
+        }
+        h["placement"].as_str().map(str::to_owned)
+    }
+    /// The members an extrusion goes over: those picked with Shift and the
+    /// one under the pointer (a ring of members under the pointer with
+    /// nothing picked keeps its own Tab faces).
+    fn over_run(&mut self, host: &mut dyn ToolHost) {
+        if self.depth.is_none() || self.fit.is_object() {
+            return;
+        }
+        let ring = self.target["run"]["closed"] == true && self.target["run"]["members"].as_array().is_some_and(|m| m.len() >= 3);
+        if self.over.is_empty() && ring {
+            return;
+        }
+        let mut owners = self.over.clone();
+        if let Some(m) = self.overable() {
+            if !owners.contains(&m) {
+                owners.push(m);
+            }
+        }
+        if owners.is_empty() {
+            return;
+        }
+        let mut run = host.call("sweep_over", json!({"placements": owners}));
+        if run.is_object() {
+            run["picked"] = json!(true);
+            if !self.target.is_object() {
+                self.target = json!({});
+            }
+            self.target["run"] = run;
         }
     }
     /// The armed preset gives no profile of its own: it acts on the profile
@@ -613,25 +665,27 @@ impl SweepTool {
     /// *preset · profile · attachment · rotation*; a profile size picked
     /// from the Library is its own preset, so its name shows once.
     fn chip(&self) -> String {
-        if let Some(r) = &self.profile.type_ref {
+        let named = if let Some(r) = &self.profile.type_ref {
             let ty = format!("{} {}", r.item_name, r.shown(&self.profile.params));
-            let named = if self.chosen.is_none() { ty } else { format!("{} · {ty}", self.preset()) };
-            return format!("{named} · {} · {}°{}", self.attachment_name(), self.rotation, if self.mirror { " · ↔" } else { "" });
-        }
-        let (preset, profile) = (self.preset(), self.profile_name());
-        let named = if preset == profile { preset.to_owned() } else { format!("{preset} · {profile}") };
-        format!("{named} · {} · {}°{}", self.attachment_name(), self.rotation, if self.mirror { " · ↔" } else { "" })
+            match self.preset() { Some(p) => format!("{p} · {ty}"), None => ty }
+        } else {
+            let profile = self.profile_name();
+            match self.preset() {
+                Some(preset) if preset != profile => format!("{preset} · {profile}"),
+                _ => profile.into_owned(),
+            }
+        };
+        let upright = if self.vertical { " · upright" } else { "" };
+        format!("{named}{upright} · {} · {}°{}", self.attachment_name(), self.rotation, if self.mirror { " · ↔" } else { "" })
     }
-    fn preset(&self) -> &str {
-        if let Some(name) = self.chosen.as_ref().and_then(|p| p["name"].as_str()) {
-            return name;
-        }
-        match self.profile.library.as_str() {
-            "" => "Drawn member",
-            "basic/wall" => "Wall",
-            "basic/timber" => "Timber member",
-            _ => "Member",
-        }
+    /// The armed preset's name; None when no preset is armed (the profile
+    /// is then its own name, as a type is).
+    fn preset(&self) -> Option<&str> {
+        self.chosen.as_ref().and_then(|p| p["name"].as_str()).filter(|n| !n.is_empty())
+    }
+    /// What names the element: the preset, else the profile.
+    fn title(&self) -> std::borrow::Cow<'_, str> {
+        self.preset().map_or_else(|| self.profile_name(), Into::into)
     }
     fn run_paths(&self, paths: Vec<Json>, host: &mut dyn ToolHost) -> bool {
         let specs = paths
@@ -726,17 +780,22 @@ impl Tool for SweepTool {
         };
         let chip = if extruding || (self.fit.is_object() && self.target["host"].is_object()) {
             let walls = self.target["run"]["members"].as_array().map_or(0, Vec::len);
+            // The run's members by their kind: walls, beams, members.
+            let noun = self.target["run"]["noun"].as_str().unwrap_or("walls");
             let what = if let Some(Err(why)) = self.along() {
                 why.to_owned()
+            } else if self.along().is_some() && self.depth.is_some() && self.target["run"]["picked"] == true {
+                let one = noun.strip_suffix('s').unwrap_or(noun);
+                if walls == 1 { format!("over this {one} · Shift adds") } else { format!("over {walls} {noun} · Shift adds") }
             } else if self.along().is_some() && self.depth.is_some() {
-                match FACES[self.face_mode % 3] {
-                    "inner" => "within the walls · Tab",
-                    "outer" => "under the walls · Tab",
-                    _ => "to the walls' centres · Tab",
+                match FACES[self.face_mode % FACES.len()] {
+                    "inner" => format!("within the {noun} · Tab"),
+                    "outer" => format!("under the {noun} · Tab"),
+                    "over" => format!("over the {noun} · Tab"),
+                    _ => format!("to the {noun}' centres · Tab"),
                 }
-                .to_owned()
             } else if self.along().is_some() {
-                format!("along {walls} walls")
+                format!("along {walls} {noun}")
             } else if self.target["host"].is_object() && self.fit.is_object() && self.start.is_none() {
                 "sized from the member".to_owned()
             } else if self.start.is_some() {
@@ -762,7 +821,7 @@ impl Tool for SweepTool {
                 Some("downstand") => " · edge beam",
                 _ => "",
             };
-            format!("{} · {}{}{}", self.preset(), what, edge, if self.mirror && extruding { " · above" } else { "" })
+            format!("{} · {}{}{}", self.title(), what, edge, if self.mirror && extruding { " · above" } else { "" })
         } else {
             self.chip()
         };
@@ -804,6 +863,7 @@ impl Tool for SweepTool {
                     self.attachment = index;
                 }
                 self.chosen = Some(value.clone());
+                self.over.clear();
                 self.depth = fields["depth"].as_f64().filter(|d| *d > 0.);
                 self.edge = if fields["edge"].is_object() { fields["edge"].clone() } else { Json::Null };
                 self.fit = if fields["fit"]["values"].is_object() { fields["fit"].clone() } else { Json::Null };
@@ -823,10 +883,10 @@ impl Tool for SweepTool {
                 self.type_item = Some(item.clone());
                 self.edit = None;
                 // A preset that keeps the profile in hand stays armed: a
-                // Column takes HEA 200 as its section.
+                // Column takes HEA 200 as its section. Upright stays: it is
+                // the tool's mode, not the profile's.
                 if !self.preset_keeps_profile() {
                     self.chosen = None;
-                    self.vertical = false;
                 }
                 (self.depth, self.edge, self.fit) = (None, Json::Null, Json::Null);
                 self.start = None;
@@ -901,7 +961,6 @@ impl Tool for SweepTool {
                     return false;
                 };
                 self.chosen = None;
-                self.vertical = false;
                 self.type_item = None;
                 (self.depth, self.edge, self.fit) = (None, Json::Null, Json::Null);
                 self.profile = Profile { type_ref: None,
@@ -923,6 +982,21 @@ impl Tool for SweepTool {
                 self.vertical = false;
                 self.start = None;
             }
+            // Upright: a placement mode for any profile and preset (posts,
+            // piles, hangers): the base, then the height. Off: two points;
+            // a preset that only made it upright (a Column on the profile in
+            // hand) is left with it.
+            "upright" => {
+                let on = value == &json!(true);
+                if self.depth.is_some() || self.fit.is_object() || self.edit.is_some() || on == self.vertical {
+                    return false;
+                }
+                if !on && self.preset_keeps_profile() && self.chosen.as_ref().is_some_and(|p| p["values"]["direction"] == "vertical") {
+                    self.chosen = None;
+                }
+                self.vertical = on;
+                self.start = None;
+            }
             "hover_point" => self.hover = json_p3(value),
             "start_point" | "corner_point" => self.start = json_p3(value),
             _ => return false,
@@ -938,6 +1012,7 @@ impl Tool for SweepTool {
                 self.edit = None;
                 self.normal = None;
                 self.target = Json::Null;
+                self.over.clear();
             }
             ToolEvent::DoubleClick(_) => {
                 self.start = None;
@@ -956,6 +1031,7 @@ impl Tool for SweepTool {
                 if aware && self.edit.is_none() && self.start.is_none() {
                     self.target = host.call("sweep_target", json!({"px":p.px}));
                     self.room(p.world, host);
+                    self.over_run(host);
                 }
                 if self.edit.is_none() && self.hover.is_some() && self.depth.is_none() {
                     let pre = self.preview();
@@ -990,6 +1066,18 @@ impl Tool for SweepTool {
                     if self.start.is_none() {
                         self.target = host.call("sweep_target", json!({"px":p.px}));
                         self.room(p.world, host);
+                        // Shift on a member picks it for a plate over several.
+                        if p.mods.shift && self.depth.is_some() && !self.fit.is_object() {
+                            if let Some(m) = self.overable() {
+                                match self.over.iter().position(|o| *o == m) {
+                                    Some(i) => { self.over.remove(i); }
+                                    None => self.over.push(m),
+                                }
+                                self.over_run(host);
+                                return Reply::redraw();
+                            }
+                        }
+                        self.over_run(host);
                         // Alt keeps a plain point: the face only gives its plane.
                         if p.mods.alt && self.target["face"].is_object() {
                             self.target["face"]["live"] = json!(true);
@@ -998,7 +1086,7 @@ impl Tool for SweepTool {
                         }
                     }
                     self.hover = p.world.or(self.hover);
-                    let walled = self.along().is_some();
+                    let walled = self.along().is_some() && !p.mods.alt;
                     if walled && self.pending().is_none() {
                         // Already placed along these walls: nothing to add.
                         return Reply::redraw();
@@ -1012,6 +1100,7 @@ impl Tool for SweepTool {
                                 self.start = None;
                                 self.normal = None;
                                 self.target = Json::Null;
+                                self.over.clear();
                                 return Reply::committed();
                             }
                         }
@@ -1156,7 +1245,7 @@ impl Tool for SweepTool {
             ToolEvent::Key { key, .. } => match key.to_lowercase().as_str() {
                 // Along a ring of walls: the faces it follows; else the
                 // section's point on the path.
-                "tab" if self.depth.is_some() && matches!(self.along(), Some(Ok(_))) => self.face_mode = (self.face_mode + 1) % 3,
+                "tab" if self.depth.is_some() && matches!(self.along(), Some(Ok(_))) => self.face_mode = (self.face_mode + 1) % FACES.len(),
                 "tab" => {
                     self.attachment = (self.attachment + 1) % (9 + self.extra_attachments().count())
                 }
@@ -1338,9 +1427,51 @@ mod tests {
         let snapped = Pointer { world: Some([9., 1., 2.5]), snap: Some(Snap { point: [9., 1., 2.5], kind: "endpoint".into() }), ..Default::default() };
         t.event(&ToolEvent::Click(snapped), &mut h);
         assert_eq!(path(&h.made[2]), vec![[8., 0., 0.], [8., 0., 2.5]]);
-        // Another preset or a plain profile draws as before: two points.
+        // Upright is the tool's mode: another profile keeps it; Two points
+        // (upright off) leaves it, and with it the Column that only made it.
         assert!(t.set("profile", &json!("basic/i")));
+        assert!(t.vertical);
+        assert!(t.set("upright", &json!(false)));
         assert!(!t.vertical);
+    }
+
+    #[test]
+    fn upright_is_a_mode_of_any_profile_and_preset_without_a_column_preset() {
+        let mut t = SweepTool::default();
+        assert!(t.set("profile", &json!("basic/tube")));
+        assert!(!t.set("upright", &json!(false)), "already two points");
+        assert!(t.set("upright", &json!(true)));
+        assert_eq!(t.state()["caption"], "Height");
+        assert!(t.chip().contains(" · upright · "), "{}", t.chip());
+        let mut h = Host::default();
+        t.event(&ToolEvent::Click(at([1., 2., 0.])), &mut h);
+        t.event(&ToolEvent::Hover(at([5., 9., 0.])), &mut h);
+        // Downwards as well: a pile or a hanger.
+        t.event(&ToolEvent::Value(Value::Length(-2.)), &mut h);
+        let made = path(&h.made[0]);
+        assert_eq!((made[0], [made[1][0], made[1][1]]), ([1., 2., 0.], [1., 2.]));
+        assert!(t.start.is_none(), "each base its own member");
+        // A preset that names a direction decides it; one that does not
+        // (a beam preset) draws two points.
+        assert!(t.set("preset", &json!({"uid": "aa00000000000001", "name": "Beam", "primitive": "sweep",
+                                        "values": {"profile": {"library": "basic/i"}}})));
+        assert!(!t.vertical);
+        assert!(t.set("upright", &json!(true)), "and any preset can be drawn upright");
+        // Extrusions have their own placement.
+        assert!(t.set("preset", &json!({"uid": "aa00000000000002", "name": "Slab", "primitive": "sweep",
+                                        "values": {"profile": {"library": "basic/flat"}, "depth": 200}})));
+        assert!(!t.set("upright", &json!(true)));
+    }
+
+    #[test]
+    fn with_no_preset_the_chip_names_the_profile_only() {
+        let t = SweepTool::default();
+        assert!(t.chip().starts_with("I section · centre"), "{}", t.chip());
+        assert!(!t.chip().contains("Member"), "{}", t.chip());
+        let mut wall = SweepTool::default();
+        assert!(wall.set("profile", &json!("basic/wall")));
+        assert!(!wall.chip().starts_with("Wall · Wall"), "{}", wall.chip());
+        assert!(wall.spec(json!({"points": []}))["preset"].is_null(), "no invented preset name on the row");
     }
 }
 

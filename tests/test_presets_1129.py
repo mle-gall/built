@@ -15,9 +15,16 @@ def steel_model(seed=True):
     scene = Scene()
     t = next(t for t in ws.TEMPLATES if t[0] == "steel")
     assert ws.apply_structure(scene, t[3], t[4], t[6])
-    if seed:
+    if seed and t[7]:
         cp.live_seed_presets(scene, t[7])
     return scene, History(scene)
+
+
+# A Steel model made before the audit (2026-11-29) holds this Column in
+# This model; upright is now the Sweep's own mode for any profile.
+OLD_COLUMN = {"uid": "5c01a0000000c01a", "name": "Column", "pack": "Steel fabrication", "primitive": "sweep", "rev": 1,
+              "values": {"direction": "vertical", "attachment": "centre"},
+              "record": {"class": "IfcColumn", "predefined_type": "COLUMN"}, "naming": "", "node": "", "locks": {}}
 
 
 def new_groups(scene, before):
@@ -26,11 +33,12 @@ def new_groups(scene, before):
 
 # ---- 7. The Column preset -----------------------------------------------------------------
 
-def test_the_steel_template_starts_with_an_upright_column_on_the_profile_in_hand():
+def test_an_older_steel_models_column_still_draws_upright_on_the_profile_in_hand():
     scene, history = steel_model()
+    cp.live_seed_presets(scene, [OLD_COLUMN])
     catalog = {p["name"]: (p, source) for p, source in cp.preset_catalog(scene)}
     column, source = catalog["Column"]
-    assert source == "model"  # This model, seeded by the template
+    assert source == "model"  # This model
     assert column["values"]["direction"] == "vertical"
     assert "profile" not in column["values"]  # it acts on the profile in hand
     # Seeding is where the document starts: no undo step.

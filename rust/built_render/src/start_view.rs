@@ -86,13 +86,6 @@ pub struct Template {
     pub presets: Option<&'static str>,
 }
 
-/// Steel: a Column that starts upright (click the base, type the height or
-/// click the top) on whatever profile is in hand. Beams and braces are the
-/// Sweep as it is: two points, their role from their direction.
-const STEEL_PRESETS: &str = r#"[{"uid": "5c01a0000000c01a", "name": "Column", "pack": "Steel fabrication", "primitive": "sweep", "rev": 1,
- "values": {"direction": "vertical", "attachment": "centre"},
- "record": {"class": "IfcColumn", "predefined_type": "COLUMN"}, "naming": "", "node": "", "locks": {}}]"#;
-
 /// Steel: vertical within 5° is a column, horizontal within 5° a beam,
 /// anything else a brace.
 const STEEL_ROLES: &str = r#"{"tolerance": 5, "roles": [
@@ -136,7 +129,7 @@ pub const TEMPLATES: &[Template] = &[
                nodes: SURVEY, active: "existing.structure", units: Some(("m", 3)), roles: None, presets: None },
     Template { id: "steel", name: "Steel fabrication", desc: "Columns, beams, bracing, plates and fasteners.",
                nodes: STEEL, active: "steel.beams", units: Some(("mm", 0)), roles: Some(STEEL_ROLES),
-               presets: Some(STEEL_PRESETS) },
+               presets: None },
     Template { id: "arch_mm", name: "Architectural mm", desc: "Walls, slabs, doors, windows and roof.",
                nodes: ARCH, active: "building.walls", units: Some(("mm", 0)), roles: None, presets: None },
     Template { id: "blank", name: "Blank", desc: "Start with an empty model.", nodes: &[], active: "",

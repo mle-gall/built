@@ -201,6 +201,12 @@ impl ViewportToolHost {
                 json!({"host": host, "run": run, "face": {"rings": rings, "normal": normal.to_array(), "live": live, "loose": owner.is_none(), "key": key}})
             }
             "sweep_fit" => crate::live::fit::resolve(&arg["values"], &arg["dims"]),
+            // Members picked for an extrusion over them (a deck over beams):
+            // the polygon over their footprints at their top.
+            "sweep_over" => match serde_json::from_value::<Vec<String>>(arg["placements"].clone()) {
+                Ok(owners) => crate::live::along::over_members(&view.getattr("scene")?, &owners)?,
+                Err(_) => Value::Null,
+            },
             // The ring of walls around a point (a slab clicked in the room).
             "sweep_room" => match serde_json::from_value::<[f64; 3]>(arg["at"].clone()) {
                 Ok(at) => crate::live::along::room_at(&view.getattr("scene")?, at)?,
