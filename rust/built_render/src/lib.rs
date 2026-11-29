@@ -3843,6 +3843,7 @@ pub fn built_render(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(junction_review::junction_review, m)?)?;
     m.add_function(wrap_pyfunction!(junction_review::junction_review_state, m)?)?;
     m.add_function(wrap_pyfunction!(junction_review::junction_review_action, m)?)?;
+    m.add_function(wrap_pyfunction!(junction_review::junction_offer_after_apply, m)?)?;
     m.add_function(wrap_pyfunction!(junction_capture::junction_capture_action, m)?)?;
     m.add_function(wrap_pyfunction!(junction_capture::junction_capture_state, m)?)?;
     m.add_function(wrap_pyfunction!(component_rows::select_component_instances, m)?)?;

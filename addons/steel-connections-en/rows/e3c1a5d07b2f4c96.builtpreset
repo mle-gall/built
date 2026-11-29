@@ -305,7 +305,10 @@
       },
       "mirror": "allow",
       "cover": {
-        "min": 80
+        "min": 70
+      },
+      "offset": {
+        "tol_mm": 30
       }
     }
   },
@@ -343,5 +346,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:2630c7867dadec211171aba4a5d8e5f3fe5ac834259e17cffa418cececdc783b"
+  "hash": "sha256:032c203c457d62b279095bf88aa7a2a1adefa5791e445628fa03207d1c17fd46"
 }

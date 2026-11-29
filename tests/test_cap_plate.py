@@ -283,3 +283,18 @@ def test_a_beam_drawn_to_points_on_the_column_tops_is_found_and_told_it_stops_sh
                                       member(ipe, [[0, 0.076, 2.5], [0, 2.924, 2.5]])])
     found = live.junction_suggest(scene, CAP)["suggestions"]
     assert [(s["fit"], s["near"]["criterion"]) for s in found] == [("near", "cover")] * 2
+
+
+def test_a_beam_well_off_the_column_line_is_a_near_miss_on_offset():
+    """A beam start snapped to a flange tip sits 100 mm off the column's
+    line: the meeting is still its underside, and the detail says how far
+    off it is (offset, 30 mm allowed: a snapped fillet point is fine)."""
+    scene = Scene()
+    h = History(scene)
+    apply(h, "preset_update", rows=ROWS)
+    he, ipe = addon_cases.profile("en/he200a"), addon_cases.profile("en/ipe200")
+    apply(h, "create_sweeps", sweeps=[member(he, [[0, 0, 0], [0, 0, 2.4]]), member(he, [[0, 5, 0], [0, 5, 2.4]]),
+                                      member(ipe, [[0.1, -0.095, 2.5], [0.1, 5.095, 2.5]])])
+    found = live.junction_suggest(scene, CAP)["suggestions"]
+    assert [(s["fit"], s["near"]["criterion"], s["near"]["value"]) for s in found] == [("near", "offset", 100.0)] * 2
+    assert all(m["roles"]["main"]["face"] == "flange_outer" for m in live.meetings(scene))

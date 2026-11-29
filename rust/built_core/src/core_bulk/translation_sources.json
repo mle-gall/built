@@ -2834,6 +2834,8 @@
  "{name} applied to 1 meeting",
  "{name} applied to this view",
  "{name} applied to {count} meetings",
+ "{name} applied · 1 more meeting fits",
+ "{name} applied · {n} more meetings fit",
  "{name} carries no georeference (no map transform or an unknown coordinate system). Import it with File ▸ Import ▸ Image and size it by hand.",
  "{name} has no geometry — nothing to import.",
  "{name} is a shared library",

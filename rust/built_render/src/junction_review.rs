@@ -504,16 +504,32 @@ pub fn before_frame(view: &Obj<'_>, win: &Obj<'_>) -> PyResult<()> {
 
 /// "Knee end plate saved · 7 similar meetings · Review", when it has some.
 fn offer(win: &Obj<'_>, scene: &Obj<'_>, history: &Obj<'_>, uid: &str, name: &str) -> PyResult<()> {
+    offer_with(win, scene, history, uid, name, false)
+}
+
+/// After the Junction tool applied a detail at one meeting: "Cap plate
+/// applied · 5 more meetings fit · Review" (the review applies them all).
+#[pyfunction]
+pub fn junction_offer_after_apply(win: &Obj<'_>, detail: &str) -> PyResult<()> {
+    let vp = win.getattr("viewport")?;
+    let (scene, history) = (vp.getattr("scene")?, vp.getattr("history")?);
+    let reply = to_json(&api(win.py())?.call_method1("junction_suggest", (&scene, detail))?)?;
+    let name = reply["detail"]["name"].as_str().unwrap_or("Junction").to_string();
+    offer_with(win, &scene, &history, detail, &name, true)
+}
+
+fn offer_with(win: &Obj<'_>, scene: &Obj<'_>, history: &Obj<'_>, uid: &str, name: &str, applied: bool) -> PyResult<()> {
     let py = scene.py();
     let reply = to_json(&api(py)?.call_method1("junction_suggest", (scene, uid))?)?;
     let similar = reply["counts"]["match"].as_u64().unwrap_or(0);
     if similar == 0 {
         return Ok(());
     }
-    let text = if similar == 1 {
-        tr(py, "{name} saved · 1 similar meeting")?
-    } else {
-        tr(py, "{name} saved · {n} similar meetings")?
+    let text = match (applied, similar == 1) {
+        (false, true) => tr(py, "{name} saved · 1 similar meeting")?,
+        (false, false) => tr(py, "{name} saved · {n} similar meetings")?,
+        (true, true) => tr(py, "{name} applied · 1 more meeting fits")?,
+        (true, false) => tr(py, "{name} applied · {n} more meetings fit")?,
     }
     .replace("{name}", name)
     .replace("{n}", &similar.to_string());

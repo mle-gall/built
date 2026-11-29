@@ -295,6 +295,10 @@ impl ViewportToolHost {
                 let reply = outcome(&py.import("built_core.protocol.commands")?.call_method("run", (&history, "junction_apply"), Some(&kw))?)?;
                 if reply["ok"] == true {
                     view.setattr("_junction_detail", &detail)?;
+                    // The same detail fits more meetings: offer the review.
+                    if let Ok(render) = py.import("built_render") {
+                        let _ = render.call_method1("junction_offer_after_apply", (&win, &detail));
+                    }
                     json!({"ok": true})
                 } else {
                     json!({"ok": false, "error": reply["error"].as_str().unwrap_or("Could not apply the detail")})

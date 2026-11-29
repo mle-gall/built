@@ -2,9 +2,9 @@
 # straight (base clicked, ↑ locks blue, 2400 typed), copied with the axes
 # locked (→ red 2500, then ← green 2500 and 2x); IPE 200 beams seated on
 # the tops (Tab: bottom) from the near column's outer flange, 5190 typed;
-# the Junction tool's ↓ finds the Cap plate, a click applies it, Similar…
-# reviews the other five and Enter applies them all; a Chequer plate deck
-# typed 2600;5190 over both beams.
+# the Junction tool finds the Cap plate on the meeting, a click applies it,
+# the toast's Review lists the other five and Enter applies them all;
+# a Chequer plate deck typed 2600;5190 over both beams.
 key escape
 point 640 450
 zoom -2                       # room beside the garage
@@ -73,9 +73,9 @@ pause 300
 key enter
 pause 300
 key tab                       # bottom: the beam sits on the path
-point 392 287
+point 383 286
 pause 400
-click 392 287                 # the near column's outer flange
+click 383 286                 # the near column's outer flange
 key left                      # green: along the line
 point 860 150
 pause 300
@@ -83,7 +83,7 @@ type 5190                     # to the far column's outer flange
 key enter
 key escape
 pause 300
-click 646 399                 # the second line, the same way
+click 633 398                 # the second line, the same way
 key left
 point 1095 195
 pause 300
@@ -94,21 +94,13 @@ pause 400
 capture b5-beams
 key space
 click 27 429                  # Junction tool
-point 400 282                 # the near meeting
-pause 800
-key down                      # a detail that fits
-pause 300
+point 400 282                 # the near meeting: the tool finds
+pause 300                     # the detail that fits it, Cap plate
 point 402 283
 pause 800
 click 402 283                 # fits: applied
-pause 800
-key space
-click 398 284                 # the cap plate: its junction
-pause 600
-point 1420 700
-zoom -12                      # down the record
-pause 400
-click 1382 639                # Similar…: its other meetings, ticked
+pause 900
+click 507 838                 # the toast's Review: the other meetings, ticked
 pause 900
 capture b5-review
 key enter                     # apply to all of them
@@ -122,10 +114,10 @@ key enter                     # Other item…: the presets, "chequer" typed
 pause 400
 key enter                     # Chequer plate
 pause 300
-point 382 256
+point 374 256
 pause 400
-click 382 256                 # the first beam's outer corner
-point 1000 250                # across to the second beam, along the span
+click 374 256                 # the first beam's outer corner
+point 868 290                 # onto the second beam, along the span
 pause 300
 type 2600;5190                # over both beams, end to end
 key enter

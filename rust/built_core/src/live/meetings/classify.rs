@@ -390,7 +390,10 @@ pub fn classify(x: &Member, y: &Member) -> Option<Found> {
     if !walls {
         for (main, m, o, ro) in [(0, x, y, ry), (1, y, x, rx)] {
             if let Some(j) = bearing(m, o, ro) {
-                let (face, hand, _) = face(m, o, j);
+                // Borne from below: the carried member's underside, even
+                // when it sits a little off the post's line.
+                let face = if m.family == "i" { "flange_outer" } else { "top" };
+                let hand = if m.up.z >= 0. { -1 } else { 1 };
                 let at = o.end(j);
                 return Some(found("end_face", main, ["side", Member::tag(j)], at, face, hand, nearest_end(m, at)));
             }
@@ -797,6 +800,12 @@ pub(crate) mod tests {
         assert_eq!((f.kind, f.main, f.face), ("end_face", 0, "flange_outer"));
         // A column passing beside a beam's end, or a beam hung below the
         // column's top (the top above its axis), is not carried by it.
+        // Off the column's line by more than the beam's half width: still
+        // its underside (the rule's offset says how far off it is).
+        let aside = bar("b", [0.09, -0.08, 2.5], [0.09, 2.5, 2.5], 100., 200., [0., 0., 1.]);
+        let f = classify(&aside, &column).unwrap();
+        assert_eq!((f.kind, f.face, f.hand), ("end_face", "flange_outer", -1));
+        assert!((f.offset - 90.).abs() < 1e-6, "{}", f.offset);
         let below = bar("b", [0., 0., 2.2], [2.5, 0., 2.2], 100., 200., [0., 0., 1.]);
         assert_ne!(classify(&below, &column).map(|f| (f.kind, f.main)), Some(("end_face", 0)));
     }

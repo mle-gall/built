@@ -1311,8 +1311,10 @@ plus 30 mm square; the four bolts sit inside the column outline, either
 side of its web and clear of its flanges (the nuts between them), M16 up
 to a 240 mm deep beam and M20 above, at a gauge from the beam's flange
 width; the thickness steps with the column (15 mm on a 200 mm column).
-The beam's end must cover the bolts (`cover` 80 mm): draw it to the
-column's far face. A beam stopped at the column's axis is a near miss,
+The beam's end must cover the bolts (`cover` 70 mm: the bolts sit 55 mm
+out, plus the hole): draw it to the
+column's far face; its line may be up to 30 mm off the column's
+(`offset`), as a snapped fillet point is. A beam stopped at the column's axis is a near miss,
 and the Junction tool says the beam stops 0 mm past the meeting. The column is
 trimmed one plate below the beam's underside and welded to the plate.
 End stiffeners are an on/off parameter, off by default: a content item
