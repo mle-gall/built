@@ -246,6 +246,7 @@ fn widen(scene: &Obj<'_>, history: &Obj<'_>, index: usize) -> PyResult<String> {
     match (near["criterion"].as_str(), near["role"].as_str()) {
         (Some("angle"), _) => rule["angle"] = to,
         (Some("offset"), _) => rule["offset"] = to,
+        (Some("cover"), _) => rule["cover"] = to,
         (Some("mirror"), _) => rule["mirror"] = to,
         (Some("size"), Some(role)) => {
             for (dim, range) in to.as_object().into_iter().flatten() {
@@ -455,6 +456,7 @@ pub fn panel(py: Python<'_>, scene: &Obj<'_>) -> PyResult<Option<(String, String
                 "size" => tr(py, "Widen the size range to include it")?,
                 "profile" => tr(py, "Add this profile to the detail")?,
                 "offset" => format!("{} {} mm", tr(py, "Widen the offset to")?, n["widen_to"]["tol_mm"].as_f64().unwrap_or(0.)),
+                "cover" => format!("{} {} mm", tr(py, "Stops short of the detail: draw it on, or allow")?, n["widen_to"]["min"].as_f64().unwrap_or(0.)),
                 _ => tr(py, "Widen the detail to include it")?,
             };
             meta = what;

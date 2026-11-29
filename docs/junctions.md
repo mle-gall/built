@@ -298,6 +298,7 @@ replaces them with references to the junction's frames and its derived uids.
 | `hand` | the source meeting's mirror class (±1, the side of Main's section the other comes from), written at capture; a meeting of the other hand is "mirrored" |
 | `arrangement` | for `corner` rules: `tee` matches an end on a run; without it a corner rule matches L corners only |
 | `offset` | the Joining axis passes within `tol_mm` of where the detail expects it (an eccentric beam does not match a centred detail) |
+| `cover` | `{"min": mm}`: the Main member runs at least `min` past the meeting on each side that has a real end (a beam's end over a column must cover the cap plate's bolts); a shorter one is a near miss that says how far it runs |
 
 A rule is evaluated by the meeting index (§4.3); a near miss is a meeting that
 fails exactly one criterion, reported with the value that would include it.
@@ -1310,8 +1311,9 @@ plus 30 mm square; the four bolts sit inside the column outline, either
 side of its web and clear of its flanges (the nuts between them), M16 up
 to a 240 mm deep beam and M20 above, at a gauge from the beam's flange
 width; the thickness steps with the column (15 mm on a 200 mm column).
-The beam's end must cover the bolts: draw it to the column's far face; a
-beam stopped at the column's axis reports its holes missing. The column is
+The beam's end must cover the bolts (`cover` 80 mm): draw it to the
+column's far face. A beam stopped at the column's axis is a near miss,
+and the Junction tool says the beam stops 0 mm past the meeting. The column is
 trimmed one plate below the beam's underside and welded to the plate.
 End stiffeners are an on/off parameter, off by default: a content item
 with `"when": "<parameter>"` is expanded only while that parameter (a

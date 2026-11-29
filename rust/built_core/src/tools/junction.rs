@@ -84,6 +84,11 @@ impl JunctionTool {
         }
         match self.hover["fit"].as_str() {
             Some("match") => "Click applies · Alt-click custom · ↓ next detail".into(),
+            Some("near") if self.hover["near"]["criterion"] == "cover" => format!(
+                "The {} stops {} mm past the meeting, short of the detail · draw it on, or Alt-click applies it as custom",
+                self.hover["near"]["role"].as_str().map(|r| self.detail["values"]["roles"][r]["name"].as_str().unwrap_or(r).to_lowercase()).unwrap_or_else(|| "member".into()),
+                self.hover["near"]["value"].as_f64().unwrap_or(0.).round()
+            ),
             Some("near") => format!(
                 "Outside the detail: {} · Alt-click applies it as custom",
                 self.hover["near"]["criterion"].as_str().unwrap_or("rule")

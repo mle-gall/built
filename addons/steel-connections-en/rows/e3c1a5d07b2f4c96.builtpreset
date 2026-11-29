@@ -303,7 +303,10 @@
         "value": 90,
         "tol": 5
       },
-      "mirror": "allow"
+      "mirror": "allow",
+      "cover": {
+        "min": 80
+      }
     }
   },
   "locks": {},
@@ -340,5 +343,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:6dc11eb4e47a02b0cc6382ebe02477292e25d40141cd7750e3013bd788625769"
+  "hash": "sha256:2630c7867dadec211171aba4a5d8e5f3fe5ac834259e17cffa418cececdc783b"
 }

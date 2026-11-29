@@ -136,6 +136,10 @@ def test_schedules_and_ifc_assemblies_count_it(tmp_path):
     scene, h = frame()
     apply_all(scene, h)
     tables = junction_schedules(scene)
+    # The welds are drawn as their paths: linework, not leaky solids, so
+    # Deliveries does not list them under Solid geometry problems.
+    from built_core import solid_problem_targets
+    assert solid_problem_targets(scene)[0] == []
     assert {r[0]: r[1] for r in tables["fasteners"][1:]} == {16: 8}
     plates = {r[-1]: r[4] for r in tables["plates"][1:]}
     assert plates.get("Cap plate, 4 bolts") == 2, tables["plates"]
@@ -238,3 +242,16 @@ step state
     assert result.returncode == 0, result.stderr[-2000:]
     state, = _states(result.stdout)
     assert state["sweep_chip"].startswith("Chequer plate"), state["sweep_chip"]
+
+
+def test_a_beam_stopped_at_the_column_axis_is_a_near_miss_that_says_why():
+    """Drawn top centre to top centre, the beam ends over the column's axis:
+    half the bolts would find no steel. The meeting is a near miss on the
+    detail's cover (the beam runs 0 mm past it), not a fit that fails."""
+    scene, _ = frame(beam_z=2.4, overhang=0.0)
+    found = live.junction_suggest(scene, CAP)["suggestions"]
+    assert [s["fit"] for s in found] == ["near", "near"]
+    assert {(s["near"]["criterion"], s["near"]["role"], s["near"]["value"]) for s in found} == {("cover", "main", 0.0)}
+    # Running on over the far face (100 mm past the axis) covers the bolts.
+    scene, _ = frame(beam_z=2.4, overhang=0.1)
+    assert len(matches(scene)) == 2

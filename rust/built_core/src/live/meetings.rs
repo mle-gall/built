@@ -978,6 +978,20 @@ fn misses(rule: &Value, names: [&str; 2], roles: [(&Member, &str); 2], f: &Found
             }
         }
     }
+    // The main member runs at least `cover.min` mm past the meeting on each
+    // side (a beam's end over a column covers its bolts): its real ends only.
+    if let Some(min) = rule["cover"]["min"].as_f64() {
+        let m = roles[0].0;
+        let t = (f.at - m.a).dot(m.dir());
+        let sides = [m.ends[0].then_some(t), m.ends[1].then_some(m.len() - t)];
+        let cover = sides.into_iter().flatten().fold(f64::INFINITY, f64::min) * 1000.;
+        if cover.is_finite() && cover < min - 1e-6 {
+            let value = (cover.max(0.) * 10.).round() / 10.;
+            let mut wider = rule["cover"].clone();
+            wider["min"] = json!(value.floor());
+            out.push(miss("cover", Some(names[0]), json!(value), rule["cover"].clone(), wider));
+        }
+    }
     if rule["offset"].is_object() {
         let want = rule["offset"]["value"].as_f64().unwrap_or(0.);
         let tol = rule["offset"]["tol_mm"].as_f64().unwrap_or(5.);
