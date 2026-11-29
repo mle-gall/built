@@ -808,6 +808,15 @@ impl Gallery {
                     ("Tag".into(), "A-WALL".into(), "eye".into(), Some(true)),
                 ], &mut Vec::new());
                 ui.add_space(SPACE_XS);
+                // A member: its role in Kind's row, drawn by its owner.
+                let mut role = |ui: &mut egui::Ui| {
+                    ui.label(egui::RichText::new("Column · from direction  ▾").font(body()).color(ACCENT));
+                };
+                identity_card_with(ui, &[
+                    ("Kind".into(), "Column".into(), "reveal".into(), None),
+                    ("Filed in".into(), "Steel › Columns".into(), "reveal".into(), None),
+                ], &mut Vec::new(), Some(("Kind", "Role", &mut role)));
+                ui.add_space(SPACE_XS);
                 rename_preview(ui, "Before", "After", &["Wall".into(), "W01".into(), "Door".into(), "Door".into()]);
                 property_control(ui, "Hatch", |ui| {
                     let (sample, _) = ui.allocate_exact_size(vec2(44., 16.), Sense::hover());
