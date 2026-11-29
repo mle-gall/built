@@ -114,6 +114,9 @@ const STEEL: &[Node] = &[
     ("steel.columns", "Columns", "steel", "Steel Columns", "IfcColumn"),
     ("steel.beams", "Beams", "steel", "Steel Beams", "IfcBeam"),
     ("steel.bracing", "Bracing", "steel", "Steel Bracing", "IfcMember"),
+    // A stair filed here is an IfcStair: its members take their roles from
+    // it (stringer, tread, post; built_core live/roles.rs).
+    ("steel.stairs", "Stairs", "steel", "Steel Stairs", "IfcStair"),
     ("steel.plates", "Plates", "steel", "Steel Plates", "IfcPlate"),
     ("steel.fasteners", "Fasteners", "steel", "Fasteners", "IfcMechanicalFastener"),
 ];

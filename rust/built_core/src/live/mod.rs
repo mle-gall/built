@@ -503,6 +503,9 @@ pub(crate) fn finish(
     let mut record_owners = Vec::new();
     let mut structure = false;
     let mut records = HashSet::new();
+    // Groups put somewhere new or retagged: their members may now be in an
+    // assembly (a stair) or out of one (roles.rs).
+    let mut regrouped = HashSet::new();
     let ifc = doc::attr_id("ifc").map_err(PyValueError::new_err)?;
     {
         let d = doc::lock();
@@ -542,8 +545,12 @@ pub(crate) fn finish(
                     k,
                     list: doc::ListId::Children,
                     ..
+                } => {
+                    add(*k);
+                    regrouped.insert(*k);
+                    structure = true;
                 }
-                | Op::Rem {
+                Op::Rem {
                     k,
                     list: doc::ListId::Children,
                     ..
@@ -551,6 +558,10 @@ pub(crate) fn finish(
                     add(*k);
                     structure = true;
                 }
+                Op::Set { k, f: Field::Tag, old, new } if old != new => {
+                    regrouped.insert(*k);
+                }
+                Op::SetMany { keys, f: Field::Tag, .. } => regrouped.extend(keys.iter().copied()),
                 Op::Rep {
                     list: doc::ListId::Children,
                     old,
@@ -582,9 +593,23 @@ pub(crate) fn finish(
             seeds.extend(t.frames.get(key).into_iter().flatten().cloned());
         }
     }
+    // A group's record changed (classed IfcStair): its members may be in
+    // an assembly now.
+    {
+        let d = doc::lock();
+        for k in &records {
+            if let Some(Data::Placement(p)) = d.node(*k).map(|n| &n.data) {
+                if p.uid.as_ref().is_some_and(|u| !t.owners.contains_key(u)) {
+                    regrouped.insert(*k);
+                }
+            }
+        }
+    }
     // Members whose direction may have changed: made or re-drawn in this
-    // step, or moved with what holds them (roles.rs).
-    let role_owners = role_candidates(&t, &moved, &created);
+    // step, or moved with what holds them; or regrouped (roles.rs).
+    let mut walked = moved.clone();
+    walked.extend(regrouped.iter().copied());
+    let role_owners = role_candidates(&t, &walked, &created);
     // A hosted door or window whose type changed its size: the opening it
     // cuts follows in the same step (docs/general-base.md, Types).
     if types::refresh_hosted(scene, &t, &seeds)? {

@@ -60,3 +60,108 @@ def test_a_preset_direction_must_be_known():
     with pytest.raises(Exception):
         cp.live_seed_presets(scene, [{"uid": "5c01a0000000c01b", "name": "Odd", "pack": "", "primitive": "sweep", "rev": 1,
                                       "values": {"direction": "sideways"}, "record": {"class": "IfcMember"}, "locks": {}}])
+
+
+# ---- 6. Stair roles: assembly role rules ---------------------------------------------------
+
+SLOPED = ((0, 0, 0), (3, 0, 2))
+LEVEL = ((0.5, -0.5, 0.33), (0.5, 0.5, 0.33))
+UPRIGHT = ((3, 0, 0), (3, 0, 3))
+
+
+def stair_parts(history, group_them=True):
+    from built_core.history import MakeNestedGroupCommand
+    from tests.test_member_roles import place
+    parts = place(history, SLOPED, LEVEL, UPRIGHT)
+    assert [g.ifc["class"] for g in parts] == ["IfcMember", "IfcBeam", "IfcColumn"]  # by direction
+    if not group_them:
+        return parts, None
+    cmd = MakeNestedGroupCommand([], [], parts)
+    history.execute(cmd)
+    assert history.last_error is None
+    return parts, cmd.container
+
+
+def record(scene, g):
+    return scene.groups_by_uid()[g.uid].ifc if g.uid in scene.groups_by_uid() else _find(scene, g.uid).ifc
+
+
+def _find(scene, uid):
+    stack = list(scene.groups)
+    while stack:
+        g = stack.pop()
+        if g.uid == uid:
+            return g
+        stack.extend(g.children)
+    raise KeyError(uid)
+
+
+def roles_of(scene, parts):
+    return [(_find(scene, g.uid).ifc["class"], _find(scene, g.uid).ifc.get("predefined_type"),
+             _find(scene, g.uid).ifc.get("object_type")) for g in parts]
+
+
+def test_members_of_a_group_tagged_stair_take_their_role_from_the_stair():
+    from built_core.layers import Layer
+    scene, history = steel_model()
+    parts, stair = stair_parts(history)
+    layer = Layer("Stair")
+    scene.layers.append(layer)
+    steps = len(history.undo_stack)
+    apply(history, "set_tag", placements=[stair.uid], tag=layer.key)
+    assert len(history.undo_stack) == steps + 1  # one step: tag and roles
+    assert roles_of(scene, parts) == [("IfcMember", "STRINGER", None), ("IfcMember", "USERDEFINED", "TREAD"),
+                                      ("IfcMember", "POST", None)]
+    assert _find(scene, stair.uid).ifc["class"] == "IfcStair"
+    info = cp.member_roles(scene, [parts[1].uid])
+    assert info["assembly"] == "Stair" and info["current"] == "tread" and info["manual"] is False
+    assert [r["key"] for r in info["roles"]] == ["post", "tread", "stringer"]
+    # A manual role still wins, through a later move.
+    apply(history, "member_role", owners=[parts[0].uid], role="tread")
+    assert roles_of(scene, parts[:1]) == [("IfcMember", "USERDEFINED", "TREAD")]
+    apply(history, "undo")
+    apply(history, "undo")
+    # Out of the stair: direction again.
+    assert roles_of(scene, parts) == [("IfcMember", "BRACE", None), ("IfcBeam", "BEAM", None), ("IfcColumn", "COLUMN", None)]
+
+
+def test_a_group_classed_ifcstair_is_a_stair_and_ifc_aggregates_its_members(tmp_path):
+    ifcopenshell = __import__("pytest").importorskip("ifcopenshell")
+    from formats.ifc.export import save_ifc
+    scene, history = steel_model()
+    parts, stair = stair_parts(history)
+    from built_core.history import SetRecordCommand
+    history.execute(SetRecordCommand([_find(scene, stair.uid)], {"class": "IfcStair"}))
+    assert history.last_error is None
+    assert roles_of(scene, parts)[0][1] == "STRINGER"
+    path = tmp_path / "stair.ifc"
+    save_ifc(scene, path)
+    m = ifcopenshell.open(str(path))
+    stair_entity, = m.by_type("IfcStair")
+    members = [r for rel in stair_entity.IsDecomposedBy for r in rel.RelatedObjects]
+    assert sorted((e.is_a(), e.PredefinedType) for e in members) == [
+        ("IfcMember", "POST"), ("IfcMember", "STRINGER"), ("IfcMember", "USERDEFINED")]
+    tread, = [e for e in members if e.PredefinedType == "USERDEFINED"]
+    assert tread.ObjectType == "TREAD"
+
+
+def test_an_assembly_rule_is_data_a_ladder_reuses_it():
+    from built_core.layers import Layer
+    import copy
+    from core import bim_registry
+    scene, history = steel_model()
+    registry = copy.deepcopy(bim_registry.get(scene))
+    registry["structure"]["assemblies"] = [{
+        "key": "ladder", "label": "Ladder", "tags": ["Ladder"], "classes": [], "class": "IfcElementAssembly",
+        "rule": {"roles": [
+            {"key": "stile", "label": "Stile", "when": "vertical", "class": "IfcMember", "predefined_type": "MEMBER"},
+            {"key": "rung", "label": "Rung", "when": "horizontal", "class": "IfcMember", "predefined_type": "USERDEFINED", "object_type": "RUNG"},
+            {"key": "brace", "label": "Brace", "when": "other", "class": "IfcMember", "predefined_type": "BRACE"}]}}]
+    scene.plugin_data["bim_registry"] = registry
+    parts, ladder = stair_parts(history)
+    layer = Layer("Ladder")
+    scene.layers.append(layer)
+    apply(history, "set_tag", placements=[ladder.uid], tag=layer.key)
+    assert roles_of(scene, parts) == [("IfcMember", "BRACE", None), ("IfcMember", "USERDEFINED", "RUNG"),
+                                      ("IfcMember", "MEMBER", None)]
+    assert _find(scene, ladder.uid).ifc["class"] == "IfcElementAssembly"

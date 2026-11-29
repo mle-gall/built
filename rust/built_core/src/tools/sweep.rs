@@ -631,7 +631,8 @@ impl Tool for SweepTool {
             self.chip()
         };
         json!({"section_inset":inset,"length":length,"start_point":if extruding { None } else { self.start },"corner_point":if extruding { self.start } else { None },"hover_point":self.hover,"profile":self.profile.library,"chip":chip,"attachment":self.attachment_name(),"rotation":self.rotation,"mirror":self.mirror,
-            "caption":if extruding { "Thickness" } else if self.vertical { "Height" } else { "Length" },"vertical":self.vertical,"depth":self.depth,
+            "caption":if extruding { "Thickness" } else if self.vertical { "Height" } else { "Length" },"vertical":self.vertical,
+            "on_profile":if self.preset_keeps_profile() { self.chosen.as_ref().map(|p| p["name"].clone()) } else { None },"depth":self.depth,
             "type":self.profile.type_ref.as_ref().map(|r| json!({"item":r.item,"id":r.id,"item_name":r.item_name,"label":r.shown(&self.profile.params),"custom":r.custom(&self.profile.params),"steps":self.type_item.is_some()})),"extruding":extruding,"sized":self.fit.is_object() && self.edit.is_none(),"target":if self.target["host"].is_object() && self.fit.is_object() { "host" } else if self.target["face"].is_object() { "face" } else { "" }})
     }
     fn set(&mut self, key: &str, value: &Json) -> bool {
@@ -776,6 +777,15 @@ impl Tool for SweepTool {
                     family: String::new(),
                 };
                 self.attachment = if k == "basic/wall" { 2 } else { 0 };
+            }
+            // Back to the plain Sweep on the same profile (leave a Column).
+            "plain" => {
+                if !self.preset_keeps_profile() {
+                    return false;
+                }
+                self.chosen = None;
+                self.vertical = false;
+                self.start = None;
             }
             "hover_point" => self.hover = json_p3(value),
             "start_point" | "corner_point" => self.start = json_p3(value),
@@ -1169,5 +1179,24 @@ mod tests {
         // Another preset or a plain profile draws as before: two points.
         assert!(t.set("profile", &json!("basic/i")));
         assert!(!t.vertical);
+    }
+}
+
+#[cfg(test)]
+mod plain_tests {
+    use super::*;
+
+    #[test]
+    fn plain_leaves_a_preset_on_the_profile_in_hand() {
+        let mut t = SweepTool::default();
+        assert!(t.set("profile", &json!("basic/tube")));
+        assert!(!t.set("plain", &json!(true)), "nothing to leave");
+        assert!(t.set("preset", &json!({"uid": "5c01a0000000c01a", "name": "Column", "primitive": "sweep",
+                                        "values": {"direction": "vertical"}, "record": {"class": "IfcColumn"}})));
+        assert_eq!(t.state()["on_profile"], "Column");
+        assert!(t.set("plain", &json!(true)));
+        assert!(!t.vertical && t.chosen.is_none());
+        assert_eq!(t.profile.library, "basic/tube");
+        assert!(t.state()["on_profile"].is_null());
     }
 }

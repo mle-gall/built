@@ -773,6 +773,8 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
                             if !machine.call_method1("set",("type",&t))?.is_truthy()? {
                                 win.call_method1("notify",("info",crate::settings_rows::tr(py,"This type cannot be drawn")?))?;
                             }
+                        }else if action.get_item("plain").is_ok(){
+                            machine.call_method1("set",("plain",true))?;
                         }else if action.get_item("other_items").is_ok(){
                             view.getattr("renderer")?.call_method1("ui_open_commands",("", "Sweep presets"))?;
                         }else if let Ok(preset)=action.get_item("preset"){
@@ -996,6 +998,14 @@ fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, 
         results.append((name, crate::settings_rows::tr(py, "Draw as")?, detail, true))?;
         // The Library entry itself (its key goes to the recent list).
         actions.append(&entry)?;
+    }
+    // A preset on the profile in hand is armed (a Column): one row leaves it.
+    let on_profile = tool.call_method1("_state", ("on_profile",))?;
+    if !on_profile.is_none() && (needle.is_empty() || "member".contains(&needle)) {
+        let detail = [crate::settings_rows::tr(py, "two points")?, if armed.trim().is_empty() { String::new() } else { format!("{} {}", crate::settings_rows::tr(py, "as")?, armed.trim()) }]
+            .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        results.append((crate::settings_rows::tr(py, "Member")?, crate::settings_rows::tr(py, "Draw as")?, detail, true))?;
+        actions.append(fields!(py; "plain" => true))?;
     }
     if let Some(f) = crate::library_host::types::found(&ctx)?.into_iter().find(|f| f.row["uid"] == uid.as_str()) {
         let name = f.row["name"].as_str().unwrap_or("").to_owned();
