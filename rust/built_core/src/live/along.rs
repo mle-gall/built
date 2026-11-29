@@ -142,6 +142,44 @@ fn member_uids(along: &sweep::Along) -> Vec<String> {
         .collect()
 }
 
+/// The underside of the extrusions (slabs) the run stands on: those whose
+/// top is at `z` and under every member's middle; else `z`. Stacked slabs
+/// are followed down.
+fn under_slabs(scene: &Obj<'_>, t: &LiveTable, uid: &str, lines: &[Line], mut z: f64) -> PyResult<f64> {
+    let py = scene.py();
+    let mut boxes = Vec::new();
+    for r in t.rows.values() {
+        let is_slab = r.uid != uid && r.kind == "sweep" && r.sweep.as_deref().is_some_and(|s| s.path.depth.is_some());
+        if !is_slab {
+            continue;
+        }
+        let Some(g) = group(py, t, &r.owner) else { continue };
+        let arrays = py.import("built_core.geometry_arrays")?.call_method1("world_arrays", (&g, py.None()))?;
+        let a = py.import("built_core.geometry_arrays")?.call_method1("merged", (arrays,))?;
+        let pos = a.getattr("pos")?;
+        if pos.len()? == 0 {
+            continue;
+        }
+        let lo: [f64; 3] = pos.call_method1("min", (0,))?.call_method0("tolist")?.extract()?;
+        let hi: [f64; 3] = pos.call_method1("max", (0,))?.call_method0("tolist")?.extract()?;
+        boxes.push((DVec3::from(lo), DVec3::from(hi)));
+    }
+    for _ in 0..boxes.len() {
+        let below = boxes.iter().find(|(lo, hi)| {
+            (hi.z - z).abs() < 1e-4
+                && lines.iter().all(|l| {
+                    let m = (l.a + l.b) / 2.;
+                    m.x >= lo.x - l.half && m.x <= hi.x + l.half && m.y >= lo.y - l.half && m.y <= hi.y + l.half
+                })
+        });
+        match below {
+            Some((lo, _)) if lo.z < z - 1e-9 => z = lo.z,
+            _ => break,
+        }
+    }
+    Ok(z)
+}
+
 /// The section frame an extrusion's direction gives (live/sweep.rs).
 fn section_frame(dir: DVec3) -> (DVec3, DVec3) {
     let across = DVec3::Z.cross(dir).try_normalize().unwrap_or(DVec3::X);
@@ -159,7 +197,11 @@ pub(super) fn apply(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<(
     if lines.is_empty() {
         return Ok(());
     }
-    let z = lines.iter().map(|l| l.z).fold(f64::INFINITY, f64::min);
+    let mut z = lines.iter().map(|l| l.z).fold(f64::INFINITY, f64::min);
+    if spec.path.depth.is_none() {
+        // A footing goes under what the walls stand on (a slab), not into it.
+        z = under_slabs(scene, t, uid, &lines, z)?;
+    }
     let plan = corners(&lines, along.closed, &along.face, along.offset);
     let world: Vec<DVec3> = plan.iter().map(|p| p.extend(z)).collect();
     // The frame the row's points are written in: the member's own in

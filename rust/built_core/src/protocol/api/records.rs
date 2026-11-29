@@ -48,8 +48,15 @@ fn occurrence<'p>(group: &Obj<'p>, registry: &Obj<'p>, linked: bool) -> PyResult
         "description",
         "tag",
     ] {
+        // The filing node owns the class it gives, and a predefined type,
+        // type or object type only when it gives one: otherwise each element
+        // keeps and edits its own (a Slab's FLOOR in a Slabs node).
         let filed = get(&filing, "class")?.is_truthy()?
-            && matches!(k, "class" | "predefined_type" | "type" | "object_type");
+            && match k {
+                "class" => true,
+                "predefined_type" | "type" | "object_type" => get(&filing, k)?.is_truthy()?,
+                _ => false,
+            };
         let o = if effective.contains(k)? && !own.contains(k)? {
             "Type"
         } else if filed {

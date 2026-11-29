@@ -3961,8 +3961,8 @@
  "Offset X": "Geser X",
  "Offset Y": "Geser Y",
  "Unhid {items}": "Ditampilkan: {items}",
- "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt = draw on a face.": "Klik sebuah muka untuk mengambil garis luarnya, dua sudut yang berseberangan, atau di dalam cincin dinding (Tab: muka dalam, luar, sumbu). Ketik tebalnya. F = di atas. Alt = menggambar pada muka.",
  "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Klik kolom atau dinding untuk menyesuaikan ukurannya dengan elemen itu (dinding dari satu deret: di bawah seluruh deret), atau klik titik bebas. Ketik tebalnya. L = preset.",
  "Click the base of the column. L = sizes and presets.": "Klik dasar kolom. L = ukuran dan preset.",
- "Click the top, or type the height and Enter.": "Klik puncaknya, atau ketik tingginya lalu Enter."
+ "Click the top, or type the height and Enter.": "Klik puncaknya, atau ketik tingginya lalu Enter.",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Klik sebuah muka untuk mengambil garis luarnya, dua sudut yang berseberangan, atau di dalam cincin dinding (Tab: muka dalam, luar, sumbu). Ketik tebalnya. F = di atas. Alt+klik = menggambar pada muka."
 }

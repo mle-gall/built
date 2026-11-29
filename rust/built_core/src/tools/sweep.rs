@@ -634,7 +634,19 @@ impl SweepTool {
         }
     }
     fn run_paths(&self, paths: Vec<Json>, host: &mut dyn ToolHost) -> bool {
-        self.run_specs(paths.into_iter().map(|path| self.spec(path)).collect(), host)
+        let specs = paths
+            .into_iter()
+            .map(|mut path| {
+                // What the path consumes (loose lines it was drawn on).
+                let consume = path.as_object_mut().and_then(|o| o.remove("consume"));
+                let mut spec = self.spec(path);
+                if let Some(c) = consume {
+                    spec["consume"] = c;
+                }
+                spec
+            })
+            .collect();
+        self.run_specs(specs, host)
     }
     fn commit(
         &self,
@@ -755,7 +767,7 @@ impl Tool for SweepTool {
             self.chip()
         };
         json!({"section_inset":inset,"length":length,"start_point":if extruding { None } else { self.start },"corner_point":if extruding { self.start } else { None },"hover_point":self.hover,"profile":self.profile.library,"chip":chip,"attachment":self.attachment_name(),"rotation":self.rotation,"mirror":self.mirror,
-            "caption":if extruding { "Thickness" } else if self.vertical { "Height" } else { "Length" },"vertical":self.vertical,
+            "caption":if extruding && self.start.is_some() { "Width;height" } else if extruding { "Thickness" } else if self.vertical { "Height" } else { "Length" },"vertical":self.vertical,
             "on_profile":if self.preset_keeps_profile() { self.chosen.as_ref().map(|p| p["name"].clone()) } else { None },"depth":self.depth,
             "type":self.profile.type_ref.as_ref().map(|r| json!({"item":r.item,"id":r.id,"item_name":r.item_name,"label":r.shown(&self.profile.params),"custom":r.custom(&self.profile.params),"steps":self.type_item.is_some()})),"extruding":extruding,"sized":self.fit.is_object() && self.edit.is_none(),"target":if self.target["host"].is_object() && self.fit.is_object() { "host" } else if self.target["face"].is_object() { "face" } else { "" }})
     }
@@ -1110,7 +1122,22 @@ impl Tool for SweepTool {
                     }
                 }
                 if let (Some(a), Some(b)) = (self.start, self.hover) {
-                    if let Some(dir) = (DVec3::from(b) - DVec3::from(a)).try_normalize() {
+                    // An axis locked after the last pointer move (↑ then a
+                    // typed length): the length goes along the lock, not the
+                    // stale hover (a column drawn as a beam lying on the
+                    // ground, read back as a Beam).
+                    let towards = DVec3::from(b) - DVec3::from(a);
+                    let locked = match host.call("view_axis_lock", Json::Null).as_str() {
+                        Some("x") => Some(DVec3::X),
+                        Some("y") => Some(DVec3::Y),
+                        Some("z") => Some(DVec3::Z),
+                        _ => None,
+                    };
+                    let dir = match locked {
+                        Some(axis) => Some(if towards.dot(axis) < -1e-9 { -axis } else { axis }),
+                        None => towards.try_normalize(),
+                    };
+                    if let Some(dir) = dir {
                         let end = (DVec3::from(a) + dir * *n).to_array();
                         if *n != 0.
                             && self.commit(
@@ -1333,5 +1360,35 @@ mod plain_tests {
         assert!(!t.vertical && t.chosen.is_none());
         assert_eq!(t.profile.library, "basic/tube");
         assert!(t.state()["on_profile"].is_null());
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    struct Locked(Vec<Json>);
+    impl ToolHost for Locked {
+        fn run(&mut self, cmd: &Command) -> Answer {
+            self.0.extend(cmd.args["sweeps"].as_array().cloned().unwrap_or_default());
+            Answer { ok: true, ..Default::default() }
+        }
+        fn call(&mut self, verb: &str, _args: Json) -> Json {
+            if verb == "view_axis_lock" { json!("z") } else { Json::Null }
+        }
+    }
+
+    #[test]
+    fn a_length_typed_after_a_lock_follows_the_locked_axis() {
+        // The garage beat: base clicked, pointer moved on the ground, ↑,
+        // then 2400 typed. The hover predates the lock: the member went
+        // along the ground and read as a Beam.
+        let mut t = SweepTool::default();
+        let mut h = Locked(Vec::new());
+        t.event(&ToolEvent::Click(Pointer { world: Some([0., 0., 0.]), ..Default::default() }), &mut h);
+        t.event(&ToolEvent::Hover(Pointer { world: Some([3., 4., 0.]), ..Default::default() }), &mut h);
+        t.event(&ToolEvent::Value(Value::Length(2.4)), &mut h);
+        let pts: Vec<P3> = serde_json::from_value(h.0[0]["path"]["points"].clone()).unwrap();
+        assert_eq!(pts, vec![[0., 0., 0.], [0., 0., 2.4]]);
     }
 }

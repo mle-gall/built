@@ -3958,8 +3958,8 @@
  "Offset X": "オフセット X",
  "Offset Y": "オフセット Y",
  "Unhid {items}": "再表示: {items}",
- "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt = draw on a face.": "面をクリックしてその輪郭を使うか、対角の 2 点、または壁に囲まれた内側をクリック（Tab：内側面・外側面・芯）。厚さを入力。F = 上側。Alt = 面上に作図。",
  "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "柱または壁をクリックするとその部材から寸法を決めます（連続した壁の一枚なら連続全体の下）。自由な点をクリックしても配置できます。厚さを入力。L = プリセット。",
  "Click the base of the column. L = sizes and presets.": "柱の脚部をクリック。L = サイズとプリセット。",
- "Click the top, or type the height and Enter.": "頂部をクリックするか、高さを入力して Enter。"
+ "Click the top, or type the height and Enter.": "頂部をクリックするか、高さを入力して Enter。",
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "面をクリックしてその輪郭を使うか、対角の 2 点、または壁に囲まれた内側をクリック（Tab：内側面・外側面・芯）。厚さを入力。F = 上側。Alt+クリック = 面上に作図。"
 }

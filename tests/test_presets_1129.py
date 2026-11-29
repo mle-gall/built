@@ -357,3 +357,74 @@ def test_a_strip_footing_runs_under_a_whole_run_of_walls_as_one_footing(tmp_path
     save_ifc(scene, tmp_path / "strip.ifc")
     footings = ifcopenshell.open(str(tmp_path / "strip.ifc")).by_type("IfcFooting")
     assert sorted(f.PredefinedType for f in footings) == ["STRIP_FOOTING", "STRIP_FOOTING"]
+
+
+# ---- 9. Preset nodes file building elements; the element keeps its type --------------------
+
+def test_a_preset_node_made_in_a_blank_model_gives_the_class_and_keeps_each_elements_type():
+    from tests.test_slab_footing_presets import slab
+    scene = Scene()
+    history = History(scene)
+    slab(history)
+    slab(history, "Raft slab")
+    plain, raft = [g for g in scene.groups if g.name.startswith(("SL", "RS"))]
+    nodes = scene.plugin_data["bim_registry"]["structure"]["nodes"]
+    node = structure.node_of(plain)
+    assert node == structure.node_of(raft) and nodes[node]["recipe"]["class"] == "IfcSlab"
+    # Filed as building elements, each with its own predefined type.
+    assert plain.ifc["class"] == "IfcSlab" and plain.ifc["predefined_type"] == "FLOOR"
+    assert raft.ifc["predefined_type"] == "BASESLAB"
+
+
+def test_filing_into_a_classed_node_keeps_a_valid_predefined_type_and_drops_an_invalid_one():
+    from built_core.group import Group
+    from built_core.history import InsertGroupCommand
+    import copy
+    from core import bim_registry
+    scene = Scene()
+    history = History(scene)
+    registry = copy.deepcopy(bim_registry.get(scene))
+    registry.setdefault("structure", {})["nodes"] = {"slabs": {"name": "Slabs", "parent": None, "order": 0,
+                                                            "recipe": {"class": "IfcSlab"}}}
+    scene.plugin_data["bim_registry"] = registry
+    keep = Group(name="Floor")
+    keep.ifc = {"class": "IfcSlab", "predefined_type": "BASESLAB", "object_type": "Raft"}
+    odd = Group(name="Odd")
+    odd.ifc = {"class": "IfcBeam", "predefined_type": "JOIST"}
+    for g in (keep, odd):
+        history.execute(InsertGroupCommand(g))
+    history.execute(structure.file(scene, [keep.uid, odd.uid], "slabs"))
+    assert keep.ifc["predefined_type"] == "BASESLAB" and keep.ifc["object_type"] == "Raft"
+    assert odd.ifc["class"] == "IfcSlab" and not odd.ifc.get("predefined_type")
+
+
+# ---- 11. A strip footing under walls on a slab goes under the slab -------------------------
+
+def test_a_strip_footing_under_walls_standing_on_a_slab_sits_under_the_slab():
+    import pytest
+    from tests.test_slab_footing_presets import slab
+    scene = Scene()
+    history = History(scene)
+    slab(history, width=8000, height=6000)  # x 0…8, y -6…0, top at z 0, 200 deep
+    walls = _walls(history, [[0.5, -0.5, 0], [0.5, -5.5, 0], [7.5, -5.5, 0], [7.5, -0.5, 0]])
+    foot = _place_along(history, walls[0].uid, "Strip footing")
+    lo, hi = _bounds(foot)
+    assert hi[2] == pytest.approx(-0.2) and lo[2] == pytest.approx(-0.45)
+
+
+# ---- 14. Sweep › Enter on loose lines consumes them ---------------------------------------
+
+def test_members_swept_along_loose_lines_take_the_lines_in_one_step():
+    from built_core import Vec3
+    scene = Scene()
+    history = History(scene)
+    scene.mesh.add_edge(Vec3(0, 0, 0), Vec3(3, 0, 1))
+    line = next(iter(scene.mesh.edges))
+    from tests.test_member_roles import member
+    spec = dict(member((0, 0, 0), (3, 0, 1)), consume={"edges": [str(line.key)]})
+    steps = len(history.undo_stack)
+    apply(history, "create_sweeps", sweeps=[spec])
+    assert len(history.undo_stack) == steps + 1
+    assert not list(scene.mesh.edges) and len(scene.groups) == 1
+    apply(history, "undo")
+    assert len(list(scene.mesh.edges)) == 1 and not scene.groups

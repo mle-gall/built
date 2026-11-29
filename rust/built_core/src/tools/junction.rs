@@ -30,6 +30,12 @@ pub struct JunctionTool {
     selection_read: bool,
     /// The selection when the tool armed (picking a detail may clear it).
     armed: Json,
+    /// The detail is the tool's own choice (the last used, the model's
+    /// most used), not one picked: a meeting it does not fit switches it to
+    /// a detail that does (a steel meeting after wall corners).
+    auto: bool,
+    /// The meeting a better detail was last looked for.
+    tried: Option<String>,
 }
 
 impl JunctionTool {
@@ -124,6 +130,7 @@ impl Tool for JunctionTool {
         match key {
             "preset" if value["primitive"] == "junction" => {
                 self.detail = value.clone();
+                self.auto = false;
                 self.plies.clear();
                 self.selection_read = false;
                 self.hover = Json::Null;
@@ -150,6 +157,8 @@ impl Tool for JunctionTool {
                 let d = host.call("junction_default", Json::Null);
                 if !d.is_null() {
                     self.detail = d;
+                    self.auto = true;
+                    self.tried = None;
                 }
             }
             ToolEvent::Cancel | ToolEvent::Deactivate => {
@@ -192,6 +201,18 @@ impl Tool for JunctionTool {
                 } else {
                     host.call("junction_hover", json!({"px": p.px, "world": p.world, "detail": self.detail}))
                 };
+                // A detail the tool chose that does not fit this meeting:
+                // the first that does, looked for once per meeting.
+                let key = self.hover["key"].as_str().map(str::to_owned);
+                let fits = matches!(self.hover["fit"].as_str(), Some("match" | "skipped"));
+                if self.auto && !self.parts() && !fits && key.is_some() && key != self.tried {
+                    self.tried = key.clone();
+                    let next = host.call("junction_cycle", json!({"key": key, "detail": self.uid()}));
+                    if next.is_object() {
+                        self.detail = next;
+                        self.hover = host.call("junction_hover", json!({"px": p.px, "world": p.world, "detail": self.detail}));
+                    }
+                }
             }
             ToolEvent::Click(p) => {
                 self.message = None;
@@ -233,5 +254,50 @@ impl Tool for JunctionTool {
             _ => return Reply::ignored(),
         }
         Reply::redraw()
+    }
+}
+
+#[cfg(test)]
+mod default_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Host { cycles: usize }
+    impl ToolHost for Host {
+        fn run(&mut self, _c: &Command) -> Answer { Answer::default() }
+        fn call(&mut self, verb: &str, args: Json) -> Json {
+            match verb {
+                "junction_default" => json!({"uid": "wall", "name": "Wall corner", "primitive": "junction", "values": {"meeting": "corner"}}),
+                "junction_hover" => {
+                    let fit = if args["detail"]["uid"] == "steel" { "match" } else { "other" };
+                    json!({"key": "m1", "fit": fit})
+                }
+                "junction_cycle" => {
+                    self.cycles += 1;
+                    json!({"uid": "steel", "name": "End plate", "primitive": "junction", "values": {"meeting": "end"}})
+                }
+                _ => Json::Null,
+            }
+        }
+    }
+
+    #[test]
+    fn a_default_detail_gives_way_to_one_that_fits_the_meeting() {
+        // After wall corners the tool armed Wall corner on a steel meeting
+        // (garage demo): its own choice now switches once to a fitting one.
+        let mut t = JunctionTool::default();
+        let mut h = Host::default();
+        t.event(&ToolEvent::Activate, &mut h);
+        assert_eq!(t.uid(), "wall");
+        let at = Pointer { world: Some([0., 0., 0.]), ..Default::default() };
+        t.event(&ToolEvent::Hover(at.clone()), &mut h);
+        assert_eq!(t.uid(), "steel");
+        assert_eq!(t.hover["fit"], "match");
+        t.event(&ToolEvent::Hover(at.clone()), &mut h);
+        assert_eq!(h.cycles, 1, "looked for once per meeting");
+        // A detail picked by hand stays, fit or not.
+        assert!(t.set("preset", &json!({"uid": "wall", "primitive": "junction", "values": {"meeting": "corner"}})));
+        t.event(&ToolEvent::Hover(at), &mut h);
+        assert_eq!(t.uid(), "wall");
     }
 }

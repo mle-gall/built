@@ -1973,9 +1973,11 @@ fn create_sweeps<'p>(
     // rectangle): they go in the same step, as Push/Pull's face does,
     // instead of staying as a stray face on the slab.
     let mut consumed: Vec<String> = Vec::new();
+    let mut consumed_edges: Vec<String> = Vec::new();
     for mut value in raw {
-        if let Some(key) = value.as_object_mut().and_then(|o| o.remove("consume")).and_then(|c| c["face"].as_str().map(str::to_owned)) {
-            consumed.push(key);
+        if let Some(c) = value.as_object_mut().and_then(|o| o.remove("consume")) {
+            consumed.extend(c["face"].as_str().map(str::to_owned));
+            consumed_edges.extend(c["edges"].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(str::to_owned)));
         }
         if let Some(uid) = value["preset_uid"].as_str() {
             let scene = history.getattr("scene")?;
@@ -2038,12 +2040,12 @@ fn create_sweeps<'p>(
             return Err(PyValueError::new_err("invalid_path"));
         }
     }
-    if consumed.is_empty() {
+    if consumed.is_empty() && consumed_edges.is_empty() {
         return edit(history, Edit::Create(specs, wall_junctions));
     }
     let py = history.py();
     let create = Bound::new(py, Mutation(Edit::Create(specs, wall_junctions)))?.into_any();
-    let erase = consume_faces(history, &consumed)?;
+    let erase = consume_faces(history, &consumed, &consumed_edges)?;
     let steps = pyo3::types::PyList::new(py, [create].into_iter().chain(erase))?;
     let compound = py.import("built_core.history")?.call_method1("CompoundCommand", (steps,))?;
     crate::protocol::execute(history, &compound)
@@ -2051,7 +2053,7 @@ fn create_sweeps<'p>(
 
 /// The erase of loose faces (decimal store keys) and of their edges no
 /// other face uses, as a History command; None when none is live.
-fn consume_faces<'p>(history: &Obj<'p>, keys: &[String]) -> PyResult<Option<Obj<'p>>> {
+fn consume_faces<'p>(history: &Obj<'p>, keys: &[String], lines: &[String]) -> PyResult<Option<Obj<'p>>> {
     let py = history.py();
     let mesh = history.getattr("scene")?.getattr("mesh")?;
     let store = mesh.getattr("_store")?;
@@ -2077,7 +2079,14 @@ fn consume_faces<'p>(history: &Obj<'p>, keys: &[String]) -> PyResult<Option<Obj<
         }
         faces.append(face)?;
     }
-    if faces.is_empty() {
+    // Loose lines a member was drawn along.
+    for text in lines {
+        let Ok(e) = text.parse::<u128>() else { continue };
+        if store.call_method1("is_live", (e,))?.is_truthy()? && seen.insert(e) {
+            edges.append(views.getattr("EdgeView")?.call1((&mesh, e))?)?;
+        }
+    }
+    if faces.is_empty() && edges.is_empty() {
         return Ok(None);
     }
     Ok(Some(py.import("built_core.history")?.call_method1("EraseSelectionCommand", (edges, faces))?))

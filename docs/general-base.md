@@ -1135,3 +1135,28 @@ Stairs makes a group a stair.
 "Role · Column · from direction ▾" (or "set here", "from its assembly"),
 its menu lists From direction and the rule's roles; the reason stays
 under the card.
+
+**From the demo walk (fix/presets-1129, second round).**
+
+- *Filing.* A preset's node made in a model without one (Slabs, Walls,
+  Footings, Joists in a Blank model) gives the class of the element it was
+  made for, so its elements file as building elements, not drawing only.
+  A node gives its class; each element keeps its own predefined type,
+  object type and type unless the node gives one, or unless its predefined
+  type is not one of the node class's (`_patch`). The record editor follows
+  the same rule: only what the node gives is read-only.
+- *A length typed after ↑.* The axis lock taken after the last pointer move
+  sets the direction of a typed length (the member went along the stale
+  hover, a beam lying on the ground that read as a Beam).
+- *Footings on a slab.* A strip footing along walls standing on an
+  extrusion (a slab) goes under it: its top at the slab's underside,
+  stacked slabs followed down. The slab is not an input of the footing: a
+  slab edit refreshes it at the walls' next change.
+- *Slab readback.* After the first corner the field reads Width;height; the
+  hint says Alt+click (draw on a face), apart from the ⌥ tap (inferences).
+- *Junction default.* A detail the tool chose itself (last used, the
+  model's most used) gives way, once per meeting, to the first detail that
+  fits the hovered meeting; a detail picked by hand stays.
+- *Sweep › Enter on lines.* Loose lines become the members drawn along
+  them and are erased in the same step (one undo brings them back); lines
+  inside a group keep their edge-referenced path.

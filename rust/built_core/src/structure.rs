@@ -620,7 +620,17 @@ pub(crate) fn file_sweep(scene:&Obj<'_>,g:&Obj<'_>,destination:&str,keep_class:b
         node.set_item("name",destination)?;
         node.set_item("order",nodes.len()?)?;
         node.set_item("parent",py.None())?;
-        node.set_item("recipe",PyDict::new(py))?;
+        // A preset's node gives the class its elements have (Slabs: IfcSlab),
+        // so they file as building elements, not drawing only; each keeps
+        // its own predefined type (core_bulk/structure.rs `_patch`).
+        let recipe=PyDict::new(py);
+        let record=g.getattr("ifc")?;
+        if !record.is_none() {
+            if let Some(class)=record.call_method1("get",("class",))?.extract::<Option<String>>().unwrap_or(None) {
+                recipe.set_item("class",class)?;
+            }
+        }
+        node.set_item("recipe",recipe)?;
         nodes.set_item(destination,node)?;
         api.call_method1("SetRegistryCommand",(&registry,))?.call_method1("do",(scene,))?;
     }

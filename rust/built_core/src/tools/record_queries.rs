@@ -487,6 +487,14 @@ impl ViewportToolHost {
                     _ => Value::Null,
                 }
             }
+            // The axis the view's lock holds (↑ → → ←), or null.
+            "view_axis_lock" => {
+                let target = view.getattr_opt("source_viewport")?.filter(|v| !v.is_none()).unwrap_or_else(|| view.clone());
+                match target.getattr_opt("axis_lock")?.and_then(|a| a.extract::<String>().ok()) {
+                    Some(a) => json!(a),
+                    None => Value::Null,
+                }
+            }
             // An upright member's first point: the view's axis lock holds
             // the pointer to the vertical, as ↑ does.
             "sweep_axis_lock" => {
@@ -563,6 +571,15 @@ impl ViewportToolHost {
                 for edge in scene.getattr("selection")?.try_iter()?{
                     let edge=edge?;
                     if edge.hasattr("v0")? && edge.hasattr("v1")? {
+                        if owner.is_none() {
+                            // Loose lines become the members (as Follow Me's
+                            // path does): drawn along them, then erased in
+                            // the same step; one undo brings them back.
+                            let a:P3=edge.getattr("v0")?.call_method0("position_tuple")?.extract()?;
+                            let b:P3=edge.getattr("v1")?.call_method0("position_tuple")?.extract()?;
+                            paths.push(json!({"points":[a,b],"consume":{"edges":[edge.getattr("key")?.str()?.to_string()]}}));
+                            continue;
+                        }
                         let id=store.call_method1("id_of",("edge",edge.getattr("key")?))?.extract()?;
                         paths.push(json!({"chain":[{"path":path,"id":crate::element_ids::to_text('e',id)}]}));
                     }
