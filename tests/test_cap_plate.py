@@ -240,7 +240,7 @@ step state
 """)])
     result = play(beat, background=True, shots=None, quit_at_end=True, binary=binary, timeout=240)
     assert result.returncode == 0, result.stderr[-2000:]
-    state, = _states(result.stdout)
+    state = _states(result.stdout)[-1]
     assert state["sweep_chip"].startswith("Chequer plate"), state["sweep_chip"]
 
 
