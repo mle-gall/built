@@ -871,10 +871,9 @@ as it reads a hand-modelled slab. Save as preset keeps `depth` and `edge`,
 so a slab type goes to This model, the project, My library or a shared
 folder like every preset.
 
-Not done: a slab from the ring of walls under the pointer (pass-4 A); a
-footing under a chain of several wall spans is one mitred strip with plain
-points (not anchored); the IFC writer exports an edged extrusion as its
-evaluated faces, not as a swept solid.
+Since fix/presets-1129: a slab from the ring of walls under the pointer and
+a strip footing under a whole run of walls (both live, see *Along a run of
+walls* below); an edged extrusion exports as its closed solid.
 
 ## Sketch workspace: Release (feat/presets-1128)
 
@@ -1057,3 +1056,82 @@ Repeat (`slots.repeat`) and starts from the Repeat source's uncut stock. A
 plane trim on a plain solid keeps the side holding the solid's middle. A
 count change adds or removes the stations' hangers and cuts in the same
 step; the Repeat's stamp is taken again after its copies are cut.
+
+## Presets leftovers (fix/presets-1129)
+
+**Along a run of walls.** A sweep path may run *along* members:
+`path.along = {"members": [{"sweep": "<row uid>", "at": "start"}…], "face":
+"inner" | "outer" | "centre", "offset": mm, "closed": bool}`. Before each
+evaluation (`live/along.rs`, beside `fit.rs`) each member's axis is moved in
+plan onto its section centre, then onto the chosen face; corners are where
+consecutive lines meet (collinear neighbours share their end); the base is
+the lowest wall base. An extrusion takes the polygon as its outline (its
+sketch row's curves are rewritten), anything else as its path (closed:
+mitred all round). The members are references of the path, so the row
+depends on their stock and frames: moving, re-drawing or re-sizing a wall
+moves the slab edge or the footing in the same History step. A member that
+no longer resolves leaves the element as it was.
+
+| Armed preset | Pointer over | Makes |
+|---|---|---|
+| Slab (any extrusion without `fit`) | a wall of a closed ring, or the floor inside one | the slab to the ring's inner faces; Tab: outer faces, centres |
+| Strip footing (any sweep with `fit`, no depth) | a wall of a run of two or more | one footing under the whole run, sized from its first wall, closed for a ring |
+
+A run is found from the clicked wall (`wall_run`): walls whose ends lie
+within one and a half of the thicker one's half thickness, walked both ways; the room under
+the pointer is the smallest closed ring whose inner polygon holds it
+(`room_at`). A run already carrying the armed preset is refused ("already
+along these walls"), so clicking each wall of a ring makes one footing.
+
+**No stray face.** A loose face whose outline an extrusion takes (Slab
+clicked on a drawn rectangle) is erased with it in the same step, with the
+edges no other face uses (`create_sweeps` `consume`), as Push/Pull's face is.
+
+**IFC.** An extrusion with an edge profile is written as the closed
+`IfcFacetedBrep` of its evaluated faces (the edge included); a plain one
+keeps its `IfcExtrudedAreaSolid`.
+
+**Direction presets.** A sweep preset may carry `direction: "vertical"`:
+after the first point the path keeps to the vertical through it (a click
+gives the top: a snapped point's height, else where the pointer's ray
+passes the vertical; a typed length is the height); each base makes its own
+member. A sweep preset without a `profile` acts on the profile in hand and
+names the member by it. The Steel fabrication template seeds such a
+**Column** (`live_seed_presets`, no undo step); Sweep › L lists it first
+("Draw as Column · upright · as HEA 200") and, while it is armed, "Draw as
+Member · two points" to leave it. Beams and braces stay the plain Sweep.
+
+**Assembly role rules.** The member role rule may be held by an assembly:
+`{"key", "label", "tags": [...], "classes": [...], "class", "rule"}`.
+Members inside a group whose tag (key or label) or IFC class matches take
+their role from the assembly's rule; a manual role still wins; they stay
+filed where they were. The group takes the rule's `class` when it has none
+or a member or generic one, so IFC aggregates the members under it. Built
+in: **Stair** (tag Stair or Stairs, class IfcStair): sloped Stringer
+(IfcMember STRINGER), level Tread (IfcMember USERDEFINED, object type
+TREAD), upright Post (IfcMember POST). A tread drawn as a member is a
+linear member spanning the stringers, so IfcMember; IfcMemberTypeEnum has
+no TREAD, hence USERDEFINED with the object type (IfcPlate is a sheet,
+IfcSlab a landing, IfcStairFlight the whole run of steps). A model adds or
+replaces rules in its registry's `structure.assemblies`, for example a
+ladder:
+
+```json
+{"key": "ladder", "label": "Ladder", "tags": ["Ladder"], "class": "IfcElementAssembly",
+ "rule": {"roles": [
+  {"key": "stile", "label": "Stile", "when": "vertical",   "class": "IfcMember", "predefined_type": "MEMBER"},
+  {"key": "rung",  "label": "Rung",  "when": "horizontal", "class": "IfcMember", "predefined_type": "USERDEFINED", "object_type": "RUNG"},
+  {"key": "brace", "label": "Brace", "when": "other",      "class": "IfcMember", "predefined_type": "BRACE"}]}}
+```
+
+A railing is the same shape (posts upright, rails level or sloped, class
+IfcRailing). Roles sharing a class are told apart by their predefined
+type. Grouping members, retagging or reclassing a group re-derives the
+members under it in the same step, at a cost proportional to the groups
+touched. The Steel template has a Steel › Stairs node (IfcStair): File to…
+Stairs makes a group a stair.
+
+**Inspector.** A member's role takes its Kind row in the identity card:
+"Role · Column · from direction ▾" (or "set here", "from its assembly"),
+its menu lists From direction and the rule's roles; the reason stays
+under the card.

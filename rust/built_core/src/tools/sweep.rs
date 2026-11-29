@@ -157,6 +157,9 @@ pub struct SweepTool {
     /// point the path keeps to the vertical, a click gives the top and a
     /// typed length the height; each base makes its own member.
     vertical: bool,
+    /// Which faces of a run of walls an extrusion follows (Tab): 0 inner,
+    /// 1 outer, 2 centre.
+    face_mode: usize,
 }
 impl Default for SweepTool {
     fn default() -> Self {
@@ -185,9 +188,12 @@ impl Default for SweepTool {
             normal: None,
             type_item: None,
             vertical: false,
+            face_mode: 0,
         }
     }
 }
+/// The faces of a run of walls an extrusion may follow, in Tab order.
+const FACES: [&str; 3] = ["inner", "outer", "centre"];
 /// The point of the vertical through `a` nearest the ray from `o` along
 /// `d`; None when the ray runs along the vertical.
 fn vertical_from_ray(a: DVec3, o: DVec3, d: DVec3) -> Option<DVec3> {
@@ -363,6 +369,25 @@ impl SweepTool {
     /// and their risers, or a run's section along its host.
     fn ghost(&self, spec: &Json, out: &mut Preview) {
         let host = &self.target["host"];
+        if spec["path"]["along"].is_object() && spec["path"]["depth"].is_null() {
+            // A strip along a run: its centre line and its two sides.
+            let pts: Vec<P3> = serde_json::from_value(spec["path"]["points"].clone()).unwrap_or_default();
+            let width = self.fitted(host)["profile.params.width"].as_f64()
+                .or_else(|| self.profile.params.get("width").copied()).unwrap_or(500.) / 1000.;
+            let closed = spec["path"]["closed"] == true;
+            let n = pts.len();
+            let segs = if closed { n } else { n.saturating_sub(1) };
+            for i in 0..segs {
+                let (a, b) = (DVec3::from(pts[i]), DVec3::from(pts[(i + 1) % n]));
+                let Some(d) = (b - a).try_normalize() else { continue };
+                let side = DVec3::Z.cross(d) * (width / 2.);
+                out.lines.push(Preview::rubber(a.to_array(), b.to_array()));
+                for s in [side, -side] {
+                    out.lines.push(Preview::rubber((a + s).to_array(), (b + s).to_array()));
+                }
+            }
+            return;
+        }
         let fitted = if spec["fit"].is_object() { self.fitted(host) } else { Json::Null };
         let mut profile = spec["profile"].clone();
         for (field, n) in fitted.as_object().into_iter().flatten() {
@@ -419,9 +444,73 @@ impl SweepTool {
             }
         }
     }
+    /// The run of walls under the pointer (a wall of it, or the room it
+    /// rings), when one applies to the armed preset: a closed ring for an
+    /// extrusion (a slab within its walls), two walls or more for a member
+    /// sized from its host (a strip footing under the whole run). Err: the
+    /// preset is already placed along that run.
+    fn along(&self) -> Option<Result<&Json, &'static str>> {
+        let run = &self.target["run"];
+        if !run.is_object() || self.start.is_some() || self.edit.is_some() {
+            return None;
+        }
+        let n = run["members"].as_array().map_or(0, Vec::len);
+        let applies = match (self.depth.is_some(), self.fit.is_object()) {
+            (true, false) => run["closed"] == true && n >= 3,
+            (false, true) => n >= 2,
+            _ => false,
+        };
+        if !applies {
+            return None;
+        }
+        let uid = self.chosen.as_ref().map(|c| &c["uid"]);
+        if uid.is_some_and(|u| run["taken"].as_array().is_some_and(|t| t.contains(u))) {
+            return Some(Err("already along these walls"));
+        }
+        Some(Ok(run))
+    }
+    fn along_spec(&self, run: &Json) -> Option<Json> {
+        let members: Vec<Json> = run["members"].as_array()?.iter().map(|m| json!({"sweep": m, "at": "start"})).collect();
+        if self.depth.is_some() {
+            let face = FACES[self.face_mode % 3];
+            let corners: Vec<P3> = serde_json::from_value(run["faces"][face].clone()).ok()?;
+            if corners.len() < 3 {
+                return None;
+            }
+            let dir = self.extrude_dir(DVec3::Z);
+            let (across, up) = section_frame(dir);
+            let origin = DVec3::from(corners[0]);
+            let xy = |p: &P3| { let v = DVec3::from(*p) - origin; [v.dot(across) * 1000., v.dot(up) * 1000.] };
+            let curves: Vec<Json> = (0..corners.len())
+                .map(|i| json!({"id": i + 1, "kind": "line", "a": xy(&corners[i]), "b": xy(&corners[(i + 1) % corners.len()])}))
+                .collect();
+            let mut spec = self.spec(json!({"points": [corners[0]], "depth": self.depth?, "dir": dir.to_array(),
+                                            "along": {"members": members, "face": face, "closed": true}}));
+            spec["profile"] = json!({"drawing": {"name": format!("{} outline", self.preset()), "use": "profile", "curves": curves, "next_id": corners.len() + 1, "origin": [0., 0.]}});
+            spec["attachment"] = json!("origin");
+            spec["rotation"] = json!(0.);
+            spec["mirror"] = json!(false);
+            return Some(spec);
+        }
+        // Under the run's centre lines, at their base: one element, mitred.
+        let corners: Vec<P3> = serde_json::from_value(run["faces"]["centre"].clone()).ok()?;
+        let closed = run["closed"] == true;
+        let mut spec = self.spec(json!({"points": corners, "closed": closed,
+                                        "along": {"members": members, "face": "centre", "closed": closed}}));
+        spec["attachment"] = json!("top");
+        spec["rotation"] = json!(0.);
+        spec["mirror"] = json!(false);
+        spec["fit"] = json!({"host": members[0], "values": self.fit["values"]});
+        Some(spec)
+    }
     /// What a click would make, here and now, in the extrusion and
     /// sized-from modes (None: the path mode's own points).
     fn pending(&self) -> Option<Json> {
+        match self.along() {
+            Some(Ok(run)) => return self.along_spec(run),
+            Some(Err(_)) => return None,
+            None => {}
+        }
         let host = &self.target["host"];
         if self.fit.is_object() && host.is_object() && self.start.is_none() {
             return self.host_spec(host);
@@ -442,6 +531,24 @@ impl SweepTool {
     }
 }
 impl SweepTool {
+    /// An extrusion over the floor of a ring of walls: that ring.
+    fn room(&mut self, at: Option<P3>, host: &mut dyn ToolHost) {
+        if self.depth.is_none() || self.fit.is_object() || self.target["run"].is_object() {
+            return;
+        }
+        if self.target["face"].is_object() && self.target["face"]["live"] != true {
+            return; // a drawn face: its outline
+        }
+        if let Some(at) = at {
+            let room = host.call("sweep_room", json!({"at": at}));
+            if room.is_object() {
+                if !self.target.is_object() {
+                    self.target = json!({});
+                }
+                self.target["run"] = room;
+            }
+        }
+    }
     /// The armed preset gives no profile of its own: it acts on the profile
     /// in hand (a Column preset on HEA 200).
     fn preset_keeps_profile(&self) -> bool {
@@ -606,7 +713,19 @@ impl Tool for SweepTool {
             None => self.start.zip(self.hover).map(|(a, b)| DVec3::from(a).distance(b.into())),
         };
         let chip = if extruding || (self.fit.is_object() && self.target["host"].is_object()) {
-            let what = if self.target["host"].is_object() && self.fit.is_object() && self.start.is_none() {
+            let walls = self.target["run"]["members"].as_array().map_or(0, Vec::len);
+            let what = if let Some(Err(why)) = self.along() {
+                why.to_owned()
+            } else if self.along().is_some() && self.depth.is_some() {
+                match FACES[self.face_mode % 3] {
+                    "inner" => "within the walls · Tab",
+                    "outer" => "under the walls · Tab",
+                    _ => "to the walls' centres · Tab",
+                }
+                .to_owned()
+            } else if self.along().is_some() {
+                format!("along {walls} walls")
+            } else if self.target["host"].is_object() && self.fit.is_object() && self.start.is_none() {
                 "sized from the member".to_owned()
             } else if self.start.is_some() {
                 match self.pending() {
@@ -824,6 +943,7 @@ impl Tool for SweepTool {
                 let aware = self.depth.is_some() || self.fit.is_object();
                 if aware && self.edit.is_none() && self.start.is_none() {
                     self.target = host.call("sweep_target", json!({"px":p.px}));
+                    self.room(p.world, host);
                 }
                 if self.edit.is_none() && self.hover.is_some() && self.depth.is_none() {
                     let pre = self.preview();
@@ -857,14 +977,21 @@ impl Tool for SweepTool {
                 if self.depth.is_some() || self.fit.is_object() {
                     if self.start.is_none() {
                         self.target = host.call("sweep_target", json!({"px":p.px}));
+                        self.room(p.world, host);
                         // Alt keeps a plain point: the face only gives its plane.
                         if p.mods.alt && self.target["face"].is_object() {
                             self.target["face"]["live"] = json!(true);
                             self.target["host"] = Json::Null;
+                            self.target["run"] = Json::Null;
                         }
                     }
                     self.hover = p.world.or(self.hover);
-                    let hosted = self.fit.is_object() && self.target["host"].is_object();
+                    let walled = self.along().is_some();
+                    if walled && self.pending().is_none() {
+                        // Already placed along these walls: nothing to add.
+                        return Reply::redraw();
+                    }
+                    let hosted = walled || (self.fit.is_object() && self.target["host"].is_object());
                     let from_face = self.depth.is_some() && !self.fit.is_object() && self.target["face"].is_object() && self.target["face"]["live"] != true;
                     let drawn = self.depth.is_some() && self.rectangular() && !self.fit.is_object();
                     if self.start.is_some() || hosted || from_face || (self.depth.is_some() && !drawn) {
@@ -1000,6 +1127,9 @@ impl Tool for SweepTool {
                 }
             }
             ToolEvent::Key { key, .. } => match key.to_lowercase().as_str() {
+                // Along a ring of walls: the faces it follows; else the
+                // section's point on the path.
+                "tab" if self.depth.is_some() && matches!(self.along(), Some(Ok(_))) => self.face_mode = (self.face_mode + 1) % 3,
                 "tab" => {
                     self.attachment = (self.attachment + 1) % (9 + self.extra_attachments().count())
                 }

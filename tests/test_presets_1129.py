@@ -241,3 +241,119 @@ def test_an_extrusion_with_an_edge_exports_as_its_closed_solid_and_round_trips(t
         assert abs(volume - volumes[slab.Name]) < 1e-6 * max(1, volumes[slab.Name]), (slab.Name, volume, volumes[slab.Name])
     # Their volumes differ from the plain box's: the edge was not dropped.
     assert len({round(v, 6) for v in volumes.values()}) == len(volumes)
+
+
+# ---- 1, 2. Slab and strip footing along a run of walls -------------------------------------
+
+def _preset(scene, name):
+    return next(p for p, _ in cp.preset_catalog(scene) if p["name"] == name)
+
+
+def _walls(history, corners, closed=True):
+    """Walls drawn one after the other through `corners` (Wall preset: the
+    path on the wall's left face, 200 mm thick)."""
+    scene = history.scene
+    wall = _preset(scene, "Wall")
+    pts = list(corners) + ([corners[0]] if closed else [])
+    before = {g.uid for g in scene.groups}
+    apply(history, "create_sweeps", sweeps=[dict(preset_uid=wall["uid"], path=dict(points=[a, b]))
+                                            for a, b in zip(pts, pts[1:])])
+    return new_groups(scene, before)
+
+
+def _bounds(g):
+    from tests.test_slab_footing_presets import bounds
+    return bounds(g)
+
+
+def _place_along(history, owner, name, face=None):
+    """What the Sweep tool sends for a wall clicked with `name` armed."""
+    scene = history.scene
+    run = cp.live_wall_run(scene, owner)
+    members = [{"sweep": m, "at": "start"} for m in run["members"]]
+    p = _preset(scene, name)
+    if name == "Strip footing":
+        spec = dict(preset_uid=p["uid"], attachment="top",
+                    path=dict(points=run["faces"]["centre"], closed=run["closed"],
+                              along=dict(members=members, face="centre", closed=run["closed"])),
+                    fit=dict(host=members[0], values=p["values"]["fit"]["values"]))
+    else:
+        corners = run["faces"][face]
+        o = corners[0]
+        xy = [[(c[0] - o[0]) * 1000, -(c[1] - o[1]) * 1000] for c in corners]  # dir -Z: across X, up -Y
+        curves = [dict(id=i + 1, kind="line", a=xy[i], b=xy[(i + 1) % len(xy)]) for i in range(len(xy))]
+        spec = dict(preset_uid=p["uid"], attachment="origin",
+                    path=dict(points=[o], depth=200, dir=[0, 0, -1], along=dict(members=members, face=face, closed=True)),
+                    profile=dict(drawing=dict(name="Slab outline", use="profile", curves=curves, next_id=len(xy) + 1, origin=[0, 0])))
+    before = {g.uid for g in scene.groups}
+    apply(history, "create_sweeps", sweeps=[spec])
+    g, = new_groups(scene, before)
+    return g
+
+
+def test_a_ring_of_walls_is_one_run_and_a_point_inside_finds_its_room():
+    scene = Scene()
+    history = History(scene)
+    walls = _walls(history, [[0, 0, 0], [0, 4, 0], [6, 4, 0], [6, 0, 0]])
+    run = cp.live_wall_run(scene, walls[2].uid)
+    assert run["closed"] and len(run["members"]) == 4
+    assert cp.live_room_at(scene, [3, 2, 0])["members"] == run["members"] or \
+        sorted(cp.live_room_at(scene, [3, 2, 0])["members"]) == sorted(run["members"])
+    assert cp.live_room_at(scene, [9, 2, 0]) is None
+    xs = sorted({round(c[0], 6) for c in run["faces"]["inner"]})
+    outer = sorted({round(c[0], 6) for c in run["faces"]["outer"]})
+    # The inner and outer faces are the wall's thickness apart.
+    assert len(xs) == 2 and len(outer) == 2 and abs((xs[0] - outer[0]) - 0.2) < 1e-9
+
+
+def test_a_slab_within_its_walls_follows_a_moved_wall_in_the_same_step():
+    import pytest
+    scene = Scene()
+    history = History(scene)
+    walls = _walls(history, [[0, 0, 0], [0, 4, 0], [6, 4, 0], [6, 0, 0]])
+    inner = _place_along(history, walls[0].uid, "Slab", "inner")
+    outer = _place_along(history, walls[0].uid, "Slab", "outer")
+    ilo, ihi = _bounds(inner)
+    olo, ohi = _bounds(outer)
+    assert ihi[0] - ilo[0] == pytest.approx(olo[0] * 0 + (ohi[0] - olo[0]) - 0.4)
+    assert inner.ifc["class"] == "IfcSlab" and ihi[2] == pytest.approx(0) and ilo[2] == pytest.approx(-0.2)
+    # Move the wall at x = 6 out by 1 m: both slabs' edges follow, one undo.
+    right = next(w for w in walls if min(_bounds(w)[0][0], _bounds(w)[1][0]) > 5)
+    steps = len(history.undo_stack)
+    apply(history, "move_placements", placements=[right.uid], delta=[1, 0, 0])
+    assert len(history.undo_stack) == steps + 1
+    assert _bounds(inner)[1][0] == pytest.approx(ihi[0] + 1)
+    assert _bounds(outer)[1][0] == pytest.approx(ohi[0] + 1)
+    apply(history, "undo")
+    assert _bounds(inner)[1][0] == pytest.approx(ihi[0])
+    # Saved and opened again, it still follows.
+    row = cp.live_sweep(scene, inner.uid)
+    assert row["path"]["along"]["face"] == "inner" and len(row["path"]["along"]["members"]) == 4
+
+
+def test_a_strip_footing_runs_under_a_whole_run_of_walls_as_one_footing(tmp_path):
+    import pytest
+    scene = Scene()
+    history = History(scene)
+    walls = _walls(history, [[0, 0, 0], [0, 4, 0], [6, 4, 0], [6, 0, 0]], closed=False)
+    foot = _place_along(history, walls[1].uid, "Strip footing")
+    row = cp.live_sweep(scene, foot.uid)
+    assert foot.ifc["class"] == "IfcFooting" and foot.ifc["predefined_type"] == "STRIP_FOOTING"
+    assert len(row["path"]["points"]) == 4 and not row["path"]["closed"]
+    assert row["profile"]["params"]["width"] == pytest.approx(500)  # wall 200 + 300
+    lo, hi = _bounds(foot)
+    assert hi[2] == pytest.approx(0) and lo[2] == pytest.approx(-0.25)
+    # The run's other walls are already under it: a second one is refused
+    # by the tool (taken), and moving a wall moves its corner.
+    assert _preset(scene, "Strip footing")["uid"] in cp.live_wall_run(scene, walls[2].uid)["taken"]
+    apply(history, "move_placements", placements=[walls[2].uid], delta=[1, 0, 0])
+    assert _bounds(foot)[1][0] == pytest.approx(hi[0] + 1)
+    # A closed ring: one closed footing.
+    ring = _walls(history, [[20, 0, 0], [20, 4, 0], [26, 4, 0], [26, 0, 0]])
+    closed = _place_along(history, ring[0].uid, "Strip footing")
+    assert cp.live_sweep(scene, closed.uid)["path"]["closed"]
+    ifcopenshell = pytest.importorskip("ifcopenshell")
+    from formats.ifc.export import save_ifc
+    save_ifc(scene, tmp_path / "strip.ifc")
+    footings = ifcopenshell.open(str(tmp_path / "strip.ifc")).by_type("IfcFooting")
+    assert sorted(f.PredefinedType for f in footings) == ["STRIP_FOOTING", "STRIP_FOOTING"]

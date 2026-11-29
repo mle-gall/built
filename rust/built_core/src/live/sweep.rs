@@ -35,6 +35,27 @@ pub struct Path {
     /// The extrusion's direction in the parent's frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir: Option<[f64; 3]>,
+    /// The path runs along a run of members (walls): resolved from them
+    /// before each evaluation (live/along.rs), so it follows them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub along: Option<Along>,
+}
+/// A path along members, in order: their axis lines moved to one of their
+/// faces, corners where consecutive lines meet. An extrusion takes the
+/// polygon as its outline (a slab within its walls), anything else as its
+/// path (a strip footing under them).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Along {
+    /// `{"sweep": "<row uid>", "at": "start"}` per member, in run order.
+    pub members: Vec<super::Reference>,
+    /// `inner` (towards the ring's inside), `outer` or `centre`.
+    #[serde(default = "centre")]
+    pub face: String,
+    /// Millimetres past that face, outwards.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: f64,
+    #[serde(default)]
+    pub closed: bool,
 }
 /// The shape of an extrusion's edge between its outline and an end face:
 /// the profile of a slab's edge, a footing's step.
@@ -113,6 +134,7 @@ impl Path {
     pub fn references(&self) -> impl Iterator<Item = &super::Reference> {
         self.chain
             .iter()
+            .chain(self.along.iter().flat_map(|a| a.members.iter()))
             .chain(self.ends.iter().flatten().filter_map(|e| match e {
                 End::Anchored { to, .. } => Some(to),
                 _ => None,

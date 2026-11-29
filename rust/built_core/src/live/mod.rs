@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The root's journalled attribute holds a frozen, structurally shared table.
 //! Definition replacements and placement markers are ordinary document ops.
+pub(crate) mod along;
 mod cut;
 pub(crate) mod cut_display;
 pub(crate) mod cut_fit;
@@ -325,6 +326,7 @@ fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<(
                     continue;
                 }
                 fit::apply(scene, t, id)?;
+                along::apply(scene, t, id)?;
                 let downstream = t.next_nodes(&node);
                 if t.rows[id].kind != "repeat" && downstream.len() == 1 {
                     t.stock.remove(id);
@@ -357,6 +359,7 @@ fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<(
         }
         reference::bind_frames(t, &uid);
         fit::apply(scene, t, &uid)?;
+        along::apply(scene, t, &uid)?;
         if t.rows[&uid].kind == "junction" {
             if junction::evaluate(scene, t, &uid)? {
                 dirty.extend(t.next_nodes(&node));
@@ -2316,6 +2319,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(profile_properties, m)?)?;
     m.add_function(wrap_pyfunction!(live_reevaluate, m)?)?;
     m.add_function(wrap_pyfunction!(live_seed_presets, m)?)?;
+    m.add_function(wrap_pyfunction!(along::live_wall_run, m)?)?;
+    m.add_function(wrap_pyfunction!(along::live_room_at, m)?)?;
     m.add_function(wrap_pyfunction!(live_rows, m)?)
 }
 
