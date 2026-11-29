@@ -831,7 +831,14 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
             let record=p.get_item("record")?;
             let profile=if junction {p.get_item("values")?.call_method1("get",("meeting","junction"))?.str()?.to_string().replace('_'," ")} else if cut {p.get_item("values")?.get_item("cutter_kind")?.str()?.to_string()} else {match p.get_item("values")?.call_method1("get",("profile",))? {
                 pr if pr.is_none() => crate::settings_rows::tr(py,"profile in hand")?,
-                pr => pr.call_method1("get",("library","Drawn profile"))?.str()?.to_string(),
+                // The profile by its name (its type, catalogue size or the
+                // size's label), never the catalogue key.
+                pr => {
+                    let named=|path:&[&str]|->Option<String>{let mut v=pr.clone();for k in path{v=v.call_method1("get",(*k,)).ok().filter(|x|!x.is_none())?;}v.extract::<String>().ok().filter(|n|!n.is_empty())};
+                    named(&["type","name"]).or_else(||named(&["catalogue","name"])).or_else(||named(&["drawing","name"]))
+                        .or_else(||named(&["library"]).map(|k|crate::junction_capture::profile_label(&k)))
+                        .unwrap_or_else(||"Drawn profile".into())
+                }
             }};
             let class=record.call_method1("get",("class",""))?.str()?.to_string();
             let subtype=record.call_method1("get",("predefined_type",""))?.str()?.to_string();

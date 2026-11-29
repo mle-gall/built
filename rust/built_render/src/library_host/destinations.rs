@@ -421,7 +421,7 @@ pub(crate) fn items(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&
                         row["category"] = json!("For Cut");
                     }
                 }
-                row["sketch"] = sketch;
+                row["sketch"] = super::sweep_drawing(sketch);
                 let mut v = verbs.clone();
                 if writable {
                     v.insert(1, "edit");

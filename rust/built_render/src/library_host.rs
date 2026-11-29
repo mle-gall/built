@@ -1629,7 +1629,7 @@ impl ProfilesProvider {
                 let cut=data["use"]=="section";
                 let mut details=section_rows(&data["sketch"]);
                 if cut { details.insert(0,("Use in".into(),"Cut".into(),String::new())); }
-                items.push(serde_json::json!({"key":format!("local:{}",file.file_name().unwrap_or_default().to_string_lossy()),"name":name,"category":if cut {"For Cut"} else {"My profiles"},"source":"local","sketch":sketch,"thumb":thumb,"defaults":details,"verbs":["apply","edit"]}));
+                items.push(serde_json::json!({"key":format!("local:{}",file.file_name().unwrap_or_default().to_string_lossy()),"name":name,"category":if cut {"For Cut"} else {"My profiles"},"source":"local","sketch":sweep_drawing(sketch),"thumb":thumb,"defaults":details,"verbs":["apply","edit"]}));
             }
         }
         if let Some(scene)=ctx.getattr_opt("scene")?.filter(|s|!s.is_none() && s.hasattr("_root").unwrap_or(false)){
@@ -1725,6 +1725,17 @@ impl ProfilesProvider {
         }
         Ok(())
     }
+}
+
+/// A Library drawing as Sweep takes it: whatever tool it was drawn for,
+/// the copy a member captures is a sweep profile (no Cut extent), so the
+/// model never takes a swept outline for a cutter.
+pub(crate) fn sweep_drawing(mut sketch: serde_json::Value) -> serde_json::Value {
+    if let Some(o) = sketch.as_object_mut() {
+        o.insert("use".into(), serde_json::json!("profile"));
+        o.remove("extrude");
+    }
+    sketch
 }
 
 /// The words for a profile size's parameter, by its family: a tube's "web"
