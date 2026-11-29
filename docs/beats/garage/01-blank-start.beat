@@ -1,0 +1,30 @@
+# Beat 1 · Blank start: the Start page, Blank in millimetres, the plot on
+# the map (Site placement from the command search; the map needs the
+# network, offline it says so and the coordinates still apply).
+start page
+size 1600 900
+addon steel-profiles-en steel-connections-en timber-joints
+pause 1200
+capture b1-start
+click 263 248                 # Blank (a lived-in profile selects its newest recent)
+pause 300
+click 1094 236                # Units
+pause 300
+click 905 321                 # mm
+pause 400
+key enter                     # Create model
+pause 1000
+capture b1-model
+key f3                        # command search
+type site
+key enter                     # Site placement…
+pause 1200
+click 1414 218                # Address or lat, lon
+type 45.1885,5.7245
+key enter                     # search: the map goes there
+pause 2500
+capture b1-site
+click 1338 257                # Use map centre: the base point
+pause 600
+click 1471 809                # Apply
+pause 800

@@ -1,0 +1,20 @@
+# Beat 10 · Handover: Deliveries in the right sidebar, a new Handover
+# package into a folder, run: IFC4 with its IDS report, DXF, BCF, the
+# quantity CSV and a manifest in one dated folder.
+key space
+click 1578 119                # Deliveries
+pause 600
+point 1400 400                # off the icon: its tooltip goes
+pause 400
+click 1527 72                 # + New: Handover package
+pause 600
+click 973 306                 # Destination
+key a cmd
+type ~/Garage-handover
+key tab
+click 700 481                 # PDF off: no sheets yet (beat 9)
+pause 300
+capture b10-delivery
+click 1149 809                # Run handover package
+pause 6000
+capture b10-done

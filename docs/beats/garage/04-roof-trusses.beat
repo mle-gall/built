@@ -1,0 +1,63 @@
+# Beat 4 · Roof trusses: one truss on the end wall (its lines swept as
+# timber members), then repeated along the wall plate: "/12", then 600 c/c.
+key space                     # Select: the footing tool's chip goes
+pause 300
+point 800 820
+orbit 0 120 900               # back above the garage
+key z shift
+pause 800
+point 700 520
+zoom -2
+pause 500
+key l                         # Line: the king post, straight up 1500
+click 455 185                 # from the end wall's midpoint
+point 455 120
+key up
+type 1500
+key enter
+click 273 226                 # the rafter down to one end
+key escape
+click 637 144                 # the other rafter, from the other end
+click 455 157                 # to the apex
+key escape
+pause 300
+key space
+drag 240 60 660 240           # select the three lines
+pause 300
+click 94 146                  # Sweep
+key l
+type joist                    # Timber joist
+key enter
+pause 300
+key enter                     # sweep the selected lines
+pause 500
+key delete                    # the lines they were drawn from go
+pause 300
+click 273 226                 # and the bottom chord
+click 637 144
+key escape
+pause 400
+capture b4-truss
+key space
+drag 240 60 660 240           # the truss
+key g cmd                     # one group: the truss
+pause 400
+key m                         # Move, with a copy
+click 637 144
+key cmd
+point 900 222
+type 8800                     # to the far end wall
+key enter
+pause 400
+type /12                      # twelve spaces between
+key enter
+pause 800
+capture b4-twelve
+type 600                      # then 600 apart, live
+key enter
+pause 800
+key escape
+key space
+click 1000 760              # nothing selected
+pause 600
+capture b4-roof

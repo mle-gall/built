@@ -1,0 +1,51 @@
+# Beat 5 · Steel frame beside the garage: HEA 200 columns picked by typing
+# "hea2" (↑ locks blue), copied 2.5 m apart as a Repeat ("2x"); an IPE 200
+# picked by typing "ipe2" across their tops; the Junction tool on the
+# meeting. Not yet: the chequer plate deck and an applied junction (no EN
+# detail fits a beam seated on column tops; see the demo report).
+point 300 700
+zoom -1                       # room on the ground in front
+pause 400
+click 94 146                  # Sweep
+key l
+type hea2                     # HEA 200
+pause 300
+key enter
+pause 300
+click 300 560                 # a column: its base on the ground,
+point 300 440                 # straight up (↑ locks blue),
+key up
+type 2400                     # 2.4 m
+key enter
+key escape
+key space
+click 300 520                 # the column
+key m                         # copies 2.5 m apart
+click 300 560
+key cmd
+point 380 625
+type 2500
+key enter
+pause 300
+type 2x                       # two of them: a Repeat
+key enter
+pause 600
+key escape
+key space
+click 1000 800
+pause 300
+click 94 146                  # Sweep: an IPE beam over the tops
+key l
+type ipe2
+pause 300
+key enter
+pause 300
+click 300 468
+click 476 616
+key escape
+pause 400
+click 27 429                  # Junction tool: the meeting's detail
+point 300 470
+pause 800
+capture b5-junction
+key space
