@@ -260,6 +260,8 @@ impl SettingsSheet {
         }
         let site = slf.getattr("site")?;
         if sid == "location" && !site.is_none() {
+            // Enter in the address field searches, as its Search button does.
+            sheet.setattr("enter_verbs", [("site_query", "site_search")].into_py_dict(py)?)?;
             let tr_fn = py.import("built_core.i18n")?.getattr("tr")?;
             let edit = slf.getattr("site_edit")?.unbind();
             let put = func(py, move |py, a| Ok(edit.bind(py).call1((a.get_item(0)?, a.get_item(1)?, a.get_item(2)?))?.unbind()))?;
@@ -604,6 +606,8 @@ impl SettingsSheet {
             ("site-placement", tr(py, "Site placement")?),
             Some(&[("width", 1440)].into_py_dict(py)?),
         )?;
+        // Enter in the address field searches, as its Search button does.
+        sheet.setattr("enter_verbs", [("site_query", "site_search")].into_py_dict(py)?)?;
         let map = sheet.call_method0("content")?;
         let inspector = sheet.call_method1("detail", (330.,))?;
         let source = slf.getattr("site_source")?;
@@ -1420,7 +1424,10 @@ pub fn edit_location_now(win: &Bound<'_, PyAny>, source: Option<Bound<'_, PyAny>
     let mode = env(win)?.getattr("st")?.call_method1("value", ("georef/coord_mode", "geo"))?;
     sheet.setattr("site", py.import("built_core")?.getattr("LocationDraft")?.call1((lat, lon, mode))?)?;
     if done.is_none() && center.is_none() {
-        sheet.getattr("site")?.call_method1("start_placement",(&scene,lat,lon))?;
+        // A model with no location yet opens on the whole region, not on
+        // a street of the sun's default place: search or pan to the site.
+        let zoom = if datum.is_none() { 4 } else { 19 };
+        sheet.getattr("site")?.call_method1("start_placement",(&scene,lat,lon,zoom))?;
     }
     sheet.setattr("site_scene", scene)?;
     sheet.setattr("site_done", done)?;

@@ -122,10 +122,11 @@ impl LocationDraft {
         draft.center(lat, lon);
         draft
     }
-    fn start_placement(&mut self, scene: &Bound<'_, PyAny>, lat: f64, lon: f64) -> PyResult<()> {
+    #[pyo3(signature=(scene, lat, lon, zoom=19))]
+    fn start_placement(&mut self, scene: &Bound<'_, PyAny>, lat: f64, lon: f64, zoom: u8) -> PyResult<()> {
         self.placement = Some(placement::Placement::new(scene, (lat, lon))?);
         self.map = true;
-        self.zoom = 19;
+        self.zoom = zoom.clamp(1, 22);
         Ok(())
     }
     #[getter]
@@ -141,9 +142,16 @@ impl LocationDraft {
         }
     }
     fn search_coordinates(&mut self) -> bool {
-        self.placement
+        let found = self
+            .placement
             .as_mut()
-            .is_some_and(|p| p.search_coordinates(&self.query))
+            .is_some_and(|p| p.search_coordinates(&self.query));
+        if found {
+            // Typed coordinates are a plot: show it close, as a search
+            // result is shown.
+            self.zoom = self.zoom.max(18);
+        }
+        found
     }
     fn load_placement(&mut self, path: &str) {
         if let Some(p) = &mut self.placement {
