@@ -150,8 +150,9 @@ a preset. Tests: `test_a_preset_never_fixes_a_role…`,
 `test_an_older_file_keeps_what_its_fixed_class_preset_gave_as_a_manual_role`;
 `test_live_presets.py` takes Handrail as its fixed-field example. The take
 plays (`frames-audit/take4/`): beat 4's truss sweeps with Timber joist and
-its members take their roles from direction (king post Column, rafters
-Brace, chord Beam), so they are no longer filed under a Joists node in a
+its members take their roles from the default rule's direction bands
+(vertical Column, level Beam, sloped Brace; not inspected member by member
+in the frames), so they are no longer filed under a Joists node in a
 Blank model (Q2's Timber member preset and Truss rule would name them).
 
 **L17, owner decision: done.** The Repeat inspector's button reads *Edit
