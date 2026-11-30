@@ -58,7 +58,7 @@ const BAR_CLASSES: &[&str] = &[
     "IfcDuctSegment",
 ];
 const SLAB_CLASSES: &[&str] = &["IfcSlab", "IfcFooting", "IfcRoof", "IfcPlate", "IfcCovering"];
-const WALL_CLASSES: &[&str] = &["IfcWall", "IfcWallStandardCase", "IfcCurtainWall"];
+use super::kind::WALL_CLASSES;
 const HOSTED_CLASSES: &[&str] = &["IfcDoor", "IfcWindow", "IfcOpeningElement"];
 
 /// A sweep's stock in its owner's coordinates.
@@ -145,7 +145,7 @@ impl Template {
             profile_label: s.profile.name().unwrap_or(&s.profile.library).into(),
             family: o.family.clone(),
             dims,
-            wall: WALL_CLASSES.contains(&class) || s.profile.library == "basic/wall",
+            wall: kind::wall_class(Some(class).filter(|c| !c.is_empty()), &s.profile.library),
         })
     }
     /// One member per span; only the path's first and last points are ends.

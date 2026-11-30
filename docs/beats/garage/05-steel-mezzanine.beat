@@ -4,7 +4,8 @@
 # the tops (Tab: bottom) from the near column's outer flange, 5190 typed;
 # the Junction tool finds the Cap plate on the meeting, a click applies it,
 # the toast's Review lists the other five and Enter applies them all;
-# a Chequer plate deck typed 2600;5190 over both beams.
+# a Chequer plate deck over both beams (Shift-click one, click the other):
+# it lies on their top flanges and follows them.
 key escape
 point 640 450
 zoom -2                       # room beside the garage
@@ -54,8 +55,7 @@ key enter
 pause 600
 key escape
 key space
-click 938 630 left shift      # all six columns
-click 1195 680 left shift
+click 938 630 left shift      # all six: the copies, and the pair they repeat
 pause 300
 menu zoom_selection           # View ▸ Zoom Selection: the steel
 pause 800
@@ -114,13 +114,13 @@ key enter                     # Other item…: the presets, "chequer" typed
 pause 400
 key enter                     # Chequer plate
 pause 300
-point 374 256
+point 620 190
 pause 400
-click 374 256                 # the first beam's outer corner
-point 868 290                 # onto the second beam, along the span
-pause 300
-type 2600;5190                # over both beams, end to end
-key enter
+click 620 190 left shift      # the first beam: picked
+point 864 264                 # onto the second: over both
+pause 600
+capture b5-deck-over
+click 864 264                 # the deck: flange edge to flange edge, end to end, on top
 pause 600
 key escape
 key space

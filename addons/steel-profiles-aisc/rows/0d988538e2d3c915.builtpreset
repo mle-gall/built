@@ -3,7 +3,7 @@
   "name": "Wide flange beam",
   "pack": "Steel AISC",
   "primitive": "sweep",
-  "rev": 3,
+  "rev": 4,
   "values": {
     "profile": {
       "library": "aisc/w8x18",
@@ -61,20 +61,16 @@
   "record": {
     "class": "IfcBeam",
     "predefined_type": "BEAM",
-    "material": "A992",
-    "object_type": "Wide flange beam"
+    "material": "A992"
   },
   "naming": "B-{n}",
-  "node": "Beams",
+  "node": "",
   "locks": {
     "profile": "fixed",
     "attachment": "free",
     "rotation": "free",
     "mirror": "free",
-    "material": "fixed",
-    "class": "fixed",
-    "predefined_type": "fixed",
-    "object_type": "fixed"
+    "material": "fixed"
   },
   "provenance": {
     "created_with": "Built",
@@ -87,5 +83,5 @@
       "bundled": null
     }
   ],
-  "hash": "sha256:efa2aad7e33a19d009c6af146cb373dc4ec355d65a7161fc5583e4f72eff637b"
+  "hash": "sha256:536725bb9b1b3a117a878f534b5c4d0aeb5ede4db7e03dfdc28230eb1a7f8c98"
 }

@@ -17,6 +17,13 @@ def steel():
     return next(p for p in addon_cases.rows("steel-profiles-en") if p["name"] == "Steel rafter")
 
 
+def railing():
+    """A preset with fixed record fields and its own node (member presets
+    no longer fix a role: owner decision 2026-11-30)."""
+    from tests.test_slab_footing_presets import preset
+    return preset("Handrail")
+
+
 def test_preset_edit_is_one_step_and_roundtrips(tmp_path):
     scene = Scene()
     h = History(scene)
@@ -158,10 +165,10 @@ def test_pack_export_import_uses_one_step(tmp_path, monkeypatch, folder, native_
 def test_changed_record_default_detaches_in_same_edit():
     scene = Scene()
     h = History(scene)
-    p = steel()
+    p = railing()
     apply(h, "create_sweeps", sweeps=[dict(preset_definition=p, preset_uid=p["uid"], path={"points": [[0, 0, 0], [3, 0, 0]]})])
     g, = scene.groups
-    apply(h, "patch_record_field", placements=[g.uid], path=["predefined_type"], value="JOIST")
+    apply(h, "patch_record_field", placements=[g.uid], path=["predefined_type"], value="GUARDRAIL")
     assert "predefined_type" in g.ifc["preset_note"]
     assert live.live_sweep(scene, g.uid).get("preset_uid") is None
     apply(h, "undo")
@@ -173,7 +180,7 @@ def test_starter_presets_file_into_a_new_node():
 
     scene = Scene()
     history = History(scene)
-    preset = steel()
+    preset = railing()
     apply(history, "create_sweeps", sweeps=[{"preset_definition": preset, "preset_uid": preset["uid"], "path": {"points": [[0, 0, 0], [1, 0, 0]]}}])
     assert "structure" in scene.groups[0].ext
     assert preset["node"] in bim_registry.get(scene)["structure"]["nodes"]

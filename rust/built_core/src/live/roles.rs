@@ -229,7 +229,7 @@ impl Rule {
     fn shares_class(&self, class: &str) -> bool {
         self.roles.iter().filter(|r| r.class == class).count() > 1
     }
-    fn has_class(&self, class: &str) -> bool {
+    pub(crate) fn has_class(&self, class: &str) -> bool {
         self.of_class(class).is_some()
     }
 }
@@ -249,13 +249,16 @@ pub(crate) fn model_rule(scene: &Obj<'_>) -> PyResult<Rule> {
     Ok(json::<Rule>(&raw).ok().filter(|r| r.validate().is_ok()).unwrap_or_default())
 }
 
-/// Which rule decides a member's role, if any: its preset's own rule, none
-/// when its preset fixes the class, else the model's. Walls, extrusions
-/// (slabs, pads) and junction parts have no role.
+/// Which rule decides a member's role, if any: its preset's own rule, else
+/// the model's. A preset never fixes a member's role (owner decision
+/// 2026-11-30): its class lock no longer counts here; a class outside the
+/// rule (a railing, a plate) is still left alone by `target`. Walls,
+/// extrusions (slabs, pads) and junction parts have no role.
 /// Inside an assembly its rule decides, over the preset's and the model's.
-pub(crate) fn rule_in<'a>(t: &'a LiveTable, row: &Row, model: &'a Rule, assembly: Option<&'a Assembly>) -> Option<Cow<'a, Rule>> {
+/// `class`: the member's placement class, as read.
+pub(crate) fn rule_in<'a>(t: &'a LiveTable, row: &Row, class: Option<&str>, model: &'a Rule, assembly: Option<&'a Assembly>) -> Option<Cow<'a, Rule>> {
     let spec = row.sweep.as_deref()?;
-    if row.kind != "sweep" || row.junction.is_some() || spec.path.depth.is_some() || spec.profile.library == "basic/wall" {
+    if row.kind != "sweep" || row.junction.is_some() || spec.path.depth.is_some() || kind::is_wall_as(t, row, class) {
         return None;
     }
     if let Some(a) = assembly {
@@ -264,9 +267,6 @@ pub(crate) fn rule_in<'a>(t: &'a LiveTable, row: &Row, model: &'a Rule, assembly
     if let Some(p) = presets::follower(row).and_then(|id| t.presets.get(id)) {
         if let Some(own) = p.values.get("roles").and_then(|v| serde_json::from_value::<Rule>(v.clone()).ok()) {
             return own.validate().is_ok().then_some(Cow::Owned(own));
-        }
-        if p.locks.get("class").is_some_and(|l| l == "fixed") {
-            return None;
         }
     }
     Some(Cow::Borrowed(model))
@@ -410,7 +410,7 @@ fn target_in<'r>(rule: &'r Rule, m: &Member, also: Option<&Rule>) -> Option<&'r 
 fn decide<'a>(t: &'a LiveTable, m: &Member, model: &'a Rule, rules: &'a [Assembly]) -> Option<(Cow<'a, Rule>, Option<(&'a Assembly, String)>)> {
     let row = &t.rows[&t.owners[&m.owner]];
     let assembly = m.assembly(rules).map(|(a, uid)| (a, uid.to_owned()));
-    let rule = rule_in(t, row, model, assembly.as_ref().map(|a| a.0))?;
+    let rule = rule_in(t, row, m.class.as_deref(), model, assembly.as_ref().map(|a| a.0))?;
     Some((rule, assembly))
 }
 
@@ -617,9 +617,27 @@ pub(crate) fn migrate(scene: &Obj<'_>) -> PyResult<()> {
     let py = scene.py();
     let model = model_rule(scene)?;
     let assemblies = model_assemblies(scene)?;
+    // Presets saved when a preset could fix a member's role (Steel column,
+    // Timber joist): what they fixed stays as each member's manual role, and
+    // the model's copy stops fixing it, so members made later follow the
+    // rule and the next open finds nothing to migrate.
+    let fixing: HashSet<String> = t
+        .presets
+        .values()
+        .filter(|p| p.locks.get("class").is_some_and(|l| l == "fixed") && !p.values.contains_key("roles"))
+        .filter(|p| p.record.get("class").and_then(|c| c.as_str()).is_some_and(|c| model.has_class(c)))
+        .map(|p| p.uid.clone())
+        .collect();
     let mut derive = Vec::new();
     for m in members(&t, &owners) {
         if m.manual.is_some() {
+            continue;
+        }
+        let row = &t.rows[&t.owners[&m.owner]];
+        if presets::follower(row).is_some_and(|id| fixing.contains(id)) && m.assembly(&assemblies).is_none() {
+            if let (Some(kept), Some(g)) = (m.class.as_deref().and_then(|c| model.of_class(c)), group(py, &t, &m.owner)) {
+                write(py, &g, None, Some(Some(&kept.key)))?;
+            }
             continue;
         }
         let Some((rule, assembly)) = decide(&t, &m, &model, &assemblies) else { continue };
@@ -640,6 +658,19 @@ pub(crate) fn migrate(scene: &Obj<'_>) -> PyResult<()> {
         }
     }
     follow(scene, &t, &derive)?;
+    if !fixing.is_empty() {
+        if let Some(mut t) = current(py, root(scene)?) {
+            let presets = Arc::make_mut(&mut t.presets);
+            for uid in &fixing {
+                if let Some(p) = presets.get_mut(uid) {
+                    for key in ["class", "predefined_type", "object_type"] {
+                        p.locks.remove(key);
+                    }
+                }
+            }
+            put(scene, t)?;
+        }
+    }
     Ok(())
 }
 

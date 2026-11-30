@@ -3962,5 +3962,12 @@
  "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Щракнете върху колона или стена, за да оразмерите по този елемент (стена от поредица: под цялата поредица), или върху свободна точка. Въведете дебелината. L = предварителни настройки.",
  "Click the base of the column. L = sizes and presets.": "Щракнете върху основата на колоната. L = размери и предварителни настройки.",
  "Click the top, or type the height and Enter.": "Щракнете върху върха или въведете височината и натиснете Enter.",
- "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Щракнете върху стена на тяло, за да вземете контура ѝ, върху два срещуположни ъгъла или вътре в затворен контур от стени (Tab: вътрешни, външни, осови повърхности). Въведете дебелината. F = отгоре. Alt+щракване = чертане върху стена на тяло."
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Щракнете върху стена на тяло, за да вземете контура ѝ, върху два срещуположни ъгъла или вътре в затворен контур от стени (Tab: вътрешни, външни, осови повърхности). Въведете дебелината. F = отгоре. Alt+щракване = чертане върху стена на тяло.",
+ "Click the base, then the top, or type the height. L = sizes and presets.": "Щракнете основата, после върха, или въведете височината. L = размери и предварителни настройки.",
+ "Click a face to take its outline, two opposite corners, inside a ring of walls or beams (Tab: inner, outer, centre, over), or a member to lie over it (Shift adds members). Type the thickness. F = above. Alt+click = draw on a face.": "Щракнете върху стена на тяло, за да вземете контура ѝ, върху два срещуположни ъгъла, вътре в затворен контур от стени или греди (Tab: вътрешни, външни, осови, отгоре) или върху елемент, за да легне върху него (Shift добавя елементи). Въведете дебелината. F = отгоре. Alt+щракване = чертане върху стена на тяло.",
+ "Upright": "Вертикално",
+ "Two points": "Две точки",
+ "start and end": "начало и край",
+ "the base, then the height": "основата, после височината",
+ "Edit the original": "Редактиране на оригинала"
 }

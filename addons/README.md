@@ -75,7 +75,9 @@ addons/<pack-id>/
   updating the pack replaces its rows and never touches them.
 - Member presets in a profile pack (Steel column, Steel rafter) keep
   `library`, `family`, `params` and `catalogue` and add the `type` they
-  use; their `depends` profile key is the type id.
+  use; their `depends` profile key is the type id. They never fix a
+  member's role: no class lock and no node; the record's class is a default
+  the role rule (direction or assembly) replaces.
 - A detail that uses another row (a plate, a bolt) ships that row in the
   same pack. Several packs may carry the same row: same uid, same content.
 

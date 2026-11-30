@@ -207,6 +207,31 @@ impl DocumentHistory {
         stack.set_slice(start, end, PyList::new(py, [group])?.as_any())
     }
 
+    /// Compose the last `n` undo entries into one (a step that had to run
+    /// another first, such as grouping a Repeat's source): one undo.
+    fn fold_last(&self, py: Python<'_>, n: usize, factory: &Bound<'_, PyAny>) -> PyResult<()> {
+        let stack = self.undo.bind(py);
+        let end = stack.len();
+        if n < 2 || end < n {
+            return Ok(());
+        }
+        let start = end - n;
+        let parts = stack.get_slice(start, end);
+        let group = factory.call1((&parts,))?;
+        let mut records = Vec::new();
+        for cmd in parts.iter() {
+            if let Ok(txn) = cmd.getattr("_doc_txn").and_then(|t| Ok(t.extract::<Py<PyTransaction>>()?)) {
+                records.push(txn);
+            } else {
+                break;
+            }
+        }
+        if records.len() == parts.len() {
+            group.setattr("_doc_txn", PyTransaction::compose(py, records)?)?;
+        }
+        stack.set_slice(start, end, PyList::new(py, [group])?.as_any())
+    }
+
     fn group_start(&self, py: Python<'_>, session: &Bound<'_, PyAny>) -> PyResult<usize> {
         let stack = self.undo.bind(py);
         let mut start = stack.len();

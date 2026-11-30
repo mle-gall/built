@@ -241,6 +241,32 @@ impl MoveCopies {
             None
         }
     }
+    /// The selection is the source (general-base.md §5.4): several groups,
+    /// or groups with loose faces and lines (a truss's members), become one
+    /// group first, made by `history` (its own step; the caller folds it
+    /// with the Repeat). None when there is nothing to group or one group
+    /// already is the source.
+    pub(super) fn wrap_source(&self, history: &Bound<'_, PyAny>) -> PyResult<Option<Py<PyAny>>> {
+        let py = history.py();
+        // Loose geometry alone stays plain copies, as in .skp: only a
+        // selection holding an object (a member) and more becomes a Repeat.
+        let parts = self.groups.len() + self.faces.len() + self.edges.len();
+        if !self.guides.is_empty() || self.groups.is_empty() || parts < 2 {
+            return Ok(None);
+        }
+        let list = |v: &[Py<PyAny>]| PyList::new(py, v.iter().map(|o| o.bind(py)));
+        let cmd = py.import("built_core.history")?.getattr("MakeNestedGroupCommand")?.call1((
+            list(&self.faces)?,
+            list(&self.edges)?,
+            list(&self.groups)?,
+        ))?;
+        let result = crate::protocol::execute(history, &cmd)?;
+        if !result.get_item("ok")?.is_some_and(|v| v.is_truthy().unwrap_or(false)) {
+            return Ok(None);
+        }
+        let container = cmd.getattr_opt("container")?.filter(|c| !c.is_none());
+        Ok(container.map(Bound::unbind))
+    }
     fn member<'py>(&self, py: Python<'py>, d: DVec3) -> PyResult<Member<'py>> {
         let geometry = py.import("built_core.geometry")?;
         let edge = geometry.getattr("Edge")?;

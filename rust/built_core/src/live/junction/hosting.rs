@@ -184,11 +184,10 @@ pub(super) fn resize(
     let Some(row) = host["row"].as_str().and_then(|id| t.rows.get(id)) else {
         return Ok(Ok(false));
     };
-    let Some(s) = row
-        .sweep
-        .as_ref()
-        .filter(|s| s.profile.library == "basic/wall")
-    else {
+    if !kind::is_wall(t, row) {
+        return Ok(Ok(false));
+    }
+    let Some(s) = row.sweep.as_ref() else {
         return Ok(Ok(false));
     };
     let Some(path) = reference::sweep_path(scene, t, row, &s.path)? else {

@@ -3971,5 +3971,12 @@
  "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Кликните колонну или стену, чтобы задать размеры по этому элементу (стена из цепочки: под всей цепочкой), или свободную точку. Введите толщину. L — наборы.",
  "Click the base of the column. L = sizes and presets.": "Кликните основание колонны. L — размеры и наборы.",
  "Click the top, or type the height and Enter.": "Кликните верх или введите высоту и Enter.",
- "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Кликните грань, чтобы взять её контур, два противоположных угла или внутри кольца стен (Tab: внутренние, наружные грани, оси). Введите толщину. F = сверху. Alt+клик = рисовать на грани."
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Кликните грань, чтобы взять её контур, два противоположных угла или внутри кольца стен (Tab: внутренние, наружные грани, оси). Введите толщину. F = сверху. Alt+клик = рисовать на грани.",
+ "Click the base, then the top, or type the height. L = sizes and presets.": "Кликните основание, затем верх, или введите высоту. L — размеры и наборы.",
+ "Click a face to take its outline, two opposite corners, inside a ring of walls or beams (Tab: inner, outer, centre, over), or a member to lie over it (Shift adds members). Type the thickness. F = above. Alt+click = draw on a face.": "Кликните грань, чтобы взять её контур, два противоположных угла, внутри кольца стен или балок (Tab: внутренние, наружные, оси, поверх) или элемент, чтобы лечь на него (Shift добавляет элементы). Введите толщину. F = сверху. Alt+клик = рисовать на грани.",
+ "Upright": "Вертикально",
+ "Two points": "Две точки",
+ "start and end": "начало и конец",
+ "the base, then the height": "основание, затем высота",
+ "Edit the original": "Изменить оригинал"
 }

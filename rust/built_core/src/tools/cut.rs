@@ -98,6 +98,16 @@ impl Grip {
     }
 }
 impl CutTool {
+    /// A section drawn with D cuts with the armed preset (a notch, a
+    /// penetration with its clearance), its cutter now that section; with
+    /// nothing armed it is an Opening.
+    fn section_drawn(&mut self) {
+        if self.preset.is_object() {
+            self.preset["values"]["cutter_kind"] = json!("section");
+        } else {
+            self.preset = json!({"name":"Opening","values":{"cutter_kind":"section"}});
+        }
+    }
     /// The cut rows for every target, cut by `self.hover`, set in one step.
     /// `None` when they were refused (the reason is the prompt).
     fn commit(&mut self, host: &mut dyn ToolHost, anchor: Json, kind: &str, automatic: bool, placed: &Json) -> Option<Reply> {
@@ -184,7 +194,7 @@ impl CutTool {
         match self.preset["values"]["cutter_kind"].as_str() {
             Some("plane") => "Pick the cutting face",
             Some("bisector") => "Pick the mitre partner",
-            Some("section") => "Pick the cutting section",
+            Some("section") => "Pick the cutting profile",
             _ => "Pick the cutting solid",
         }
     }
@@ -316,7 +326,7 @@ impl Tool for CutTool {
                     return Reply::redraw();
                 };
                 self.section = Some(id.clone());
-                self.preset = json!({"name":"Opening","values":{"cutter_kind":"section"}});
+                self.section_drawn();
                 if self.targets.is_empty() {
                     return Reply::redraw();
                 }
@@ -340,7 +350,7 @@ impl Tool for CutTool {
                             .unwrap_or_default();
                     if let Some(id) = sections.into_iter().rev().find(|id| !previous.contains(id)) {
                         self.section = Some(id);
-                        self.preset = json!({"name":"Opening","values":{"cutter_kind":"section"}});
+                        self.section_drawn();
                     }
                 }
                 self.refusal = None;
@@ -546,5 +556,22 @@ impl Tool for CutTool {
             _ => return Reply::ignored(),
         }
         Reply::redraw()
+    }
+}
+
+#[cfg(test)]
+mod section_tests {
+    use super::*;
+
+    #[test]
+    fn a_section_drawn_with_d_keeps_the_armed_preset() {
+        let mut t = CutTool::default();
+        t.section_drawn();
+        assert_eq!(t.preset["name"], "Opening", "nothing armed: an Opening");
+        let mut t = CutTool { preset: json!({"name": "Notch", "values": {"cutter_kind": "body", "clearance": 2}}), ..Default::default() };
+        t.section_drawn();
+        assert_eq!(t.preset["name"], "Notch");
+        assert_eq!(t.preset["values"]["cutter_kind"], "section");
+        assert_eq!(t.preset["values"]["clearance"], 2);
     }
 }

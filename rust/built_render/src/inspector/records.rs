@@ -209,7 +209,7 @@ impl Records {
                             }
                         });
                     }
-                    if kit::quiet(ui, "Edit source").clicked() {
+                    if kit::quiet(ui, "Edit the original").clicked() {
                         send(out, "repeat.source", row["source_path"].clone());
                     }
                     if kit::quiet(ui, "Edit run").clicked() {

@@ -56,6 +56,11 @@ pub struct Along {
     pub offset: f64,
     #[serde(default)]
     pub closed: bool,
+    /// What the run stands on and the element goes under (a strip footing
+    /// under the slab its walls stand on): written by the live pass
+    /// (`along.rs`), read back as inputs, so editing the slab moves it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub under: Vec<super::Reference>,
 }
 /// The shape of an extrusion's edge between its outline and an end face:
 /// the profile of a slab's edge, a footing's step.
@@ -134,7 +139,7 @@ impl Path {
     pub fn references(&self) -> impl Iterator<Item = &super::Reference> {
         self.chain
             .iter()
-            .chain(self.along.iter().flat_map(|a| a.members.iter()))
+            .chain(self.along.iter().flat_map(|a| a.members.iter().chain(a.under.iter())))
             .chain(self.ends.iter().flatten().filter_map(|e| match e {
                 End::Anchored { to, .. } => Some(to),
                 _ => None,

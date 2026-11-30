@@ -3,7 +3,7 @@
   "name": "Steel rafter",
   "pack": "Steel EN 10365",
   "primitive": "sweep",
-  "rev": 2,
+  "rev": 3,
   "values": {
     "profile": {
       "library": "en/ipe240",
@@ -64,20 +64,16 @@
   "record": {
     "class": "IfcBeam",
     "predefined_type": "BEAM",
-    "material": "S355",
-    "object_type": "Steel rafter"
+    "material": "S355"
   },
   "naming": "R-{n}",
-  "node": "Rafters",
+  "node": "",
   "locks": {
     "profile": "fixed",
     "attachment": "free",
     "rotation": "free",
     "mirror": "free",
-    "material": "fixed",
-    "class": "fixed",
-    "predefined_type": "fixed",
-    "object_type": "fixed"
+    "material": "fixed"
   },
   "provenance": {
     "created_with": "Built",
@@ -90,5 +86,5 @@
       "bundled": null
     }
   ],
-  "hash": "sha256:b140a52abf49a1f5ceb9e7aed14af2561beaa563b9962dc5bcdd89c98dbfa3b9"
+  "hash": "sha256:2b12d19b686fae4e306df3590d5c4db45d67ccbada5f7bc91d67771b5cb1d3ea"
 }

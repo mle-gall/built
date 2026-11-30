@@ -137,9 +137,9 @@ app's `BUILT_PERF` report, read at each beat's start and at the end).
 | Beat | File | What it plays |
 |---|---|---|
 | 1 Blank start | `01-blank-start.beat` | Start page, Blank in mm, Site placement from the command search: coordinates typed, Enter, Use map centre, Apply |
-| 3 Slab, walls, footings | `03-footing-slab-walls.beat` | Sweep presets by name (L): Slab 9000;6000, four Walls clicked around it, Strip footings sized from each wall |
-| 4 Roof trusses | `04-roof-trusses.beat` | a king post and rafters as lines (↑ locks blue), swept as Timber joists, the chord, ⌘G, a Move copy, `/12`, then `600`: a live Repeat |
-| 5 Steel | `05-steel-mezzanine.beat` | `hea2` picks HEA 200, a column (↑ before the pointer moves), Move copies with the axis locked first (→ 2500, then ← 2500 and `2x`): six columns; Zoom Selection; `ipe2` and Tab (bottom) seat two IPE 200 beams on the tops (← then 5190); the Junction tool finds Cap plate on the meeting, a click applies it, the toast's Review and Enter apply it to the other five; `chequer` in the sizes list goes on to the presets: a Chequer plate deck typed 2600;5190 |
+| 3 Slab, walls, footings | `03-footing-slab-walls.beat` | Sweep presets by name (L): Slab 9000;6000, four Walls clicked around it, one Strip footing under the whole ring, sized from its walls |
+| 4 Roof trusses | `04-roof-trusses.beat` | a king post and rafters as lines (↑ locks blue), swept as Timber joists, the chord, a Move copy of the four members, `/12`, then `600`: one live Repeat of the truss |
+| 5 Steel | `05-steel-mezzanine.beat` | `hea2` picks HEA 200, a column (↑ before the pointer moves), Move copies with the axis locked first (→ 2500, then ← 2500 and `2x`: a Repeat of the pair): six columns; Zoom Selection; `ipe2` and Tab (bottom) seat two IPE 200 beams on the tops (← then 5190); the Junction tool finds Cap plate on the meeting, a click applies it, the toast's Review and Enter apply it to the other five; `chequer` in the sizes list goes on to the presets: a Chequer plate deck over both beams (Shift-click one, click the other) |
 | 10 Handover | `10-handover.beat` | Deliveries › New, a `~/` destination typed, PDF off (no sheets yet), Run |
 | 11 Blender | `11-blender.beat` | the Render drawer; Open in Blender is left to the person recording (it opens Blender) |
 

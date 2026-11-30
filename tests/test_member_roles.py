@@ -132,13 +132,19 @@ def test_a_class_picked_by_hand_becomes_the_manual_role():
     assert by_uid(scene, beam.uid).ifc["class"] == "IfcColumn"
 
 
-def test_a_preset_that_fixes_its_class_keeps_it_and_a_preset_rule_replaces_the_models():
+def test_a_preset_never_fixes_a_role_and_a_preset_rule_replaces_the_models():
+    # Owner decision 2026-11-30: Steel column keeps its profile and
+    # material; drawn level it is a beam, by its direction.
     scene, history = steel_model()
     from tests.addon_cases import _rows
     column = next(r for r in _rows("steel-profiles-en") if r["name"] == "Steel column")
     g, = place(history, HORIZONTAL, key=None, preset_uid=column["uid"], preset_definition=column)
-    assert g.ifc["class"] == "IfcColumn"  # the preset decides
-    assert cp.member_roles(scene, [g.uid])["fixed_by"] == "Steel column"
+    assert g.ifc["class"] == "IfcBeam" and g.ifc["material"] == "S355"
+    assert not cp.member_roles(scene, [g.uid]).get("fixed_by")
+    # Even a preset that still locks its class (an older file's copy).
+    locked = dict(column, uid="c01d0000000c01d0", locks=dict(column["locks"], **{"class": "fixed"}))
+    h, = place(history, HORIZONTAL, key=None, preset_uid=locked["uid"], preset_definition=locked)
+    assert h.ifc["class"] == "IfcBeam"
     # A timber preset with its own rule: posts, joists and braces.
     from tests.addon_cases import profile
     timber = dict(uid="7a11b0a7d0e5c0de", name="Timber member", pack="", primitive="sweep", rev=1,
@@ -252,3 +258,29 @@ def test_rotating_200_members_re_derives_roles_within_the_live_budget():
     # The roles' own share: re-deriving, re-classing and re-filing 200
     # members stays inside general-base §3.4's 100 ms for a 200-copy edit.
     assert took - plain < 0.1, (took, plain)
+
+
+def test_an_older_file_keeps_what_its_fixed_class_preset_gave_as_a_manual_role(tmp_path):
+    """Saved when Steel column fixed the class: a level member classed
+    IfcColumn keeps that as its manual role on open; the model's copy of the
+    preset stops fixing it, so members drawn later follow their direction."""
+    scene, history = steel_model()
+    from tests.addon_cases import _rows
+    column = next(r for r in _rows("steel-profiles-en") if r["name"] == "Steel column")
+    old = dict(column, uid="c01d0000000c01d1", locks=dict(column["locks"], **{"class": "fixed"}))
+    g, = place(history, HORIZONTAL, key=None, preset_uid=old["uid"], preset_definition=old)
+    ifc = dict(g.ifc)
+    ifc.update({"class": "IfcColumn", "predefined_type": "COLUMN"})
+    ifc.pop("role", None)
+    g.ifc = ifc  # as the fixed preset left it
+    saved = tmp_path / "old.built"
+    igz.save_scene(scene, saved)
+    back = Scene()
+    igz.load_into(back, saved)
+    kept = back.groups_by_uid()[g.uid]
+    assert kept.ifc["class"] == "IfcColumn" and kept.ifc.get("role") == "column"
+    copy = next(p for p, _ in cp.preset_catalog(back) if p["uid"] == old["uid"])
+    assert "class" not in copy["locks"]
+    history = History(back)
+    later, = place(history, HORIZONTAL, key=None, preset_uid=old["uid"])
+    assert later.ifc["class"] == "IfcBeam" and not later.ifc.get("role")

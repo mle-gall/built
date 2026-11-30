@@ -15,6 +15,7 @@ mod geometry;
 mod hole;
 mod joints;
 pub(crate) mod junction;
+pub(crate) mod kind;
 pub(crate) use junction::hosting::{opening_conflict,wall_faces_changed};
 mod meetings;
 mod pack;
@@ -1170,7 +1171,13 @@ impl Mutation {
                                 .unwrap_or_default();
                         }
                         destination = p.node.clone();
-                        keep_class = p.locks.get("class").is_some_and(|l| l == "fixed") && !p.values.contains_key("roles");
+                        // A fixed class outside the member roles (a plate, a
+                        // railing) files by that class; a member's role is
+                        // never the preset's (roles.rs).
+                        let class = p.record.get("class").and_then(|c| c.as_str()).unwrap_or("");
+                        keep_class = p.locks.get("class").is_some_and(|l| l == "fixed")
+                            && !p.values.contains_key("roles")
+                            && !roles::model_rule(scene)?.has_class(class);
                         crate::structure::sweep_default(scene, Some(&p.uid))?;
                         p.record(&g, false)?;
                         let expected = p.apply_values(serde_json::json!(spec), true)?;
@@ -2329,6 +2336,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(live_reevaluate, m)?)?;
     m.add_function(wrap_pyfunction!(live_seed_presets, m)?)?;
     m.add_function(wrap_pyfunction!(along::live_wall_run, m)?)?;
+    m.add_function(wrap_pyfunction!(along::live_over_members, m)?)?;
     m.add_function(wrap_pyfunction!(along::live_room_at, m)?)?;
     m.add_function(wrap_pyfunction!(live_rows, m)?)
 }
