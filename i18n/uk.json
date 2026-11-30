@@ -3978,5 +3978,11 @@
  "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Клацніть колону або стіну, щоб задати розміри за цим елементом (стіна з ланцюжка: під усім ланцюжком), або вільну точку. Введіть товщину. L — набори.",
  "Click the base of the column. L = sizes and presets.": "Клацніть основу колони. L — розміри та набори.",
  "Click the top, or type the height and Enter.": "Клацніть верх або введіть висоту та Enter.",
- "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Клацніть грань, щоб узяти її контур, два протилежні кути або всередині кільця стін (Tab: внутрішні, зовнішні грані, осі). Введіть товщину. F = зверху. Alt+клацання = малювати на грані."
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Клацніть грань, щоб узяти її контур, два протилежні кути або всередині кільця стін (Tab: внутрішні, зовнішні грані, осі). Введіть товщину. F = зверху. Alt+клацання = малювати на грані.",
+ "Click the base, then the top, or type the height. L = sizes and presets.": "Клацніть основу, потім верх, або введіть висоту. L — розміри та набори.",
+ "Click a face to take its outline, two opposite corners, inside a ring of walls or beams (Tab: inner, outer, centre, over), or a member to lie over it (Shift adds members). Type the thickness. F = above. Alt+click = draw on a face.": "Клацніть грань, щоб узяти її контур, два протилежні кути, всередині кільця стін або балок (Tab: внутрішні, зовнішні, осі, зверху) або елемент, щоб лягти на нього (Shift додає елементи). Введіть товщину. F = зверху. Alt+клацання = малювати на грані.",
+ "Upright": "Вертикально",
+ "Two points": "Дві точки",
+ "start and end": "початок і кінець",
+ "the base, then the height": "основа, потім висота"
 }

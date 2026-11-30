@@ -3987,5 +3987,11 @@
  "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Bấm vào cột hoặc tường để lấy kích thước theo cấu kiện đó (một bức của dãy tường: dưới cả dãy), hoặc bấm vào một điểm tự do. Nhập độ dày. L = mẫu đặt sẵn.",
  "Click the base of the column. L = sizes and presets.": "Bấm vào chân cột. L = kích thước và mẫu đặt sẵn.",
  "Click the top, or type the height and Enter.": "Bấm vào đỉnh, hoặc nhập chiều cao và Enter.",
- "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Bấm vào một mặt để lấy đường bao của nó, hai góc đối diện, hoặc bên trong một vòng tường (Tab: mặt trong, mặt ngoài, trục). Nhập độ dày. F = phía trên. Alt+bấm = vẽ trên một mặt."
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Bấm vào một mặt để lấy đường bao của nó, hai góc đối diện, hoặc bên trong một vòng tường (Tab: mặt trong, mặt ngoài, trục). Nhập độ dày. F = phía trên. Alt+bấm = vẽ trên một mặt.",
+ "Click the base, then the top, or type the height. L = sizes and presets.": "Bấm vào chân, rồi đỉnh, hoặc nhập chiều cao. L = kích thước và mẫu đặt sẵn.",
+ "Click a face to take its outline, two opposite corners, inside a ring of walls or beams (Tab: inner, outer, centre, over), or a member to lie over it (Shift adds members). Type the thickness. F = above. Alt+click = draw on a face.": "Bấm vào một mặt để lấy đường bao của nó, hai góc đối diện, bên trong một vòng tường hoặc dầm (Tab: trong, ngoài, trục, phía trên), hoặc một cấu kiện để đặt lên trên nó (Shift thêm cấu kiện). Nhập độ dày. F = phía trên. Alt+bấm = vẽ trên một mặt.",
+ "Upright": "Thẳng đứng",
+ "Two points": "Hai điểm",
+ "start and end": "đầu và cuối",
+ "the base, then the height": "chân, rồi chiều cao"
 }

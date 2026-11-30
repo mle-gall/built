@@ -3962,5 +3962,11 @@
  "Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets.": "Fai clic su un pilastro o un muro per dimensionarlo da quell’elemento (un muro di una sequenza: sotto tutta la sequenza), oppure su un punto libero. Digita lo spessore. L = preimpostazioni.",
  "Click the base of the column. L = sizes and presets.": "Fai clic sulla base del pilastro. L = misure e preimpostazioni.",
  "Click the top, or type the height and Enter.": "Fai clic sulla sommità, oppure digita l’altezza e premi Invio.",
- "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Fai clic su una faccia per prenderne il contorno, su due angoli opposti o all’interno di un anello di muri (Tab: facce interne, esterne, assi). Digita lo spessore. F = sopra. Alt+clic = disegna su una faccia."
+ "Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face.": "Fai clic su una faccia per prenderne il contorno, su due angoli opposti o all’interno di un anello di muri (Tab: facce interne, esterne, assi). Digita lo spessore. F = sopra. Alt+clic = disegna su una faccia.",
+ "Click the base, then the top, or type the height. L = sizes and presets.": "Fai clic sulla base, poi sulla sommità, o digita l’altezza. L = misure e preimpostazioni.",
+ "Click a face to take its outline, two opposite corners, inside a ring of walls or beams (Tab: inner, outer, centre, over), or a member to lie over it (Shift adds members). Type the thickness. F = above. Alt+click = draw on a face.": "Fai clic su una faccia per prenderne il contorno, su due angoli opposti, all’interno di un anello di muri o travi (Tab: interno, esterno, assi, sopra) o su un elemento per appoggiarvi sopra (Maiusc aggiunge elementi). Digita lo spessore. F = sopra. Alt+clic = disegna su una faccia.",
+ "Upright": "Verticale",
+ "Two points": "Due punti",
+ "start and end": "inizio e fine",
+ "the base, then the height": "la base, poi l’altezza"
 }
