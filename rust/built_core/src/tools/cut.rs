@@ -558,3 +558,20 @@ impl Tool for CutTool {
         Reply::redraw()
     }
 }
+
+#[cfg(test)]
+mod section_tests {
+    use super::*;
+
+    #[test]
+    fn a_section_drawn_with_d_keeps_the_armed_preset() {
+        let mut t = CutTool::default();
+        t.section_drawn();
+        assert_eq!(t.preset["name"], "Opening", "nothing armed: an Opening");
+        let mut t = CutTool { preset: json!({"name": "Notch", "values": {"cutter_kind": "body", "clearance": 2}}), ..Default::default() };
+        t.section_drawn();
+        assert_eq!(t.preset["name"], "Notch");
+        assert_eq!(t.preset["values"]["cutter_kind"], "section");
+        assert_eq!(t.preset["values"]["clearance"], 2);
+    }
+}

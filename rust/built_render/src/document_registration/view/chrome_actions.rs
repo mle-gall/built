@@ -906,6 +906,13 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                 actions.append(profile)?;
             }
         }
+        // How to place: upright (a column, a post, a pile) or two points.
+        if !cut && !junction {
+            let tool=win.getattr("_tools")?.get_item("sweep")?;
+            let chip:String=tool.call_method1("_state",("chip",))?.extract().unwrap_or_default();
+            let armed=chip.split(" · ").next().unwrap_or("").to_owned();
+            upright_row(py,&tool,&needle,&armed,results.as_any(),actions.as_any())?;
+        }
         // The bottom rows: where else a profile comes from (pass-5 picker).
         for (id,label,key) in [("face","Pick a face in the model","Alt-click"),("draw","Draw a profile…","D"),("import","Import DXF, DWG, SVG…","")]{
             results.append((label,"Other sources",key,true))?;
@@ -993,6 +1000,25 @@ fn typed_sizes<'py>(py: Python<'py>, profile: &Bound<'py, PyAny>, item: &Bound<'
     Ok(hits.len().min(8))
 }
 
+/// Upright is the Sweep's placement mode for any profile and preset
+/// (posts, piles, hangers: the base, then the height); one row in both
+/// pickers turns it on or off.
+fn upright_row<'py>(py: Python<'py>, tool: &Bound<'py, PyAny>, needle: &str, armed: &str,
+                    results: &Bound<'py, PyAny>, actions: &Bound<'py, PyAny>) -> PyResult<()> {
+    let vertical = tool.call_method1("_state", ("vertical",))?.is_truthy()?;
+    let extruding = tool.call_method1("_state", ("extruding",))?.is_truthy()?;
+    let mode = crate::settings_rows::tr(py, if vertical { "Two points" } else { "Upright" })?;
+    if extruding || !(needle.is_empty() || mode.to_lowercase().contains(needle)) {
+        return Ok(());
+    }
+    let how = crate::settings_rows::tr(py, if vertical { "start and end" } else { "the base, then the height" })?;
+    let detail = [how, if armed.trim().is_empty() { String::new() } else { format!("{} {}", crate::settings_rows::tr(py, "as")?, armed.trim()) }]
+        .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    results.call_method1("append", ((mode, crate::settings_rows::tr(py, "Draw")?, detail, true),))?;
+    actions.call_method1("append", (fields!(py; "upright" => !vertical),))?;
+    Ok(())
+}
+
 fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, PyAny>, query: &str) -> Reply<'py> {
     let (actions, results) = (empty(py), empty(py));
     let tool = win.getattr("_tools")?.get_item("sweep")?;
@@ -1021,18 +1047,7 @@ fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, 
         // The Library entry itself (its key goes to the recent list).
         actions.append(&entry)?;
     }
-    // Upright is the tool's placement mode for any profile (posts, piles,
-    // hangers: the base, then the height); one row turns it on or off.
-    let vertical = tool.call_method1("_state", ("vertical",))?.is_truthy()?;
-    let extruding = tool.call_method1("_state", ("extruding",))?.is_truthy()?;
-    let mode = crate::settings_rows::tr(py, if vertical { "Two points" } else { "Upright" })?;
-    if !extruding && (needle.is_empty() || mode.to_lowercase().contains(&needle)) {
-        let how = crate::settings_rows::tr(py, if vertical { "start and end" } else { "the base, then the height" })?;
-        let detail = [how, if armed.trim().is_empty() { String::new() } else { format!("{} {}", crate::settings_rows::tr(py, "as")?, armed.trim()) }]
-            .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-        results.append((mode, crate::settings_rows::tr(py, "Draw")?, detail, true))?;
-        actions.append(fields!(py; "upright" => !vertical))?;
-    }
+    upright_row(py, &tool, &needle, &armed, results.as_any(), actions.as_any())?;
     if let Some(f) = crate::library_host::types::found(&ctx)?.into_iter().find(|f| f.row["uid"] == uid.as_str()) {
         let name = f.row["name"].as_str().unwrap_or("").to_owned();
         let rows = crate::library_view::types::visible(&f.table, &name, &Default::default(), query);

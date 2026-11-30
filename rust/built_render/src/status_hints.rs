@@ -56,12 +56,12 @@ const TOOLS: &[(&str, Phases)] = &[
         ("idle","Pick a start, or press Enter to sweep selected edges."),
         ("started","Pick the end or enter a length. Alt keeps the end free."),
         // A preset with a thickness (a slab): the pointer gives its outline.
-        ("outline","Click a face to take its outline, two opposite corners, or inside a ring of walls (Tab: inner, outer, centre faces). Type the thickness. F = above. Alt+click = draw on a face."),
+        ("outline","Click a face to take its outline, two opposite corners, inside a ring of walls or beams (Tab: inner, outer, centre, over), or a member to lie over it (Shift adds members). Type the thickness. F = above. Alt+click = draw on a face."),
         ("corner","Click the opposite corner, or type width;height and Enter. One number is the thickness."),
         // A preset sized from its host (a footing): the pointer gives the host.
         ("host","Click a column or a wall to size it from that member (a wall of a run: under the whole run), or click a free point. Type the thickness. L = presets."),
         // A preset that draws upright (a Column): base, then top or height.
-        ("base","Click the base of the column. L = sizes and presets."),
+        ("base","Click the base, then the top, or type the height. L = sizes and presets."),
         ("top","Click the top, or type the height and Enter."),
     ]),
     ("line_on_surface", &[

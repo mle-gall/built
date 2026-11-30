@@ -476,7 +476,11 @@ impl SweepTool {
         }
         let uid = self.chosen.as_ref().map(|c| &c["uid"]);
         if uid.is_some_and(|u| run["taken"].as_array().is_some_and(|t| t.contains(u))) {
-            return Some(Err("already along these members"));
+            return Some(Err(match run["noun"].as_str() {
+                Some("walls") | None => "already along these walls",
+                Some("beams") => "already along these beams",
+                _ => "already along these members",
+            }));
         }
         Some(Ok(run))
     }

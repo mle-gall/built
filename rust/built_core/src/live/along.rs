@@ -564,7 +564,20 @@ mod tests {
     use super::*;
 
     fn wall(a: [f64; 2], b: [f64; 2]) -> Line {
-        Line { a: DVec2::from(a), b: DVec2::from(b), half: 0.1, z: 0. }
+        Line { a: DVec2::from(a), b: DVec2::from(b), half: 0.1, z: 0., top: 2.7 }
+    }
+
+    #[test]
+    fn over_two_parallel_members_is_the_hull_of_their_footprints_and_over_a_ring_its_outer_faces() {
+        // Two beams 2.5 m apart, 100 mm wide: flange edge to flange edge.
+        let beams = [Line { half: 0.05, ..wall([0., 0.], [0., 5.]) }, Line { half: 0.05, ..wall([2.5, 0.], [2.5, 5.]) }];
+        let p = over(&beams, false);
+        let (lo, hi) = p.iter().fold((DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
+        assert_eq!(p.len(), 4, "{p:?}");
+        assert!((hi.x - lo.x - 2.6).abs() < 1e-9 && (hi.y - lo.y - 5.).abs() < 1e-9, "{p:?}");
+        let mut ring = vec![wall([0., 0.], [0., 4.]), wall([0., 4.], [6., 4.]), wall([6., 4.], [6., 0.]), wall([6., 0.], [0., 0.])];
+        chain(&mut ring);
+        assert_eq!(over(&ring, true), corners(&ring, true, "outer", 0.));
     }
 
     #[test]

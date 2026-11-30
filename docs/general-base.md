@@ -1170,3 +1170,35 @@ Cut as *For Cut*; every closed drawing can be used in Sweep from the
 Library. Saved sections are read and migrated as profiles (docs/library.md).
 The Draw menu's New Section… is *New Profile for Cut…* (`sketch:new:section`).
 
+## Generality audit (refactor/audit-modelling, 2026-11-29)
+
+Findings and owner questions: docs/audit/modelling.md.
+
+- **Element kind from the class.** A wall is a linear sweep whose record
+  class (the placement's, else its preset's) is IfcWall, IfcWallStandardCase
+  or IfcCurtainWall, whatever its section (`live/kind.rs`); files from
+  before keep the Wall profile as the fallback. Runs, slab rings, footing
+  runs, wall corners, door hosting, member roles and the meeting index use
+  that one predicate.
+- **Runs of any member kind.** `along` reads runs of the hovered member's
+  kind: walls, or members of one class (a ring of beams). A fourth face,
+  `over`, puts an extrusion on top of the members: a closed run's outer
+  faces, or the hull of the footprints of members picked one by one, at
+  their highest top, its thickness upwards. Sweep with an extrusion preset:
+  Shift-click members, click the last (or anywhere): a deck over beams,
+  boards over joists, sheeting over purlins, a roof slab over a ring of
+  walls (Tab). The members stay inputs: moving one reshapes the plate.
+- **What a footing stands on.** A strip footing under a slab records the
+  slabs it goes under in `along.under`; they are inputs from then on.
+- **Upright** is the Sweep's placement mode for any profile and preset
+  (Sweep › L: Upright / Two points in both lists); `direction: "vertical"`
+  on a preset arms it. The Steel template no longer seeds a Column preset;
+  the role rule makes a vertical member a column.
+- **Chip.** A preset's name shows only when one is armed; otherwise the
+  profile names itself.
+- **Repeat of several objects.** A Move copy whose selection holds several
+  objects (members, or members with loose lines) arrays into one Repeat:
+  the selection becomes one source group in the same undo step. Loose
+  geometry alone stays plain copies.
+- **Cut › D** keeps the armed cut preset; the drawn section becomes its
+  cutter.
