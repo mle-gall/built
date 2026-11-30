@@ -123,6 +123,23 @@ Rebased on origin/main `435a877af` (refactor/audit-library merged). Its
 | M3 hosted fallback uid | — | left (S): first hosted detail whose rule takes the fill's class |
 | M4 Cut shortcut uids | — | left (S): presets carry `values.key`; touches the starter pack's rows |
 
+**L10 (timber and duct series as type tables), the matching check.** Every
+timber and MEP detail rule matches by profile `family` only (`rectangle`;
+`rhs`, `chs`) with no ticked types and no `library` prefix (only the AISC
+rules use `library: "aisc/w"`). `meetings.rs` `role_misses` checks ticked
+types only when a rule ticks some, and size ranges against the member's
+outline dimensions otherwise, so a member placed as a type of a converted
+series fits the same rules as long as the series keeps its family
+(`rectangle` for timber, `rhs`/`chs` for ducts and pipes, as the rows carry
+today). The type id becoming the member's profile key changes nothing for
+these rules. Safe to convert; beat 4 then reads "Timber joist · 45 × 145"
+on the chip.
+
+**L13 (role-fixing presets)**: left as they are (owner question). This
+lane removed only the Steel template's seeded Column, which was a
+template seed, not a pack preset; Steel column, Steel rafter, Timber joist
+and Timber stud are untouched.
+
 No file conflicts besides docs/general-base.md (both lanes appended a
 section; both kept). The library lane's Profiles/Sections merge leaves the
 Sketch workspace's `use` a property, which this lane only reads.
