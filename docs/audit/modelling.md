@@ -135,10 +135,27 @@ today). The type id becoming the member's profile key changes nothing for
 these rules. Safe to convert; beat 4 then reads "Timber joist · 45 × 145"
 on the chip.
 
-**L13 (role-fixing presets)**: left as they are (owner question). This
-lane removed only the Steel template's seeded Column, which was a
-template seed, not a pack preset; Steel column, Steel rafter, Timber joist
-and Timber stud are untouched.
+**L13 (role-fixing presets), owner decision 2026-11-30: done.** Steel
+column, Steel rafter, Steel member (EN), Wide flange beam (AISC), Timber
+joist and Timber stud keep their profile and material; their class and
+predefined type are defaults the role rule replaces (no class lock, no
+object type, no node; rev bumped, rehashed). `roles.rs` `rule_in` ignores a
+class lock (a lock still keeps a class outside the rule, such as a plate
+or a railing, and `Edit::Create` files only those by class). Opening a file
+saved with a fixing preset keeps each member's class as its manual role and
+unlocks the model's copy (`roles.rs` `migrate`), so the next open finds
+nothing to migrate. Detail rules already match on class (`role_misses`:
+class, profile, types, size, face, end), which the role gives; none names
+a preset. Tests: `test_a_preset_never_fixes_a_role…`,
+`test_an_older_file_keeps_what_its_fixed_class_preset_gave_as_a_manual_role`;
+`test_live_presets.py` takes Handrail as its fixed-field example. The take
+plays (`frames-audit/take4/`): beat 4's truss sweeps with Timber joist and
+its members take their roles from direction (king post Column, rafters
+Brace, chord Beam), so they are no longer filed under a Joists node in a
+Blank model (Q2's Timber member preset and Truss rule would name them).
+
+**L17, owner decision: done.** The Repeat inspector's button reads *Edit
+the original* (translated); linked files keep *Edit source*.
 
 No file conflicts besides docs/general-base.md (both lanes appended a
 section; both kept). The library lane's Profiles/Sections merge leaves the
