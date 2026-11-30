@@ -3,7 +3,7 @@
   "name": "Steel member",
   "pack": "Steel EN 10365",
   "primitive": "sweep",
-  "rev": 2,
+  "rev": 3,
   "values": {
     "profile": {
       "library": "en/ipe240",
@@ -64,20 +64,16 @@
   "record": {
     "class": "IfcMember",
     "predefined_type": "MEMBER",
-    "material": "S355",
-    "object_type": "Steel member"
+    "material": "S355"
   },
   "naming": "M-{n}",
-  "node": "Members",
+  "node": "",
   "locks": {
     "profile": "fixed",
     "attachment": "free",
     "rotation": "free",
     "mirror": "free",
-    "material": "fixed",
-    "class": "fixed",
-    "predefined_type": "fixed",
-    "object_type": "fixed"
+    "material": "fixed"
   },
   "provenance": {
     "created_with": "Built",
@@ -90,5 +86,5 @@
       "bundled": null
     }
   ],
-  "hash": "sha256:812c242b68e591d590c4c37b2e1645690986e51575baf2a83f9acd482b143afd"
+  "hash": "sha256:c88f08d3f4a51b72c0edbe1f60512ace0c27b3825ed296dd401959442ab896f4"
 }

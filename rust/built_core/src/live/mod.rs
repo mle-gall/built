@@ -1171,7 +1171,13 @@ impl Mutation {
                                 .unwrap_or_default();
                         }
                         destination = p.node.clone();
-                        keep_class = p.locks.get("class").is_some_and(|l| l == "fixed") && !p.values.contains_key("roles");
+                        // A fixed class outside the member roles (a plate, a
+                        // railing) files by that class; a member's role is
+                        // never the preset's (roles.rs).
+                        let class = p.record.get("class").and_then(|c| c.as_str()).unwrap_or("");
+                        keep_class = p.locks.get("class").is_some_and(|l| l == "fixed")
+                            && !p.values.contains_key("roles")
+                            && !roles::model_rule(scene)?.has_class(class);
                         crate::structure::sweep_default(scene, Some(&p.uid))?;
                         p.record(&g, false)?;
                         let expected = p.apply_values(serde_json::json!(spec), true)?;

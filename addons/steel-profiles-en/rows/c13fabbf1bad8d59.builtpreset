@@ -3,7 +3,7 @@
   "name": "Steel column",
   "pack": "Steel EN 10365",
   "primitive": "sweep",
-  "rev": 2,
+  "rev": 3,
   "values": {
     "profile": {
       "library": "en/he200a",
@@ -60,20 +60,16 @@
   "record": {
     "class": "IfcColumn",
     "predefined_type": "COLUMN",
-    "material": "S355",
-    "object_type": "Steel column"
+    "material": "S355"
   },
   "naming": "C-{n}",
-  "node": "Columns",
+  "node": "",
   "locks": {
     "profile": "fixed",
     "attachment": "free",
     "rotation": "free",
     "mirror": "free",
-    "material": "fixed",
-    "class": "fixed",
-    "predefined_type": "fixed",
-    "object_type": "fixed"
+    "material": "fixed"
   },
   "provenance": {
     "created_with": "Built",
@@ -86,5 +82,5 @@
       "bundled": null
     }
   ],
-  "hash": "sha256:4b457899fe1d8485b8e7408658065e2c81135eb8c052142892d610c119a88d86"
+  "hash": "sha256:f0822f0d68d797b6ad64ff5712273ffd19450a44e33a4dba9d219e07468740e7"
 }

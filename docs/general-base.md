@@ -565,9 +565,9 @@ A document context like group editing, with its own tool set:
 | Make | Move or Rotate with Ctrl, then the field: `4x`, `/4`, `1000`, `≤1200`; Tab cycles Count, Spacing, Divide, Fit ≤ and re-reads the number; Shift+wheel changes the count; the first array value turns the copy into a Repeat, a plain Ctrl-copy stays a copy |
 | Anything | the selection is the source: a sweep, a group, a component, a cutter (then a repeated cutter), a Repeat (nesting) |
 | Grips | the run grip on the last copy (inference; dropped on an edge it binds the run to that edge), one badge per nest level (×4, ×3) |
-| Record | rule, ends, orientation, Alternate, skips, Adapt (shown when it changes something), "24 copies · 5 distinct parts", a breadcrumb through the nest, Edit source, Release |
+| Record | rule, ends, orientation, Alternate, skips, Adapt (shown when it changes something), "24 copies · 5 distinct parts", a breadcrumb through the nest, Edit the original, Release |
 | Skip | right-click a copy › Skip; stored by position (§2.2) |
-| Edit source | double-click a copy: edits the source in place, the others follow live (identical: same definition; adaptive: the recipe) |
+| Edit the original | double-click a copy: edits the original in place, the others follow live (identical: same definition; adaptive: the recipe) |
 | Count change | Revit's question as a field option: keep the spacing or keep the ends (the rule decides by default) |
 
 ### 5.5 Presets
@@ -1008,9 +1008,15 @@ path, first point to last, in world coordinates (`live/roles.rs`).
 | The model's `structure.roles` (registry) | every other swept member; the Steel fabrication template writes it |
 | Built-in default (the table above) | models without one |
 
-A preset that **fixes its class** (`locks.class = fixed`: Steel column,
-Timber joist) keeps it, and files under the node of that class rather than
-the active node. Walls (`basic/wall`), extrusions (slabs, footings) and
+A preset never fixes a member's role (owner decision 2026-11-30): Steel
+column, Steel rafter, Steel member, Wide flange beam, Timber joist and
+Timber stud keep their profile and material, and their class is only the
+default the role rule replaces. A class lock still keeps a class outside
+the rule (a plate, a railing) and files it under that class's node. Files
+saved when those presets fixed the class keep what each member was given as
+its manual role, and the model's copy of the preset stops fixing it
+(`roles.rs` `migrate`). Junction details match on the class the role gives,
+never on the preset. Walls (`basic/wall`), extrusions (slabs, footings) and
 junction parts have no role. A member whose class is not one of the rule's
 (the user made it an IfcRailing) is left alone.
 

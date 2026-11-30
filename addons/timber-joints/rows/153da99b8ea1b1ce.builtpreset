@@ -3,7 +3,7 @@
   "name": "Timber stud",
   "pack": "Timber C16/C24",
   "primitive": "sweep",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "profile": {
       "library": "basic/stud",
@@ -23,20 +23,16 @@
   "record": {
     "class": "IfcMember",
     "predefined_type": "STUD",
-    "material": "C16",
-    "object_type": "Timber stud"
+    "material": "C16"
   },
   "naming": "S-{n}",
-  "node": "Studs",
+  "node": "",
   "locks": {
     "profile": "fixed",
     "attachment": "free",
     "rotation": "free",
     "mirror": "free",
-    "material": "fixed",
-    "class": "fixed",
-    "predefined_type": "fixed",
-    "object_type": "fixed"
+    "material": "fixed"
   },
   "provenance": {
     "created_with": "Built",
@@ -50,5 +46,5 @@
     }
   ],
   "profile_size": true,
-  "hash": "sha256:2c73b0e87985c2da70e12ca0486e2cab0c3379475fe694b370e76dab4ae1a369"
+  "hash": "sha256:9093b14bfed17bf6990b40f122933a787d623d5b661fc38f7672785ccb8d4c7d"
 }

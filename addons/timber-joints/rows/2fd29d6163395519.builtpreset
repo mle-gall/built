@@ -3,7 +3,7 @@
   "name": "Timber joist",
   "pack": "Timber C16/C24",
   "primitive": "sweep",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "profile": {
       "library": "basic/timber",
@@ -22,20 +22,16 @@
   "record": {
     "class": "IfcBeam",
     "predefined_type": "JOIST",
-    "material": "C24",
-    "object_type": "Timber joist"
+    "material": "C24"
   },
   "naming": "J-{n}",
-  "node": "Joists",
+  "node": "",
   "locks": {
     "profile": "fixed",
     "attachment": "free",
     "rotation": "free",
     "mirror": "free",
-    "material": "fixed",
-    "class": "fixed",
-    "predefined_type": "fixed",
-    "object_type": "fixed"
+    "material": "fixed"
   },
   "provenance": {
     "created_with": "Built",
@@ -49,5 +45,5 @@
     }
   ],
   "profile_size": true,
-  "hash": "sha256:e5dcef060d44bffb055473d16905e631d0f3fef2cff2af8fe82f4d59cc010851"
+  "hash": "sha256:33430a19d8365a512334307d4f8dec040f1bf31d515902bc1518f71961beb820"
 }
