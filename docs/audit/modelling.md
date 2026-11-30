@@ -71,7 +71,7 @@ the question; nothing is built for them.
 | M12, M13, M15 | done | beats 3 and 4; refusal by noun | the take |
 | M16 | found, not built | — | beat 5 shows it (below) |
 
-**The garage take after the fixes** (`frames-audit/take2/`): beat 3 makes
+**The garage take after the fixes** (`frames-audit/take3/`): beat 3 makes
 one footing under the ring with one click; beat 4 sweeps the truss and
 arrays its four members into one live Repeat (`/12`, then `600`) with no ⌘G;
 beat 5 stands the columns up, and its `2x` on the column pair now makes a
