@@ -1007,11 +1007,11 @@ fn upright_row<'py>(py: Python<'py>, tool: &Bound<'py, PyAny>, needle: &str, arm
                     results: &Bound<'py, PyAny>, actions: &Bound<'py, PyAny>) -> PyResult<()> {
     let vertical = tool.call_method1("_state", ("vertical",))?.is_truthy()?;
     let extruding = tool.call_method1("_state", ("extruding",))?.is_truthy()?;
-    let mode = crate::settings_rows::tr(py, if vertical { "Two points" } else { "Upright" })?;
+    let mode = if vertical { crate::settings_rows::tr(py, "Two points")? } else { crate::settings_rows::tr(py, "Upright")? };
     if extruding || !(needle.is_empty() || mode.to_lowercase().contains(needle)) {
         return Ok(());
     }
-    let how = crate::settings_rows::tr(py, if vertical { "start and end" } else { "the base, then the height" })?;
+    let how = if vertical { crate::settings_rows::tr(py, "start and end")? } else { crate::settings_rows::tr(py, "the base, then the height")? };
     let detail = [how, if armed.trim().is_empty() { String::new() } else { format!("{} {}", crate::settings_rows::tr(py, "as")?, armed.trim()) }]
         .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
     results.call_method1("append", ((mode, crate::settings_rows::tr(py, "Draw")?, detail, true),))?;

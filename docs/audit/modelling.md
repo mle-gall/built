@@ -96,7 +96,7 @@ copies. With healthy beams the deck covers both
 
 - **L1. Profiles and Sections** (owner question): the Sketch workspace's
   `use: profile | section` is the only difference; Sweep and Cut both take a
-  2D shape. One kind (this lane only reads it).
+  2D shape. One kind (this lane only reads it). Done by the library lane.
 - **L2. Timber member preset** (Q2): pack content in `addons/timber-joints`.
 - **L3. Default class by profile key**: `live/mod.rs` `Edit::Create` gives
   IfcWall for `basic/wall` and IfcBeam for everything else before the
@@ -109,4 +109,20 @@ copies. With healthy beams the deck covers both
 
 ## Overlaps with refactor/audit-library
 
-Listed after the rebase (see the report at the end of the lane).
+Rebased on origin/main `435a877af` (refactor/audit-library merged). Its
+"For the modelling lane" list against this lane:
+
+| Library lane | Here | Status |
+|---|---|---|
+| M2 walls by `basic/wall` | M1 | done |
+| M5 Column preset | M5 | done |
+| M6 chip nouns | M7 | done |
+| M7 Chequer plate deck | M3 | done (plate over members) |
+| M8 "Pick the cutting section" | — | done ("Pick the cutting profile") |
+| M1 Cut takes no Library profile | — | left: Cut › L listing Library profiles is a picker change (M) |
+| M3 hosted fallback uid | — | left (S): first hosted detail whose rule takes the fill's class |
+| M4 Cut shortcut uids | — | left (S): presets carry `values.key`; touches the starter pack's rows |
+
+No file conflicts besides docs/general-base.md (both lanes appended a
+section; both kept). The library lane's Profiles/Sections merge leaves the
+Sketch workspace's `use` a property, which this lane only reads.

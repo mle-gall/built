@@ -194,7 +194,7 @@ impl CutTool {
         match self.preset["values"]["cutter_kind"].as_str() {
             Some("plane") => "Pick the cutting face",
             Some("bisector") => "Pick the mitre partner",
-            Some("section") => "Pick the cutting section",
+            Some("section") => "Pick the cutting profile",
             _ => "Pick the cutting solid",
         }
     }
