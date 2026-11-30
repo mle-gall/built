@@ -2,10 +2,9 @@
 //! Where saved Library items live, and how they are laid out on disk
 //! (docs/library.md).
 //!
-//! Every kind that can be saved (materials, components, profiles, sections,
-//! presets, styles, scene templates, title blocks; a drawn sketch is saved
-//! as a profile or a section, by its use) goes to one of
-//! the same destinations:
+//! Every kind that can be saved (materials, components, profiles, presets,
+//! styles, scene templates, title blocks; a drawn sketch is a profile
+//! whatever tool it is for) goes to one of the same destinations:
 //!
 //! - **This model**: inside the open file (the document keeps the entries,
 //!   `library_host/destinations.rs`);
@@ -46,7 +45,6 @@ pub const KINDS: &[Kind] = &[
     Kind { id: "materials", label: "Materials", model_first: false },
     Kind { id: "components", label: "Components", model_first: false },
     Kind { id: "profiles", label: "Profiles", model_first: false },
-    Kind { id: "sections", label: "Sections", model_first: false },
     Kind { id: "presets", label: "Presets", model_first: false },
     Kind { id: "styles", label: "Styles", model_first: false },
     Kind { id: "scenes", label: "View templates", model_first: true },
@@ -58,6 +56,24 @@ pub const KINDS: &[Kind] = &[
 
 pub fn kind(id: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.id == id)
+}
+
+/// Kinds folded into another: (retired, now). Their folders and the
+/// model's entries are still read as the new kind, ids and revisions kept;
+/// a save writes the new kind and removes the old copy. Sections were
+/// profiles for Cut: one kind since 2026-11-30 (docs/audit/library.md).
+pub const RETIRED: &[(&str, &str)] = &[("sections", "profiles")];
+
+/// The kind an item of `id` is now (a retired kind's successor).
+pub fn canonical(id: &str) -> &str {
+    RETIRED.iter().find(|r| r.0 == id).map_or(id, |r| r.1)
+}
+
+/// The folders (and model map keys) holding items of `kind_id`: its own
+/// first, then the retired kinds folded into it.
+pub fn folders(kind_id: &str) -> Vec<&str> {
+    let kind_id = canonical(kind_id);
+    std::iter::once(kind_id).chain(RETIRED.iter().filter(|r| r.1 == kind_id).map(|r| r.0)).collect()
 }
 
 /// One saved item. `data` is the kind's own payload (a material's
@@ -112,8 +128,16 @@ impl Entry {
 
     pub fn parse(text: &str) -> Result<Self, String> {
         let e: Entry = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let e = e.current();
         e.check()?;
         Ok(e)
+    }
+
+    /// The entry under its current kind (a retired kind's item read as
+    /// the kind it was folded into).
+    pub fn current(mut self) -> Self {
+        self.kind = canonical(&self.kind).to_owned();
+        self
     }
 
     pub fn check(&self) -> Result<(), String> {
@@ -306,16 +330,25 @@ fn bad(text: impl Into<String>) -> io::Error {
 }
 
 pub fn kind_dir(root: &Path, kind_id: &str) -> PathBuf {
-    root.join(kind_id)
+    root.join(canonical(kind_id))
+}
+/// The folder an item is in: its kind's, or a retired kind's folder that
+/// still holds it (read before the item was saved again).
+fn folder_of(root: &Path, kind_id: &str, id: &str) -> PathBuf {
+    folders(kind_id)
+        .into_iter()
+        .map(|f| root.join(f))
+        .find(|d| d.join(format!("{id}.json")).is_file())
+        .unwrap_or_else(|| kind_dir(root, kind_id))
 }
 pub fn entry_path(root: &Path, kind_id: &str, id: &str) -> PathBuf {
-    kind_dir(root, kind_id).join(format!("{id}.json"))
+    folder_of(root, kind_id, id).join(format!("{id}.json"))
 }
 pub fn thumb_path(root: &Path, kind_id: &str, id: &str) -> PathBuf {
-    kind_dir(root, kind_id).join(format!("{id}.png"))
+    folder_of(root, kind_id, id).join(format!("{id}.png"))
 }
 pub fn files_dir(root: &Path, kind_id: &str, id: &str) -> PathBuf {
-    kind_dir(root, kind_id).join(format!("{id}.files"))
+    folder_of(root, kind_id, id).join(format!("{id}.files"))
 }
 
 /// Write `bytes` to `path` atomically (a temporary file renamed over it).
@@ -348,9 +381,10 @@ pub fn probe_writable(root: &Path) -> io::Result<()> {
 /// into `<id>.files/`). Returns the JSON's path.
 pub fn write(root: &Path, entry: &Entry, thumb: Option<&[u8]>, files: &[(String, PathBuf)]) -> io::Result<PathBuf> {
     entry.check().map_err(bad)?;
-    let path = entry_path(root, &entry.kind, &entry.id);
+    let folder = kind_dir(root, &entry.kind);
+    let path = folder.join(format!("{}.json", entry.id));
     if !files.is_empty() {
-        let dir = files_dir(root, &entry.kind, &entry.id);
+        let dir = folder.join(format!("{}.files", entry.id));
         std::fs::create_dir_all(&dir)?;
         for (name, source) in files {
             if name.contains(['/', '\\']) || name.starts_with('.') || name.is_empty() {
@@ -363,23 +397,52 @@ pub fn write(root: &Path, entry: &Entry, thumb: Option<&[u8]>, files: &[(String,
         }
     }
     if let Some(png) = thumb {
-        write_atomic(&thumb_path(root, &entry.kind, &entry.id), png)?;
+        write_atomic(&folder.join(format!("{}.png", entry.id)), png)?;
     }
     write_atomic(&path, entry.to_text().as_bytes())?;
+    // Saved again under its current kind: the retired kind's copy goes.
+    for old in folders(&entry.kind).into_iter().skip(1) {
+        remove_in(&root.join(old), &entry.id)?;
+    }
     Ok(path)
 }
 
+/// Remove `<dir>/<id>.json`, its thumbnail and its files.
+fn remove_in(dir: &Path, id: &str) -> io::Result<bool> {
+    let path = dir.join(format!("{id}.json"));
+    if !path.exists() {
+        return Ok(false);
+    }
+    std::fs::remove_file(path)?;
+    let _ = std::fs::remove_file(dir.join(format!("{id}.png")));
+    let files = dir.join(format!("{id}.files"));
+    if files.is_dir() {
+        std::fs::remove_dir_all(files)?;
+    }
+    Ok(true)
+}
+
 /// Every item of `kind_id` in `root`, by name; unreadable files are skipped.
+/// A retired kind's folder is listed with it (its items read as this
+/// kind); an id in both is the newer revision, this kind's on a tie.
 pub fn list(root: &Path, kind_id: &str) -> Vec<(PathBuf, Entry)> {
-    let mut out = Vec::new();
-    let Ok(files) = std::fs::read_dir(kind_dir(root, kind_id)) else { return out };
-    for path in files.flatten().map(|e| e.path()) {
-        if path.extension().is_none_or(|x| x != "json") || path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
-            continue;
-        }
-        let Some(e) = std::fs::read_to_string(&path).ok().and_then(|t| Entry::parse(&t).ok()) else { continue };
-        if e.kind == kind_id && path.file_stem().is_some_and(|s| s == e.id.as_str()) {
-            out.push((path, e));
+    let kind_id = canonical(kind_id);
+    let mut out: Vec<(PathBuf, Entry)> = Vec::new();
+    for folder in folders(kind_id) {
+        let Ok(files) = std::fs::read_dir(root.join(folder)) else { continue };
+        for path in files.flatten().map(|e| e.path()) {
+            if path.extension().is_none_or(|x| x != "json") || path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+                continue;
+            }
+            let Some(e) = std::fs::read_to_string(&path).ok().and_then(|t| Entry::parse(&t).ok()) else { continue };
+            if e.kind != kind_id || path.file_stem().is_none_or(|s| s != e.id.as_str()) {
+                continue;
+            }
+            match out.iter_mut().find(|(_, o)| o.id == e.id) {
+                Some(slot) if e.rev > slot.1.rev => *slot = (path, e),
+                Some(_) => {}
+                None => out.push((path, e)),
+            }
         }
     }
     out.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()).then_with(|| a.1.id.cmp(&b.1.id)));
@@ -391,7 +454,7 @@ pub fn read(root: &Path, kind_id: &str, id: &str) -> Option<Entry> {
         return None;
     }
     let e = Entry::parse(&std::fs::read_to_string(entry_path(root, kind_id, id)).ok()?).ok()?;
-    (e.kind == kind_id && e.id == id).then_some(e)
+    (e.kind == canonical(kind_id) && e.id == id).then_some(e)
 }
 
 /// Remove an item, its thumbnail and its files. False when it was not there.
@@ -399,17 +462,56 @@ pub fn remove(root: &Path, kind_id: &str, id: &str) -> io::Result<bool> {
     if !valid_id(id) {
         return Err(bad("not a Library id"));
     }
-    let path = entry_path(root, kind_id, id);
-    if !path.exists() {
-        return Ok(false);
+    let mut any = false;
+    for folder in folders(kind_id) {
+        any |= remove_in(&root.join(folder), id)?;
     }
-    std::fs::remove_file(path)?;
-    let _ = std::fs::remove_file(thumb_path(root, kind_id, id));
-    let files = files_dir(root, kind_id, id);
-    if files.is_dir() {
-        std::fs::remove_dir_all(files)?;
+    Ok(any)
+}
+
+/// Move a retired kind's items into the kind they were folded into, once
+/// per folder: the newer revision wins, ids, thumbnails and files are
+/// kept. Returns how many moved. Read-only folders are only read.
+pub fn retire_kinds(root: &Path) -> io::Result<usize> {
+    let mut n = 0;
+    for (old, now) in RETIRED {
+        let Ok(files) = std::fs::read_dir(root.join(old)) else { continue };
+        let ids: Vec<String> = files
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .filter(|s| !s.starts_with('.'))
+            .collect();
+        for id in ids {
+            let dir = root.join(old);
+            let Some(e) = std::fs::read_to_string(dir.join(format!("{id}.json"))).ok().and_then(|t| Entry::parse(&t).ok()) else { continue };
+            if e.id != id {
+                continue;
+            }
+            let there = std::fs::read_to_string(root.join(now).join(format!("{id}.json"))).ok().and_then(|t| Entry::parse(&t).ok());
+            if there.as_ref().is_none_or(|t| t.rev < e.rev) {
+                let thumb = std::fs::read(dir.join(format!("{id}.png"))).ok();
+                let files: Vec<(String, PathBuf)> = std::fs::read_dir(dir.join(format!("{id}.files")))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|f| f.path().is_file())
+                    .map(|f| (f.file_name().to_string_lossy().into_owned(), f.path()))
+                    .collect();
+                if there.is_some() {
+                    remove_in(&root.join(now), &id)?;
+                }
+                // write() removes the retired copy once the new one is there.
+                write(root, &e, thumb.as_deref(), &files)?;
+                n += 1;
+            } else {
+                remove_in(&dir, &id)?;
+            }
+        }
+        let _ = std::fs::remove_dir(root.join(old));
     }
-    Ok(true)
+    Ok(n)
 }
 
 /// What a copy did.
@@ -477,9 +579,11 @@ pub fn copy(from: &Path, to: &Path, kind_id: &str, id: &str, force: bool) -> Res
     }
     // A replaced item's old files go with it.
     if there.is_some() && outcome != Copied::Same {
-        let old = files_dir(to, kind_id, id);
-        if old.is_dir() {
-            std::fs::remove_dir_all(old).map_err(io)?;
+        for folder in folders(kind_id) {
+            let old = to.join(folder).join(format!("{id}.files"));
+            if old.is_dir() {
+                std::fs::remove_dir_all(old).map_err(io)?;
+            }
         }
     }
     write(to, &entry, thumb.as_deref(), &files).map_err(io)?;
@@ -504,8 +608,8 @@ pub fn next_revision(old: Option<&Entry>, incoming: u64) -> u64 {
 
 // ---- migration -------------------------------------------------------------------------------
 
-/// What was saved before the shared layout: drawn profiles and sections
-/// (`.builtprofile` in `profiles`), presets (`.builtpreset` in `presets`)
+/// What was saved before the shared layout: drawn profiles, for Sweep or
+/// for Cut (`.builtprofile` in `profiles`), presets (`.builtpreset` in `presets`)
 /// and My library's materials (a list kept in the preferences, as JSON).
 #[derive(Default)]
 pub struct Legacy<'a> {
@@ -529,9 +633,9 @@ pub fn legacy_profile(file: &Path) -> Option<Entry> {
     if data["format"] != "built.profile" || !data["sketch"]["curves"].is_array() {
         return None;
     }
-    let kind = if data["use"] == "section" { "sections" } else { "profiles" };
+    // A drawing for Cut (`use: section`) is a profile too; its use stays in the data.
     let name = data["name"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or("Drawn profile").to_owned();
-    let mut e = Entry::new(kind, &legacy_profile_id(file), &name, data);
+    let mut e = Entry::new("profiles", &legacy_profile_id(file), &name, data);
     e.saved = file.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     Some(e)
 }
@@ -753,8 +857,8 @@ mod tests {
         let mats = r#"[{"type":"materials","name":"Oak","color":[1,0.5,0],"category":"Wood"},{"type":"other","name":"x"}]"#;
         let legacy = Legacy { profiles: Some(&profiles), presets: Some(&presets), materials_json: Some(mats) };
         assert_eq!(migrate(&root, &legacy).unwrap(), Some(4));
-        assert_eq!(list(&root, "profiles")[0].1.name, "Notch");
-        assert_eq!(list(&root, "sections")[0].1.name, "Cut");
+        let names: Vec<_> = list(&root, "profiles").into_iter().map(|(_, e)| e.name).collect();
+        assert_eq!(names, ["Cut", "Notch"]);
         let preset = &list(&root, "presets")[0].1;
         assert_eq!((preset.id.as_str(), preset.rev), ("abcdef0123456789", 4));
         let oak = &list(&root, "materials")[0].1;
@@ -769,6 +873,60 @@ mod tests {
         migrate(&other, &legacy).unwrap();
         assert_eq!(list(&other, "profiles")[0].1.id, list(&root, "profiles")[0].1.id);
         for d in [old, root, other] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// Sections were folded into profiles: a `sections/` folder (an older
+    /// library, a read-only shared one) still lists, reads, copies and
+    /// deletes as profiles, a save moves the item, and `retire_kinds`
+    /// moves the whole folder once with ids, revisions, thumbnails and
+    /// files kept.
+    #[test]
+    fn retired_sections_read_as_profiles_and_move_once() {
+        let root = temp("retired");
+        let old = root.join("sections");
+        std::fs::create_dir_all(old.join("n1.files")).unwrap();
+        let raw = |id: &str, name: &str, rev: u64| {
+            format!(r#"{{"format":"built.library","v":1,"kind":"sections","id":"{id}","rev":{rev},"name":"{name}","data":{{"format":"built.profile","v":1,"use":"section","name":"{name}","sketch":{{"curves":[]}}}}}}"#)
+        };
+        std::fs::write(old.join("n1.json"), raw("n1", "Notch", 3)).unwrap();
+        std::fs::write(old.join("n1.png"), b"png").unwrap();
+        std::fs::write(old.join("n1.files").join("a.dxf"), b"dxf").unwrap();
+        std::fs::write(old.join("s2.json"), raw("s2", "Slot", 1)).unwrap();
+        // The same id already in profiles at a newer revision wins.
+        let mut newer = Entry::new("profiles", "s2", "Slot", serde_json::json!({"use": "section"}));
+        newer.rev = 4;
+        write(&root, &newer, None, &[]).unwrap();
+        assert!(old.join("s2.json").exists() == false, "a save under the new kind removes the old copy");
+        std::fs::write(old.join("s2.json"), raw("s2", "Slot", 1)).unwrap();
+        let listed = list(&root, "profiles");
+        assert_eq!(listed.iter().map(|(_, e)| (e.name.as_str(), e.kind.as_str(), e.rev)).collect::<Vec<_>>(), [("Notch", "profiles", 3), ("Slot", "profiles", 4)]);
+        assert_eq!(list(&root, "sections").len(), 2, "the old kind's name reads the same items");
+        let notch = read(&root, "profiles", "n1").unwrap();
+        assert_eq!((notch.kind.as_str(), notch.rev, notch.data["use"].as_str()), ("profiles", 3, Some("section")));
+        assert_eq!(thumb_path(&root, "profiles", "n1"), old.join("n1.png"));
+        assert_eq!(std::fs::read(files_dir(&root, "profiles", "n1").join("a.dxf")).unwrap(), b"dxf");
+        // A copy out of the old folder lands in profiles/ with its files.
+        let other = temp("retired-to");
+        assert_eq!(copy(&root, &other, "profiles", "n1", false), Ok(Copied::Added));
+        assert!(other.join("profiles").join("n1.json").is_file());
+        assert_eq!(std::fs::read(other.join("profiles").join("n1.files").join("a.dxf")).unwrap(), b"dxf");
+        assert!(other.join("profiles").join("n1.png").is_file());
+        // The one-time move: Notch moves, the stale Slot copy goes.
+        assert_eq!(retire_kinds(&root).unwrap(), 1);
+        assert!(!old.exists());
+        assert_eq!(read(&root, "profiles", "n1").unwrap().rev, 3);
+        assert!(root.join("profiles").join("n1.png").is_file());
+        assert_eq!(std::fs::read(root.join("profiles").join("n1.files").join("a.dxf")).unwrap(), b"dxf");
+        assert_eq!(read(&root, "profiles", "s2").unwrap().rev, 4);
+        assert_eq!(retire_kinds(&root).unwrap(), 0);
+        // Deleting reaches an item still in the old folder.
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("x3.json"), raw("x3", "Hole", 1)).unwrap();
+        assert!(remove(&root, "profiles", "x3").unwrap());
+        assert!(!old.join("x3.json").exists());
+        for d in [root, other] {
             std::fs::remove_dir_all(d).unwrap();
         }
     }

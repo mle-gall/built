@@ -831,7 +831,14 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
             let record=p.get_item("record")?;
             let profile=if junction {p.get_item("values")?.call_method1("get",("meeting","junction"))?.str()?.to_string().replace('_'," ")} else if cut {p.get_item("values")?.get_item("cutter_kind")?.str()?.to_string()} else {match p.get_item("values")?.call_method1("get",("profile",))? {
                 pr if pr.is_none() => crate::settings_rows::tr(py,"profile in hand")?,
-                pr => pr.call_method1("get",("library","Drawn profile"))?.str()?.to_string(),
+                // The profile by its name (its type, catalogue size or the
+                // size's label), never the catalogue key.
+                pr => {
+                    let named=|path:&[&str]|->Option<String>{let mut v=pr.clone();for k in path{v=v.call_method1("get",(*k,)).ok().filter(|x|!x.is_none())?;}v.extract::<String>().ok().filter(|n|!n.is_empty())};
+                    named(&["type","name"]).or_else(||named(&["catalogue","name"])).or_else(||named(&["drawing","name"]))
+                        .or_else(||named(&["library"]).map(|k|crate::junction_capture::profile_label(&k)))
+                        .unwrap_or_else(||"Drawn profile".into())
+                }
             }};
             let class=record.call_method1("get",("class",""))?.str()?.to_string();
             let subtype=record.call_method1("get",("predefined_type",""))?.str()?.to_string();
@@ -884,11 +891,18 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                 }
                 continue;
             }
+            // A drawing this model cuts with is edited in the Library, not swept.
+            let verbs:Vec<String>=profile.get_item("verbs").ok().and_then(|v|v.extract().ok()).unwrap_or_default();
+            if !verbs.iter().any(|v|v=="apply") {continue;}
             let name:String=profile.get_item("name")?.extract()?;
             let family:String=profile.get_item("category")?.extract()?;
-            let class=if profile.get_item("key")?.eq("basic/wall")? {"IfcWall"} else {"IfcBeam"};
-            if format!("{name} {family} {class}").to_lowercase().contains(&needle){
-                results.append((name,family,class,true))?;
+            // A profile says nothing about use (the role comes from the
+            // rule): the row reads its shape and where it is from, never a class.
+            let source:String=profile.get_item("source").ok().and_then(|v|v.extract().ok()).unwrap_or_default();
+            let detail=profile.get_item("source_label").ok().and_then(|v|v.extract::<String>().ok()).unwrap_or_else(||match source.as_str(){
+                "bundled"=>"Built".into(),"model"=>"This model".into(),"local"=>"My library".into(),_=>String::new()});
+            if format!("{name} {family}").to_lowercase().contains(&needle){
+                results.append((name,family,detail,true))?;
                 actions.append(profile)?;
             }
         }
@@ -899,7 +913,14 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
         }
         }
         view.setattr("_ui_cmd_hits",actions)?;
-        view.getattr("renderer")?.call_method1("ui_set_command_results",(results,))?;
+        let renderer=view.getattr("renderer")?;
+        renderer.call_method1("ui_set_command_results",(&results,))?;
+        // The rows' material swatches: each material's own colour (this
+        // model's material of that name, else Built's), never a guess by name.
+        let swatches=attr(&renderer,"ui_set_material_colours")?;
+        if swatches.is_truthy()? {
+            swatches.call1((material_colours(py,&ctx,&results)?,))?;
+        }
         return Ok(none(py));
     }
     let metadata = render(py)?.getattr("command_metadata")?;
@@ -1048,3 +1069,51 @@ fn sweep_types<'py>(py: Python<'py>, view: &Bound<'py, PyAny>, win: &Bound<'py, 
     view.getattr("renderer")?.call_method1("ui_set_command_results", (results,))?;
     Ok(none(py))
 }
+
+/// The colours of the materials the picker rows name ("profile · material ·
+/// class"), as (name, "#rrggbb"): this model's material, else a bundled one
+/// of the same name.
+fn material_colours(py: Python<'_>, ctx: &Bound<'_, PyAny>, results: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
+    let mut names: Vec<String> = Vec::new();
+    for row in results.try_iter()? {
+        let detail: String = row?.get_item(2)?.extract().unwrap_or_default();
+        if let Some(m) = detail.split(" · ").nth(1).map(str::trim).filter(|m| !m.is_empty()) {
+            if !names.iter().any(|n| n == m) {
+                names.push(m.to_owned());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if names.is_empty() {
+        return Ok(out);
+    }
+    let scene = ctx.getattr_opt("scene")?.filter(|s| !s.is_none());
+    let models = scene.as_ref().and_then(|s| s.getattr_opt("materials").ok().flatten());
+    let bundled = py.import("built_render.wgpu_library").ok().and_then(|l| l.call_method0("_catalogue").ok());
+    for name in names {
+        let mut hex = None;
+        if let Some(m) = models.as_ref().and_then(|m| m.call_method1("get", (&name,)).ok()).filter(|m| !m.is_none()) {
+            if let Ok((r, g, b)) = m.getattr("color").and_then(|c| c.extract::<(f64, f64, f64)>()) {
+                hex = Some(format!("#{:02x}{:02x}{:02x}", (r.clamp(0., 1.) * 255.) as u8, (g.clamp(0., 1.) * 255.) as u8, (b.clamp(0., 1.) * 255.) as u8));
+            }
+        }
+        if hex.is_none() {
+            if let Some(items) = bundled.as_ref().and_then(|b| b.call_method0("values").ok()).and_then(|v| v.try_iter().ok()) {
+                for item in items.flatten() {
+                    let named = item.get_item("name").ok().and_then(|n| n.extract::<String>().ok()).is_some_and(|n| n.eq_ignore_ascii_case(&name));
+                    if named {
+                        hex = item.get_item("hex").ok().and_then(|h| h.extract::<String>().ok()).filter(|h| h.starts_with('#'));
+                        if hex.is_some() {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(h) = hex {
+            out.push((name, h));
+        }
+    }
+    Ok(out)
+}
+

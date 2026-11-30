@@ -250,10 +250,10 @@ fn import_file(
             Some("IfcWindow") => "Windows",
             _ => category,
         };
-        let hosted = matches!(
-            placement_category.to_ascii_lowercase().as_str(),
-            "door" | "doors" | "window" | "windows"
-        );
+        // Filed by its own IFC parameter, else by its category; a door or
+        // a window fills an opening in its host (IfcRelFillsElement).
+        let class = family_class(export_as, category);
+        let hosted = class.as_deref().is_some_and(is_filling);
         let mut defaults = vec![
             json!(["Family", family, ""]),
             json!(["Category", category, ""]),
@@ -262,7 +262,7 @@ fn import_file(
         if hosted {
             defaults.push(json!([
                 "Default sill",
-                if placement_category.to_lowercase().starts_with("window") {
+                if class.as_deref() == Some("IfcWindow") {
                     "900 mm"
                 } else {
                     "0 mm"
@@ -290,7 +290,7 @@ fn import_file(
         rows.push(
             json!({"key":format!("family:{source}:{}",digest(py, &format!("{relative}\0{name}"))?),
             "name": name, "label": name, "category": family, "source":source, "defaults":defaults,
-            "thumb":image,"file":file,"index":index,"family_category":placement_category,"verbs":["apply"]}),
+            "thumb":image,"file":file,"index":index,"family_category":placement_category,"class":class,"verbs":["apply"]}),
         );
     }
     Ok((rows, warnings))
@@ -364,4 +364,51 @@ pub(crate) fn import_collection(folder: PathBuf, name: Option<String>) -> PyResu
         progress(result.unwrap_or_else(|e| ImportStatus { detail: format!("{name}: {e}"), ..Default::default() }));
     });
     Ok(())
+}
+
+/// Family categories and the IFC class their types file as (data: one row
+/// per category name as the family files write it, singular or plural).
+const CATEGORY_CLASSES: &[(&str, &str)] = &[
+    ("door", "IfcDoor"),
+    ("window", "IfcWindow"),
+    ("furniture", "IfcFurniture"),
+    ("casework", "IfcFurniture"),
+    ("column", "IfcColumn"),
+    ("structural column", "IfcColumn"),
+    ("structural framing", "IfcBeam"),
+    ("plumbing fixture", "IfcSanitaryTerminal"),
+    ("lighting fixture", "IfcLightFixture"),
+    ("railing", "IfcRailing"),
+    ("generic model", "IfcBuildingElementProxy"),
+];
+
+/// The class an imported family type files as: its own "Export to IFC As"
+/// parameter when it names an IFC class, else its category's.
+pub(crate) fn family_class(export_as: Option<&str>, category: &str) -> Option<String> {
+    if let Some(c) = export_as.map(str::trim).filter(|c| c.starts_with("Ifc") && c.len() > 3) {
+        return Some(c.to_owned());
+    }
+    let words = category.trim().to_lowercase();
+    let one = words.strip_suffix('s').unwrap_or(&words);
+    CATEGORY_CLASSES.iter().find(|(k, _)| *k == words || *k == one).map(|(_, c)| (*c).to_owned())
+}
+
+/// Classes that fill an opening in a host (IFC's IfcRelFillsElement).
+pub(crate) fn is_filling(class: &str) -> bool {
+    matches!(class, "IfcDoor" | "IfcWindow")
+}
+
+#[cfg(test)]
+mod class_tests {
+    use super::*;
+
+    #[test]
+    fn a_family_files_by_its_ifc_parameter_then_its_category() {
+        assert_eq!(family_class(Some("IfcWindow"), "Generic Models").as_deref(), Some("IfcWindow"));
+        assert_eq!(family_class(None, "Doors").as_deref(), Some("IfcDoor"));
+        assert_eq!(family_class(None, "door").as_deref(), Some("IfcDoor"));
+        assert_eq!(family_class(None, "Plumbing Fixtures").as_deref(), Some("IfcSanitaryTerminal"));
+        assert_eq!(family_class(Some(""), "Entourage"), None);
+        assert!(is_filling("IfcDoor") && !is_filling("IfcFurniture"));
+    }
 }

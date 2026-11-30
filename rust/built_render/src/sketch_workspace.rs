@@ -229,8 +229,7 @@ pub fn enter(win: &Obj<'_>, how: &str, arg: &str) -> PyResult<bool> {
             let item: serde_json::Value = serde_json::from_str(arg).map_err(|e| PyValueError::new_err(e.to_string()))?;
             let file = built_draft2d::file::ProfileFile::parse(&item["data"].to_string()).map_err(PyValueError::new_err)?;
             let Some(sketch) = file.sketch else { return Ok(false) };
-            let section = file.usage == built_draft2d::Use::Section;
-            let crumbs = vec![tr(py, "Library"), tr(py, if section { "Sections" } else { "Profiles" })];
+            let crumbs = vec![tr(py, "Library"), tr(py, "Profiles")];
             let entered = enter_with(win, serde_json::json!({"sketch": sketch.to_json(), "crumbs": crumbs}))?;
             if entered {
                 win.setattr("_library_sketch", (item["id"].as_str().unwrap_or_default(), item["rev"].as_u64().unwrap_or(1)))?;
@@ -380,8 +379,7 @@ pub fn enter(win: &Obj<'_>, how: &str, arg: &str) -> PyResult<bool> {
                 win.call_method1("notify", ("info", tr(py, "Catalogue sizes open from their family table, not as a drawing")))?;
                 return Ok(false);
             };
-            let section = file.usage == built_draft2d::Use::Section;
-            let crumbs = vec![tr(py, "Library"), tr(py, if section { "Sections" } else { "Profiles" })];
+            let crumbs = vec![tr(py, "Library"), tr(py, "Profiles")];
             enter_with(win, serde_json::json!({"sketch": sketch.to_json(), "crumbs": crumbs, "library_path": arg}))
         }
         "edit" => {
@@ -509,14 +507,14 @@ pub fn action(win: &Obj<'_>, arg: &str) -> PyResult<()> {
             win.call_method1("notify", ("info", tr(py, "Sketch discarded"), actions))?;
         }
         "save" => {
-            // The shared Save to Library drawer: a profile or a section by its use.
+            // The shared Save to Library drawer: a profile, whatever its use
+            // (the use stays in the file).
             let file = built_draft2d::file::ProfileFile::parse(payload).map_err(PyValueError::new_err)?;
-            let section = file.usage == built_draft2d::Use::Section;
             let data: serde_json::Value = serde_json::from_str(&file.to_string()).map_err(|e| PyValueError::new_err(e.to_string()))?;
             // The item it was opened from keeps its id; else one per name, as before.
             let opened = win.getattr_opt("_library_sketch")?.filter(|v| !v.is_none()).map(|v| v.extract::<(String, u64)>()).transpose()?;
             let (id, rev) = opened.unwrap_or_else(|| (crate::library_store::legacy_profile_id(std::path::Path::new(&built_draft2d::file::file_name(&file.name))), 1));
-            crate::library_host::destinations::save_to_library(win, if section { "sections" } else { "profiles" }, &file.name, &data.to_string(), Some(id), rev, "", None, None, None, None, None)?;
+            crate::library_host::destinations::save_to_library(win, "profiles", &file.name, &data.to_string(), Some(id), rev, "", None, None, None, None, None)?;
         }
         _ => {}
     }

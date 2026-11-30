@@ -26,15 +26,21 @@ title blocks).
 |---|---|---|---|
 | `materials` | Library › a model material › Save to Library… | The material's dictionary; its image is carried in `<id>.files/` | Paint with it |
 | `components` | Library › Components › a definition › Save to Library… | `{"file": "component.built"}`, the definition saved as a `.built` of its own in `<id>.files/` | Place a copy |
-| `profiles` | Sketch workspace › Save to Library… (a profile) | The `built.profile` file | Use in Sweep; Open the drawing |
-| `sections` | Sketch workspace › Save to Library… (a section) | The `built.profile` file | Open the drawing (the Cut tool takes presets); listed in Library › Sections |
+| `profiles` | Sketch workspace › Save to Library… (any drawing) | The `built.profile` file; its `use` (`profile` or `section`) says which tool it was drawn for and shows as *Use in · Sweep* or *Cut* | Use in Sweep (every closed drawing); Edit profile |
 | `presets` | A live member › Save as preset | The preset row (`uid` is the item's id) | Use in Sweep or Cut |
 | `styles` | Display panel › Save style… | The style's dictionary | Use this style (also listed in the Display panel's Style choice) |
-| `scenes` (View templates) | View ▸ Scenes ▸ Save View as Template…, or Library › View templates › Save current view… | `{"format": "built.view_template", "v": 1, "camera", "style", "hidden_tags", "hidden_folders", "section"}` (below) | Apply to this view |
+| `scenes` (View templates) | View ▸ Scenes ▸ Save View as Template…, or Library › View templates › Save view as template… | `{"format": "built.view_template", "v": 1, "camera", "style", "hidden_tags", "hidden_folders", "section"}` (below) | Apply to this view |
 | `types` | Save as type… on a member whose type was edited | `{"item": "<item uid>", "rows": [type rows], "hidden": [type ids]}`: types added beside an item's own rows, and the types hidden in pickers (docs/general-base.md, Types) | Listed inside the item, marked with where they live |
 | `title_blocks` | On a sheet: right-click the title block › Save to Library…, or Library › Title blocks › Save title block… | `{"format": "built.title_block", "v": 1, "fields": {…}}`: the title block's rows, columns, layout, lines and colours, never its place on the sheet | Use on this sheet |
 
-A drawn sketch is saved as a profile or a section, by its use.
+A drawn sketch is saved as a profile, whatever tool it is for. Sections
+were a kind of their own until 2026-11-30 (docs/audit/library.md, L1):
+a `sections/` folder and a model's `library.sections` entries are still
+read as profiles with their ids and revisions, a save of one writes it to
+`profiles/` and removes the old copy, and the first listing of a writable
+folder moves the whole `sections/` folder into `profiles/` (the newer
+revision wins). Browser keys and recents that say `saved:sections:…`
+resolve. A drawing for Cut groups as *For Cut* when it has no tag.
 
 **View templates.** A view template is a view's setup without its place:
 
@@ -98,8 +104,7 @@ Every folder destination has the same layout:
     9f1c2d3e4b5a6978.files/    the files it carries (optional)
       oak.png
   components/
-  profiles/
-  sections/
+  profiles/                    drawings for Sweep and for Cut, catalogue items
   presets/
   styles/
   scenes/
@@ -132,8 +137,8 @@ renamed over it):
 
 **Identity.** A re-save of the same thing keeps its id: a material by its
 name, a style by its name, a component by its definition, a preset by its
-`uid`, a profile or section by its name (as the older folder did) or by the
-item it was opened from. Copy and Move keep the id and revision, so a copy is
+`uid`, a profile by its name (as the older folder did) or by the item it was
+opened from. Copy and Move keep the id and revision, so a copy is
 recognised wherever it is.
 
 **Revisions.** When the same id is in several destinations, the browser
@@ -153,7 +158,7 @@ copied in, once per folder (`.migrated-v1` records it):
 
 | From | To |
 |---|---|
-| `<data>/Built/profiles/*.builtprofile` | `profiles/` or `sections/`, by `use`; id from the file name |
+| `<data>/Built/profiles/*.builtprofile` | `profiles/` (the `use` stays in the data); id from the file name |
 | `<data>/Built/presets/*.builtpreset` | `presets/`; id from `uid`, revision kept |
 | Preferences `library/mine` (My library's materials) | `materials/`; id from the name, category as a tag |
 | Preferences `styles/user` (saved styles) | `styles/`; id from the name |
@@ -173,8 +178,7 @@ Components tab has the same sources as Source facets. A saved item's menu and
 details offer Use, Edit name and tags…, Copy to…, Move to…, Update, Reveal in
 Finder (folder destinations) and Delete… (writable ones).
 
-**Thumbnails of drawings.** A section's tile (and a drawn profile's) shows
-the drawing itself: outline, closed regions filled. It is rendered from
+**Thumbnails of drawings.** A drawn profile's tile shows the drawing itself: outline, closed regions filled. It is rendered from
 the sketch (`sketch_thumbs.rs`), under a key made from the drawing's
 curves, so the same drawing is rendered once and reused, in every
 destination and in the model, and an edited drawing is rendered again the
@@ -189,7 +193,7 @@ this order, to the tabs at their usual spacing, the title, then the search
 beyond its least width; when it runs short the title goes first, then the
 tabs draw closer together (other tabs' counts already hidden). The search
 shortcut is shown only where it does not print over the placeholder. At
-1280 × 800 the nine tabs, the type's button and both menus fit. Narrower
+1280 × 800 the eight tabs, the type's button and both menus fit. Narrower
 still (1000 wide), the title and the usual spacing stay and the tabs that
 do not fit fold into a More menu after the ones that do; the current tab
 always shows.

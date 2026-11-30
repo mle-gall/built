@@ -281,8 +281,7 @@ array members.
 
 | Library tab | Holds | File |
 |---|---|---|
-| Profiles | catalogue families (parametric, sizes as parameter rows, standard and provenance) and drawn profiles | `.builtprofile` (JSON: sketch row with `use: profile`, or a family table) |
-| Sections | drawn cutter sections | `.builtprofile` with `use: section` |
+| Profiles | catalogue families (parametric, sizes as parameter rows, standard and provenance) and every drawing, for Sweep (`use: profile`) or for Cut (`use: section`); one kind since the Library audit (docs/audit/library.md) | `.builtprofile` (JSON: a sketch row, or a family table) |
 | Presets | presets grouped in packs | `.builtpreset` (one preset) or a pack folder with `pack.json` |
 
 A document embeds every preset and profile it uses (`ext["built.presets"]`,
@@ -939,7 +938,7 @@ neighbouring type, L lists the item's types in the picker (typing filters:
 presets and the other items.
 
 Bundled generic examples (`resources/presets/packs/types-examples.builtpreset`,
-no trade content): **Rectangular section** (b × h, grade, kg/m) and
+no trade content): **Rectangular section** (b × h, finish, kg/m) and
 **Door leaf** (W × H, fire rating). Trade tables ship as packs
 (addons/README.md).
 
@@ -1160,3 +1159,14 @@ under the card.
 - *Sweep › Enter on lines.* Loose lines become the members drawn along
   them and are erased in the same step (one undo brings them back); lines
   inside a group keep their edge-referenced path.
+
+## Library audit (refactor/audit-library)
+
+Findings and decisions: docs/audit/library.md. **One Profiles kind**: the
+Library › Sections tab and the `sections` kind are folded into Profiles. A
+drawing's `use` stays in the sketch (the Sketch workspace's *Use in ·
+Sweep | Cut*), is shown in the item's details and groups a drawing for
+Cut as *For Cut*; every closed drawing can be used in Sweep from the
+Library. Saved sections are read and migrated as profiles (docs/library.md).
+The Draw menu's New Section… is *New Profile for Cut…* (`sketch:new:section`).
+

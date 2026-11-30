@@ -48,6 +48,7 @@ impl Ui {
         self.cmd_open = true;
         self.cmd_results.clear();
         self.cmd_extra.clear();
+        self.cmd_swatches.clear();
         self.cmd_anchor = self.ctx.pointer_latest_pos();
         self.cmd_at = 0;
         self.cmd_focus = true;
@@ -59,6 +60,12 @@ impl Ui {
 
     pub fn command_details(&mut self, details: Vec<(String, bool, bool)>) {
         self.cmd_extra = details;
+    }
+
+    /// The Sweep picker rows' material colours (the host reads them from
+    /// the materials themselves).
+    pub fn material_colours(&mut self, colours: Vec<(String, egui::Color32)>) {
+        self.cmd_swatches = colours.into_iter().collect();
     }
 
     /// ⌘K / F3: every command of the window by name, at the top of the model.
@@ -165,10 +172,9 @@ impl Ui {
                                     );
                                     let row=if preset && key.contains(" · "){
                                         ui.horizontal(|ui|{
-                                            let material=key.split(" · ").nth(1).unwrap_or("");
-                                            let color=match material{"C24"|"C16"|"Timber"=>MATERIAL_TIMBER,
-                                                "Concrete"=>MATERIAL_CONCRETE,"Aluminium"|"Stainless steel"=>MATERIAL_METAL,
-                                                _=>INK_2};
+                                            // The material's own colour (the host sends it), else quiet ink.
+                                            let material=key.split(" · ").nth(1).unwrap_or("").trim();
+                                            let color=self.cmd_swatches.get(material).copied().unwrap_or(INK_2);
                                             let (rect,_)=ui.allocate_exact_size(vec2(11.,11.),egui::Sense::hover());
                                             kit::tag_swatch(ui,rect,Some(color));
                                             draw(ui)

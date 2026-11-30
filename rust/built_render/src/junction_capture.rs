@@ -689,7 +689,7 @@ pub fn record_action(win: &Obj<'_>, verb: &str, v: &Obj<'_>) -> PyResult<()> {
 
 /// A catalogue profile's label as the Library shows it ("HE 200 A"), else
 /// the key's last part.
-fn profile_label(key: &str) -> String {
+pub(crate) fn profile_label(key: &str) -> String {
     static LABELS: std::sync::LazyLock<std::collections::HashMap<String, String>> = std::sync::LazyLock::new(|| {
         let catalogue: Value = serde_json::from_str(include_str!("../../../resources/profiles/starter.builtprofile")).unwrap_or_default();
         catalogue["table"]["sizes"].as_array().into_iter().flatten()

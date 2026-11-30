@@ -280,7 +280,7 @@ fn build_entries() -> Vec<MenuEntry> {
     add("tool:change_axes", "Tools", "Axes", "Shift+X", Tool("change_axes"));
     // The Sketch workspace on a blank profile or cutter section.
     add("sketch:new", "Draw", "New Profile…", "", Shell);
-    add("sketch:new:section", "Draw", "New Section…", "", Shell);
+    add("sketch:new:section", "Draw", "New Profile for Cut…", "", Shell);
     add("plugins_folder", "Extensions", "Open Extensions Folder", "", Handler::PluginsFolder);
     add("develop_plugin", "Extensions", "Develop an Extension…", "",
         Handler::Web("https://github.com/mle-gall/built/blob/main/docs/plugins.md"));

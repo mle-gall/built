@@ -147,9 +147,11 @@ def test_a_catalogue_member_opens_as_a_drawing_and_done_adopts_it_in_one_step():
         apply(h, "sketch_commit", row=dict(drawn, uid="5ce7c4000000000a"), adopt=["0000000000000bad"])
 
 
-def test_library_sections_list_drawn_sections_only(tmp_path, monkeypatch):
+def test_library_profiles_list_drawings_for_sweep_and_for_cut(tmp_path, monkeypatch):
+    # Sections were folded into Profiles (docs/audit/library.md): one tab
+    # lists every drawing, a drawing for Cut says so and sweeps too.
     from built_render import sketch_workspace
-    from built_render.wgpu_library import PROVIDERS, ProfilesProvider, SectionsProvider
+    from built_render.wgpu_library import PROVIDERS, ProfilesProvider
 
     monkeypatch.setenv("BUILT_SETTINGS_DIR", str(tmp_path))
     body = {"use": "section", "name": "Notch", "curves": rect(40, 30),
@@ -162,15 +164,17 @@ def test_library_sections_list_drawn_sections_only(tmp_path, monkeypatch):
     h = History(scene)
     apply(h, "sketch_commit", row=sketch(rect(10, 10), uid="5ce7c400000000a1", use="section", name="Cope"))
     apply(h, "sketch_commit", row=sketch(rect(10, 10), uid="5ce7c400000000a2"))
-    assert [p.id for p in PROVIDERS].index("sections") == [p.id for p in PROVIDERS].index("profiles") + 1
-    items = SectionsProvider().items(SimpleNamespace(scene=scene))
-    assert sorted((i["name"], i["source"]) for i in items) == [("Cope", "model"), ("Notch", "mine")]
-    notch = next(i for i in items if i["name"] == "Notch")
-    # A saved section opens as its drawing (the Cut tool takes presets).
-    assert notch["verbs"][0] == "edit" and "apply" not in notch["verbs"]
+    assert "sections" not in [p.id for p in PROVIDERS]
+    items = {i["name"]: i for i in ProfilesProvider().items(SimpleNamespace(scene=scene))}
+    notch, cope = items["Notch"], items["Cope"]
+    assert notch["source"] in ("local", "mine") and cope["source"] == "model"
+    assert ["Use in", "Cut", ""] in [list(r) for r in notch["defaults"]]
     assert ["Size", "40 × 30 mm", ""] in [list(r) for r in notch["defaults"]]
-    assert ProfilesProvider().items(SimpleNamespace(scene=scene)) and not [
-        i for i in ProfilesProvider().items(SimpleNamespace(scene=scene)) if i["name"] in ("Notch", "Cope")]
+    # A saved drawing for Cut sweeps from the Library; the model's cutter
+    # (it sits on a face) is edited here, not swept.
+    assert "apply" in notch["verbs"] and "edit" in notch["verbs"]
+    assert cope["verbs"] == ["edit"]
+    assert "Plate" in items
 
 
 class _Window:
