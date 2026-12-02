@@ -93,9 +93,15 @@ pub(super) fn keep_source(scene: &Obj<'_>, mesh: &Obj<'_>) -> PyResult<String> {
 /// Repeat's source stock without its cuts (unless copies are adaptive),
 /// anything else's the mesh kept when it was first cut.
 pub(super) fn stack_source<'p>(scene: &Obj<'p>, t: &LiveTable, stack: &Row) -> PyResult<Option<Obj<'p>>> {
-    for r in stack.slots.get("repeat") {
+    if let Some(r) = stack.slots.get("repeat") {
         if let Reference::Row { row } = r {
             if let Some(rep) = t.rows.get(row).filter(|x| x.kind == "repeat" && x.repeat.adapt.as_deref() != Some("adaptive")) {
+                // A member of a group's copy: its source member's uncut stock.
+                if let Some(Reference::Placement { placement }) = stack.slots.get("part") {
+                    if let Some(mesh) = super::junction::uncut_mesh(scene, t, placement)? {
+                        return Ok(Some(mesh));
+                    }
+                }
                 // The source's uncut stock: its own cuts are its own.
                 if let Some(uid) = rep.source.as_deref() {
                     if group(scene.py(), t, uid).is_some_and(|g| g.getattr("children").and_then(|c| c.is_empty()).unwrap_or(false)) {
@@ -173,6 +179,12 @@ pub(super) fn attach(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row) -> PyRes
             .filter(|r| t.rows.get(r).is_some_and(|x| x.kind == "repeat"))
         {
             stack.slots.insert("repeat".into(), Reference::Row { row: repeat });
+        } else if let Some(a) = super::repeat::copies::address(t, &row.owner).filter(|a| !a.part.is_empty()) {
+            // A member inside a copy of a group: the same, from its source
+            // member's uncut part (audit M16).
+            let part = a.part.last().cloned().unwrap_or_default();
+            stack.slots.insert("repeat".into(), Reference::Row { row: a.repeat });
+            stack.slots.insert("part".into(), Reference::Placement { placement: part });
         }
         stack
     };

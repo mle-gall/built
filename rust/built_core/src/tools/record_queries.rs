@@ -237,8 +237,9 @@ impl ViewportToolHost {
                 let Ok(key) = store.call_method1("key_at", ("edge", slot)) else {
                     return Ok(Some(Value::Null));
                 };
-                let id = store.call_method1("id_of", ("edge", key))?.extract()?;
-                json!({"path":path,"id":crate::element_ids::to_text('e',id)})
+                let id = crate::element_ids::to_text('e', store.call_method1("id_of", ("edge", key))?.extract()?);
+                // On a Repeat's copy: that copy's edge (audit M16).
+                crate::live::copy_reference(&scene, &path, |path| json!({"path":path,"id":id}))?
             }
             "sweep_face_ref"=>{
                 let px:(f64,f64)=args(&arg["px"])?;
@@ -277,7 +278,10 @@ impl ViewportToolHost {
                         }
                     }
                 }
-                json!({"to":{"path":path,"id":crate::element_ids::to_text('f',id)},"normal":normal,"snap":snap})
+                let face=crate::element_ids::to_text('f',id);
+                // On a Repeat's copy: that copy's face (audit M16).
+                let to=crate::live::copy_reference(&scene,&path,|path|json!({"path":path,"id":face}))?;
+                json!({"to":to,"normal":normal,"snap":snap})
             }
             "cut_error" => {view.call_method1("flash_status",(arg.as_str().unwrap_or("Cut failed"),))?; Value::Null}
             "cut_sections" => {

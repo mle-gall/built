@@ -163,13 +163,25 @@ pub(super) fn corners(lines: &[Line], closed: bool, face: &str, offset_mm: f64) 
     out
 }
 
-/// The lines of `members` (row uids) from the table being evaluated; None
-/// when one no longer resolves.
-fn lines_in(scene: &Obj<'_>, t: &LiveTable, members: &[String]) -> PyResult<Option<Vec<Line>>> {
+/// A run member's placement: its row's owner, or the member of the
+/// Repeat's copy it names (a deck over a repeated bay).
+fn member_placement(t: &LiveTable, r: &Reference) -> Option<String> {
+    match r {
+        Reference::Axis { sweep, .. } => Some(t.rows.get(sweep)?.owner.clone()),
+        Reference::Copy { repeat, copy, part, of } if matches!(**of, Reference::Axis { .. }) => {
+            repeat::copies::member(t, repeat, *copy, part).ok()
+        }
+        _ => None,
+    }
+}
+
+/// The lines of `members` from the table being evaluated; None when one
+/// no longer resolves.
+fn lines_in(scene: &Obj<'_>, t: &LiveTable, members: &[Reference]) -> PyResult<Option<Vec<Line>>> {
     let mut out = Vec::with_capacity(members.len());
     for m in members {
-        let Some(row) = t.rows.get(m) else { return Ok(None) };
-        let Some(line) = line_of(&fit::host_in(scene, t, &row.owner)?) else { return Ok(None) };
+        let Some(owner) = member_placement(t, m) else { return Ok(None) };
+        let Some(line) = line_of(&fit::host_in(scene, t, &owner)?) else { return Ok(None) };
         out.push(line);
     }
     chain(&mut out);
@@ -237,7 +249,7 @@ fn section_frame(dir: DVec3) -> (DVec3, DVec3) {
 
 /// Follow source can replace a hand outline only when the run resolves.
 pub(super) fn available(scene: &Obj<'_>, t: &LiveTable, along: &sweep::Along) -> PyResult<bool> {
-    Ok(lines_in(scene, t, &member_uids(along))?.is_some_and(|lines| !lines.is_empty()))
+    Ok(lines_in(scene, t, &along.members)?.is_some_and(|lines| !lines.is_empty()))
 }
 
 /// Resolve `uid`'s path along its members and write it into the row (and
@@ -247,7 +259,7 @@ pub(super) fn apply(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<(
     let Some(row) = t.rows.get(uid) else { return Ok(()) };
     let Some(spec) = row.sweep.as_deref() else { return Ok(()) };
     let Some(along) = spec.path.along.clone() else { return Ok(()) };
-    let Some(lines) = lines_in(scene, t, &member_uids(&along))?.filter(|lines| !lines.is_empty()) else {
+    let Some(lines) = lines_in(scene, t, &along.members)?.filter(|lines| !lines.is_empty()) else {
         driven::lost(t, uid, "outline");
         return Ok(());
     };
@@ -438,13 +450,28 @@ pub(crate) fn over_members(scene: &Obj<'_>, owners: &[String]) -> PyResult<serde
     let Some(t) = current(scene.py(), root(scene)?) else { return Ok(serde_json::Value::Null) };
     let placed = kind::placement_classes(&t, owners.iter().map(String::as_str));
     let mut found: Vec<(String, Line)> = Vec::new();
+    let mut refs = Vec::new();
     let mut kinds = Vec::new();
     for owner in owners {
-        let Some(row) = t.owners.get(owner).and_then(|u| t.rows.get(u)) else { continue };
+        // A member of a Repeat's copy: its source's row, bound to the copy.
+        let copy = if t.owners.contains_key(owner) { None } else { repeat::copies::address(&t, owner) };
+        let source = match &copy {
+            Some(a) => repeat::copies::source_member(&t, &a.repeat, &a.part),
+            None => Some(owner.clone()),
+        };
+        let Some(row) = source.and_then(|s| t.owners.get(&s)).and_then(|u| t.rows.get(u)) else { continue };
         let Some(k) = run_kind(&t, row, placed.get(owner).map(String::as_str)) else { continue };
         let Some(line) = line_of(&fit::host_in(scene, &t, owner)?) else { continue };
-        if found.iter().all(|(u, _)| u != &row.uid) {
-            found.push((row.uid.clone(), line));
+        let (key, reference) = match copy {
+            Some(a) => (
+                owner.clone(),
+                serde_json::json!({"repeat": a.repeat, "copy": a.copy, "part": a.part, "of": {"sweep": row.uid, "at": "start"}}),
+            ),
+            None => (row.uid.clone(), serde_json::json!(row.uid)),
+        };
+        if found.iter().all(|(u, _)| u != &key) {
+            found.push((key, line));
+            refs.push(reference);
             kinds.push(k);
         }
     }
@@ -453,6 +480,8 @@ pub(crate) fn over_members(scene: &Obj<'_>, owners: &[String]) -> PyResult<serde
     }
     let ids: Vec<String> = found.iter().map(|(u, _)| u.clone()).collect();
     let mut run = run_json(&t, &found, &ids, false);
+    // A row uid, or a copy's reference to its source's (the tool binds each).
+    run["members"] = serde_json::json!(refs);
     let k = if kinds.iter().all(|k| *k == kinds[0]) { kinds[0].clone() } else { String::new() };
     run["noun"] = serde_json::json!(noun(&k));
     run["kind"] = serde_json::json!(k);

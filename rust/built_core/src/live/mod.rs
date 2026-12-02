@@ -31,6 +31,7 @@ mod sketch_scene;
 pub(crate) use sketch_scene::face_axes;
 mod sweep;
 pub(crate) use file::{load, save, FileLive};
+pub(crate) use repeat::copies::picked as copy_reference;
 mod table;
 pub(crate) mod types;
 use crate::{
@@ -169,6 +170,10 @@ fn evaluate(
     ) || row.v != 1
     {
         return Ok("unsupported");
+    }
+    // Bound to a copy its Repeat no longer has: said so (audit M16).
+    if let Some(state) = reference::gone(t, row) {
+        return Ok(state);
     }
     let mut origin = DVec3::ZERO;
     for r in &row.inputs {
@@ -2378,7 +2383,25 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(along::live_wall_run, m)?)?;
     m.add_function(wrap_pyfunction!(along::live_over_members, m)?)?;
     m.add_function(wrap_pyfunction!(along::live_room_at, m)?)?;
+    m.add_function(wrap_pyfunction!(live_picked_element, m)?)?;
+    m.add_function(wrap_pyfunction!(live_host, m)?)?;
     m.add_function(wrap_pyfunction!(live_rows, m)?)
+}
+
+/// The reference a pick on an element makes (`path`: the occurrence, `id`:
+/// its element id), as the Sweep and Repeat tools bind it: through a
+/// Repeat's copy, that copy's reference to the source's element.
+#[pyfunction]
+fn live_picked_element<'p>(scene: &Obj<'p>, path: Vec<String>, id: String) -> PyResult<Obj<'p>> {
+    let reference = repeat::copies::picked(scene, &path, |path| serde_json::json!({"path": path, "id": id}))?;
+    to_py(scene.py(), &reference)
+}
+
+/// What a member offers something placed against it (`fit::host`), as the
+/// Sweep tool reads it under the pointer.
+#[pyfunction]
+fn live_host<'p>(scene: &Obj<'p>, placement: &str) -> PyResult<Obj<'p>> {
+    to_py(scene.py(), &fit::host(scene, placement)?)
 }
 
 /// A template's presets in a new model's "This model" presets (a Steel

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Repeat placements are ordinary children of one journalled assembly.
+pub(crate) mod copies;
 mod notch;
 use super::*;
 use crate::math::Matrix4;
@@ -735,7 +736,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
             "built.repeat",
             to_py(
                 py,
-                &json!({"row":row.uid,"at":distance*if polar.is_some(){1.}else{1000.}}),
+                &json!({"row":row.uid,"k":i,"at":distance*if polar.is_some(){1.}else{1000.}}),
             )?,
         )?;
         copy.setattr("ext", ext)?;

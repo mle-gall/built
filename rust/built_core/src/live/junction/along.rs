@@ -115,8 +115,8 @@ pub(super) fn expand(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &pres
         // Its copy was cut as a plain solid (the joining member's end
         // cut): with no cut left, the copy's stack goes too.
         for binding in child.joint.roles.as_object().into_iter().flat_map(|o| o.values()) {
-            if let Some(station) = binding["station"].as_str() {
-                drop_empty_stack(scene, t, station)?;
+            if let Some((_, copy, part)) = station_of(binding) {
+                drop_empty_stack(scene, t, &repeat::copies::part_uid(&copy, &part))?;
             }
         }
         if let (Some(assembly), Some(part)) = (group(scene.py(), t, &row.owner), group(scene.py(), t, &child.owner)) {

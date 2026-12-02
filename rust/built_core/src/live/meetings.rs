@@ -375,6 +375,15 @@ impl Walk<'_> {
                     Some((None, source, tpl))
                 })
             {
+                // A member inside a copy of a group binds as that copy of
+                // its Repeat and its path in the source (audit M16).
+                let station = match station {
+                    Some((repeat, copy)) => Some(Box::new(classify::Station { repeat, copy, part: Vec::new() })),
+                    None => super::repeat::copies::address_in(d, self.t, uid).filter(|a| !a.part.is_empty()).map(|a| {
+                        let copy = super::repeat::copies::copy_uid(&a.repeat, a.copy);
+                        Box::new(classify::Station { repeat: a.repeat, copy, part: a.part })
+                    }),
+                };
                 let source_def = self.t.groups.get(&source).and_then(|sk| {
                     let Data::Placement(sp) = &d.node(*sk)?.data else { return None };
                     Some(sp.definition.as_ref()?.0.get().key)
@@ -779,7 +788,10 @@ fn end_of(m: &Member, tag: &str, at: DVec3) -> &'static str {
 fn binding(m: &Member, end: &str) -> Value {
     let uid = leaf(&m.uid);
     match (&m.station, &m.row) {
-        (Some((row, station)), _) => json!({"row": row, "station": station, "end": end}),
+        (Some(s), _) if !s.part.is_empty() => {
+            json!({"row": s.repeat, "station": s.copy, "part": s.part, "placement": uid, "end": end})
+        }
+        (Some(s), _) => json!({"row": s.repeat, "station": s.copy, "end": end}),
         (None, Some(row)) => json!({"placement": uid, "row": row, "end": end}),
         (None, None) => json!({"placement": uid, "end": end}),
     }
@@ -788,6 +800,9 @@ fn binding(m: &Member, end: &str) -> Value {
 fn bound_member(t: &LiveTable, b: &Value) -> Option<String> {
     if let Some(station) = b.get("station") {
         let row = b["row"].as_str()?;
+        if b.get("part").and_then(Value::as_array).is_some_and(|p| !p.is_empty()) {
+            return b["placement"].as_str().map(String::from);
+        }
         return Some(match station {
             Value::String(s) if s.len() == 16 => s.clone(),
             s => eid::derived_uid(&format!(
@@ -889,9 +904,12 @@ struct Miss {
     value: Value,
     limit: Value,
     widen_to: Value,
+    /// Which term failed and by how much, in plain words.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    words: String,
 }
 fn miss(criterion: &str, role: Option<&str>, value: Value, limit: Value, widen_to: Value) -> Miss {
-    Miss { criterion: criterion.into(), role: role.map(String::from), value, limit, widen_to }
+    Miss { criterion: criterion.into(), role: role.map(String::from), value, limit, widen_to, words: String::new() }
 }
 fn role_misses(name: &str, m: &Member, crit: &Value, face: Option<&str>, end: &str, exact: bool, out: &mut Vec<Miss>) {
     if let Some(classes) = crit["class"].as_array().filter(|c| !c.is_empty()) {
@@ -992,6 +1010,24 @@ fn misses(rule: &Value, names: [&str; 2], roles: [(&Member, &str); 2], f: &Found
             out.push(miss("cover", Some(names[0]), json!(value), rule["cover"].clone(), wider));
         }
     }
+    // The clearance between the two envelopes where they cross or an end
+    // rests on a face (a purlin on a rafter's top flange): negative when
+    // they overlap. A detail that needs them in contact says so; it never
+    // moves a member to make them touch.
+    if rule["gap"].is_object() {
+        let (x, y) = (roles[0].0, roles[1].0);
+        if let Some(n) = x.dir().cross(y.dir()).try_normalize() {
+            let gap = (f.offset / 1000. - x.depth(n) - y.depth(n)) * 1000.;
+            let want = rule["gap"]["value"].as_f64().unwrap_or(0.);
+            let tol = rule["gap"]["tol_mm"].as_f64().unwrap_or(5.);
+            let off = (gap - want).abs();
+            if off > tol + 1e-6 {
+                let mut wider = rule["gap"].clone();
+                wider["tol_mm"] = json!((off - 1e-3).ceil());
+                out.push(miss("gap", None, json!((gap * 10.).round() / 10.), rule["gap"].clone(), wider));
+            }
+        }
+    }
     if rule["offset"].is_object() {
         let want = rule["offset"]["value"].as_f64().unwrap_or(0.);
         let tol = rule["offset"]["tol_mm"].as_f64().unwrap_or(5.);
@@ -1003,6 +1039,64 @@ fn misses(rule: &Value, names: [&str; 2], roles: [(&Member, &str); 2], f: &Found
         }
     }
     out
+}
+
+fn shown(v: &Value) -> String {
+    match v.as_f64() {
+        Some(n) if n.fract() == 0. => format!("{n:.0}"),
+        Some(n) => format!("{n:.1}"),
+        None => v.as_str().map(String::from).unwrap_or_else(|| v.to_string()),
+    }
+}
+fn listed(v: &Value) -> String {
+    let words: Vec<String> = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| match p {
+            Value::Object(o) => o.get("library").or_else(|| o.get("family")).map(shown).unwrap_or_default(),
+            other => shown(other).trim_start_matches("Ifc").to_string(),
+        })
+        .collect();
+    words.join(", ")
+}
+/// Which rule term a meeting misses and by how much, in plain words
+/// (`role`: the detail's name for the member, lower case).
+fn miss_words(m: &Miss, role: &str) -> String {
+    let (v, l) = (&m.value, &m.limit);
+    match m.criterion.as_str() {
+        "class" => format!("the {role} is {}; the detail takes {}", shown(v).trim_start_matches("Ifc"), listed(l)),
+        "profile" => format!(
+            "the {role} is {}; the detail takes {}",
+            if v.as_str().is_some_and(|s| !s.is_empty()) { shown(v) } else { "a drawn section".into() },
+            listed(l)
+        ),
+        "types" => format!("the {role} is {}; the detail takes the types ticked in it", shown(v)),
+        "size" => {
+            let (dim, value) = v.as_object().and_then(|o| o.iter().next()).map(|(k, x)| (k.clone(), shown(x))).unwrap_or_default();
+            let range = &l[&dim];
+            let bound = |i: usize| range[i].as_f64().map(|x| shown(&json!(x)));
+            let wanted = match (bound(0), bound(1)) {
+                (Some(lo), Some(hi)) => format!("{lo} to {hi} mm"),
+                (Some(lo), None) => format!("at least {lo} mm"),
+                (None, Some(hi)) => format!("at most {hi} mm"),
+                _ => "another size".into(),
+            };
+            format!("the {role}'s {} is {value} mm; the detail takes {wanted}", dim.replace('_', " "))
+        }
+        "face" => format!("the {role} is met on its {}; the detail needs {}", shown(v).replace('_', " "), listed(l).replace('_', " ")),
+        "end" => format!("the {role} meets with its {}; the detail needs its {}", shown(v), shown(l)),
+        "angle" => format!("the members meet at {}°; the detail needs {}° ± {}°", shown(v), shown(&l["value"]), shown(&json!(l["tol"].as_f64().unwrap_or(2.)))),
+        "mirror" => "this meeting is the mirror image of the detail".into(),
+        "cover" => format!("the {role} runs {} mm past the meeting; the detail needs {} mm", shown(v), shown(&l["min"])),
+        "offset" => format!("the axes are {} mm apart; the detail needs {} ± {} mm", shown(v), shown(&json!(l["value"].as_f64().unwrap_or(0.))), shown(&json!(l["tol_mm"].as_f64().unwrap_or(5.)))),
+        "gap" => {
+            let gap = v.as_f64().unwrap_or(0.);
+            let now = if gap < 0. { format!("overlap by {} mm", shown(&json!(-gap))) } else { format!("are {} mm apart", shown(v)) };
+            format!("the members {now}; the detail needs {} ± {} mm", shown(&json!(l["value"].as_f64().unwrap_or(0.))), shown(&json!(l["tol_mm"].as_f64().unwrap_or(5.))))
+        }
+        other => format!("outside the detail's {other}"),
+    }
 }
 
 fn role_names(p: &presets::Preset) -> [String; 2] {
@@ -1156,7 +1250,12 @@ fn suggestion(
         ]),
         mirrored,
         fit,
-        near: failed.into_iter().next(),
+        near: failed.into_iter().next().map(|mut m| {
+            let key = m.role.clone().unwrap_or_default();
+            let role = p.values.get("roles").and_then(|r| r[&key]["name"].as_str()).unwrap_or(if key.is_empty() { "member" } else { &key }).to_lowercase();
+            m.words = miss_words(&m, &role);
+            m
+        }),
         existing: detailed,
         why,
     })

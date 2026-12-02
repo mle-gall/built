@@ -247,6 +247,7 @@ fn widen(scene: &Obj<'_>, history: &Obj<'_>, index: usize) -> PyResult<String> {
         (Some("angle"), _) => rule["angle"] = to,
         (Some("offset"), _) => rule["offset"] = to,
         (Some("cover"), _) => rule["cover"] = to,
+        (Some("gap"), _) => rule["gap"] = to,
         (Some("mirror"), _) => rule["mirror"] = to,
         (Some("size"), Some(role)) => {
             for (dim, range) in to.as_object().into_iter().flatten() {
@@ -451,13 +452,14 @@ pub fn panel(py: Python<'_>, scene: &Obj<'_>) -> PyResult<Option<(String, String
         let mut meta = item.why.join(" · ");
         if item.fit == "near" {
             let n = &item.near;
-            let what = match n["criterion"].as_str().unwrap_or("") {
-                "angle" => format!("{} ± {}°", tr(py, "Widen the angle to")?, n["widen_to"]["tol"].as_f64().unwrap_or(0.)),
-                "size" => tr(py, "Widen the size range to include it")?,
-                "profile" => tr(py, "Add this profile to the detail")?,
-                "offset" => format!("{} {} mm", tr(py, "Widen the offset to")?, n["widen_to"]["tol_mm"].as_f64().unwrap_or(0.)),
-                "cover" => format!("{} {} mm", tr(py, "Stops short of the detail: draw it on, or allow")?, n["widen_to"]["min"].as_f64().unwrap_or(0.)),
-                _ => tr(py, "Widen the detail to include it")?,
+            // Which term failed and by how much (core's words); Widen
+            // changes the detail's rule, never the model.
+            let what = match n["words"].as_str().filter(|w| !w.is_empty()) {
+                Some(words) => {
+                    let mut c = words.chars();
+                    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+                }
+                None => tr(py, "Widen the detail to include it")?,
             };
             meta = what;
         }

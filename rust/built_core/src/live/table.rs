@@ -32,6 +32,18 @@ pub enum Reference {
     Slot {
         slot: String,
     },
+    /// The same reference in copy `copy` of Repeat `repeat` (audit M16):
+    /// `of` names the source's member (`part`: placement uids from the
+    /// source down to it, empty when the source is the member itself) and
+    /// resolves in that copy. A copy the Repeat no longer has is reported
+    /// (`copy_gone`), never bound to another one.
+    Copy {
+        repeat: String,
+        copy: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        part: Vec<String>,
+        of: Box<Reference>,
+    },
 }
 
 impl PartialEq for Reference {
@@ -220,6 +232,13 @@ impl Row {
             keys.insert(Key::Row(owner.clone()));
         }
         for r in self.references() {
+            // A copy's reference follows its Repeat's copies (laid out when
+            // the Repeat row runs) as well as what it names in the source.
+            let mut r = r;
+            while let Reference::Copy { repeat, of, .. } = r {
+                keys.insert(Key::Row(repeat.clone()));
+                r = of;
+            }
             match r {
                 Reference::Point(_) | Reference::Slot { .. } => (),
                 Reference::Axis { sweep, .. } => {
@@ -243,6 +262,7 @@ impl Row {
                     }
                     keys.extend(path.iter().cloned().map(Key::Placement))
                 }
+                Reference::Copy { .. } => unreachable!(),
             }
         }
         keys

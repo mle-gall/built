@@ -89,10 +89,8 @@ pub(super) fn update(
 ) -> PyResult<f64> {
     let binding = &j.joint.roles["a"];
     let a = role(scene, t, j, binding)?.ok_or_else(|| err("Missing weld member"))?;
-    let row = binding["row"]
-        .as_str()
-        .and_then(|s| t.rows.get(s))
-        .ok_or_else(|| err("Missing weld section"))?;
+    // The member's own sweep, or its source's in a Repeat's copy.
+    let row = binding_sweep(scene, t, binding)?.ok_or_else(|| err("Missing weld section"))?;
     let sweep = row
         .sweep
         .as_ref()

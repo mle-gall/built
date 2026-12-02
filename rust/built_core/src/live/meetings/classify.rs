@@ -45,6 +45,16 @@ impl Dims {
     }
 }
 
+/// Copy `copy` (its placement uid) of Repeat `repeat`, and for a member
+/// inside a copy of a group its placement uids in the Repeat's source,
+/// from the source down (audit M16).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Station {
+    pub repeat: String,
+    pub copy: String,
+    pub part: Vec<String>,
+}
+
 /// One element as the index sees it. `a`→`b` is the envelope's centre line
 /// in world coordinates; `across` and `up` are the section axes of the
 /// member drawn in its canonical direction, so a reversed member reads the
@@ -55,8 +65,8 @@ pub struct Member {
     pub path: Vec<String>,
     /// The sweep row, when the member has a recipe.
     pub row: Option<String>,
-    /// `(repeat row, station key)` for a Repeat copy.
-    pub station: Option<(String, String)>,
+    /// A member of a Repeat's copy: boxed, as most members are none.
+    pub station: Option<Box<Station>>,
     pub a: DVec3,
     pub b: DVec3,
     /// Whether `a` and `b` are real member ends (a polyline span's inner
@@ -101,7 +111,7 @@ impl Member {
         (t, v.dot(self.across), v.dot(self.up))
     }
     /// Half the envelope's depth seen along `n`.
-    fn depth(&self, n: DVec3) -> f64 {
+    pub fn depth(&self, n: DVec3) -> f64 {
         n.dot(self.across).abs() * self.half[0] + n.dot(self.up).abs() * self.half[1]
     }
     /// The end tag of end `i` as the recipe names it.
@@ -242,12 +252,7 @@ fn face(main: &Member, other: &Member, end: usize) -> (&'static str, i8, DVec3) 
         (wx.abs() >= wy.abs(), if wx.abs() >= wy.abs() { wx } else { wy })
     };
     let hand = if sign >= 0. { 1 } else { -1 };
-    let name = match (across, main.family.as_str()) {
-        (false, "i") => "flange_outer",
-        (true, "i") => "web",
-        (false, _) => "top",
-        (true, _) => "side",
-    };
+    let name = face_name(across, &main.family);
     let normal = if across { main.across } else { main.up } * f64::from(hand);
     (name, hand, normal)
 }
@@ -278,6 +283,20 @@ fn segment_closest(x: &Member, y: &Member) -> (f64, f64, f64) {
 fn base(slab: &Member, m: &Member) -> Option<(usize, DVec3)> {
     // The slab's top: its `up` side facing world +Z.
     let top = if slab.up.z >= 0. { 1. } else { -1. };
+    if m.shape != Shape::Wall {
+        // A member's end in or on a slab, coming from either face at any
+        // angle of at least MIN_ANGLE to it: a column on a slab, a hanger
+        // from a soffit, a raking strut on a pad (no orientation assumed).
+        let n = slab.up;
+        if m.dir().dot(n).abs() < MIN_ANGLE.to_radians().sin() {
+            return None;
+        }
+        let inside = |p: DVec3| {
+            let (t, x, y) = slab.local(p);
+            t >= -TOL && t <= slab.len() + TOL && x.abs() <= slab.half[0] + TOL && y.abs() <= slab.half[1] + TOL
+        };
+        return (0..2).filter(|&i| m.ends[i]).find(|&i| inside(m.end(i))).map(|i| (i, m.end(i)));
+    }
     if slab.up.z.abs() < 0.7 {
         return None;
     }
@@ -299,43 +318,50 @@ fn base(slab: &Member, m: &Member) -> Option<(usize, DVec3)> {
         }
         return None;
     }
-    if m.dir().z.abs() < 0.7 {
-        return None;
-    }
-    (0..2)
-        .filter(|&i| m.ends[i])
-        .find(|&i| on(m.end(i), 0.))
-        .map(|i| (i, m.end(i)))
+    None
 }
 
-/// Within 20° of the vertical: a post. At most 45° from level: carried.
-const UPRIGHT: f64 = 0.94;
-const CARRIED: f64 = 0.71;
+/// An end of `o` resting on a side face of `m`, in any orientation: a
+/// column's top under a beam, a hanger's top under a joist, a post's foot
+/// on a beam, a strut's end on a column's flange. The end lies on `m`'s
+/// envelope surface, along its span or over its end by up to `o`'s own
+/// radius (a beam drawn to a point on a column's top, short of its axis),
+/// and `o` comes from outside, at least `MIN_ANGLE` to the face. The end,
+/// the face's name, its hand and outward normal.
+fn bears(m: &Member, o: &Member, ro: f64) -> Option<(usize, &'static str, i8, DVec3)> {
+    if m.shape != Shape::Bar || o.shape != Shape::Bar {
+        return None;
+    }
+    let reach = ro + TOL;
+    (0..2).filter(|&j| o.ends[j]).find_map(|j| {
+        let (t, x, y) = m.local(o.end(j));
+        if t < -reach || t > m.len() + reach {
+            return None;
+        }
+        let on_up = (y.abs() - m.half[1]).abs() <= TOL && x.abs() <= m.half[0] + reach;
+        let on_across = (x.abs() - m.half[0]).abs() <= TOL && y.abs() <= m.half[1] + reach;
+        let across = if on_up { false } else if on_across { true } else { return None };
+        let sign = if across { x } else { y };
+        let hand: i8 = if sign >= 0. { 1 } else { -1 };
+        let normal = if across { m.across } else { m.up } * f64::from(hand);
+        // From the end into the member: its body is on the face's outer side.
+        let inward = if j == 0 { o.dir() } else { -o.dir() };
+        if inward.dot(normal) < MIN_ANGLE.to_radians().sin() {
+            return None;
+        }
+        Some((j, face_name(across, &m.family), hand, normal))
+    })
+}
 
-/// The end of `post` that bears up into `m`'s underside: `post` stands
-/// within 20° of the vertical, `m` lies at most 45° from level, the post's
-/// upper end touches `m` and is not above `m`'s axis (the beam is on top),
-/// and the post's body lies below.
-fn bearing(m: &Member, post: &Member, post_r: f64) -> Option<usize> {
-    if post.shape != Shape::Bar || m.shape != Shape::Bar {
-        return None;
+/// A face by the section axis it faces along: an I section's flanges and
+/// web, any other section's top and side.
+fn face_name(across: bool, family: &str) -> &'static str {
+    match (across, family) {
+        (false, "i") => "flange_outer",
+        (true, "i") => "web",
+        (false, _) => "top",
+        (true, _) => "side",
     }
-    if post.dir().z.abs() < UPRIGHT || m.dir().z.abs() > CARRIED {
-        return None;
-    }
-    let top = if post.b.z >= post.a.z { 1 } else { 0 };
-    if !post.ends[top] {
-        return None;
-    }
-    // The carried member's end may stop anywhere over the post's top, short
-    // of its axis (a beam drawn to a point on the column's top face).
-    let (t, x, y) = m.local(post.end(top));
-    let reach = post_r + TOL;
-    if t < -reach || t > m.len() + reach || x.abs() > m.half[0] + reach || y.abs() > m.half[1] + reach {
-        return None;
-    }
-    let axis = m.a + m.dir() * t;
-    (post.end(top).z <= axis.z + TOL).then_some(top)
 }
 
 fn hosted(host: &Member, fill: &Member) -> Option<DVec3> {
@@ -375,7 +401,15 @@ pub fn classify(x: &Member, y: &Member) -> Option<Found> {
             let (slab, m, main) = if x.shape == Slab { (x, y, 0) } else { (y, x, 1) };
             let (end, at) = base(slab, m)?;
             let tag = if end == usize::MAX { "bottom" } else { Member::tag(end) };
-            let mut f = found("base", main, ["top", tag], at, "top", 0, "start");
+            // The face it comes from: the slab's top, or its underside (a
+            // hanger from a soffit).
+            let up = if slab.up.z >= 0. { slab.up } else { -slab.up };
+            let below = end != usize::MAX && {
+                let inward = if end == 0 { m.dir() } else { -m.dir() };
+                inward.dot(up) < 0.
+            };
+            let face = if below { "bottom" } else { "top" };
+            let mut f = found("base", main, [face, tag], at, face, 0, "start");
             f.main_end = nearest_end(slab, at);
             return Some(f);
         }
@@ -383,22 +417,35 @@ pub fn classify(x: &Member, y: &Member) -> Option<Found> {
     }
     let walls = x.shape == Wall && y.shape == Wall;
     let (rx, ry) = (x.radius(), y.radius());
-    // A post's top end under a member it carries (a beam on a column, a
-    // timber beam on a post) bears on its underside: the carried member's
-    // face is met, whether the beam is seated on the top or drawn through
-    // it, and whichever way either was drawn.
-    if !walls {
+    // An end resting on the other's side face meets that face, even where
+    // the ends are together (a beam seated on a column's top drawn from
+    // its centre): no orientation is assumed (docs/audit/modelling.md).
+    if !walls && angle(x, y) >= MIN_ANGLE {
+        let mut pick: Option<(f64, Found)> = None;
         for (main, m, o, ro) in [(0, x, y, ry), (1, y, x, rx)] {
-            if let Some(j) = bearing(m, o, ro) {
-                // Borne from below: the carried member's underside, even
-                // when it sits a little off the post's line.
-                let face = if m.family == "i" { "flange_outer" } else { "top" };
-                let hand = if m.up.z >= 0. { -1 } else { 1 };
+            if let Some((j, face, hand, _)) = bears(m, o, ro) {
                 let at = o.end(j);
-                return Some(found("end_face", main, ["side", Member::tag(j)], at, face, hand, nearest_end(m, at)));
+                let (t, _, _) = m.local(at);
+                let interior = t.min(m.len() - t);
+                if pick.as_ref().is_none_or(|p| interior > p.0) {
+                    pick = Some((interior, found("end_face", main, ["side", Member::tag(j)], at, face, hand, nearest_end(m, at))));
+                }
             }
         }
+        if let Some((_, f)) = pick {
+            return Some(f);
+        }
     }
+    // An end inside the other's body, away from its ends, frames into it
+    // even when the ends are close (a column's top inside a beam drawn
+    // through it): the general end on a face below, picked first.
+    let inside = |m: &Member, p: DVec3| {
+        let (t, a, b) = m.local(p);
+        t > TOL && t < m.len() - TOL && a.abs() <= m.half[0] + TOL && b.abs() <= m.half[1] + TOL
+    };
+    let framed = !walls
+        && angle(x, y) >= MIN_ANGLE
+        && [(x, y), (y, x)].iter().any(|(m, o)| (0..2).any(|j| o.ends[j] && inside(m, o.end(j))));
     // End to end: two ends together, each touching the other member.
     let mut best: Option<(f64, usize, usize)> = None;
     for i in (0..2).filter(|&i| x.ends[i]) {
@@ -413,7 +460,7 @@ pub fn classify(x: &Member, y: &Member) -> Option<Found> {
             }
         }
     }
-    if let Some((_, i, j)) = best {
+    if let Some((_, i, j)) = best.filter(|_| !framed) {
         let at = (x.end(i) + y.end(j)) * 0.5;
         let kind = if walls { "corner" } else { "end_end" };
         return Some(found(kind, 0, [Member::tag(i), Member::tag(j)], at, "end", 0, Member::tag(i)));
@@ -647,7 +694,9 @@ impl Index {
                 + m.uid.len()
                 + m.path.iter().map(|s| s.len() + 24).sum::<usize>()
                 + m.row.as_ref().map_or(0, String::len)
-                + m.station.as_ref().map_or(0, |(a, b)| a.len() + b.len())
+                + m.station.as_ref().map_or(0, |s| {
+                    std::mem::size_of::<Station>() + s.repeat.len() + s.copy.len() + s.part.iter().map(|p| p.len() + 24).sum::<usize>()
+                })
                 + m.class.len()
                 + m.profile.len()
                 + m.family.len()
@@ -779,8 +828,15 @@ pub(crate) mod tests {
         let down = Member { a: column.b, b: column.a, ..column.clone() };
         // Seated (its underside on the top), centred on the top point, and
         // running past it, drawn either way; the column drawn either way.
+        // Drawn through the top (its axis at the top's height) it meets the
+        // underside when it runs past; centred there, the ends are together.
         for z in [2.5, 2.4] {
             for (a, b) in [([0., 0., z], [2.5, 0., z]), ([2.5, 0., z], [0., 0., z]), ([-0.15, 0., z], [2.65, 0., z])] {
+                if z == 2.4 && a[0] != -0.15 {
+                    let beam = bar("b", a, b, 100., 200., [0., 0., 1.]);
+                    assert_eq!(classify(&beam, &column).unwrap().kind, "end_end");
+                    continue;
+                }
                 let beam = bar("b", a, b, 100., 200., [0., 0., 1.]);
                 for post in [&column, &down] {
                     for (x, y, main) in [(&beam, post, 0), (post, &beam, 1)] {
@@ -808,6 +864,40 @@ pub(crate) mod tests {
         assert!((f.offset - 90.).abs() < 1e-6, "{}", f.offset);
         let below = bar("b", [0., 0., 2.2], [2.5, 0., 2.2], 100., 200., [0., 0., 1.]);
         assert_ne!(classify(&below, &column).map(|f| (f.kind, f.main)), Some(("end_face", 0)));
+    }
+
+    #[test]
+    fn an_end_on_a_face_is_found_in_any_orientation() {
+        // A hanger hung under a beam, a strut's end on a column's flange,
+        // a post standing on a beam: each end rests on the other's face.
+        let beam = bar("b", [0., 0., 3.], [4., 0., 3.], 100., 200., [0., 0., 1.]);
+        let hanger = bar("h", [2., 0., 2.9], [2., 0., 1.], 20., 20., [1., 0., 0.]);
+        let f = classify(&beam, &hanger).unwrap();
+        assert_eq!((f.kind, f.main, f.face, f.hand), ("end_face", 0, "flange_outer", -1));
+        let post = bar("p", [1., 0., 3.1], [1., 0., 4.], 100., 100., [1., 0., 0.]);
+        let f = classify(&beam, &post).unwrap();
+        assert_eq!((f.kind, f.main, f.face, f.hand), ("end_face", 0, "flange_outer", 1));
+        let column = bar("c", [0., 0., 0.], [0., 0., 3.], 200., 190., [1., 0., 0.]);
+        let skew = bar("s", [0.095, 0., 1.5], [2., 1.2, 0.], 80., 80., [0., 0., 1.]);
+        let f = classify(&column, &skew).unwrap();
+        assert_eq!((f.kind, f.main), ("end_face", 0));
+        // Lying flat along a face it is not an end on it.
+        let lying = bar("l", [0.5, 0., 3.15], [3., 0., 3.15], 100., 100., [0., 0., 1.]);
+        assert_ne!(classify(&beam, &lying).map(|f| f.kind), Some("end_face"));
+    }
+
+    #[test]
+    fn members_stand_on_or_hang_from_a_slab_at_any_angle() {
+        let mut slab = bar("s", [0., 2., -0.1], [10., 2., -0.1], 4000., 200., [0., 0., 1.]);
+        slab.shape = Shape::Slab;
+        let raking = bar("r", [1., 1., 0.], [3., 1., 1.5], 100., 100., [0., 0., 1.]);
+        let f = classify(&slab, &raking).unwrap();
+        assert_eq!((f.kind, f.tags[0]), ("base", "top"));
+        let hanger = bar("h", [5., 2., -0.2], [5., 2., -2.], 20., 20., [1., 0., 0.]);
+        let f = classify(&slab, &hanger).unwrap();
+        assert_eq!((f.kind, f.tags[0]), ("base", "bottom"));
+        let flat = bar("f", [1., 1., 0.05], [4., 1., 0.05], 100., 100., [0., 0., 1.]);
+        assert!(classify(&slab, &flat).is_none());
     }
 
     #[test]

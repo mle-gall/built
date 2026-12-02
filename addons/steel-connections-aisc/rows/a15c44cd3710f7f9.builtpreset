@@ -3,7 +3,7 @@
   "name": "Purlin cleat",
   "pack": "Steel connections · AISC",
   "primitive": "junction",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "meeting": "crossing",
     "params": [
@@ -155,12 +155,11 @@
             "IfcMember"
           ]
         }
+      },
+      "gap": {
+        "value": 0,
+        "tol_mm": 5
       }
-    },
-    "seat": {
-      "role": "joining",
-      "datum": "joining.bottom",
-      "on": "main.seat"
     }
   },
   "locks": {},
@@ -192,5 +191,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:aec151876ed96bb5582fc8fbcd2c14b776cbba8dacebff864415f52923e0d75b"
+  "hash": "sha256:862ab81c429082d438821c5175b28484682595d142b30b63959813f16f2ccf89"
 }

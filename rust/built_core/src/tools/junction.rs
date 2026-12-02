@@ -41,6 +41,20 @@ pub struct JunctionTool {
     cycling: Json,
 }
 
+/// A meeting kind in plain words.
+fn meeting_words(kind: &str) -> &'static str {
+    match kind {
+        "end_face" => "an end on a face",
+        "end_end" => "ends together",
+        "crossing" => "a crossing",
+        "corner" => "a corner",
+        "base" => "an end on a slab",
+        "hosted" => "a door or window in a wall",
+        "parts" => "parts fastened together",
+        _ => "another meeting",
+    }
+}
+
 impl JunctionTool {
     fn name(&self) -> &str {
         self.detail["name"].as_str().unwrap_or("No detail")
@@ -87,18 +101,19 @@ impl JunctionTool {
         }
         match self.hover["fit"].as_str() {
             Some("match") => "Click applies · Alt-click custom · ↓ next detail".into(),
-            Some("near") if self.hover["near"]["criterion"] == "cover" => format!(
-                "The {} stops {} mm past the meeting, short of the detail · draw it on, or Alt-click applies it as custom",
-                self.hover["near"]["role"].as_str().map(|r| self.detail["values"]["roles"][r]["name"].as_str().unwrap_or(r).to_lowercase()).unwrap_or_else(|| "member".into()),
-                self.hover["near"]["value"].as_f64().unwrap_or(0.).round()
-            ),
+            // Which term failed and by how much: the detail is widened in
+            // the review, or applied as custom; the model is never changed.
             Some("near") => format!(
                 "Outside the detail: {} · Alt-click applies it as custom",
-                self.hover["near"]["criterion"].as_str().unwrap_or("rule")
+                self.hover["near"]["words"].as_str().or(self.hover["near"]["criterion"].as_str()).unwrap_or("rule")
             ),
             Some("applied") => "This meeting already has this detail".into(),
             Some("detailed") => "This meeting has another junction".into(),
-            Some(_) => "Not this detail's kind of meeting · ↓ for one that fits".into(),
+            Some(_) => format!(
+                "{} · this detail is for {} · ↓ for one that fits",
+                meeting_words(self.hover["kind"].as_str().unwrap_or("")),
+                meeting_words(self.detail["values"]["rule"]["meeting"].as_str().or(self.detail["values"]["meeting"].as_str()).unwrap_or(""))
+            ),
             None => "Hover a meeting of two members".into(),
         }
     }
