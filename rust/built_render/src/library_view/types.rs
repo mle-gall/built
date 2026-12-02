@@ -388,3 +388,73 @@ mod tests {
         assert_eq!(highlighted(&t, &e, &st, "", &all).as_deref(), Some(t.rows[all[12]].id.as_str()));
     }
 }
+
+/// What a type changes for an item's geometry, in plain words (board A2,
+/// A3): the .rfa limits said where they apply.
+pub(crate) fn honesty_text(geometry: &str) -> &'static str {
+    match geometry {
+        "swaps" => "Parts swap: another type swaps the nested parts for that type's saved ones; the rest stays as saved. As saved: the file was saved at this type. Box placeholder: a catalog row without geometry, drawn as a W × D × H box.\nRevit's parametric forms are not re-solved: Width is the record's value, not the geometry's. Add stretch planes… lets the saved mesh follow Width and Height.",
+        "same" => "Every type shows the family as saved. Built cannot re-solve Revit's forms and this family links no nested types, so another type changes the record (its values and IFC type) but not the shape. Schedules are right; drawings show the saved outline.\nAdd stretch planes… lets the saved mesh follow the family's own Width and Height.",
+        "box" => "No saved geometry: each type is a box of its Width × Depth × Height (1 m where a value is missing).",
+        "stretched" => "Stretched from the saved size: planes bound to the family's Width and Height move the saved mesh to each type's values. The .rfa itself is never changed.",
+        _ => "Each type is drawn from its values when placed.",
+    }
+}
+
+/// A Components item with types (an imported family, a parametric
+/// component): its honesty, one primary Place, the types with their
+/// Geometry, and what a type changes (boards A2, A3, D).
+pub(crate) fn component_detail(inp: &Input, e: &Item, out: Vec<Value>) -> Vec<Value> {
+    let get = |k: &str| e.defaults.iter().find(|r| r.0 == k).map(|r| r.1.clone()).unwrap_or_default();
+    let hosted = get("Host") == "Wall";
+    let class = if e.explicit_class.is_empty() { e.classes.first().cloned().unwrap_or_default() } else { e.explicit_class.clone() };
+    let mut about = vec![get("Category"), class];
+    if hosted {
+        about.push("hosted in a wall".into());
+    }
+    let mut head = out;
+    head.push(block("text", json!({"text": about.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "), "tone": "faint"})));
+    let facet = if e.geometry.is_empty() { "follows" } else { e.geometry.as_str() };
+    let mut chips = vec![json!({"id": format!("toggle:geometry:{facet}"), "label": crate::library_collections::geometry_label(facet), "on": true})];
+    if let Some(t) = e.types.as_ref() {
+        let boxes = t.rows.iter().filter(|r| r.values.get("geometry").and_then(Value::as_str) == Some("Box placeholder")).count();
+        if boxes > 0 && boxes < t.rows.len() {
+            let words = if boxes == 1 { "1 type has no saved geometry".to_owned() } else { format!("{boxes} types have no saved geometry") };
+            chips.push(json!({"id": "toggle:geometry:box", "label": words, "on": false}));
+        }
+    }
+    head.push(json!({"kind": "chips", "items": chips}));
+    let mut out = detail(inp, e, head);
+    for b in out.iter_mut().filter(|b| b["kind"] == "buttons") {
+        for v in b["buttons"].as_array_mut().into_iter().flatten() {
+            let id = v["id"].as_str().unwrap_or("");
+            if id.starts_with("typeplace|") && hosted {
+                if let Some(l) = v["label"].as_str().map(|l| format!("{l} in a wall")) {
+                    v["label"] = json!(l);
+                }
+            }
+        }
+        // A family's table comes from its file: no Duplicate to edit.
+        if e.key.starts_with("family:") {
+            if let Some(list) = b["buttons"].as_array_mut() {
+                list.retain(|v| v["id"] != "typedup" && v["id"] != "typeedit");
+            }
+        }
+    }
+    out.retain(|b| !(b["kind"] == "buttons" && b["buttons"].as_array().is_some_and(|l| l.is_empty())));
+    if let Some(rows) = e.params.as_array().filter(|r| !r.is_empty()) {
+        // Board A3: which parameters a type sets and which each copy sets.
+        let at = out.iter().position(|b| b["kind"] == "caption").unwrap_or(out.len());
+        let kv: Vec<Value> = rows.iter().map(|r| json!([r[0], if r[2].as_str().unwrap_or("").is_empty() { r[1].as_str().unwrap_or("").to_owned() } else { format!("{} · {}", r[1].as_str().unwrap_or(""), r[2].as_str().unwrap_or("")) }, ""])).collect();
+        out.insert(at, block("kv", json!({"rows": kv})));
+        out.insert(at, block("caption", json!({"text": "Parameters", "right": "a column of the table is set by the type"})));
+    }
+    if e.key.starts_with("family:") {
+        let label = if facet == "stretched" { "Edit stretch planes…" } else { "Add stretch planes…" };
+        let at = out.iter().position(|b| b["kind"] == "buttons").map_or(out.len(), |i| i + 1);
+        out.insert(at, block("buttons", json!({"buttons": [verb("stretch", label, "", 0)], "align": "left"})));
+        out.push(block("caption", json!({"text": "What a type changes here"})));
+        out.push(block("text", json!({"text": honesty_text(facet), "tone": "faint"})));
+    }
+    out
+}

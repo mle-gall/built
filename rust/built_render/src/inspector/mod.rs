@@ -4,6 +4,7 @@ mod parts;
 mod records;
 mod role;
 mod types;
+mod component;
 mod record_editor;
 mod rule;
 mod terrain;
@@ -23,6 +24,7 @@ pub struct Panels {
     bevel_outline: Vec<[f64; 2]>,
     records: records::Records,
     types: types::Types,
+    component: component::Component,
     rule: rule::Rule,
     pub terrain: Terrain,
 }
@@ -153,6 +155,7 @@ impl Panels {
             );
             self.records.editor = record_editor::Editor::load(&data);
             self.types.set(&data["types"]);
+            self.component.set(&data["component"]);
         }
         if key == "bevel" {
             if data.is_null()
@@ -303,6 +306,7 @@ impl Panels {
         }
         self.records.driven(ui, out);
         self.types.draw(ui, out, &mut self.popup_layers);
+        self.component.draw(ui, out, &mut self.popup_layers);
     }
     /// The identity card. A member's Kind is its role: one row, "Role ·
     /// Column · from direction", editable, with the reason under the card.
@@ -327,7 +331,7 @@ impl Panels {
     }
     /// The Type section asks whether a Custom member keeps its edits.
     pub fn asking(&self) -> bool {
-        self.types.asking()
+        self.types.asking() || self.component.asking()
     }
     #[cfg(test)]
     pub fn ask_for_test(&mut self, id: &str) {

@@ -12,6 +12,7 @@
 //! Paint strip and the material inspector. Model edits go through
 //! `built_core.protocol.commands`.
 mod bulk;
+pub(crate) mod components;
 pub(crate) mod destinations;
 mod packs;
 mod presets;
@@ -1208,14 +1209,17 @@ impl ComponentsProvider {
         for row in destinations::py_items(py, Some(&scene), &["components"])? {
             out.append(row)?;
         }
-        for manifest in collections::manifests()? {
-            for original in manifest["items"].as_array().into_iter().flatten() {
-                let mut entry=original.clone();
-                entry["collection"]=manifest["name"].clone();
-                let row=loads(py,&s(py,&entry.to_string()))?;
-                out.append(row)?;
-            }
+        // Imported families are Components with types (pass 8): one item
+        // per family file, never a row per type.
+        // Parametric components with their types (packs, My library, the model).
+        for entry in components::library_items(ctx)? {
+            out.append(loads(py,&s(py,&entry.to_string()))?)?;
         }
+        let manifests = collections::manifests()?;
+        for entry in collections::family_items(&manifests) {
+            out.append(loads(py,&s(py,&entry.to_string()))?)?;
+        }
+        ctx.getattr("view")?.setattr("_library_collections", Bound::new(py, FamilyCollections(manifests))?)?;
         let assigned=scene.getattr("plugin_data")?.call_method1("get",(COMPONENT_COLLECTIONS,PyDict::new(py)))?;
         if assigned.is_truthy()? {
             let rows=slf.call_method1("_model",(ctx,))?;
@@ -1302,8 +1306,17 @@ impl ComponentsProvider {
         let ui = ui(py)?;
         let key: String = item.get_item("key")?.extract()?;
         let win = ctx.getattr("win")?;
+        if key.starts_with("family:item:") {
+            if verb == "stretch" {
+                return components::stretch_form(ctx, item);
+            }
+            return place_family_type(ctx, verb, item);
+        }
+        if key.starts_with("component:") {
+            return components::place(ctx, verb, item);
+        }
         if key.starts_with("family:") {
-            return FamiliesProvider.run(py,ctx,verb,item,arg);
+            return place_family(ctx, item);
         }
         if !key.starts_with("cm:") {
             if verb == "apply" {
@@ -1444,40 +1457,9 @@ impl FamiliesProvider {
     fn label() -> &'static str { "Families" }
 
     #[pyo3(signature = (ctx, verb, item, _arg=""))]
-    fn run(&self, py: Python<'_>, ctx: &Bound<'_, PyAny>, verb: &str, item: &Bound<'_, PyAny>, _arg: &str) -> PyResult<()> {
+    fn run(&self, ctx: &Bound<'_, PyAny>, verb: &str, item: &Bound<'_, PyAny>, _arg: &str) -> PyResult<()> {
         if verb != "apply" { return Ok(()); }
-        let file: std::path::PathBuf = item.get_item("file")?.extract()?;
-        let scene = ctx.getattr("scene")?;
-        let cache = scene.getattr("__dict__")?.call_method1("setdefault", ("_library_family_templates", PyDict::new(py)))?;
-        let index: usize = item.get_item("index")?.extract()?;
-        let key = (&file, index);
-        let mut template = cache.call_method1("get", (key,))?;
-        let category: String = item.get_item("family_category")?.extract()?;
-        let class: Option<String> = item.get_item("class").ok().and_then(|c| c.extract().ok()).flatten()
-            .or_else(|| crate::library_collections::family_class(None, &category));
-        // A filling (door, window) is hosted by the detail whose rule takes
-        // its class, never by a fixed preset.
-        let detail = match class.as_deref() {
-            Some(c) if crate::library_collections::is_filling(c) => hosted_detail(ctx, c)?,
-            _ => None,
-        };
-        if template.is_none() {
-            let payload = json(py)?.call_method1("loads", (std::fs::read_to_string(&file)?,))?;
-            payload.set_item("types", PyList::new(py, [payload.get_item("types")?.get_item(index)?])?)?;
-            template = py.import("built_core")?.call_method1("rfa_library_definitions", (payload,))?.get_item(0)?;
-            template.getattr("ext")?.set_item("library_family_type", item.get_item("key")?)?;
-            if let Some(class) = &class {
-                template.getattr("ifc")?.set_item("class", class)?;
-            }
-            if let Some(detail) = &detail {
-                template.getattr("ext")?.set_item("library_host", "wall")?;
-                template.getattr("ext")?.set_item("junction", detail)?;
-            }
-            cache.set_item(key, &template)?;
-        }
-        let group = py.import("built_core.kept_components")?.call_method1("place_copy", (template,))?;
-        ctx.getattr("win")?.call_method1("_start_place", (group, detail.is_some()))?;
-        Ok(())
+        place_family(ctx, item)
     }
 
     fn items<'py>(&self, py: Python<'py>, ctx: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
@@ -1491,6 +1473,108 @@ impl FamiliesProvider {
         ctx.getattr("view")?.setattr("_library_collections", Bound::new(py, FamilyCollections(manifests))?)?;
         json(py)?.call_method1("loads", (serde_json::Value::Array(rows).to_string(),))
     }
+}
+
+/// The type of a family item a verb names: `typeplace|<id>`, else the
+/// list's highlighted one, the last placed, the middle of the list.
+fn family_type_id(ctx: &Bound<'_, PyAny>, verb: &str, item: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    let py = ctx.py();
+    if let Some((_, id)) = verb.split_once('|') {
+        return Ok(Some(id.to_owned()));
+    }
+    let key: String = item.get_item("key")?.extract()?;
+    let st = state(&ctx.getattr("view")?)?;
+    let ts = types::state(&st)?;
+    if let Ok(id) = ts.get_item("cursor")?.get_item(&key).and_then(|v| v.extract::<String>()) {
+        return Ok(Some(id));
+    }
+    let table = built_types::Table::from_value(&serde_json::from_str::<serde_json::Value>(&dumps(py, &item.get_item("types")?)?).unwrap_or_default()).ok();
+    let last = types::last_type(py, &key)?;
+    Ok(match table {
+        Some(t) => last.filter(|l| t.find(l).is_some()).or_else(|| t.sorted().get(t.rows.len() / 2).map(|&i| t.rows[i].id.clone())),
+        None => last,
+    })
+}
+
+/// Place a type of an imported family (a Components item with types).
+fn place_family_type(ctx: &Bound<'_, PyAny>, verb: &str, item: &Bound<'_, PyAny>) -> PyResult<()> {
+    let py = ctx.py();
+    if !matches!(verb.split('|').next(), Some("apply" | "typeplace")) {
+        return Ok(());
+    }
+    let Some(id) = family_type_id(ctx, verb, item)? else { return Ok(()) };
+    let row = item.get_item("family_rows")?.get_item(&id)?;
+    let key: String = item.get_item("key")?.extract()?;
+    types::remember(py, None, &key, &id)?;
+    place_family(ctx, &row)?;
+    if verb.starts_with("typeplace") {
+        cs(py)?.call_method1("close", (ctx.getattr("win")?,))?;
+    }
+    Ok(())
+}
+
+/// Arm placement with one family type: a definition per type, cached per
+/// file and type for the session, hosted by a wall detail for a filling.
+pub(crate) fn place_family(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> PyResult<()> {
+    let py = ctx.py();
+    let category: String = item.get_item("family_category")?.extract()?;
+    let class: Option<String> = item.get_item("class").ok().and_then(|c| c.extract().ok()).flatten()
+        .or_else(|| crate::library_collections::family_class(None, &category));
+    // A filling (door, window) is hosted by the detail whose rule takes
+    // its class, never by a fixed preset.
+    let detail = match class.as_deref() {
+        Some(c) if crate::library_collections::is_filling(c) => hosted_detail(ctx, c)?,
+        _ => None,
+    };
+    let template = family_template(&ctx.getattr("scene")?, item, class.as_deref(), detail.as_deref())?;
+    let group = py.import("built_core.kept_components")?.call_method1("place_copy", (template,))?;
+    ctx.getattr("win")?.call_method1("_start_place", (group, detail.is_some()))?;
+    Ok(())
+}
+
+/// One family type's definition (a manifest row: its snapshot file and
+/// type index), cached per file and type for the session; stamped with its
+/// type key, its class and, for a filling, its hosted detail.
+pub(crate) fn family_template<'py>(scene: &Bound<'py, PyAny>, item: &Bound<'py, PyAny>, class: Option<&str>, detail: Option<&str>) -> PyResult<Bound<'py, PyAny>> {
+    let py = scene.py();
+    let file: std::path::PathBuf = item.get_item("file")?.extract()?;
+    let cache = scene.getattr("__dict__")?.call_method1("setdefault", ("_library_family_templates", PyDict::new(py)))?;
+    let index: usize = item.get_item("index")?.extract()?;
+    let key = (&file, index);
+    let template = cache.call_method1("get", (key,))?;
+    if !template.is_none() {
+        return Ok(template);
+    }
+    let one = |i: usize| -> PyResult<Bound<'py, PyAny>> {
+        let payload = json(py)?.call_method1("loads", (std::fs::read_to_string(&file)?,))?;
+        payload.set_item("types", PyList::new(py, [payload.get_item("types")?.get_item(i)?])?)?;
+        py.import("built_core")?.call_method1("rfa_library_definitions", (payload,))?.get_item(0)
+    };
+    let template = one(index)?;
+    // Opt-in stretch planes saved with the Library item (board D2): the
+    // saved mesh follows this type's values; a catalog-only type gets the
+    // stretched saved mesh instead of a box. The .rfa is never rewritten.
+    let source: String = item.get_item("source").and_then(|v| v.extract()).unwrap_or_default();
+    let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    if let Some(stretch) = collections::stretch_of(&source, &stem)? {
+        let values = components::family_values(&template)?;
+        if template.getattr("ext")?.get_item("rfa")?.get_item("geometry_source")?.eq("none")? {
+            let master = one(stretch["master"].as_u64().unwrap_or(0) as usize)?;
+            template.setattr("children", master.getattr("children")?)?;
+        }
+        py.import("built_core.command_protocol")?.call_method1("stretch_definition", (&template, json(py)?.call_method1("loads", (stretch["planes"].to_string(),))?, json(py)?.call_method1("loads", (values.to_string(),))?))?;
+        template.getattr("ext")?.set_item("rfa_stretched", true)?;
+    }
+    template.getattr("ext")?.set_item("library_family_type", item.get_item("key")?)?;
+    if let Some(class) = class {
+        template.getattr("ifc")?.set_item("class", class)?;
+    }
+    if let Some(detail) = detail {
+        template.getattr("ext")?.set_item("library_host", "wall")?;
+        template.getattr("ext")?.set_item("junction", detail)?;
+    }
+    cache.set_item(key, &template)?;
+    Ok(template)
 }
 
 /// The hosted detail (a junction meeting `hosted`) whose rule takes
@@ -2220,7 +2304,7 @@ pub(crate) fn start_collection(win: &Bound<'_, PyAny>, folder: std::path::PathBu
     collections::import_collection(folder, name)?;
     let job = py.import("built_render.chrome_dialogs")?.call_method1("Job", (win, "Import collection"))?;
     win.setattr("_family_import_job", job)?;
-    lib(py)?.call_method1("open_library", (win, "families", py.None(), "s:all"))?;
+    lib(py)?.call_method1("open_library", (win, "families", "source:imported", py.None()))?;
     Ok(())
 }
 
@@ -2259,6 +2343,24 @@ pub(crate) fn collection_form(win: &Bound<'_, PyAny>) -> PyResult<()> {
     let form = forms.getattr("Form")?.call(("Import collection", PyList::new(py, [folder,name])?), Some(&kw))?;
     form.setattr("placement", "drawer")?;
     forms.call_method1("show", (win, form))?;
+    Ok(())
+}
+
+/// The one-time notice of board E1: imported folders made before pass 8
+/// are now Components; dismissed once per profile.
+fn families_notice(st: &Bound<'_, PyAny>, content: &Bound<'_, PyAny>, collections: &[serde_json::Value]) -> PyResult<()> {
+    let py = st.py();
+    if collections.is_empty() || settings_json(py, "library/families_notice", false.into_pyobject(py)?.to_owned().into_any())?.is_truthy()? {
+        return Ok(());
+    }
+    let families = collections::family_items(collections);
+    let types: usize = collections.iter().map(|c| c["items"].as_array().map_or(0, Vec::len)).sum();
+    let n = collections.len();
+    content.call_method1("caption", ("Families are now Components",))?;
+    content.call_method1("text", (format!(
+        "Your {n} imported folder{} {} under Source › Imported .rfa: {} famil{}, {types} type{}. Nothing in your models changed: placed doors keep their geometry, records and IFC identity.",
+        if n == 1 { "" } else { "s" }, if n == 1 { "is" } else { "are" }, families.len(), if families.len() == 1 { "y" } else { "ies" }, if types == 1 { "" } else { "s" }),))?;
+    content.call_method1("buttons", (vec![cs_verb(py, "toggle:source:imported", "Show imported", &[])?, cs_verb(py, "families-notice", "Got it", &[])?],))?;
     Ok(())
 }
 
@@ -2493,7 +2595,7 @@ impl LibrarySheet {
             sheet.call_method1("menu",("group",format!("Group: {label}"),options.to_vec(),group))?;
         }
         sheet.setattr("side", out.get_item("side")?.call_method0("copy")?)?;
-        let manifests = if prov_id == "families" { view.getattr_opt("_library_collections")? } else { None };
+        let manifests = if prov_id == "components" { view.getattr_opt("_library_collections")? } else { None };
         let manifests = manifests.as_ref().map(|v| v.extract::<PyRef<FamilyCollections>>()).transpose()?;
         let collections = manifests.as_ref().map_or(&[][..], |m| m.0.as_slice());
         if prov_id=="presets" {
@@ -2505,13 +2607,7 @@ impl LibrarySheet {
         }else if prov_id=="title_blocks" {
             sheet.call_method1("verb",("typeact:save","Save title block…"))?;
         }else if !has_target {
-            sheet.call_method1("verb", ("import-collection", "Import collection…"))?;
-        }
-        if prov_id == "families" {
-            for collection in collections {
-                let scope = format!("s:{}", collection["source"].as_str().unwrap_or(""));
-                sheet.call_method("side_item", (&scope, collection["name"].as_str().unwrap_or("")), Some(&[("on", st.get_item("scope")?.eq(&scope)?)].into_py_dict(py)?))?;
-            }
+            sheet.call_method1("verb", ("import-collection", "Import .rfa folder…"))?;
         }
         if catalogue_available {
             let label = py.import("built_core.i18n")?.call_method1("tr", ("Component library",))?;
@@ -2544,9 +2640,10 @@ impl LibrarySheet {
                 content.call_method1("buttons",(buttons,))?;
             }
         }
-        if prov_id == "families" {
+        if prov_id == "components" {
             let status = collections::status();
-            if !status.is_empty() { content.call_method1("caption", (status,))?; }
+            if collections::active() && !status.is_empty() { content.call_method1("caption", (status,))?; }
+            families_notice(&st, &content, collections)?;
         }
         for (index, g) in out.get_item("groups")?.try_iter()?.enumerate() {
             let g = g?;
@@ -2562,9 +2659,11 @@ impl LibrarySheet {
                 content.call_method("rows", (items,), Some(&kwargs))?;
             }
         }
+        let filter: String = st.call_method1("get", ("filter", ""))?.extract().unwrap_or_default();
         for collection in collections {
-            let scope = format!("s:{}", collection["source"].as_str().unwrap_or(""));
-            if st.get_item("scope")?.eq("s:all")? || st.get_item("scope")?.eq(scope)? {
+            let name = collection["name"].as_str().unwrap_or("").to_lowercase();
+            let words = crate::library_view::facets::words(&filter.to_lowercase());
+            if words.iter().any(|w| w == "source:imported" || w.strip_prefix("collection:").is_some_and(|c| c == name)) {
                 for report in collection["reports"].as_array().into_iter().flatten() {
                     content.call_method1("text", (report.as_str().unwrap_or(""),))?;
                 }
@@ -2823,12 +2922,26 @@ impl LibrarySheet {
                 cs(py)?.getattr("open")?.call((&win,slf),Some(&[("search",query)].into_py_dict(py)?))?;
                 return Ok(());
             }
+            if verb=="verb" && arg=="families-notice" {
+                store_json(py, "library/families_notice", &true.into_pyobject(py)?.to_owned().into_any())?;
+                cs(py)?.getattr("open")?.call((&win,slf),Some(&[("search",filter.clone())].into_py_dict(py)?))?;
+                return Ok(());
+            }
             if verb=="verb" && arg=="reset-filter" {
                 st.set_item("filter","")?;
                 cs(py)?.getattr("open")?.call((&win,slf),Some(&[("search","")].into_py_dict(py)?))?;
                 return Ok(());
             }
 
+        }
+        // A family's type list places through its item (Components, pass 8).
+        if verb == "typeplace" {
+            let cursor = st.call_method1("get", ("cursor",))?;
+            if cursor.extract::<String>().is_ok_and(|k| k.starts_with("family:item:") || k.starts_with("component:")) {
+                types::state(&st)?.get_item("cursor")?.set_item(&cursor, &arg)?;
+                slf.call_method1("run", (ctx, format!("typeplace|{arg}"), &cursor))?;
+                return Ok(());
+            }
         }
         if (verb.starts_with("type") || verb == "undo") && types::act(&lctx, &st, verb, &args)? {
             return Ok(());
@@ -2837,6 +2950,7 @@ impl LibrarySheet {
             "search" => st.set_item("filter", &arg)?,
             "tab" => {
                 let mut ok = false;
+                let arg = if arg == "families" { "components".to_owned() } else { arg.clone() };
                 for p in lib(py)?.getattr("PROVIDERS")?.try_iter()? {
                     let p = p?;
                     ok |= p.getattr("id")?.eq(&arg)? && p.getattr("ready")?.is_truthy()?;
@@ -3059,11 +3173,16 @@ fn open_library(py: Python<'_>, win: &Bound<'_, PyAny>, type_id: Option<String>,
     let Some(view) = opt(win, "_doc").and_then(|d| opt(&d, "stand_in")) else { return Ok(false) };
     let st = _state(&view)?;
     _land(&view, win)?;
+    // The Families tab is gone (pass 8): imported families are Components,
+    // their folders a source. Older entry points open that source.
+    let families = type_id.as_deref() == Some("families");
+    let search = if families { Some(search.filter(|s| !s.is_empty()).unwrap_or_else(|| "source:imported".into())) } else { search };
+    let type_id = if families { Some("components".to_owned()) } else { type_id };
     if let Some(t) = type_id.filter(|t| !t.is_empty()) {
-        if matches!(t.as_str(), "families" | "profiles" | "presets" | "scenes" | "title_blocks") && !st.get_item("type")?.eq(&t)? { st.set_item("scope", "s:all")?; }
+        if matches!(t.as_str(), "profiles" | "presets" | "scenes" | "title_blocks") && !st.get_item("type")?.eq(&t)? { st.set_item("scope", "s:all")?; }
         st.set_item("type", t)?;
     }
-    if let Some(sc) = scope.filter(|s| !s.is_empty()) {
+    if let Some(sc) = scope.filter(|s| !s.is_empty() && !families) {
         st.set_item("scope", sc)?;
     }
     st.set_item("filter", search.clone().unwrap_or_default())?;
@@ -3473,7 +3592,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sub.add("PROVIDERS", vec![
         Bound::new(py, MaterialsProvider::new())?.into_any(),
         Bound::new(py, ComponentsProvider::new())?.into_any(),
-        Bound::new(py, FamiliesProvider::new())?.into_any(),
         Bound::new(py, ProfilesProvider::new())?.into_any(),
         Bound::new(py, PresetsProvider::new())?.into_any(),
         Bound::new(py, StylesProvider::new())?.into_any(),

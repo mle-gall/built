@@ -287,10 +287,14 @@ fn import_file(
                 "{name}: no saved geometry, using a size placeholder"
             ));
         }
+        // Keyed by the file's path inside the folder and the type's name
+        // (pass 8, decision 9): the same folder on another machine, or
+        // moved, gives the same keys. Keys of older imports stay type ids.
         rows.push(
-            json!({"key":format!("family:{source}:{}",digest(py, &format!("{relative}\0{name}"))?),
-            "name": name, "label": name, "category": family, "source":source, "defaults":defaults,
-            "thumb":image,"file":file,"index":index,"family_category":placement_category,"class":class,"verbs":["apply"]}),
+            json!({"key":format!("family:rel:{}",digest(py, &format!("{relative}\0{name}"))?),
+            "name": name, "label": name, "category": family, "family": family, "relative": relative, "source":source, "defaults":defaults,
+            "thumb":image,"file":file,"index":index,"family_category":placement_category,"class":class,"verbs":["apply"],
+            "geometry_source": ty["geometry_source"].as_str().unwrap_or("as_saved"), "parameters": ty["parameters"]}),
         );
     }
     Ok((rows, warnings))
@@ -410,5 +414,261 @@ mod class_tests {
         assert_eq!(family_class(None, "Plumbing Fixtures").as_deref(), Some("IfcSanitaryTerminal"));
         assert_eq!(family_class(Some(""), "Entourage"), None);
         assert!(is_filling("IfcDoor") && !is_filling("IfcFurniture"));
+    }
+}
+
+/// A family's stretch planes as saved with its Library item (board D2):
+/// `{"planes": [...], "master": <type index whose saved mesh stretches>}`.
+pub(crate) fn stretch_of(source: &str, stem: &str) -> PyResult<Option<Value>> {
+    let Some(id) = source.strip_prefix("collection:") else { return Ok(None) };
+    let path = root()?.join(id).join("collection.json");
+    let Ok(bytes) = fs::read(&path) else { return Ok(None) };
+    let manifest: Value = serde_json::from_slice(&bytes).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(manifest["stretch"].get(stem).filter(|s| s["planes"].as_array().is_some_and(|p| !p.is_empty())).cloned())
+}
+
+/// Save (or, with None, remove) a family's stretch planes beside its
+/// Library item. The manifest is rewritten whole and atomically.
+pub(crate) fn set_stretch(source: &str, stem: &str, stretch: Option<Value>) -> PyResult<()> {
+    let id = source.strip_prefix("collection:").ok_or_else(|| PyValueError::new_err("Not an imported folder"))?;
+    let dir = root()?.join(id);
+    let path = dir.join("collection.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path)?).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    if !manifest["stretch"].is_object() {
+        manifest["stretch"] = json!({});
+    }
+    match stretch {
+        Some(s) => manifest["stretch"][stem] = s,
+        None => {
+            if let Some(m) = manifest["stretch"].as_object_mut() {
+                m.remove(stem);
+            }
+        }
+    }
+    let pending = dir.join("collection.json.tmp");
+    fs::write(&pending, manifest.to_string())?;
+    fs::rename(pending, path)?;
+    REVISION.fetch_add(1, Ordering::Relaxed);
+    Ok(())
+}
+
+// ---- Families as Components with types (UX pass 8, board A) -----------------
+
+/// How honestly a family type's geometry follows its values (board A2):
+/// read from the reader's `geometry_source` (research §1.2).
+pub(crate) fn geometry_word(source: &str) -> &'static str {
+    match source {
+        "nested_type" => "Parts swap",
+        "saved_instance" => "As saved",
+        "none" => "Box placeholder",
+        _ => "Same geometry",
+    }
+}
+
+/// The item's honesty, as the Geometry filter and its chip say it:
+/// `swaps` (a type swaps nested parts), `same` (one mesh for every type),
+/// `box` (no geometry at all), `stretched` (opt-in stretch planes).
+pub(crate) fn geometry_facet(sources: &[&str], stretched: bool) -> &'static str {
+    if stretched {
+        "stretched"
+    } else if sources.iter().any(|s| matches!(*s, "nested_type" | "saved_instance")) {
+        "swaps"
+    } else if !sources.is_empty() && sources.iter().all(|s| *s == "none") {
+        "box"
+    } else {
+        "same"
+    }
+}
+
+pub(crate) fn geometry_label(facet: &str) -> &'static str {
+    match facet {
+        "follows" => "Follows values",
+        "swaps" => "Parts swap per type",
+        "box" => "Box placeholder",
+        "stretched" => "Stretched from the saved size",
+        _ => "Same geometry for every type",
+    }
+}
+
+/// A type's own parameters and geometry source. Manifests written before
+/// pass 8 keep neither on the row: they are read once from the family's
+/// snapshot (immutable, so cached by path).
+fn type_details(row: &Value) -> (String, Vec<Value>) {
+    if let Some(source) = row["geometry_source"].as_str() {
+        return (source.to_owned(), row["parameters"].as_array().cloned().unwrap_or_default());
+    }
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static SNAPSHOTS: OnceLock<Mutex<HashMap<String, Option<Value>>>> = OnceLock::new();
+    let Some(file) = row["file"].as_str() else { return ("as_saved".into(), Vec::new()) };
+    let index = row["index"].as_u64().unwrap_or(0) as usize;
+    let cache = SNAPSHOTS.get_or_init(Default::default);
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    let data = cache
+        .entry(file.to_owned())
+        .or_insert_with(|| fs::read(file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()));
+    let ty = data.as_ref().map(|d| &d["types"][index]);
+    (
+        ty.and_then(|t| t["geometry_source"].as_str()).unwrap_or("as_saved").to_owned(),
+        ty.and_then(|t| t["parameters"].as_array().cloned()).unwrap_or_default(),
+    )
+}
+
+fn parameter_number(p: &Value) -> Option<f64> {
+    match &p["value"] {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().replace(',', ".").parse().ok(),
+        _ => None,
+    }
+}
+
+/// Collection manifests as Library items: one per family file (an
+/// imported folder is a source, as a pack is), its types a type table
+/// whose columns are the family's parameters plus Geometry. Row ids are the
+/// manifest keys verbatim (old `family:<collection>:<digest>` keys stay the
+/// type ids placed definitions name).
+pub(crate) fn family_items(manifests: &[Value]) -> Vec<Value> {
+    use built_types::{Column, Kind, Table, TypeRow};
+    use std::collections::BTreeMap;
+    let mut out = Vec::new();
+    for manifest in manifests {
+        let source = manifest["source"].as_str().unwrap_or("");
+        let collection = manifest["name"].as_str().unwrap_or("");
+        let stretch = &manifest["stretch"];
+        // Group by file, in manifest order.
+        let mut files: Vec<(String, Vec<&Value>)> = Vec::new();
+        for row in manifest["items"].as_array().into_iter().flatten() {
+            let file = row["file"].as_str().unwrap_or("").to_owned();
+            match files.iter_mut().find(|(f, _)| *f == file) {
+                Some((_, rows)) => rows.push(row),
+                None => files.push((file, vec![row])),
+            }
+        }
+        for (file, rows) in files {
+            let first = rows[0];
+            let stem = Path::new(&file).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let item_key = format!("family:item:{source}:{stem}");
+            let family = first["family"].as_str().or_else(|| first["category"].as_str()).unwrap_or("Family").to_owned();
+            let stretched = stretch[&stem]["planes"].as_array().is_some_and(|p| !p.is_empty());
+            let mut columns: Vec<Column> = vec![Column { key: "type".into(), label: "Type".into(), pick: 1, ..Default::default() }];
+            let mut table_rows = Vec::new();
+            let mut sources = Vec::new();
+            let mut placements = serde_json::Map::new();
+            for row in &rows {
+                let (geometry, params) = type_details(row);
+                let name = row["name"].as_str().unwrap_or("").to_owned();
+                let mut values = BTreeMap::from([("type".to_owned(), json!(name))]);
+                for p in &params {
+                    let Some(pname) = p["name"].as_str().filter(|n| !n.is_empty()) else { continue };
+                    let length = p["kind"].as_str().is_some_and(|k| k.eq_ignore_ascii_case("length"));
+                    let key = format!("p:{pname}");
+                    if !columns.iter().any(|c| c.key == key) {
+                        columns.push(Column {
+                            key: key.clone(),
+                            label: pname.to_owned(),
+                            kind: if length { Kind::Length } else { Kind::Text },
+                            unit: if length { "mm".into() } else { String::new() },
+                            ..Default::default()
+                        });
+                    }
+                    let value = if length { parameter_number(p).map(|n| json!(n)) } else { None };
+                    values.insert(key, value.unwrap_or_else(|| json!(p["value"].as_str().map(str::to_owned).unwrap_or_else(|| p["value"].to_string()))));
+                }
+                let word = if stretched && geometry != "saved_instance" {
+                    if geometry == "nested_type" { "Stretched + swap" } else { "Stretched" }
+                } else {
+                    geometry_word(&geometry)
+                };
+                values.insert("geometry".into(), json!(word));
+                sources.push(geometry.clone());
+                let id = row["key"].as_str().unwrap_or("").to_owned();
+                let mut placing = (*row).clone();
+                placing["geometry_source"] = json!(geometry);
+                placements.insert(id.clone(), placing);
+                table_rows.push(TypeRow { id, values, ..Default::default() });
+            }
+            // The main columns: lengths first (Width, Height…), then data;
+            // more than three wait behind Show all columns.
+            let mut params: Vec<Column> = columns.drain(1..).collect();
+            params.sort_by_key(|c| (c.kind != Kind::Length, !matches!(c.label.as_str(), "Width" | "Height" | "Depth" | "Thickness")));
+            for (i, c) in params.iter_mut().enumerate() {
+                c.more = i >= 3;
+            }
+            columns.extend(params);
+            columns.push(Column { key: "geometry".into(), label: "Geometry".into(), computed: true, ..Default::default() });
+            let table = Table { label: "Type".into(), columns, rows: table_rows, ..Default::default() };
+            let refs: Vec<&str> = sources.iter().map(String::as_str).collect();
+            let facet = geometry_facet(&refs, stretched);
+            let catalog_only = refs.iter().filter(|s| **s == "none").count();
+            let n = rows.len();
+            let mut sub = format!("{n} type{}", if n == 1 { "" } else { "s" });
+            if catalog_only > 0 && catalog_only < n {
+                sub.push_str(&format!(" · {catalog_only} catalog-only"));
+            }
+            let class = first["class"].clone();
+            let hosted = class.as_str().is_some_and(is_filling);
+            let category = first["family_category"].as_str().unwrap_or("").to_owned();
+            let middle = &rows[n / 2];
+            out.push(json!({
+                "key": item_key, "name": family, "category": format!("Imported .rfa · {collection}"),
+                "source": source, "collection": collection, "sub": sub,
+                "classes": class.as_str().map(|c| vec![c.to_owned()]).unwrap_or_default(),
+                "explicit_class": class.as_str().unwrap_or(""),
+                "thumb": middle["thumb"], "types": table.to_value(), "geometry": facet,
+                "defaults": [["Category", category, ""], ["Host", if hosted { "Wall" } else { "Free placement" }, ""], ["Geometry", geometry_label(facet), ""]],
+                "verbs": ["typeplace"], "family_rows": placements, "family_file": file, "hosted": hosted,
+                "uses": 0, "hex": "",
+            }));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod family_tests {
+    use super::*;
+
+    fn manifest() -> Value {
+        let row = |name: &str, i: usize, w: &str, src: &str| json!({"key": format!("family:collection:abc:{i}"), "name": name, "label": name,
+            "category": "Interior door single", "family": "Interior door single", "source": "collection:abc", "file": "/x/d1.json", "index": i,
+            "thumb": format!("/x/d1.{i}.png"), "family_category": "Doors", "class": "IfcDoor", "geometry_source": src,
+            "parameters": [{"name": "Width", "kind": "Length", "units": "mm", "value": w}, {"name": "Fire rating", "kind": "Text", "units": null, "value": "EI30"}]});
+        json!({"name": "Interior doors", "source": "collection:abc", "items": [
+            row("800 × 2100", 0, "800", "nested_type"), row("900 × 2100", 1, "900", "saved_instance"), row("1000 × 2400", 2, "1000", "none"),
+            {"key": "family:collection:abc:9", "name": "Basin", "family": "Basin", "file": "/x/b.json", "index": 0, "class": "IfcSanitaryTerminal",
+             "family_category": "Plumbing Fixtures", "geometry_source": "as_saved", "parameters": []}]})
+    }
+
+    #[test]
+    fn one_item_per_family_with_its_types_and_honest_geometry() {
+        let items = family_items(&[manifest()]);
+        assert_eq!(items.len(), 2, "one item per file, not per type");
+        let door = &items[0];
+        assert_eq!(door["name"], "Interior door single");
+        assert_eq!(door["sub"], "3 types · 1 catalog-only");
+        assert_eq!(door["geometry"], "swaps");
+        assert_eq!(door["category"], "Imported .rfa · Interior doors");
+        let t = built_types::Table::from_value(&door["types"]).unwrap();
+        // Old keys are the type ids, verbatim.
+        assert_eq!(t.rows[0].id, "family:collection:abc:0");
+        assert_eq!(t.rows[1].values["p:Width"], json!(900.0));
+        assert_eq!(t.rows[2].values["geometry"], "Box placeholder");
+        assert_eq!(t.type_name("Interior door single", &t.rows[1]), "Interior door single 900 × 2100");
+        assert_eq!(t.columns.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Type", "Width", "Fire rating", "Geometry"]);
+        assert!(door["family_rows"]["family:collection:abc:2"]["index"] == 2);
+        assert_eq!(items[1]["geometry"], "same");
+        assert_eq!(items[1]["defaults"][2][1], "Same geometry for every type");
+    }
+
+    #[test]
+    fn stretch_planes_change_the_honesty_words() {
+        let mut m = manifest();
+        m["stretch"] = json!({"d1": {"planes": [{"param": "Width"}]}});
+        let items = family_items(&[m]);
+        assert_eq!(items[0]["geometry"], "stretched");
+        let t = built_types::Table::from_value(&items[0]["types"]).unwrap();
+        assert_eq!(t.rows[0].values["geometry"], "Stretched + swap");
+        assert_eq!(t.rows[1].values["geometry"], "As saved");
+        assert_eq!(t.rows[2].values["geometry"], "Stretched");
     }
 }
