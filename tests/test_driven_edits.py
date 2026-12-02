@@ -62,7 +62,7 @@ def test_hand_outline_and_follow_source(kind, tmp_path):
     assert outline(scene) == manual and "outline" in cp.live_sweep(scene, uid)["manual"]
 
 
-def test_copy_position_conflict_and_recovery():
+def test_copy_position_conflict_and_recovery(tmp_path):
     scene, history, (source,) = setup_groups(1)
     apply(history, "live_set", row=box(source))
     rule = repeat(source)
@@ -77,6 +77,11 @@ def test_copy_position_conflict_and_recovery():
     apply(history, "live_set", row=dict(rule, rule={"divide": 2}))
     conflict = cp.live_repeat(scene, assembly.uid)
     assert conflict["manual"][copy.uid]["review"]
+    path = tmp_path / "station-needs-review.built"
+    igz.save_scene(scene, path)
+    opened = Scene()
+    igz.load_into(opened, path)
+    assert cp.live_repeat(opened, assembly.uid)["manual"] == conflict["manual"]
     apply(history, "live_set", row=rule)
     assert cp.live_repeat(scene, assembly.uid)["state"] == "edit_needs_review"
     apply(history, "live_set", row=dict(rule, follow_property=copy.uid))

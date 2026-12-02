@@ -105,6 +105,83 @@ impl Records {
         result
     }
 
+    pub fn driven(&self, ui: &mut egui::Ui, out: &mut Vec<String>) {
+        let row = &self.repeat;
+        if !self.sweep["path"]["along"].is_object() && !row["selected_copy"].is_string()
+            && !row["manual"].is_object() {
+            return;
+        }
+        ui.add_enabled_ui(self.sweep_editable, |ui| {
+            if self.sweep["path"]["along"].is_object() {
+                let manual = &self.sweep["manual"]["outline"];
+                let source = if manual["review"] == true { crate::ui::tr("Source changed · your outline kept") }
+                    else if manual.is_object() { crate::ui::tr("Your outline") }
+                    else if self.sweep["path"]["along"]["face"] == "over" { crate::ui::tr("From supporting members") }
+                    else { crate::ui::tr("From member run") };
+                kit::property_control(ui, "Outline", |ui| {
+                    let names: Vec<_> = self.sweep["outline_sources"].as_array().into_iter()
+                        .flatten().filter_map(Value::as_str).collect();
+                    ui.label(source).on_hover_text(names.join(", "));
+                });
+                if let Some(sketch) = self.sweep["profile"]["sketch"].as_str().filter(|_| self.sweep["path"]["depth"].is_number()) {
+                    if kit::quiet(ui,"Edit outline").clicked() { send(out,"sweep.outline",json!(sketch)); }
+                } else if kit::quiet(ui, "Edit outline").clicked() {
+                    send(out, "sweep.path", self.sweep["owner"].clone());
+                }
+                if manual.is_object() {
+                    let available = self.sweep["outline_sources"].as_array().zip(
+                        self.sweep["path"]["along"]["members"].as_array()
+                    ).is_none_or(|(sources, members)| sources.len() == members.len());
+                    ui.add_enabled_ui(available, |ui| {
+                        if kit::quiet(ui, "Follow source").on_disabled_hover_text("Restore the missing source first").clicked() {
+                            send(out, "sweep.field", json!([self.sweep["owner"], "follow_property", "outline"]));
+                        }
+                    });
+                }
+            }
+            if let Some(uid) = row["selected_copy"].as_str() {
+                let manual = &row["manual"][uid];
+                kit::property_control(ui, "Position", |ui| {
+                    ui.label(if manual.is_object() { crate::ui::tr("Your position") } else { crate::ui::tr("From Repeat") });
+                });
+                for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
+                    if let Some(metres) = row["copy_position"][i].as_f64() {
+                        if let Some(mm) = number(ui, axis, (uid, axis), metres * 1000., " mm") {
+                            let mut next = row.clone();
+                            let mut position = row["copy_position"].clone();
+                            position[i] = json!(mm / 1000.);
+                            next["manual"][uid]["position"] = position;
+                            send(out, "repeat.edit", next);
+                        }
+                    }
+                }
+                if manual.is_object() && kit::quiet(ui, "Follow source").clicked() {
+                    let mut next = row.clone();
+                    next["follow_property"] = json!(uid);
+                    send(out, "repeat.edit", next);
+                }
+            }
+            if let Some(entries) = row["manual"].as_object() {
+                for (uid, edit) in entries.iter().filter(|(_, e)| e["review"] == true) {
+                    ui.push_id(uid, |ui| {
+                        ui.label(crate::ui::tr("Station changed · review position"));
+                        if let Some(v) = edit["position"].as_array() {
+                            ui.label(format!("{:.0}, {:.0}, {:.0} mm", v[0].as_f64().unwrap_or_default()*1000., v[1].as_f64().unwrap_or_default()*1000., v[2].as_f64().unwrap_or_default()*1000.));
+                        }
+                        if kit::quiet(ui, "Clear position edit").clicked() {
+                            let mut next = row.clone();
+                            next["follow_property"] = json!(uid);
+                            send(out, "repeat.edit", next);
+                        }
+                    });
+                }
+            }
+            if row["selected_copy"].is_string() && kit::quiet(ui, "Edit the original").clicked() {
+                send(out, "repeat.source", row["source_path"].clone());
+            }
+        });
+    }
+
     pub fn draw(
         &mut self,
         ui: &mut egui::Ui,
@@ -229,44 +306,7 @@ impl Records {
                             }
                         });
                     }
-                    if let Some(uid) = row["selected_copy"].as_str() {
-                        let manual = &row["manual"][uid];
-                        kit::property_control(ui, "Position", |ui| {
-                            ui.label(if manual.is_object() { crate::ui::tr("Your position") } else { crate::ui::tr("From Repeat") });
-                        });
-                        for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
-                            if let Some(metres) = row["copy_position"][i].as_f64() {
-                                if let Some(mm) = number(ui, axis, (uid, axis), metres * 1000., " mm") {
-                                    let mut next = row.clone();
-                                    let mut position = row["copy_position"].clone();
-                                    position[i] = json!(mm / 1000.);
-                                    next["manual"][uid]["position"] = position;
-                                    send(out, "repeat.edit", next);
-                                }
-                            }
-                        }
-                        if manual.is_object() && kit::quiet(ui, "Follow source").clicked() {
-                            let mut next = row.clone();
-                            next["follow_property"] = json!(uid);
-                            send(out, "repeat.edit", next);
-                        }
-                    }
-                    if let Some(entries) = row["manual"].as_object() {
-                        for (uid, edit) in entries.iter().filter(|(_, e)| e["review"] == true) {
-                            ui.push_id(uid, |ui| {
-                                ui.label(crate::ui::tr("Copy station unavailable"));
-                                if let Some(v) = edit["position"].as_array() {
-                                    ui.label(format!("{:.0}, {:.0}, {:.0} mm", v[0].as_f64().unwrap_or_default()*1000., v[1].as_f64().unwrap_or_default()*1000., v[2].as_f64().unwrap_or_default()*1000.));
-                                }
-                                if kit::quiet(ui, "Clear position edit").clicked() {
-                                    let mut next = row.clone();
-                                    next["follow_property"] = json!(uid);
-                                    send(out, "repeat.edit", next);
-                                }
-                            });
-                        }
-                    }
-                    if kit::quiet(ui, "Edit the original").clicked() {
+                    if row["selected_copy"].is_null() && kit::quiet(ui, "Edit the original").clicked() {
                         send(out, "repeat.source", row["source_path"].clone());
                     }
                     if kit::quiet(ui, "Edit run").clicked() {
@@ -381,24 +421,6 @@ impl Records {
                         let mut on=self.sweep["mirror"]==true;
                         if kit::toggle(ui,&mut on,"Mirror section").clicked(){send(out,"sweep.field",json!([owner,"mirror",on]));}
                     });
-                    if self.sweep["path"]["along"].is_object() {
-                        let manual = &self.sweep["manual"]["outline"];
-                        let source = if manual["review"] == true { crate::ui::tr("Source unavailable · your outline kept") }
-                            else if manual.is_object() { crate::ui::tr("Your outline") }
-                            else if self.sweep["path"]["along"]["face"] == "over" { crate::ui::tr("From supporting members") }
-                            else { crate::ui::tr("From member run") };
-                        kit::property_control(ui, "Outline", |ui| {
-                            let names: Vec<_> = self.sweep["outline_sources"].as_array().into_iter()
-                                .flatten().filter_map(Value::as_str).collect();
-                            ui.label(source).on_hover_text(names.join(", "));
-                        });
-                        if let Some(sketch) = self.sweep["profile"]["sketch"].as_str().filter(|_| self.sweep["path"]["depth"].is_number()) {
-                            if kit::quiet(ui,"Edit outline").clicked() { send(out,"sweep.outline",json!(sketch)); }
-                        }
-                        if manual.is_object() && kit::quiet(ui,"Follow source").clicked() {
-                            send(out,"sweep.field",json!([owner,"follow_property","outline"]));
-                        }
-                    }
                     // An extrusion (a slab, a pad): its thickness and the
                     // profile of its edge.
                     if let Some(depth)=self.sweep["path"]["depth"].as_f64(){
