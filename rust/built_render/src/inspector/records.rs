@@ -133,7 +133,7 @@ impl Records {
                         self.sweep["path"]["along"]["members"].as_array()
                     ).is_none_or(|(sources, members)| sources.len() == members.len());
                     ui.add_enabled_ui(available, |ui| {
-                        if kit::quiet(ui, "Follow source").on_disabled_hover_text("Restore the missing source first").clicked() {
+                        if kit::quiet(ui, "Follow source").on_disabled_hover_text(crate::ui::tr("Restore the missing source first")).clicked() {
                             send(out, "sweep.field", json!([self.sweep["owner"], "follow_property", "outline"]));
                         }
                     });

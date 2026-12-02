@@ -1968,6 +1968,7 @@
  "Restore default application settings? This keeps your language, keyboard shortcuts and model settings.",
  "Restore defaults",
  "Restore inherited value",
+ "Restore the missing source first",
  "Results for “{q}”",
  "Retry",
  "Reveal selection",
