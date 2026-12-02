@@ -114,8 +114,7 @@ impl Records {
         ui.add_enabled_ui(self.sweep_editable, |ui| {
             if self.sweep["path"]["along"].is_object() {
                 let manual = &self.sweep["manual"]["outline"];
-                let source = if manual["review"] == true { crate::ui::tr("Source changed · your outline kept") }
-                    else if manual.is_object() { crate::ui::tr("Your outline") }
+                let source = if manual.is_object() { crate::ui::tr("Your outline") }
                     else if self.sweep["path"]["along"]["face"] == "over" { crate::ui::tr("From supporting members") }
                     else { crate::ui::tr("From member run") };
                 kit::property_control(ui, "Outline", |ui| {
@@ -123,6 +122,9 @@ impl Records {
                         .flatten().filter_map(Value::as_str).collect();
                     ui.label(source).on_hover_text(names.join(", "));
                 });
+                if manual["review"] == true {
+                    ui.label(crate::ui::tr("Source changed · your outline kept"));
+                }
                 if let Some(sketch) = self.sweep["profile"]["sketch"].as_str().filter(|_| self.sweep["path"]["depth"].is_number()) {
                     if kit::quiet(ui,"Edit outline").clicked() { send(out,"sweep.outline",json!(sketch)); }
                 } else if kit::quiet(ui, "Edit outline").clicked() {
