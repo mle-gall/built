@@ -217,7 +217,7 @@ def test_a_drawn_profile_sweeps_exactly_like_the_library_one(tmp_path, monkeypat
     # The saved drawing: from the older folder, or My library once migrated.
     saved = {i["name"]: i for i in choices if i["source"] in ("local", "mine")}
     assert set(saved) == {"Timber 45 x 145", "Notch"}
-    assert saved["Notch"]["sketch"]["use"] == "profile"
+    assert saved["Notch"]["sketch"]["use"] == "section"
     local = saved["Timber 45 x 145"]
     project, = [i for i in choices if i["source"] == "model"]
     assert project["key"] == "sketch:" + drawn["uid"]

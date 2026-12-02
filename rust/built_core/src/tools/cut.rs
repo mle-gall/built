@@ -21,6 +21,10 @@ pub struct CutTool {
     face: Json,
     existing_sections: Option<Vec<String>>,
     section: Option<String>,
+    library_shape: Option<Json>,
+    shortcuts: Json,
+    placement_point: Json,
+    profile_loops: Vec<Vec<glam::DVec2>>,
     ring: Vec<P3>,
     outline: Vec<[P3; 2]>,
     refusal: Option<String>,
@@ -108,6 +112,35 @@ impl CutTool {
             self.preset = json!({"name":"Opening","values":{"cutter_kind":"section"}});
         }
     }
+    fn arm_shape(&mut self, key: &str, value: &Json) -> bool {
+        use crate::live::profile::{self, Profile};
+        let shape = match key {
+            "sketch" => Some(value.clone()),
+            "profile" => value.as_str().and_then(profile::catalogue_sketch),
+            "dimensions" => serde_json::from_value(value.clone()).ok().and_then(|p| profile::sketch_of(&p)),
+            "type" => {
+                let mut p = Profile::default();
+                crate::live::types::apply_json(&mut p, &value["item"], value["id"].as_str().unwrap_or(""), false)
+                    .ok().and_then(|_| profile::sketch_of(&p))
+            }
+            _ => None,
+        };
+        let Some(mut shape) = shape else { return false };
+        let Ok(sketch) = built_draft2d::Sketch::from_json(&shape) else { return false };
+        let outline = built_draft2d::profile(&sketch);
+        if !outline.ok() { return false; }
+        self.profile_loops = outline.regions.iter()
+            .flat_map(|r| std::iter::once(&r.outer).chain(&r.holes))
+            .map(|r| r.polygon(24).into_iter().map(|p| (p - sketch.origin) / 1000.).collect())
+            .collect();
+        self.section = shape["uid"].as_str().map(str::to_owned);
+        shape["kind"] = json!("sketch");
+        self.library_shape = Some(shape);
+        self.section_drawn();
+        self.refusal = None;
+        self.fitting = Json::Null;
+        true
+    }
     /// The cut rows for every target, cut by `self.hover`, set in one step.
     /// `None` when they were refused (the reason is the prompt).
     fn commit(&mut self, host: &mut dyn ToolHost, anchor: Json, kind: &str, automatic: bool, placed: &Json) -> Option<Reply> {
@@ -148,12 +181,27 @@ impl CutTool {
                 row["uid"] = json!("");
             }
         }
+        let ids: Vec<_> = rows.iter().map(|row| row["uid"].clone()).collect();
+        let mut embedded = None;
+        if let Some(shape) = self.library_shape.as_ref().filter(|_| kind == "section") {
+            let uid = self.section.clone().or_else(|| shape["library_uid"].as_str().map(str::to_owned)).unwrap_or_else(crate::element_ids::new_uid);
+            for row in &mut rows {
+                row["cutter"] = json!({"section":uid});
+                row["plane"] = json!({"ref":self.face, "world":self.placement_point});
+            }
+            if host.call("cut_has_sketch", json!(uid)) != true {
+                let mut sketch = shape.clone();
+                sketch["uid"] = json!(uid);
+                rows.insert(0, sketch);
+                embedded = Some(uid);
+            }
+        }
         let answer = host.run(&Command {
             name: "live_set",
             args: json!({"row":rows}),
         });
         if answer.ok {
-            let ids: Vec<_> = rows.iter().map(|row| &row["uid"]).collect();
+            if let Some(uid) = embedded { self.section = Some(uid); }
             if let Some(note) = host.call("cut_feedback", json!(ids)).as_str() {
                 self.refusal = Some(note.to_owned());
                 host.call("cut_error", json!(note));
@@ -194,6 +242,7 @@ impl CutTool {
         match self.preset["values"]["cutter_kind"].as_str() {
             Some("plane") => "Pick the cutting face",
             Some("bisector") => "Pick the mitre partner",
+            Some("section") if self.library_shape.is_some() => "Click a face to place the profile",
             Some("section") => "Pick the cutting profile",
             _ => "Pick the cutting solid",
         }
@@ -204,15 +253,15 @@ impl Tool for CutTool {
         &INFO
     }
     fn state(&self) -> Json {
-        json!({"cut_sizes":self.fitting["sizes"],"prompt":self.prompt(),"angle_grip": self.grip.as_ref().is_some_and(|g| g.kind=="angle"),"grip_value":self.grip.as_ref().map(|g| self.point.map_or_else(||g.current(),|p| g.dragged(p))),"editing_grip": self.grip.is_some(),"target":self.targets.first().map(|t| &t.0),"targets":self.targets.iter().map(|t| &t.0).collect::<Vec<_>>(), "cutter":self.hover,"hover_point":self.point,"chip":format!("{} · {}",self.preset["name"].as_str().unwrap_or("Cut"),OPS[self.operation]), "preset":self.preset["name"], "operation":OPS[self.operation], "offset":self.fitting["offset"].as_f64().unwrap_or(self.offset)})
+        json!({"shortcuts":self.shortcuts.as_object().map(|m| m.keys().collect::<Vec<_>>()).unwrap_or_default(),"profile":self.library_shape.as_ref().and_then(|s| s["name"].as_str()),"cut_sizes":self.fitting["sizes"],"prompt":self.prompt(),"angle_grip": self.grip.as_ref().is_some_and(|g| g.kind=="angle"),"grip_value":self.grip.as_ref().map(|g| self.point.map_or_else(||g.current(),|p| g.dragged(p))),"editing_grip": self.grip.is_some(),"target":self.targets.first().map(|t| &t.0),"targets":self.targets.iter().map(|t| &t.0).collect::<Vec<_>>(), "cutter":self.hover,"hover_point":self.point,"chip":format!("{} · {}",self.library_shape.as_ref().and_then(|s| s["name"].as_str()).or(self.preset["name"].as_str()).unwrap_or("Cut"),OPS[self.operation]), "preset":self.preset["name"], "operation":OPS[self.operation], "offset":self.fitting["offset"].as_f64().unwrap_or(self.offset)})
     }
     fn busy(&self) -> bool {
         self.grip.is_some() || !self.targets.is_empty()
     }
     fn set(&mut self, key: &str, value: &Json) -> bool {
-        if key != "preset" {
-            return false;
-        }
+        if key != "preset" { return self.arm_shape(key, value); }
+        self.library_shape = None;
+        self.section = None;
         self.fitting = Json::Null;
         self.typed_offset = false;
         self.preset = value.clone();
@@ -253,7 +302,9 @@ impl Tool for CutTool {
     fn event(&mut self, e: &ToolEvent, host: &mut dyn ToolHost) -> Reply {
         match e {
             ToolEvent::Activate => {
-                self.flush_clearance = host.call("cut_shortcut", json!("c"))["values"]["clearance"].as_f64();
+                let bindings = host.call("cut_shortcuts", Json::Null);
+                self.flush_clearance = bindings["flush_clearance"].as_f64();
+                self.shortcuts = bindings["keys"].clone();
                 self.targets = host
                     .call("cut_selection", Json::Null)
                     .as_str()
@@ -289,9 +340,9 @@ impl Tool for CutTool {
                 }
             }
             ToolEvent::Key { key, .. }
-                if matches!(key.to_ascii_lowercase().as_str(), "c" | "m" | "p" | "b") =>
+                if self.shortcuts.get(key.to_ascii_lowercase()).is_some() =>
             {
-                let preset = host.call("cut_shortcut", json!(key.to_ascii_lowercase()));
+                let preset = self.shortcuts[&key.to_ascii_lowercase()].clone();
                 if !preset.is_null() {
                     self.set("preset", &preset);
                     if let Some(p) = self.pointer.clone() {
@@ -325,6 +376,7 @@ impl Tool for CutTool {
                 let Some(id) = sections.into_iter().rev().find(|id| !previous.contains(id)) else {
                     return Reply::redraw();
                 };
+                self.library_shape = None;
                 self.section = Some(id.clone());
                 self.section_drawn();
                 if self.targets.is_empty() {
@@ -349,6 +401,7 @@ impl Tool for CutTool {
                         serde_json::from_value(host.call("cut_sections", Json::Null))
                             .unwrap_or_default();
                     if let Some(id) = sections.into_iter().rev().find(|id| !previous.contains(id)) {
+                        self.library_shape = None;
                         self.section = Some(id);
                         self.section_drawn();
                     }
@@ -370,7 +423,7 @@ impl Tool for CutTool {
                     return Reply::redraw();
                 }
                 let mut through = Json::Null;
-                if matches!(e, ToolEvent::Click(_)) && !p.mods.shift && !self.picking_anchor {
+                if matches!(e, ToolEvent::Click(_)) && !p.mods.shift && !self.picking_anchor && self.library_shape.is_none() {
                     through = host.call("cut_grip", json!(p.px));
                     self.grip = serde_json::from_value(through.clone()).ok();
                     if let Some(grip) = &self.grip {
@@ -385,13 +438,26 @@ impl Tool for CutTool {
                     host.call("cut_pick", json!(p.px))
                 };
                 self.face = pick["face"].clone();
+                self.placement_point = pick["point"].clone();
                 let picking_target =
                     self.targets.is_empty() || (p.mods.shift && !self.picking_anchor);
                 let picking_face = !picking_target
-                    && (self.picking_anchor || self.preset["values"]["cutter_kind"] == "plane");
+                    && (self.picking_anchor || self.library_shape.is_some() || self.preset["values"]["cutter_kind"] == "plane");
                 self.ring.clear();
                 if picking_face {
                     self.ring = serde_json::from_value(pick["ring"].clone()).unwrap_or_default();
+                    if self.library_shape.is_some() && !self.picking_anchor {
+                        let vertices = self.ring.iter().copied().map(glam::DVec3::from).collect::<Vec<_>>();
+                        if let (Some((x, y, _)), Ok(at)) = (crate::live::face_axes(&vertices), serde_json::from_value::<glam::DVec3>(pick["point"].clone())) {
+                            self.ring.clear();
+                            let pose = |p: &glam::DVec2| (at + x * p.x + y * p.y).to_array();
+                            for ring in &self.profile_loops {
+                                for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                                    self.outline.push([pose(a), pose(b)]);
+                                }
+                            }
+                        }
+                    }
                 } else {
                     self.outline =
                         serde_json::from_value(pick["outline"].clone()).unwrap_or_default();
@@ -519,6 +585,8 @@ impl Tool for CutTool {
                             json!({"plane":{}})
                         }
                     }
+                    "section" if self.library_shape.is_some() && self.face.is_object() => json!({"section":self.section}),
+                    "section" if self.library_shape.is_some() => Json::Null,
                     "section" => self
                         .section
                         .as_ref()

@@ -282,10 +282,13 @@ pub(crate) fn remember(py: Python<'_>, st: Option<&Bound<'_, PyAny>>, item_uid: 
 /// Arm Sweep with a type of an item: the Library's Place, the type list's
 /// Enter.
 pub(crate) fn place(ctx: &Bound<'_, PyAny>, f: &Found, id: &str) -> PyResult<()> {
+    place_with(ctx, f, id, "sweep")
+}
+fn place_with(ctx: &Bound<'_, PyAny>, f: &Found, id: &str, tool: &str) -> PyResult<()> {
     let py = ctx.py();
     let win = ctx.getattr("win")?;
-    win.call_method1("_activate_tool", ("sweep",))?;
-    let machine = win.getattr("_tools")?.get_item("sweep")?.getattr("_machine")?;
+    win.call_method1("_activate_tool", (tool,))?;
+    let machine = win.getattr("_tools")?.get_item(tool)?.getattr("_machine")?;
     let arg = obj_of(py, &json!({"item": merged_row(f), "id": id}))?;
     if !machine.call_method1("set", ("type", arg))?.is_truthy()? {
         return Err(err(format!("{} cannot be drawn", f.table.find(id).map(|(_, r)| f.table.type_name(f.row["name"].as_str().unwrap_or(""), r)).unwrap_or_default())));
@@ -411,15 +414,15 @@ pub(crate) fn run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key
     };
     // Enter or a double-click on the item places its highlighted type.
     let verb = if verb == "apply" { "typeplace" } else { verb };
-    if !matches!(verb, "typeplace" | "typedup" | "typecsv" | "typehide" | "typeedit" | "typeimport" | "typenew" | "typerowadd" | "typerowdup" | "typecoladd" | "typedone" | "typeundo") {
+    if !matches!(verb, "typeplace" | "typecut" | "typedup" | "typecsv" | "typehide" | "typeedit" | "typeimport" | "typenew" | "typerowadd" | "typerowdup" | "typecoladd" | "typedone" | "typeundo") {
         return Ok(false);
     }
     let Some(f) = find_item(ctx, key)? else { return Ok(true) };
     let name = f.row["name"].as_str().unwrap_or("").to_owned();
     match verb {
-        "typeplace" => {
+        "typeplace" | "typecut" => {
             if let Some(id) = named.or(highlighted(ctx, st, &f)?) {
-                place(ctx, &f, &id)?;
+                place_with(ctx, &f, &id, if verb == "typecut" { "cut" } else { "sweep" })?;
                 remember(py, Some(st), f.row["uid"].as_str().unwrap_or(""), &id)?;
                 cs(py)?.call_method1("close", (ctx.getattr("win")?,))?;
             }

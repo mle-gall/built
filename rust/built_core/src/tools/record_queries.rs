@@ -285,7 +285,7 @@ impl ViewportToolHost {
                 let mut ids=Vec::new();
                 for row in rows.try_iter()? {
                     let row=row?;
-                    if row.get_item("kind")?.eq("sketch")? && row.get_item("use").is_ok_and(|v|v.eq("section").unwrap_or(false)) && row.get_item("state")?.eq("ok")?{
+                    if row.get_item("kind")?.eq("sketch")? && row.get_item("state")?.eq("ok")?{
                         ids.push(row.get_item("uid")?.extract::<String>()?);
                     }
                 }
@@ -354,7 +354,8 @@ impl ViewportToolHost {
                 }
                 hit
             }
-            "cut_shortcut" => crate::live::cut_shortcut(&view.getattr("scene")?, arg.as_str().unwrap_or(""))?,
+            "cut_has_sketch" => json!(crate::live::has_sketch(&view.getattr("scene")?, arg.as_str().unwrap_or(""))?),
+            "cut_shortcuts" => super::py::py_to_json(&py.import("built_render.wgpu_library")?.call_method1("cut_shortcuts", (view.getattr("scene")?,))?)?,
             "cut_body_preview" => crate::live::cut_display::body_preview(&view.getattr("scene")?, arg)?,
             "cut_corner" => crate::live::cut_fit::corner(&view.getattr("scene")?, arg)?,
             "cut_end_fit" => crate::live::cut_fit::offer(&view.getattr("scene")?, arg)?,
@@ -415,7 +416,7 @@ impl ViewportToolHost {
                         xf.transform_point3(p.into()).to_array()
                     })
                 }).collect();
-                json!({"outline":outline,"open_edges":open_edges,"repeat":repeat,"placement":group.getattr("uid")?.extract::<String>()?,"ring":ring,"face":{"path":path,"id":crate::element_ids::to_text('f',id)},"span":span,"end":if start {"start"}else{"end"}})
+                json!({"point":xf.transform_point3(local),"outline":outline,"open_edges":open_edges,"repeat":repeat,"placement":group.getattr("uid")?.extract::<String>()?,"ring":ring,"face":{"path":path,"id":crate::element_ids::to_text('f',id)},"span":span,"end":if start {"start"}else{"end"}})
             }
             "marker_junction" => {
                 // The marker within 8 px of the pointer, nearest first.

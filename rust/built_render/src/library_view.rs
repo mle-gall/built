@@ -687,7 +687,7 @@ pub(crate) fn detail(inp: &Input, e: &Item, thumbs: &mut Vec<String>) -> Vec<Val
     if inp.kind=="profiles" {
         // A drawing this model cuts with is edited, not swept from here.
         let primary = if e.verbs.iter().any(|v| v == "apply") { verb("apply","Use in Sweep","↩",PRIMARY) } else { verb("edit","Edit profile","↩",PRIMARY) };
-        out.push(block("buttons",json!({"buttons":[primary],"align":"fill"})));
+        out.push(block("buttons",json!({"buttons":[primary, verb("usecut","Use in Cut","",0)],"align":"fill"})));
         out.push(block("kv",json!({"rows":e.defaults})));
         return out;
     }
@@ -818,8 +818,8 @@ pub(crate) fn sheet_rows(inp: &Input, mut native: Option<&mut RowGroups>) -> Val
     let label = SORTS.iter().find(|s| s.0 == st.sort).map_or("Name", |s| s.1);
     let facet = format!("facet:{}", if st.facet.is_empty() { "all" } else { &st.facet });
     let mut options: Vec<Value> = SORTS.iter().map(|(i, l)| verb(i, l, "", i64::from(*i == st.sort))).collect();
-    let show = matches!(t, "materials" | "presets").then(|| {
-        let facets: &[(&str, &str)] = if t == "presets" { &PRESET_FACETS } else { &FACETS };
+    let show = matches!(t, "materials" | "presets" | "profiles").then(|| {
+        let facets: &[(&str, &str)] = match t { "profiles" => &[("facet:all", "Every use"), ("facet:sweep", "Sweep"), ("facet:cut", "Cut")], "presets" => &PRESET_FACETS, _ => &FACETS };
         let options: Vec<_> = facets.iter().map(|(id, label)| verb(id, label, "", i64::from(*id == facet))).collect();
         let label = facets.iter().find(|(id, _)| *id == facet).unwrap_or(&facets[0]).1;
         json!({"id":"show", "label":format!("Show: {label}"), "on":facet, "options":options})

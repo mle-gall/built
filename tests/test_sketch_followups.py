@@ -170,10 +170,10 @@ def test_library_profiles_list_drawings_for_sweep_and_for_cut(tmp_path, monkeypa
     assert notch["source"] in ("local", "mine") and cope["source"] == "model"
     assert ["Use in", "Cut", ""] in [list(r) for r in notch["defaults"]]
     assert ["Size", "40 × 30 mm", ""] in [list(r) for r in notch["defaults"]]
-    # A saved drawing for Cut sweeps from the Library; the model's cutter
-    # (it sits on a face) is edited here, not swept.
+    # The model drawing and the saved drawing carry the same preference.
     assert "apply" in notch["verbs"] and "edit" in notch["verbs"]
-    assert cope["verbs"] == ["edit"]
+    assert {"apply", "edit"} <= set(cope["verbs"])
+    assert cope["base"] == notch["base"] == "cut"
     assert "Plate" in items
 
 

@@ -618,6 +618,11 @@ pub struct Legacy<'a> {
     pub materials_json: Option<&'a str>,
 }
 
+/// The document sketch shared by placements of this Library drawing.
+pub(crate) fn sketch_uid(library_id: &str) -> String {
+    stable_id(&format!("library-profile:{library_id}"))
+}
+
 /// The id a legacy profile file gets: stable, so a second run (or another
 /// machine with the same file) finds it again.
 pub fn legacy_profile_id(file: &Path) -> String {

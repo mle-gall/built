@@ -1610,7 +1610,7 @@ impl ProfilesProvider {
             serde_json::json!({"key":size["key"],"name":size["label"],"category":title(size["family"].as_str().unwrap_or("")),"family":size["family"],
                 "thumb":format!("profile:{}",size["key"].as_str().unwrap()),"defaults":details,
                 "aliases":size.get("aliases").cloned().unwrap_or_else(||serde_json::json!([])),
-                "source":"bundled","dimensions":size["params"],"verbs":["apply","size"]})
+                "base":catalogue["use"],"source":"bundled","dimensions":size["params"],"verbs":["apply","size"]})
         }).collect();
         let scene=ctx.getattr_opt("scene")?.filter(|s|!s.is_none() && s.hasattr("_root").unwrap_or(false));
         let saved=destinations::saved_ids(py,scene.as_ref(),"profiles")?;
@@ -1626,24 +1626,23 @@ impl ProfilesProvider {
                 sketch["name"]=serde_json::json!(name);
                 if saved.contains(&crate::library_store::legacy_profile_id(&file)) {continue;}
                 let thumb=crate::sketch_thumbs::key(&sketch);
-                let cut=data["use"]=="section";
+                if let Some(tag) = data.get("use") { sketch["use"] = tag.clone(); }
+                sketch["library_uid"] = serde_json::json!(crate::library_store::sketch_uid(&crate::library_store::legacy_profile_id(&file)));
+                let cut=matches!(data["use"].as_str(),Some("section" | "cut"));
                 let mut details=section_rows(&data["sketch"]);
                 if cut { details.insert(0,("Use in".into(),"Cut".into(),String::new())); }
-                items.push(serde_json::json!({"key":format!("local:{}",file.file_name().unwrap_or_default().to_string_lossy()),"name":name,"category":if cut {"For Cut"} else {"My profiles"},"source":"local","sketch":sweep_drawing(sketch),"thumb":thumb,"defaults":details,"verbs":["apply","edit"]}));
+                items.push(serde_json::json!({"key":format!("local:{}",file.file_name().unwrap_or_default().to_string_lossy()),"name":name,"category":if cut {"For Cut"} else {"My profiles"},"source":"local","sketch":sketch,"thumb":thumb,"defaults":details,"verbs":["apply","edit"]}));
             }
         }
         if let Some(scene)=ctx.getattr_opt("scene")?.filter(|s|!s.is_none() && s.hasattr("_root").unwrap_or(false)){
             let rows=py.import("built_core.command_protocol")?.call_method1("live_rows",(scene,))?;
             let rows:Vec<serde_json::Value>=serde_json::from_str(&json(py)?.call_method1("dumps",(rows,))?.extract::<String>()?).unwrap_or_default();
-            // This model's drawings. A member's frozen copy of a released
-            // sketch is its own, not a choice; a drawing that cuts (it sits
-            // on a face) is edited here, its outline used through the
-            // Library copy it was saved as.
-            for row in rows.iter().filter(|r|r["kind"]=="sketch" && (r["use"]=="section" || (r["state"]=="ok" && r["frozen"]!=true))){
-                let cut=row["use"]=="section";
+            // A released member's private copy stays with that member.
+            for row in rows.iter().filter(|r|r["kind"]=="sketch" && r["frozen"]!=true){
+                let cut=matches!(row["use"].as_str(),Some("section" | "cut"));
                 let mut details=section_rows(row);
                 if cut { details.insert(0,("Use in".into(),"Cut".into(),String::new())); }
-                items.push(serde_json::json!({"key":format!("sketch:{}",row["uid"].as_str().unwrap_or_default()),"name":row["name"].as_str().unwrap_or(if cut {"Drawn for Cut"} else {"Drawn profile"}),"category":"Sketches","source":"model","sketch":row,"thumb":crate::sketch_thumbs::key(row),"defaults":details,"verbs":if cut {serde_json::json!(["edit"])} else {serde_json::json!(["apply","edit"])}}));
+                items.push(serde_json::json!({"key":format!("sketch:{}",row["uid"].as_str().unwrap_or_default()),"name":row["name"].as_str().unwrap_or(if cut {"Drawn for Cut"} else {"Drawn profile"}),"category":"Sketches","source":"model","sketch":row,"thumb":crate::sketch_thumbs::key(row),"defaults":details,"verbs":["apply","edit"]}));
             }
         }
         let mut catalog = presets::listed(ctx)?;
@@ -1671,6 +1670,14 @@ impl ProfilesProvider {
         }
         // One item per series with its types (docs/general-base.md, Types).
         items.extend(types::library_items(py, ctx)?);
+        for item in &mut items {
+            let usage = item["base"].as_str().or(item["sketch"]["use"].as_str()).or(item["type_item"]["values"]["use"].as_str())
+                .or(item["profile_preset"]["values"]["use"].as_str())
+                .or_else(|| (item["type_item"].is_object() || item["profile_preset"].is_object()).then_some("sweep"));
+            item["base"] = serde_json::json!(match usage {
+                Some("section" | "cut") => "cut", Some("profile" | "sweep") => "sweep", _ => "any",
+            });
+        }
         json(py)?.call_method1("loads",(serde_json::to_string(&items).unwrap(),))
     }
     /// The header's New profile… and Import drawing… (sketch_workspace.rs).
@@ -1683,10 +1690,6 @@ impl ProfilesProvider {
         if verb == "size" {
             return profile_dimensions(ctx, item);
         }
-        // Enter or a double-click on a drawing that only edits (one this
-        // model cuts with) opens it.
-        let only_edits = item.get_item("verbs").ok().and_then(|v| v.extract::<Vec<String>>().ok()).is_some_and(|v| !v.iter().any(|x| x == "apply") && v.iter().any(|x| x == "edit"));
-        let verb = if verb == "apply" && only_edits { "edit" } else { verb };
         if verb=="apply" && item.contains("type_item")? {
             let key:String=item.get_item("key")?.extract()?;
             if let Some(f)=types::find_item(ctx,&key)? {
@@ -1697,13 +1700,19 @@ impl ProfilesProvider {
             }
             return Ok(());
         }
-        if verb=="apply" {
-            let win=ctx.getattr("win")?;
-            win.call_method1("_activate_tool",("sweep",))?;
-            let machine=win.getattr("_tools")?.get_item("sweep")?.getattr("_machine")?;
-            if item.contains("profile_preset")? { machine.call_method1("set",("preset",item.get_item("profile_preset")?))?; }
-            else if item.contains("sketch")? {machine.call_method1("set",("sketch",item.get_item("sketch")?))?;}
-            else {machine.call_method1("set",("profile",item.get_item("key")?))?;}
+        if matches!(verb, "apply" | "usecut") {
+            let win = ctx.getattr("win")?;
+            let tool = if verb == "usecut" { "cut" } else { "sweep" };
+            win.call_method1("_activate_tool", (tool,))?;
+            let machine = win.getattr("_tools")?.get_item(tool)?.getattr("_machine")?;
+            let (field, value) = if let Ok(preset) = item.get_item("profile_preset") {
+                if tool == "cut" { ("dimensions", preset.get_item("values")?.get_item("profile")?) }
+                else { ("preset", preset) }
+            } else if let Ok(sketch) = item.get_item("sketch") { ("sketch", sketch) }
+            else { ("profile", item.get_item("key")?) };
+            if !machine.call_method1("set", (field, value))?.is_truthy()? {
+                win.call_method1("notify", ("info", crate::settings_rows::tr(ctx.py(), "Close the drawing before placing it")?))?;
+            }
         }
         if verb=="edit" {
             // Drawn profiles open in the Sketch workspace (sketch_workspace.rs).
@@ -1725,17 +1734,6 @@ impl ProfilesProvider {
         }
         Ok(())
     }
-}
-
-/// A Library drawing as Sweep takes it: whatever tool it was drawn for,
-/// the copy a member captures is a sweep profile (no Cut extent), so the
-/// model never takes a swept outline for a cutter.
-pub(crate) fn sweep_drawing(mut sketch: serde_json::Value) -> serde_json::Value {
-    if let Some(o) = sketch.as_object_mut() {
-        o.insert("use".into(), serde_json::json!("profile"));
-        o.remove("extrude");
-    }
-    sketch
 }
 
 /// The words for a profile size's parameter, by its family: a tube's "web"
@@ -2947,7 +2945,7 @@ impl LibrarySheet {
         if verb == "duplicate" {
             st.set_item("force_focus", true)?;
         }
-        if verb == "apply" || (verb == "edit" && prov.getattr("id")?.eq("materials")?) {
+        if matches!(verb, "apply" | "usecut") || (verb == "edit" && prov.getattr("id")?.eq("materials")?) {
             // Painting, placing and the material inspector use the model workspace.
             cs(py)?.call_method1("close", (&win,))?;
         }
@@ -3468,6 +3466,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sub.add_function(wrap_pyfunction!(collections::import_collection, &sub)?)?;
     sub.add_class::<FamiliesProvider>()?;
     sub.add_class::<ProfilesProvider>()?;
+    sub.add_function(wrap_pyfunction!(presets::cut_shortcuts, &sub)?)?;
     sub.add_class::<PresetsProvider>()?;
     sub.add_class::<StylesProvider>()?;
     sub.add_class::<LibrarySheet>()?;

@@ -413,7 +413,7 @@ pub(crate) fn items(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&
                 }
                 // Every closed drawing sweeps; one drawn for Cut says so
                 // and groups as such when it has no tag of its own.
-                if e.data["use"] == "section" {
+                if matches!(e.data["use"].as_str(), Some("cut" | "section")) {
                     if let Some(d) = row["defaults"].as_array_mut() {
                         d.insert(1, json!(["Use in", "Cut", ""]));
                     }
@@ -421,7 +421,9 @@ pub(crate) fn items(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&
                         row["category"] = json!("For Cut");
                     }
                 }
-                row["sketch"] = super::sweep_drawing(sketch);
+                if let Some(tag) = e.data.get("use") { sketch["use"] = tag.clone(); }
+                sketch["library_uid"] = json!(store::sketch_uid(&e.id));
+                row["sketch"] = sketch;
                 let mut v = verbs.clone();
                 if writable {
                     v.insert(1, "edit");

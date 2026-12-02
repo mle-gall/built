@@ -3,13 +3,14 @@
   "name": "End plate",
   "pack": "Steel EN 10365",
   "primitive": "cut",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "operation": "trim",
     "role": "end",
     "cutter_kind": "plane",
     "on": true,
-    "offset": 0
+    "offset": 0,
+    "key": "P"
   },
   "record": {},
   "locks": {
@@ -26,5 +27,5 @@
     "created": "2026-11-28"
   },
   "depends": [],
-  "hash": "sha256:238d52d6b67cfe23c23a3da8a3e8099fdf765653a49bf054e3c2af86328bb788"
+  "hash": "sha256:149289e9f07611fe0892f6cda3e496ddafc33cc2aef245202e9c81c5355fa233"
 }

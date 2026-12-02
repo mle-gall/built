@@ -255,16 +255,20 @@ fn junction_on_key<'p>(a:&Args<'p>)->Reply<'p>{
     }
     false.into_bound_py_any(a.py())
 }
-fn cut_key(code:i32)->Option<&'static str>{
-    match code {0x1000001=>Some("Tab"),65=>Some("A"),76=>Some("L"),68=>Some("D"),67=>Some("C"),77=>Some("M"),80=>Some("P"),66=>Some("B"),_=>None}
+fn cut_key(tool: &Bound<'_, PyAny>, code: i32) -> PyResult<Option<String>> {
+    if code == 0x1000001 { return Ok(Some("Tab".into())); }
+    let Some(c) = char::from_u32(code as u32).filter(char::is_ascii_alphabetic) else { return Ok(None) };
+    let key = c.to_ascii_lowercase().to_string();
+    let bound = matches!(key.as_str(), "a" | "d" | "l") || tool.call_method1("_state", ("shortcuts",))?.contains(&key).unwrap_or(false);
+    Ok(bound.then_some(key))
 }
 fn cut_unitless<'p>(a:&Args<'p>)->Reply<'p>{a.get_item(0)?.call_method1("_state",("angle_grip",))}
 fn cut_caption<'p>(a:&Args<'p>)->Reply<'p>{(if cut_unitless(a)?.is_truthy()? {"Angle"}else{"Offset"}).into_bound_py_any(a.py())}
 fn cut_claims<'p>(a:&Args<'p>)->Reply<'p>{
-    (a.get_item(2)?.extract::<i32>()?==0 && cut_key(a.get_item(1)?.extract()?).is_some()).into_bound_py_any(a.py())
+    (a.get_item(2)?.extract::<i32>()?==0 && cut_key(&a.get_item(0)?, a.get_item(1)?.extract()?)?.is_some()).into_bound_py_any(a.py())
 }
 fn cut_on_key<'p>(a:&Args<'p>)->Reply<'p>{
-    if let Some(key)=cut_key(a.get_item(2)?.extract()?){
+    if let Some(key)=cut_key(&a.get_item(0)?, a.get_item(2)?.extract()?)?{
         let ev=fields!(a.py();"type"=>"key","key"=>key);
         return a.get_item(0)?.call_method1("_send",(a.get_item(1)?,ev))?.get_item("consumed")
     }

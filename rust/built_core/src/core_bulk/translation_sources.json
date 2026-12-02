@@ -482,6 +482,7 @@
  "Close",
  "Close (esc)",
  "Close editor",
+ "Close the drawing before placing it",
  "Close the drawing before releasing it: what uses it needs a closed outline",
  "Closed",
  "Cobblestones",

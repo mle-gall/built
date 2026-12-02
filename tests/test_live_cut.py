@@ -156,6 +156,37 @@ def test_section_cutter_uses_sketch_curves_and_keeps_tool_out_of_model():
     assert list(scene.groups) == [target]
 
 
+def test_profile_placed_on_a_face_follows_its_shared_drawing_after_reopen(tmp_path):
+    from tests.test_geometry_arrays import cube
+    from tests.test_persistent_ids import face_id
+    from tests.test_sketch_rows import rect, sketch
+
+    scene = Scene()
+    h = History(scene)
+    target = cube()
+    scene.groups.append(target)
+    top = max(target.mesh.faces, key=lambda face: face.centroid().z())
+    ref = {"path": [target.uid], "id": face_id(target.mesh, top)}
+    profile = sketch(rect(100, 100), kind="sketch", use="profile")
+    cut = dict(kind="cut", owner=target.uid, uid="c070000000000022",
+               cutter={"section": profile["uid"]}, operation="subtract",
+               plane={"ref": ref, "world": [.5, .5, 1.]})
+    apply(h, "live_set", row=[profile, cut])
+    assert solid_volume(target) == pytest.approx(.99)
+    saved, = rows_of(scene, "cut")
+    assert saved["plane"]["xy"] == pytest.approx([.5, .5])
+    assert "world" not in saved["plane"]
+    apply(h, "undo")
+    assert not rows_of(scene, "sketch")
+    apply(h, "redo")
+    path = tmp_path / "profile.built"
+    igz.save_scene(scene, path)
+    back = Scene()
+    igz.load_into(back, path)
+    apply(History(back), "sketch_commit", row=dict(profile, curves=rect(200, 200)))
+    assert solid_volume(back.groups[0]) == pytest.approx(.96)
+
+
 def test_plain_plane_and_exact_body_cut_interchange(tmp_path):
     from tests.test_geometry_arrays import cube
     from formats.ifc import save_ifc

@@ -351,8 +351,7 @@ def test_a_drawing_for_cut_is_a_profile_that_also_sweeps(win):
     cutter = listed["Cutter"]
     assert "apply" in cutter["verbs"] and "Notch" in listed
     assert cutter["category"] == "For Cut" and ["Use in", "Cut", ""] in cutter["defaults"]
-    # What Sweep captures is a sweep profile, never a second cutter.
-    assert cutter["sketch"]["use"] == "profile" and "extrude" not in cutter["sketch"]
+    assert cutter["sketch"]["use"] == "section" and cutter["base"] == "cut"
     L.open_library(win, "profiles")
     frame(win)
     act(win, "side", "s:mine")
