@@ -116,8 +116,12 @@ pub struct SketchFields {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Row {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub manual: std::collections::BTreeMap<String, super::driven::Manual>,
     #[serde(default)]
     pub uid: String,
+    #[serde(default, skip_serializing)]
+    pub follow_property: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub owner: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -554,6 +558,8 @@ mod tests {
 
     fn row(id: &str, owner: &str, inputs: Vec<Reference>) -> Row {
         Row {
+            manual: Default::default(),
+            follow_property: None,
             frames: Default::default(),
             joint: Default::default(),
             junction: None,

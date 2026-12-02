@@ -267,6 +267,21 @@ pub(super) fn layout(
     t: &LiveTable,
     row: &Row,
 ) -> PyResult<Result<Layout, &'static str>> {
+    let mut result = source_layout(scene, t, row)?;
+    if !row.manual.is_empty() {
+        if let Ok(layout) = &mut result {
+            for (i, _, pose) in &mut layout.poses {
+                let uid = eid::derived_uid(&format!("built:repeat:v1:{}:{i}", row.uid));
+                if let Some(position) = row.manual.get(&uid).filter(|m| !m.review).and_then(|m| m.position) {
+                    pose.w_axis = DVec3::from(position).extend(1.);
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn source_layout(scene: &Obj<'_>, t: &LiveTable, row: &Row) -> PyResult<Result<Layout, &'static str>> {
     let py = scene.py();
     let Some(_) = row.source.as_deref().and_then(|s| group(py, t, s)) else {
         return Ok(Err("ref_lost"));
@@ -484,6 +499,9 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         Some(layout) => layout,
         None => return Ok(t.stock.get(&row.uid).map_or("invalid_run", |s| s.state)),
     };
+    if row.manual.values().any(|m| m.review) {
+        return Ok("edit_needs_review");
+    }
     let base = layout.base;
     let between = row.repeat.run.get("between").is_some();
     let polar = row.repeat.run.get("polar");
@@ -651,8 +669,8 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
             None
         };
     for &(i, distance, pose) in &layout.poses {
-        offsets.push(pose.w_axis.truncate().to_array());
         let uid = eid::derived_uid(&format!("built:repeat:v1:{}:{i}", row.uid));
+        offsets.push(pose.w_axis.truncate().to_array());
         let reused = if let Some((existing, part)) = old.get(&uid).zip(grid_part.as_ref()) {
             let children = existing.getattr("children")?;
             if children.len()? == 1 {

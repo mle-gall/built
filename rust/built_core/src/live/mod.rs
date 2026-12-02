@@ -2,6 +2,7 @@
 //! The root's journalled attribute holds a frozen, structurally shared table.
 //! Definition replacements and placement markers are ordinary document ops.
 pub(crate) mod along;
+mod driven;
 mod cut;
 pub(crate) mod cut_display;
 pub(crate) mod cut_fit;
@@ -374,6 +375,7 @@ fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<(
                 Arc::new(junction::stock(scene, t, &t.rows[&uid])?),
             );
         }
+        driven::check_stations(t, &uid);
         let downstream = t.next_nodes(&node);
         let marker_stamp = |t: &LiveTable, id: &str| -> Option<String> {
             let r = t.rows.get(id)?;
@@ -423,7 +425,9 @@ fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<(
         if let Some(id) = active.filter(|_| state != "ok") {
             t.set_state(&id, state);
         }
-        if state != sketch::UNCHANGED {
+        if state == "ok" && t.rows[&uid].manual.values().any(|m| m.review) {
+            t.set_state(&uid, "edit_needs_review");
+        } else if state != sketch::UNCHANGED {
             t.set_state(&uid, state);
         } else if initial {
             // A user of an open sketch with nothing good to keep yet.
@@ -500,6 +504,7 @@ pub(crate) fn finish(
         return Ok(());
     };
     let mut moved = HashSet::new();
+    let mut translated = HashSet::new();
     let mut seeds: HashSet<_> = std::mem::take(&mut t.pending).into_iter().collect();
     // Rows made or re-set by this step: their record is the step's own, not
     // a hand edit (roles.rs `adopt_manual`).
@@ -539,12 +544,16 @@ pub(crate) fn finish(
                     new,
                 } if old != new => {
                     moved.insert(*k);
+                    if !t.repeats.is_empty() && driven::translation_changed(old, new) {
+                        translated.insert(*k);
+                    }
                 }
-                Op::SetMany {
-                    keys,
-                    f: Field::Xform,
-                    ..
-                } => moved.extend(keys.iter().copied()),
+                Op::SetMany { keys, f: Field::Xform, old, new } => {
+                    moved.extend(keys.iter().copied());
+                    if !t.repeats.is_empty() {
+                        translated.extend(keys.iter().zip(old).filter(|(_, v)| driven::translation_changed(v, new)).map(|(k, _)| *k));
+                    }
+                }
                 Op::Ins {
                     k,
                     list: doc::ListId::Children,
@@ -607,6 +616,11 @@ pub(crate) fn finish(
                     regrouped.insert(*k);
                 }
             }
+        }
+    }
+    for k in translated {
+        if let Some(uid) = driven::moved_copy(scene, &mut t, k)? {
+            seeds.insert(uid);
         }
     }
     // Members whose direction may have changed: made or re-drawn in this
@@ -1257,6 +1271,8 @@ impl Mutation {
                     let definitions = std::mem::take(&mut spec.cut_definitions);
                     let target_uid = owner.clone();
                     t.insert(Row {
+                        manual: Default::default(),
+                        follow_property: None,
                         frames: Default::default(),
                         joint: Default::default(),
                         junction: None,
@@ -1575,6 +1591,14 @@ fn freeze_users(t: &mut LiveTable, sketch: &Row) -> PyResult<Vec<String>> {
 fn set_row(scene: &Obj<'_>, t: &mut LiveTable, request: &Row) -> PyResult<()> {
     let mut row = request.clone();
     let py = scene.py();
+    if row.follow_property.as_deref() == Some("outline") {
+        if let Some(along) = row.sweep.as_ref().and_then(|s| s.path.along.as_ref()) {
+            if !along::available(scene, t, along)? {
+                return Err(PyValueError::new_err("Restore the source before following it"));
+            }
+        }
+    }
+    driven::edited(t, &mut row);
     junction::validate_ownership(t, &row)?;
     junction::place_owned_sweep(scene, t, &row)?;
     if row.kind == "junction" {
@@ -1724,8 +1748,15 @@ fn live_repeat<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
             .and_then(|uid| t.rows.get(uid))
             .filter(|r| r.kind == "repeat")
         {
-            let owner = &row.owner;
             let result = to_py(scene.py(), row)?;
+            if copy_row.is_some() {
+                result.set_item("selected_copy", owner)?;
+                if let Some(k) = t.groups.get(owner) {
+                    let frame = reference::frame(t.groups[&row.owner]).inverse() * reference::frame(*k);
+                    result.set_item("copy_position", frame.w_axis.truncate().to_array())?;
+                }
+            }
+            let owner = &row.owner;
             let mut breadcrumb = Vec::new();
             let mut next = Some(row.as_ref());
             let mut seen = HashSet::new();
@@ -1873,6 +1904,17 @@ fn live_sweep<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
     };
     value.set_item("parent_frame", path_frame.to_cols_array())?;
     if let Some(spec) = &row.sweep {
+        if let Some(along) = &spec.path.along {
+            let mut names = Vec::new();
+            for member in &along.members {
+                if let Reference::Axis { sweep, .. } = member {
+                    if let Some(g) = t.rows.get(sweep).and_then(|r| group(scene.py(), &t, &r.owner)) {
+                        names.push(g.getattr("name")?.extract::<String>()?);
+                    }
+                }
+            }
+            value.set_item("outline_sources", names)?;
+        }
         let name = spec
             .profile
             .sketch
