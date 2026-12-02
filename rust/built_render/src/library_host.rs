@@ -2481,7 +2481,7 @@ impl LibrarySheet {
         let online = out.get_item("online")?.is_truthy()?;
         sheet.call_method1("search", (out.get_item("search")?,))?;
         sheet.getattr("menus")?.call_method1("append", (out.get_item("sort")?,))?;
-        if prov_id == "materials" || prov_id == "presets" {
+        if matches!(prov_id.as_str(), "materials" | "presets" | "profiles") {
             sheet.getattr("menus")?.call_method1("append", (out.get_item("show")?,))?;
         }
         let faceted=prov_id=="components" && !online;

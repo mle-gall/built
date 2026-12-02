@@ -106,14 +106,14 @@ impl Ui {
                         ui.set_width(width);
                         if !self.cmd_scope.is_empty() {
                             ui.label(
-                                egui::RichText::new(&self.cmd_scope)
+                                egui::RichText::new(if self.cmd_scope == "Cut presets" { "Cut profiles and presets" } else { &self.cmd_scope })
                                     .font(meta())
                                     .color(FAINT),
                             );
                         }
                         let r = ui.add(
                             kit::field(&mut self.cmd_query)
-                                .hint_text(egui::RichText::new(if self.cmd_scope=="Sweep presets" {"Search presets"}else if self.cmd_scope=="Sweep types" {"Type a size, a range (200–300) or an alias"}else{"Search commands"}).color(FAINT))
+                                .hint_text(egui::RichText::new(if matches!(self.cmd_scope.as_str(), "Cut presets" | "Sweep presets") {"Search presets or profiles"}else if self.cmd_scope=="Sweep types" {"Type a size, a range (200–300) or an alias"}else{"Search commands"}).color(FAINT))
                                 .font(body())
                                 .margin(Margin::symmetric(10, 7))
                                 .desired_width((width - 24.).max(1.))
@@ -144,7 +144,7 @@ impl Ui {
                             .show(ui, |ui| {
                                 if self.cmd_results.is_empty() && !self.cmd_query.is_empty() {
                                     ui.label(
-                                        egui::RichText::new(if self.cmd_scope=="Sweep presets" {"No matching presets or profiles"}else if self.cmd_scope=="Sweep types" {"No type matches"}else{"No command matches"})
+                                        egui::RichText::new(if matches!(self.cmd_scope.as_str(), "Cut presets" | "Sweep presets") {"No matching presets or profiles"}else if self.cmd_scope=="Sweep types" {"No type matches"}else{"No command matches"})
                                             .font(body())
                                             .color(FAINT),
                                     );

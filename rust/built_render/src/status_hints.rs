@@ -51,7 +51,7 @@ const TOOLS: &[(&str, Phases)] = &[
         ("idle", "Click a face to paint it. Alt = sample the material under the cursor."),
     ]),
     ("junction", &[("idle","Hover a meeting: the detail's ghost shows how it fits. Click applies · Alt-click custom · ↓ next detail · L details.")]),
-    ("cut", &[("idle","Pick targets (Shift-click for more), then a cutter. Tab cycles operations, L presets, A anchor, D draw section.")]),
+    ("cut", &[("idle","Pick targets (Shift-click for more), then a cutter. Tab cycles operations, L lists profiles and presets, A picks an anchor, D draws a profile.")]),
     ("sweep", &[
         ("idle","Pick a start, or press Enter to sweep selected edges."),
         ("started","Pick the end or enter a length. Alt keeps the end free."),
@@ -281,7 +281,7 @@ pub(crate) fn hint_for(
         if let Some(prompt) = tool.call_method1("_state", ("prompt",))?.extract::<Option<String>>()? {
             let mode: String = tool.call_method1("_state", ("chip",))?.extract()?;
             return Ok(format!("{} · {mode} · {}", tr(py, &prompt)?,
-                tr(py, "C cope · M mitre · P plane · B body · L presets")?));
+                tr(py, "L profiles and presets · D draw profile · A anchor")?));
         }
     }
     if key == "junction" && tool.hasattr("_state")? {
