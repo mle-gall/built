@@ -126,7 +126,14 @@ impl CutTool {
             _ => None,
         };
         let Some(mut shape) = shape else { return false };
-        let Ok(sketch) = built_draft2d::Sketch::from_json(&shape) else { return false };
+        let Ok(mut sketch) = built_draft2d::Sketch::from_json(&shape) else { return false };
+        // Parametric outlines are generated in a positive bounding box.
+        // Place their centre at the pointer. Drawings retain the author's origin.
+        if key != "sketch" {
+            let Some((lo, hi)) = sketch.bounds() else { return false };
+            sketch.origin = (lo + hi) / 2.;
+            shape["origin"] = json!(sketch.origin);
+        }
         let outline = built_draft2d::profile(&sketch);
         if !outline.ok() { return false; }
         self.profile_loops = outline.regions.iter()
@@ -630,6 +637,17 @@ impl Tool for CutTool {
 #[cfg(test)]
 mod section_tests {
     use super::*;
+
+    #[test]
+    fn catalogue_shape_is_centred_and_a_drawings_origin_is_preserved() {
+        let mut tool = CutTool::default();
+        assert!(tool.set("profile", &json!("basic/round")));
+        let mut shape = tool.library_shape.clone().unwrap();
+        assert_eq!(shape["origin"], json!([25.,25.]));
+        shape["origin"] = json!([12.,15.]);
+        assert!(tool.set("sketch", &shape));
+        assert_eq!(tool.library_shape.unwrap()["origin"], json!([12.,15.]));
+    }
 
     #[test]
     fn a_section_drawn_with_d_keeps_the_armed_preset() {
