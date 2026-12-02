@@ -335,6 +335,16 @@ fn place_group<'py>(
             }
             record.set_item("type", key)?;
         }
+        // A parametric component files its template and type in the
+        // model's registry (docs/components.md), so the file opens anywhere.
+        {
+            let reg = py
+                .import("core.bim_registry")?
+                .call_method1("get", (&scene,))?;
+            if crate::live::component::file_template(&scene, &g, &reg)? {
+                steps.push(api.call_method1("SetRegistryCommand", (reg,))?);
+            }
+        }
         steps.push(cmd);
         let step = if steps.len() == 1 {
             steps.pop().unwrap()

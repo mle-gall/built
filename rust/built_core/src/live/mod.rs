@@ -6,6 +6,7 @@ mod driven;
 mod cut;
 pub(crate) mod cut_display;
 pub(crate) mod cut_fit;
+pub(crate) mod component;
 pub(crate) use cut::{assign_cut_roles, hosted, migrate_wall, pushed_row, solid_axis};
 pub(crate) use cut_display::live_cut_display;
 mod drawn_profile;
@@ -2330,6 +2331,7 @@ fn live_verify(scene: &Obj<'_>, budget_ms: f64) -> PyResult<(usize, bool)> {
 }
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     presets::register(m)?;
+    component::register(m)?;
     types::register(m)?;
     roles::register(m)?;
     m.add_function(wrap_pyfunction!(live_verify, m)?)?;

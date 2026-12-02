@@ -161,20 +161,27 @@ impl Preset {
             || self.name.trim().is_empty()
             || !matches!(
                 self.primitive.as_str(),
-                "sweep" | "cut" | "repeat" | "junction"
+                "sweep" | "cut" | "repeat" | "junction" | "component"
             )
             || self.locks.values().any(|v| v != "free" && v != "fixed")
         {
             return Err("Invalid preset".into());
         }
-        if self.primitive == "junction" {
+        if self.primitive == "junction" || self.primitive == "component" {
+            // A component is a template with no required roles: the same
+            // parameters, checked the same way (pass 8).
             let params = self
                 .values
                 .get("params")
                 .and_then(Value::as_array)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
-            expr::validate(params)?;
+            let numbers: Vec<Value> = params
+                .iter()
+                .filter(|p| !matches!(p["kind"].as_str(), Some("choice" | "material" | "text")))
+                .cloned()
+                .collect();
+            expr::validate(&numbers)?;
         }
         if self.primitive == "repeat"
             && self
@@ -192,13 +199,16 @@ impl Preset {
             || self.name.trim().is_empty()
             || !matches!(
                 self.primitive.as_str(),
-                "sweep" | "cut" | "repeat" | "junction"
+                "sweep" | "cut" | "repeat" | "junction" | "component"
             )
             || self.locks.values().any(|v| v != "free" && v != "fixed")
         {
             return Err(error("Invalid preset"));
         }
-        if self.primitive == "junction" {
+        if self.primitive == "junction" || self.primitive == "component" {
+            if self.primitive == "component" {
+                return self.check().map_err(error);
+            }
             let params = self
                 .values
                 .get("params")
