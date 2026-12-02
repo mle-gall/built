@@ -1,0 +1,373 @@
+{
+  "uid": "d0a1c6e2f4b83057",
+  "name": "Door single leaf",
+  "pack": "Doors and windows · generic",
+  "primitive": "component",
+  "rev": 1,
+  "record": {
+    "class": "IfcDoor",
+    "predefined_type": "DOOR"
+  },
+  "naming": "D-{n}",
+  "node": "",
+  "locks": {},
+  "values": {
+    "roles": {
+      "host": {
+        "optional": true,
+        "prompt": "The wall it fills"
+      }
+    },
+    "params": [
+      {
+        "key": "W",
+        "name": "Width",
+        "kind": "length",
+        "unit": "mm",
+        "expr": 900,
+        "limits": {
+          "range": [
+            600,
+            1400
+          ]
+        },
+        "prompt": "Opening width, frame outside"
+      },
+      {
+        "key": "H",
+        "name": "Height",
+        "kind": "length",
+        "unit": "mm",
+        "expr": 2100,
+        "limits": {
+          "range": [
+            1800,
+            3000
+          ]
+        },
+        "prompt": "Opening height, frame outside"
+      },
+      {
+        "key": "fire",
+        "name": "Fire rating",
+        "kind": "text",
+        "expr": ""
+      },
+      {
+        "key": "hand",
+        "name": "Hand",
+        "kind": "choice",
+        "choices": [
+          "Left",
+          "Right"
+        ],
+        "expr": "Left"
+      },
+      {
+        "key": "swing",
+        "name": "Swing",
+        "kind": "choice",
+        "choices": [
+          "In",
+          "Out"
+        ],
+        "expr": "In"
+      },
+      {
+        "key": "external",
+        "name": "External",
+        "kind": "choice",
+        "choices": [
+          "No",
+          "Yes"
+        ],
+        "expr": "No"
+      },
+      {
+        "key": "frame",
+        "name": "Frame width",
+        "kind": "length",
+        "unit": "mm",
+        "expr": 60,
+        "limits": {
+          "range": [
+            30,
+            150
+          ]
+        }
+      },
+      {
+        "key": "depth",
+        "name": "Frame depth",
+        "kind": "length",
+        "unit": "mm",
+        "expr": 100,
+        "limits": {
+          "range": [
+            40,
+            400
+          ]
+        }
+      },
+      {
+        "key": "leaf_t",
+        "name": "Leaf thickness",
+        "kind": "length",
+        "unit": "mm",
+        "expr": 40,
+        "limits": {
+          "range": [
+            20,
+            80
+          ]
+        }
+      },
+      {
+        "key": "leaf_y",
+        "name": "Leaf position",
+        "kind": "length",
+        "unit": "mm",
+        "expr": "(depth - leaf_t) / 2"
+      }
+    ],
+    "contents": [
+      {
+        "key": "jamb_l",
+        "name": "Frame",
+        "box": {
+          "size": [
+            "frame",
+            "depth",
+            "H"
+          ],
+          "at": [
+            0,
+            0,
+            0
+          ]
+        },
+        "material": "Door frame"
+      },
+      {
+        "key": "jamb_r",
+        "name": "Frame",
+        "box": {
+          "size": [
+            "frame",
+            "depth",
+            "H"
+          ],
+          "at": [
+            "W - frame",
+            0,
+            0
+          ]
+        },
+        "material": "Door frame"
+      },
+      {
+        "key": "head",
+        "name": "Frame",
+        "box": {
+          "size": [
+            "W - 2 * frame",
+            "depth",
+            "frame"
+          ],
+          "at": [
+            "frame",
+            0,
+            "H - frame"
+          ]
+        },
+        "material": "Door frame"
+      },
+      {
+        "key": "leaf",
+        "name": "Leaf",
+        "box": {
+          "size": [
+            "W - 2 * frame - 6",
+            "leaf_t",
+            "H - frame - 10"
+          ],
+          "at": [
+            "frame + 3",
+            "leaf_y",
+            8
+          ]
+        },
+        "material": "Door leaf"
+      },
+      {
+        "key": "handle_l",
+        "name": "Handle",
+        "box": {
+          "size": [
+            120,
+            "leaf_t + 60",
+            20
+          ],
+          "at": [
+            "W - frame - 140",
+            "leaf_y - 30",
+            1000
+          ]
+        },
+        "material": "Door handle",
+        "when": "hand == 'Left'"
+      },
+      {
+        "key": "handle_r",
+        "name": "Handle",
+        "box": {
+          "size": [
+            120,
+            "leaf_t + 60",
+            20
+          ],
+          "at": [
+            "frame + 20",
+            "leaf_y - 30",
+            1000
+          ]
+        },
+        "material": "Door handle",
+        "when": "hand == 'Right'"
+      }
+    ],
+    "ifc": {
+      "map": [
+        {
+          "from": "fire",
+          "to": "Pset_DoorCommon.FireRating"
+        },
+        {
+          "from": "external",
+          "to": "Pset_DoorCommon.IsExternal",
+          "values": {
+            "Yes": true,
+            "No": false
+          }
+        },
+        {
+          "from": "hand",
+          "to": "OperationType",
+          "on": "type",
+          "values": {
+            "Left": "SINGLE_SWING_LEFT",
+            "Right": "SINGLE_SWING_RIGHT"
+          }
+        },
+        {
+          "from": "hand",
+          "to": "OperationType",
+          "on": "occurrence",
+          "values": {
+            "Left": "SINGLE_SWING_LEFT",
+            "Right": "SINGLE_SWING_RIGHT"
+          }
+        },
+        {
+          "from": "W",
+          "to": "OverallWidth",
+          "on": "occurrence",
+          "unit": "m"
+        },
+        {
+          "from": "H",
+          "to": "OverallHeight",
+          "on": "occurrence",
+          "unit": "m"
+        }
+      ]
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "W × H",
+    "columns": [
+      {
+        "key": "W",
+        "label": "W",
+        "kind": "length",
+        "unit": "mm",
+        "pick": 1
+      },
+      {
+        "key": "H",
+        "label": "H",
+        "kind": "length",
+        "unit": "mm",
+        "pick": 2
+      },
+      {
+        "key": "fire",
+        "label": "Fire rating",
+        "kind": "text"
+      }
+    ],
+    "rows": [
+      {
+        "id": "700x2100",
+        "values": {
+          "W": 700,
+          "H": 2100,
+          "fire": ""
+        },
+        "aliases": [
+          "70/210"
+        ]
+      },
+      {
+        "id": "800x2100",
+        "values": {
+          "W": 800,
+          "H": 2100,
+          "fire": "EI30"
+        },
+        "aliases": [
+          "80/210"
+        ]
+      },
+      {
+        "id": "900x2100",
+        "values": {
+          "W": 900,
+          "H": 2100,
+          "fire": "EI30"
+        },
+        "aliases": [
+          "90/210"
+        ]
+      },
+      {
+        "id": "1000x2100",
+        "values": {
+          "W": 1000,
+          "H": 2100,
+          "fire": "EI60"
+        },
+        "aliases": [
+          "100/210"
+        ]
+      },
+      {
+        "id": "900x2400",
+        "values": {
+          "W": 900,
+          "H": 2400,
+          "fire": "EI30"
+        },
+        "aliases": [
+          "90/240"
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built"
+  },
+  "depends": [],
+  "hash": "sha256:e00562b490305b9c913da57b496180f376879a87947a2d694fee36299158f6c3"
+}

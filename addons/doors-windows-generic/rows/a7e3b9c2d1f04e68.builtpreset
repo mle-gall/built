@@ -1,0 +1,349 @@
+{
+  "uid": "a7e3b9c2d1f04e68",
+  "name": "Window",
+  "pack": "Doors and windows · generic",
+  "primitive": "component",
+  "rev": 1,
+  "record": {
+    "class": "IfcWindow",
+    "predefined_type": "WINDOW"
+  },
+  "naming": "W-{n}",
+  "node": "",
+  "locks": {},
+  "values": {
+    "roles": {
+      "host": {
+        "optional": true,
+        "prompt": "The wall it fills"
+      }
+    },
+    "params": [
+      {
+        "key": "W",
+        "name": "Width",
+        "kind": "length",
+        "unit": "mm",
+        "expr": 1200,
+        "limits": {
+          "range": [
+            400,
+            3000
+          ]
+        }
+      },
+      {
+        "key": "H",
+        "name": "Height",
+        "kind": "length",
+        "unit": "mm",
+        "expr": 1200,
+        "limits": {
+          "range": [
+            400,
+            2400
+          ]
+        }
+      },
+      {
+        "key": "lights",
+        "name": "Lights",
+        "kind": "count",
+        "unit": "count",
+        "expr": 2,
+        "limits": {
+          "range": [
+            1,
+            6
+          ]
+        }
+      },
+      {
+        "key": "external",
+        "name": "External",
+        "kind": "choice",
+        "choices": [
+          "Yes",
+          "No"
+        ],
+        "expr": "Yes"
+      },
+      {
+        "key": "glazing",
+        "name": "Glazing",
+        "kind": "material",
+        "expr": "Glass"
+      },
+      {
+        "key": "frame",
+        "name": "Frame width",
+        "kind": "length",
+        "unit": "mm",
+        "expr": 60,
+        "limits": {
+          "range": [
+            30,
+            150
+          ]
+        }
+      },
+      {
+        "key": "depth",
+        "name": "Frame depth",
+        "kind": "length",
+        "unit": "mm",
+        "expr": 80,
+        "limits": {
+          "range": [
+            40,
+            300
+          ]
+        }
+      },
+      {
+        "key": "bay",
+        "name": "Light width",
+        "kind": "length",
+        "unit": "mm",
+        "expr": "(W - frame) / lights"
+      }
+    ],
+    "contents": [
+      {
+        "key": "jamb_l",
+        "name": "Frame",
+        "box": {
+          "size": [
+            "frame",
+            "depth",
+            "H"
+          ],
+          "at": [
+            0,
+            0,
+            0
+          ]
+        },
+        "material": "Window frame"
+      },
+      {
+        "key": "jamb_r",
+        "name": "Frame",
+        "box": {
+          "size": [
+            "frame",
+            "depth",
+            "H"
+          ],
+          "at": [
+            "W - frame",
+            0,
+            0
+          ]
+        },
+        "material": "Window frame"
+      },
+      {
+        "key": "head",
+        "name": "Frame",
+        "box": {
+          "size": [
+            "W - 2 * frame",
+            "depth",
+            "frame"
+          ],
+          "at": [
+            "frame",
+            0,
+            "H - frame"
+          ]
+        },
+        "material": "Window frame"
+      },
+      {
+        "key": "sill",
+        "name": "Frame",
+        "box": {
+          "size": [
+            "W - 2 * frame",
+            "depth",
+            "frame"
+          ],
+          "at": [
+            "frame",
+            0,
+            0
+          ]
+        },
+        "material": "Window frame"
+      },
+      {
+        "key": "mullion",
+        "name": "Mullion",
+        "box": {
+          "size": [
+            "frame",
+            "depth",
+            "H - 2 * frame"
+          ],
+          "at": [
+            "bay",
+            0,
+            "frame"
+          ]
+        },
+        "material": "Window frame",
+        "repeat": {
+          "count": "lights - 1",
+          "step": [
+            "bay",
+            0,
+            0
+          ]
+        },
+        "when": "lights > 1"
+      },
+      {
+        "key": "glass",
+        "name": "Glass",
+        "box": {
+          "size": [
+            "W - 2 * frame",
+            8,
+            "H - 2 * frame"
+          ],
+          "at": [
+            "frame",
+            "(depth - 8) / 2",
+            "frame"
+          ]
+        },
+        "material": "glazing"
+      }
+    ],
+    "ifc": {
+      "map": [
+        {
+          "from": "external",
+          "to": "Pset_WindowCommon.IsExternal",
+          "values": {
+            "Yes": true,
+            "No": false
+          }
+        },
+        {
+          "from": "lights",
+          "to": "PartitioningType",
+          "on": "type",
+          "values": {
+            "1": "SINGLE_PANEL",
+            "2": "DOUBLE_PANEL_VERTICAL",
+            "3": "TRIPLE_PANEL_VERTICAL"
+          }
+        },
+        {
+          "from": "lights",
+          "to": "PartitioningType",
+          "on": "occurrence",
+          "values": {
+            "1": "SINGLE_PANEL",
+            "2": "DOUBLE_PANEL_VERTICAL",
+            "3": "TRIPLE_PANEL_VERTICAL"
+          }
+        },
+        {
+          "from": "W",
+          "to": "OverallWidth",
+          "on": "occurrence",
+          "unit": "m"
+        },
+        {
+          "from": "H",
+          "to": "OverallHeight",
+          "on": "occurrence",
+          "unit": "m"
+        }
+      ]
+    }
+  },
+  "types": {
+    "v": 1,
+    "label": "W × H",
+    "columns": [
+      {
+        "key": "W",
+        "label": "W",
+        "kind": "length",
+        "unit": "mm",
+        "pick": 1
+      },
+      {
+        "key": "H",
+        "label": "H",
+        "kind": "length",
+        "unit": "mm",
+        "pick": 2
+      },
+      {
+        "key": "lights",
+        "label": "Lights",
+        "kind": "count"
+      }
+    ],
+    "rows": [
+      {
+        "id": "600x600",
+        "values": {
+          "W": 600,
+          "H": 600,
+          "lights": 1
+        }
+      },
+      {
+        "id": "900x1200",
+        "values": {
+          "W": 900,
+          "H": 1200,
+          "lights": 1
+        }
+      },
+      {
+        "id": "1200x1200",
+        "values": {
+          "W": 1200,
+          "H": 1200,
+          "lights": 2
+        }
+      },
+      {
+        "id": "1500x1200",
+        "values": {
+          "W": 1500,
+          "H": 1200,
+          "lights": 2
+        }
+      },
+      {
+        "id": "1800x1500",
+        "values": {
+          "W": 1800,
+          "H": 1500,
+          "lights": 3
+        }
+      },
+      {
+        "id": "2400x1500",
+        "values": {
+          "W": 2400,
+          "H": 1500,
+          "lights": 3
+        }
+      }
+    ]
+  },
+  "provenance": {
+    "created_with": "Built"
+  },
+  "depends": [],
+  "hash": "sha256:75fb22c83222d22111b1a65c026e0ed38a3713b65e1fc281fb04a2474f4210bf"
+}

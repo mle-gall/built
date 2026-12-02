@@ -78,6 +78,15 @@ addons/<pack-id>/
   use; their `depends` profile key is the type id. They never fix a
   member's role: no class lock and no node; the record's class is a default
   the role rule (direction or assembly) replaces.
+- A component row (`primitive: "component"`, docs/components.md) is a
+  parametric component: `values.params` (the junction parameter format
+  with a `kind`: `length`, `count`, `number`, `choice`, `material`,
+  `text`), `values.contents` (parts sized from parameters, `when` to show
+  them), optional `values.roles.host` (placed into another object),
+  `values.ifc.map` (which parameter goes to which Pset property or entity
+  attribute, on the type or the occurrence) and a type table in `types`
+  whose columns set parameters. The pack requires `component.v1`. It is
+  listed in Library › Components with its types.
 - A detail that uses another row (a plate, a bolt) ships that row in the
   same pack. Several packs may carry the same row: same uid, same content.
 
