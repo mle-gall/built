@@ -62,6 +62,8 @@ Built (`core.protocol.commands.run(history, name, **args)`):
 | `add_image_plane` | `path`, `origin`, edge vectors `u` and `v`, optional `aspect` and `name` | Add a reference image. |
 | `place_section_plane` | `point`, `normal`, optional `name` and `symbol` | Place a section plane. Omit the symbol to use the next available letter. |
 | `component_stretch_plane` | `placement`, `point`, `normal`, optional `side` (`far`, `both`) and `param` | Add a stretch plane to a parametric copy's template, across the copy at `point` (docs/components.md): what lies on the `normal` side moves with the parameter (both sides by half). Every copy is re-evaluated in the same step. |
+| `component_drive` | `placement`, `part`, `field`, optional `expr` | Drive from… (docs/components.md §2b): one number of a recipe part of a parametric copy (`length`, `rotation`, `profile.params.<k>`) follows an expression of the component's parameters; no `expr` makes it a plain number again. Every copy is re-evaluated in the same step. |
+| `set_hosted_detail` | `placement`, `detail` | A hosted copy takes another hosted detail its host's class and its own take (docs/components.md §2a): what the old detail cut is mended, what the new one cuts (an opening, a recess or nothing) is cut, in one step. |
 | `set_group_scale` | `placement` uid or occurrence path, `factors` (three absolute local-axis scales) | Apply Scale Manager values. |
 | `set_north` | `degrees` | Set model north and wrap the angle to one turn. |
 | `solid_operation` | `operation` (outer_shell, union, subtract, trim, intersect, split), `placements` (sibling uids in pick order) | Runs the Solid Tools command. The step names consumed and result placements. |

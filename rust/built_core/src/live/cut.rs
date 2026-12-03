@@ -31,14 +31,20 @@ pub struct Opening {
     pub guid: String,
     pub frame: [f64; 16],
     pub rect: [f64; 4],
+    /// A recess (docs/components.md §2a): the part of the host's depth it
+    /// cuts, `[from, to]` in the frame's y (0 and 1 are the host's faces);
+    /// none cuts through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<[f64; 2]>,
 }
 
 impl Opening {
     pub(super) fn pose(&self) -> DMat4 {
         let [left, bottom, right, top] = self.rect;
+        let [near, far] = self.depth.unwrap_or([0., 1.]);
         DMat4::from_cols_array(&self.frame)
-            * DMat4::from_translation(DVec3::new(left, 0., bottom))
-            * DMat4::from_scale(DVec3::new(right - left, 1., top - bottom))
+            * DMat4::from_translation(DVec3::new(left, near, bottom))
+            * DMat4::from_scale(DVec3::new(right - left, far - near, top - bottom))
     }
 }
 
@@ -1353,7 +1359,7 @@ pub(crate) fn hosted(
     scene: &Obj<'_>,
     wall: &Obj<'_>,
     fill: &Obj<'_>,
-    opening: Option<(String, [f64; 16], [f64; 4])>,
+    opening: Option<(String, [f64; 16], [f64; 4], Option<[f64; 2]>)>,
 ) -> PyResult<String> {
     let document = root(scene)?;
     let mut t = current(scene.py(), document).unwrap_or_else(|| LiveTable {
@@ -1366,9 +1372,9 @@ pub(crate) fn hosted(
     groups.insert(owner.clone(), wall.getattr("_doc_key")?.extract()?);
     groups.insert(fill_uid.clone(), fill.getattr("_doc_key")?.extract()?);
     let uid = eid::derived_uid(&format!("built:opening:v1:{owner}:{fill_uid}"));
-    if let Some((guid, frame, rect)) = opening {
+    if let Some((guid, frame, rect, depth)) = opening {
         let mut row:Row=serde_json::from_value(serde_json::json!({
-            "uid":uid,"owner":owner,"kind":"cut","operation":"subtract","cutter":{"opening":{ "fill":fill_uid,"guid":guid,"frame":frame,"rect":rect }}
+            "uid":uid,"owner":owner,"kind":"cut","operation":"subtract","cutter":{"opening":{ "fill":fill_uid,"guid":guid,"frame":frame,"rect":rect,"depth":depth }}
         })).map_err(|e|PyValueError::new_err(e.to_string()))?;
         if let Some(old) = t.rows.get(&uid) {
             row.on = old.on;
@@ -1378,20 +1384,8 @@ pub(crate) fn hosted(
         junction::hosting::adopt(scene, &mut t, &row, &fill_uid, false)?;
         t.pending.insert(uid.clone());
     } else if let Some(old) = t.remove(&uid) {
-        if let Some(j) = old.junction.as_ref().and_then(|id| t.rows.get(id)).cloned() {
-            junction::remove_descendants(&mut t, &j.uid)?;
-            if let Some(g) = group(scene.py(), &t, &j.owner) {
-                let parent = doc::lock()
-                    .node(t.groups[&j.owner])
-                    .and_then(|n| n.owners.first().copied());
-                let siblings = parent
-                    .and_then(|k| doc::lock().handle_ref(scene.py(), k))
-                    .and_then(|p| p.bind(scene.py()).getattr("children").ok())
-                    .unwrap_or(scene.getattr("groups")?);
-                siblings.call_method1("remove", (g,))?;
-            }
-            t.remove(&j.uid);
-            Arc::make_mut(&mut t.groups).remove(&j.owner);
+        if let Some(j) = old.junction.clone() {
+            junction::hosting::remove_junction(scene, &mut t, &j)?;
         }
         let target = t.owners[&owner].clone();
         let mut row = (*t.rows[&target]).clone();

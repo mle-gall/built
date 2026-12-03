@@ -13,6 +13,7 @@ use crate::ui::{kit, tokens};
 use egui::Ui;
 use serde_json::{json, Value};
 pub use terrain::{plot_png, Terrain};
+pub(crate) use component::class_words;
 
 #[derive(Default)]
 pub struct Panels {

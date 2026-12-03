@@ -45,6 +45,10 @@ pub(crate) struct HostRole {
     pub symbol: String,
     /// Metres from the host face's lower edge.
     pub sill: f64,
+    /// The copy's class and the hosted detail it names (the Library's
+    /// choice), for the place tool to know what the detail will cut.
+    pub class: String,
+    pub detail: Option<String>,
 }
 
 /// Walls: what a role naming no host class sits in (every hosted copy did
@@ -78,16 +82,27 @@ impl HostRole {
             hosts,
             symbol: o.get("symbol").and_then(|s| s.as_str()).unwrap_or("").to_owned(),
             sill: o.get("sill").and_then(|s| s.as_f64()).unwrap_or(0.) / 1000.,
+            class: o.get("fill_class").and_then(|s| s.as_str()).unwrap_or("").to_owned(),
+            detail: o.get("detail").and_then(|s| s.as_str()).map(str::to_owned),
         })
     }
     pub(crate) fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({"hosts": self.hosts, "symbol": self.symbol, "sill": self.sill * 1000.})
+        let mut v = serde_json::json!({"hosts": self.hosts, "symbol": self.symbol, "sill": self.sill * 1000.});
+        if !self.class.is_empty() {
+            v["fill_class"] = self.class.clone().into();
+        }
+        if let Some(d) = &self.detail {
+            v["detail"] = d.clone().into();
+        }
+        v
     }
     fn legacy(class: &str) -> Option<Self> {
         LEGACY_ROLES.iter().find(|(c, ..)| *c == class).map(|&(_, symbol, sill)| Self {
             hosts: DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect(),
             symbol: symbol.to_owned(),
             sill,
+            class: class.to_owned(),
+            detail: None,
         })
     }
     /// A placement's role: its declared `host_role`, else (older copies
@@ -114,6 +129,8 @@ impl HostRole {
             hosts: DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect(),
             symbol: String::new(),
             sill: 0.,
+            class,
+            detail: None,
         })))
     }
     pub(crate) fn takes(&self, class: &str) -> bool {
@@ -436,6 +453,19 @@ fn rect(points: [DVec3; 4], world: DMat4) -> PyResult<Rect> {
     }
     Ok([lo.x, lo.z.max(0.), hi.x, hi.z])
 }
+/// The copy's extent through its host (m): along the frame's y, scaled.
+fn depth_through(g: &Obj, world: DMat4) -> PyResult<f64> {
+    let to = world.inverse() * pose(g)?;
+    Ok(crate::live::component::extent(g, to)?
+        .map(|(lo, hi)| (hi.y - lo.y).abs() * world.y_axis.truncate().length())
+        .unwrap_or(0.))
+}
+
+/// Place, move or remove a hosted copy. What happens to its host is the
+/// hosted detail's (docs/components.md §2a): an opening through it, a
+/// recess into it, or nothing at all (the copy is only linked, and follows
+/// it). A host that is gone leaves the copy where it is; its junction says
+/// so.
 fn update(scene: &Obj, g: &Obj, remove: bool) -> PyResult<()> {
     let Some(host) = optional(&g.getattr("ext")?, "wall_host")? else {
         return Ok(());
@@ -448,23 +478,90 @@ fn update(scene: &Obj, g: &Obj, remove: bool) -> PyResult<()> {
         (vec![host.get_item("uid")?.extract::<String>()?],),
     )?;
     if wall.is_none() {
+        // Placed against a host that is gone (deleted since): the copy
+        // stays where it is, never moved elsewhere.
+        if remove || optional(&host, "relative")?.is_some() {
+            return Ok(());
+        }
         return Err(PyValueError::new_err("The host is unavailable"));
     }
+    if remove {
+        crate::live::hosted_link(scene, &wall, g, None, 0.)?;
+        return opening(scene, g, &host, &wall, &local, true, None);
+    }
+    let (cut, detail) = crate::live::hosted_cut(scene, &wall, g)?;
+    // Another detail than the one it has (the person chose one, or a rule
+    // changed): what the old one cut goes first.
+    if let Some(old) = crate::live::linked_detail(scene, &wall, g)? {
+        if Some(&old) != detail.as_ref() {
+            crate::live::hosted_link(scene, &wall, g, None, 0.)?;
+            opening(scene, g, &host, &wall, &local, true, None)?;
+        }
+    }
+    match cut {
+        crate::live::HostedCut::Nothing => link_only(scene, g, &host, &wall, &local),
+        crate::live::HostedCut::Recess(depth) => {
+            opening(scene, g, &host, &wall, &local, false, detail.map(|d| (d, depth)))
+        }
+        crate::live::HostedCut::Opening => opening(scene, g, &host, &wall, &local, false, None),
+    }
+}
+
+/// A copy whose detail cuts nothing: linked to its host by its junction
+/// alone, at any planar face, inside the host's outline or not.
+fn link_only(scene: &Obj, g: &Obj, host: &Obj, wall: &Obj, local: &Obj) -> PyResult<()> {
+    let n = DVec3::from_array(host.get_item("normal")?.extract()?).normalize_or_zero();
+    let placement = pose(g)?;
+    let [a, b, _, d] = local.extract::<[[f64; 3]; 4]>()?.map(|p| placement.transform_point3(DVec3::from_array(p)));
+    let wall_pose = pose(wall)?;
+    // The host's thickness through the face, where it is a plain solid.
+    let thickness = initial_frame(wall, n).map(|f| (wall_pose * f).y_axis.truncate().length()).unwrap_or(0.);
+    let mut face = DMat4::from_cols((b - a).extend(0.), (-n).extend(0.), (d - a).extend(0.), a.extend(1.));
+    let depth = depth_through(g, face).unwrap_or(0.);
+    face.y_axis = (-n * depth.max(1e-6)).extend(0.);
+    if !face.inverse().is_finite() {
+        return Err(err());
+    }
+    host.set_item("relative", (wall_pose.inverse() * placement).to_cols_array())?;
+    let facing = DVec3::from_array(host.get_item("facing")?.extract()?);
+    host.set_item("flipped", placement.transform_vector3(facing).dot(n) < 0.)?;
+    // It fills no opening (it may have, under another detail).
+    let record = g.getattr("ifc")?;
+    if !record.is_none() {
+        record.call_method1("pop", ("fills", g.py().None()))?;
+    }
+    crate::live::hosted_link(scene, wall, g, Some(wall_pose.inverse() * face), thickness)
+}
+
+/// An opening or a recess in the host (`recess`: its detail and depth
+/// expression); `remove` takes the copy's away.
+#[allow(clippy::too_many_arguments)]
+fn opening(scene: &Obj, g: &Obj, host: &Obj, wall: &Obj, local: &Obj, remove: bool, recess: Option<(String, serde_json::Value)>) -> PyResult<()> {
     let py = g.py();
-    let f = frame(
-        &wall,
-        DVec3::from_array(host.get_item("normal")?.extract()?),
-    )?;
-    let world = pose(&wall)? * f;
+    let uid = g.getattr("uid")?;
+    let ifc = wall.getattr("ifc")?;
+    let had = optional(&ifc, "openings")?.map_or(Ok(false), |old| -> PyResult<bool> {
+        for o in old.try_iter()? {
+            if optional(&o?, "fill_uid")?.is_some_and(|v| v.eq(&uid).unwrap_or(false)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    })?;
+    if remove && !had {
+        crate::live::hosted(scene, wall, g, None)?;
+        return Ok(());
+    }
+    let normal = DVec3::from_array(host.get_item("normal")?.extract()?);
+    let f = frame(wall, normal)?;
+    let world = pose(wall)? * f;
     let corners = local
         .extract::<[[f64; 3]; 4]>()?
         .map(|p| DVec3::from_array(p));
     let placement = pose(g)?;
     let p = corners.map(|p| placement.transform_point3(p));
-    let ifc = wall.getattr("ifc")?;
     let entries = PyList::empty(py);
     let mut cuts = Vec::new();
-    let uid = g.getattr("uid")?;
     let mut guid = None;
     if let Some(old) = optional(&ifc, "openings")? {
         for o in old.try_iter()? {
@@ -498,6 +595,28 @@ fn update(scene: &Obj, g: &Obj, remove: bool) -> PyResult<()> {
             return Err(err());
         }
         let r = candidate.unwrap();
+        // A recess: as deep as its detail says, from the face the copy is
+        // on; one as deep as the host is an opening.
+        let depth = match recess {
+            Some((detail, e)) => {
+                let thickness = world.y_axis.truncate().length();
+                let width = (r[2] - r[0]) * world.x_axis.truncate().length();
+                let height = (r[3] - r[1]) * world.z_axis.truncate().length();
+                let d = crate::live::recess_depth(scene, &detail, &e, &[
+                    ("host.thickness", thickness * 1000.),
+                    ("hosted.depth", depth_through(g, world)? * 1000.),
+                    ("hosted.width", width * 1000.),
+                    ("hosted.height", height * 1000.),
+                ])? / 1000.;
+                if !(d > EPS) {
+                    return Err(PyValueError::new_err("A recess needs a depth"));
+                }
+                let k = d / thickness;
+                let front = world.y_axis.truncate().dot(normal) < 0.;
+                (k < 1. - EPS).then(|| if front { [0., k] } else { [1. - k, 1.] })
+            }
+            None => None,
+        };
         let entry = PyDict::new(py);
         if let Some(id) = guid {
             entry.set_item("guid", id)?;
@@ -506,8 +625,11 @@ fn update(scene: &Obj, g: &Obj, remove: bool) -> PyResult<()> {
             .import("core.ifc_identity")?
             .call_method1("ensure_guid", (&entry,))?;
         let cut =
-            crate::live::hosted(scene, &wall, g, Some((id.extract()?, f.to_cols_array(), r)))?;
+            crate::live::hosted(scene, wall, g, Some((id.extract()?, f.to_cols_array(), r, depth)))?;
         entry.set_item("cut", cut)?;
+        if depth.is_some() {
+            entry.set_item("recess", true)?;
+        }
         host.set_item(
             "relative",
             (pose(&wall)?.inverse() * placement).to_cols_array(),
@@ -540,14 +662,14 @@ fn update(scene: &Obj, g: &Obj, remove: bool) -> PyResult<()> {
         )?;
     }
     if remove {
-        crate::live::hosted(scene, &wall, g, None)?;
+        crate::live::hosted(scene, wall, g, None)?;
     }
     if wall.getattr("ext")?.is_none() {
         wall.setattr("ext", PyDict::new(py))?;
     }
     let ext = wall.getattr("ext")?;
     if cuts.is_empty() {
-        ext.del_item("opening_frame")?;
+        ext.call_method1("pop", ("opening_frame", py.None()))?;
     } else {
         ext.set_item("opening_frame", f.to_cols_array())?;
     }
@@ -590,6 +712,18 @@ pub(crate) fn pick(wall: &Obj, point: DVec3, normal: DVec3) -> PyResult<Option<s
     Ok(Some(
         serde_json::json!({"uid":wall.getattr("uid")?.extract::<String>()?,"point":point.to_array(),"normal":normal.to_array(),"up":world.z_axis.truncate().normalize_or_zero().to_array(),"corners":world_ring([0.,0.,1.,1.]),"occupied":occupied}),
     ))
+}
+
+/// A host face for a copy whose detail cuts nothing: any planar face, its
+/// own outline as the corners (world), "up" as for an opening.
+pub(crate) fn pick_face(host: &Obj, ring: &[DVec3], point: DVec3, normal: DVec3) -> PyResult<serde_json::Value> {
+    if ring.len() < 3 {
+        return Ok(serde_json::Value::Null);
+    }
+    let up = host_up(host, normal)?;
+    Ok(serde_json::json!({"uid": host.getattr("uid")?.extract::<String>()?, "point": point.to_array(),
+        "normal": normal.to_array(), "up": up.to_array(),
+        "corners": ring.iter().map(|p| p.to_array()).collect::<Vec<_>>(), "occupied": [], "cuts": "none"}))
 }
 
 /// A filled opening may cover the hit face or expose empty space. Intersect
@@ -750,7 +884,7 @@ pub(crate) fn migrate(scene: &Obj<'_>) -> PyResult<()> {
         wall.setattr("mesh", base)?;
         crate::live::migrate_wall(scene, wall, frame)?;
         for (entry, fill, guid, rect) in saved {
-            let id = crate::live::hosted(scene, wall, &fill, Some((guid, frame, rect)))?;
+            let id = crate::live::hosted(scene, wall, &fill, Some((guid, frame, rect, None)))?;
             entry.set_item("cut", id)?;
             if optional(&entry, "faces")?.is_some() {
                 entry.del_item("faces")?;

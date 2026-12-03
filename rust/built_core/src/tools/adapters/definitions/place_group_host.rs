@@ -42,7 +42,19 @@ fn place_group_host_init<'py>(a: &Args<'py>) -> Reply<'py> {
     } else {
         None
     };
-    if let Some(role) = role {
+    if let Some(mut role) = role {
+        // What its hosted detail cuts depends on the copy's class and the
+        // detail it names: the tool asks per host face (`family_wall`).
+        let record = group.getattr("ifc")?;
+        if !record.is_none() {
+            role.class = record.call_method1("get", ("class", ""))?.extract().unwrap_or_default();
+        }
+        role.detail = group
+            .getattr("ext")?
+            .call_method1("get", ("junction",))?
+            .extract::<Option<String>>()
+            .ok()
+            .flatten();
         tool.setattr("_wall_family", true)?;
         let dimensions=crate::tools::host_geometry::ToolBounds::opening_size(&group)?;
         tool.getattr("_machine")?.call_method1("set",("dimensions",dimensions))?;

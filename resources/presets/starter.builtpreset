@@ -425,6 +425,87 @@
       }
     },
     {
+      "uid": "e3c5a0f1b2d40017",
+      "name": "Hosted recess",
+      "pack": "Architecture",
+      "primitive": "junction",
+      "rev": 1,
+      "values": {
+        "meeting": "hosted",
+        "roles": {
+          "host": {},
+          "hosted": {}
+        },
+        "rule": {
+          "meeting": "hosted",
+          "roles": {
+            "host": {
+              "class": [
+                "IfcWall",
+                "IfcWallStandardCase",
+                "IfcSlab",
+                "IfcRoof",
+                "IfcCovering",
+                "IfcPlate"
+              ]
+            },
+            "hosted": {}
+          }
+        },
+        "contents": [
+          {
+            "key": "recess",
+            "hosted_opening": true,
+            "depth": "depth"
+          }
+        ],
+        "params": [
+          {
+            "key": "depth",
+            "expr": "min(hosted.depth, host.thickness)",
+            "unit": "mm"
+          }
+        ]
+      },
+      "locks": {},
+      "record": {
+        "class": "IfcElementAssembly"
+      }
+    },
+    {
+      "uid": "f2b8d4e6a1c30958",
+      "name": "Hosted fitting",
+      "pack": "Architecture",
+      "primitive": "junction",
+      "rev": 1,
+      "values": {
+        "meeting": "hosted",
+        "roles": {
+          "host": {},
+          "hosted": {}
+        },
+        "rule": {
+          "meeting": "hosted",
+          "roles": {
+            "host": {},
+            "hosted": {}
+          }
+        },
+        "contents": [],
+        "params": [
+          {
+            "key": "offset",
+            "expr": "hosted.offset",
+            "unit": "mm"
+          }
+        ]
+      },
+      "locks": {},
+      "record": {
+        "class": "IfcElementAssembly"
+      }
+    },
+    {
       "uid": "f9490cb14ae4e3dc",
       "name": "Lining Left",
       "pack": "Architecture",

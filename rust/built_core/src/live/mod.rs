@@ -18,7 +18,7 @@ mod hole;
 mod joints;
 pub(crate) mod junction;
 pub(crate) mod kind;
-pub(crate) use junction::hosting::{opening_conflict,wall_faces_changed};
+pub(crate) use junction::hosting::{cut_for, hosted_choices, hosted_cut, hosted_link, linked_detail, opening_conflict, recess_depth, wall_faces_changed, HostedCut};
 mod meetings;
 mod pack;
 mod presets;
@@ -696,7 +696,10 @@ pub(crate) fn finish(
                 .and_then(|id| id.extract::<String>().ok())
                 .and_then(|id| t.rows.get(&id).cloned())
             {
-                if source.owner != uid && !t.owners.contains_key(&uid) {
+                // A source whose placement is gone in this step (a
+                // definition kept as a component's master) has no frame to
+                // copy from: the copy keeps its baked geometry.
+                if source.owner != uid && !t.owners.contains_key(&uid) && t.groups.contains_key(&source.owner) {
                     let mut copy = (*source).clone();
                     copy.uid = eid::new_uid();
                     copy.owner = uid.clone();
