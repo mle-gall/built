@@ -56,6 +56,42 @@ fn meeting_words(kind: &str) -> &'static str {
     }
 }
 
+/// Separation of two finite flat plies. Triangulation preserves cut-outs
+/// and concave boundaries. Parallel triangles overlap in projection when
+/// their intervals overlap along every in-plane edge normal.
+fn ply_gap(first: &Json, second: &Json) -> Option<f64> {
+    use glam::DVec3;
+    let read = |v: &Json| serde_json::from_value::<Vec<[DVec3; 3]>>(v.clone()).ok();
+    let (a, b) = (read(first)?, read(second)?);
+    let mut gap = f64::INFINITY;
+    for x in &a {
+        let edges = |t: &[DVec3; 3]| [t[1] - t[0], t[2] - t[1], t[0] - t[2]];
+        let ex = edges(x);
+        let Some(n) = ex[0].cross(ex[1]).try_normalize() else {
+            continue;
+        };
+        for y in &b {
+            let ey = edges(y);
+            let ny = ey[0].cross(ey[1]).normalize_or_zero();
+            if n.dot(ny).abs() < 0.99999 {
+                continue;
+            }
+            let mut plane_gap = (x[0] - y[0]).dot(n).abs();
+            for edge in ex.into_iter().chain(ey) {
+                let axis = n.cross(edge).normalize_or_zero();
+                let range = |t: &[DVec3; 3]| {
+                    let p = t.map(|p| p.dot(axis));
+                    (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]))
+                };
+                let (u, v) = (range(x), range(y));
+                plane_gap = plane_gap.max(u.0 - v.1).max(v.0 - u.1);
+            }
+            gap = gap.min(plane_gap);
+        }
+    }
+    Some(gap * 1000.)
+}
+
 impl JunctionTool {
     fn name(&self) -> &str {
         self.detail["name"].as_str().unwrap_or("No detail")
@@ -76,6 +112,7 @@ impl JunctionTool {
             Some("applied") => "applied",
             Some("detailed") => "has another junction",
             Some("skipped") => "skipped before",
+            _ if self.detail.is_null() && self.hover["kind"].is_string() => meeting_words(self.hover["kind"].as_str().unwrap_or("")),
             _ if self.hover.is_null() => "",
             _ => "other meeting",
         }
@@ -196,13 +233,14 @@ impl Tool for JunctionTool {
                 self.message = None;
             }
             ToolEvent::Key { key, .. } if key.eq_ignore_ascii_case("l") => {
-                host.call("junction_picker", Json::Null);
+                host.call("junction_picker", self.hover["kind"].clone());
             }
             ToolEvent::Key { key, .. } if matches!(key.to_lowercase().as_str(), "down" | "arrowdown" | "key_down") => {
+                let first = self.cycling.is_null() || (self.hover["key"].is_string() && self.cycling != self.hover["key"]);
                 if self.hover["key"].is_string() {
                     self.cycling = self.hover["key"].clone();
                 }
-                let next = host.call("junction_cycle", json!({"key": self.cycling, "detail": self.uid()}));
+                let next = host.call("junction_cycle", json!({"key": self.cycling, "detail": self.uid(), "first":first}));
                 if next.is_object() {
                     self.detail = next;
                     self.hover = Json::Null;
@@ -250,11 +288,11 @@ impl Tool for JunctionTool {
             ToolEvent::Click(p) => {
                 self.message = None;
                 if self.detail.is_null() {
-                    host.call("junction_picker", Json::Null);
+                    host.call("junction_picker", self.hover["kind"].clone());
                     return Reply::redraw();
                 }
                 if self.parts() {
-                    let ply = host.call("junction_ply", json!({"px": p.px}));
+                    let ply = host.call("junction_ply", json!({"px": p.px,"contact":true}));
                     if !ply["placement"].is_string() {
                         self.message = Some("Click a part or a member".into());
                         return Reply::redraw();
@@ -266,8 +304,23 @@ impl Tool for JunctionTool {
                     if let Some(face) = ply["face"].as_str() {
                         binding["face"] = json!(face);
                     }
+                    if let Some(first) = self.plies.first_mut() {
+                        if first["surface"].is_null() {
+                            first["surface"] = host.call("junction_selected_surface",first["placement"].clone());
+                        }
+                        let Some(gap) = ply_gap(&first["surface"], &ply["surface"]) else {
+                            self.message = Some("Pick a flat face on each part".into());
+                            return Reply::redraw();
+                        };
+                        if gap > 0.01 {
+                                self.message = Some(if gap.is_finite() { format!("The picked faces are {gap:.1} mm apart") } else { "The picked faces are not parallel".into() });
+                            return Reply::redraw();
+                        }
+                    }
+                    binding["surface"] = ply["surface"].clone();
                     self.plies.push(binding);
                     if self.plies.len() == 2 {
+                        for b in &mut self.plies { b.as_object_mut().unwrap().remove("surface"); }
                         let bindings = json!({"ply_1": self.plies[0], "ply_2": self.plies[1]});
                         self.plies.clear();
                         return self.apply(host, bindings, false, false);
@@ -312,6 +365,20 @@ mod default_tests {
                 _ => Json::Null,
             }
         }
+    }
+
+    #[test]
+    fn unarmed_chip_names_the_meeting() {
+        let t = JunctionTool { hover: json!({"kind":"end_face","fit":"other"}), ..Default::default() };
+        assert!(t.state()["chip"].as_str().unwrap().contains("an end on a face"));
+    }
+
+    #[test]
+    fn ply_contact_uses_finite_faces() {
+        let flat = json!([[[0,0,0],[1,0,0],[0,1,0]]]);
+        assert_eq!(ply_gap(&flat,&flat),Some(0.));
+        assert_eq!(ply_gap(&flat,&json!([[[0,0,0.095],[1,0,0.095],[0,1,0.095]]])),Some(95.));
+        assert!(ply_gap(&flat,&json!([[[2,0,0],[3,0,0],[2,1,0]]])).unwrap()>0.);
     }
 
     #[test]
