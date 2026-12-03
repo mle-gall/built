@@ -284,3 +284,64 @@ def test_an_older_file_keeps_what_its_fixed_class_preset_gave_as_a_manual_role(t
     history = History(back)
     later, = place(history, HORIZONTAL, key=None, preset_uid=old["uid"])
     assert later.ifc["class"] == "IfcBeam" and not later.ifc.get("role")
+
+
+def test_ordered_stud_wall_roles_and_no_role_round_trip(tmp_path):
+    from built_core.history import MakeNestedGroupCommand
+    from built_core.layers import Layer
+
+    scene, history = steel_model()
+    parts = place(history, VERTICAL, HORIZONTAL, ((0, 0, 0), (4, 0, 0)),
+                  ((0, 0, 1.5), (4, 0, 1.5)), SLOPED)
+    stud, top, bottom, nogging, sloped = [p.uid for p in parts]
+    make = MakeNestedGroupCommand([], [], parts)
+    history.execute(make)
+    group = make.container.uid
+    layer = Layer("Framing")
+    scene.layers.append(layer)
+    apply(history, "set_tag", placements=[group], tag=layer.key)
+    rules = [
+        {"key": "stud", "label": "Stud", "class": "IfcMember", "when": "vertical"},
+        {"key": "plate", "label": "Plate", "class": "IfcMember",
+         "takes": "band == 'horizontal' and at in ('bottom', 'top')"},
+        {"key": "nogging", "label": "Nogging", "class": "IfcMember", "takes": "band == 'horizontal'"},
+    ]
+    apply(history, "member_assembly_rule", assembly=dict(key="frame", label="Frame", tags=[layer.key],
+          classes=[], **{"class": "IfcElementAssembly"}, rule={"roles": rules}))
+
+    def check(model):
+        result = cp.template_roles(model, group)
+        assert [r["count"] for r in result["roles"]] == [1, 2, 1]
+        assert [set(r["members"]) for r in result["roles"]] == [{stud}, {top, bottom}, {nogging}]
+        assert result["rule"]["roles"][0]["takes"] == "band == 'vertical'"
+        assert result["unassigned"] == [sloped]
+        assert cp.member_roles(model, [sloped])["current"] is None
+        assert cp.junction_problem_owners(model, "no_role") == [sloped]
+
+    check(scene)
+    apply(history, "member_role", owners=[top], role="nogging")
+    assert set(cp.template_roles(scene, group)["roles"][2]["members"]) == {top, nogging}
+    apply(history, "undo")
+    check(scene)
+    path = tmp_path / "frame.built"
+    igz.save_scene(scene, path)
+    back = Scene()
+    igz.load_into(back, path)
+    check(back)
+
+
+def test_member_conditions_read_stock_tag_and_original_record():
+    from built_core.layers import Layer
+
+    scene, history = steel_model()
+    beam, = place(history, HORIZONTAL)
+    layer = Layer("Field members")
+    scene.layers.append(layer)
+    apply(history, "set_tag", placements=[beam.uid], tag=layer.key)
+    rule = {"roles": [{"key": "long", "label": "Long member", "class": "IfcMember",
+                       "takes": "class == 'IfcBeam' and tags has 'Field members' and length >= 3999 and width > 0"}]}
+    apply(history, "member_role_rule", rule=rule)
+    assert cp.member_roles(scene, [beam.uid])["current"] == "long"
+    assert by_uid(scene, beam.uid).ifc["class"] == "IfcMember"
+    apply(history, "set_tag", placements=[beam.uid], tag=None)
+    assert cp.member_roles(scene, [beam.uid])["current"] is None

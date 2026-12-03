@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Detail expressions contain only arithmetic, named dimensions and pure functions.
-mod complete;
 #[allow(unused_imports)] // Used by the template editor.
-pub(crate) use complete::{complete, Completion, Vocabulary};
+pub(crate) use built_types::completion::{identifier_char, complete, Completion, Vocabulary};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -633,9 +632,7 @@ impl ConditionParser<'_> {
     }
 }
 
-fn identifier_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '_' | '.')
-}
+
 
 enum Datum<'a> {
     Number(f64),
@@ -942,10 +939,18 @@ pub(crate) fn condition(
     numbers: &Values,
     texts: &BTreeMap<String, String>,
 ) -> Result<bool, String> {
+    compiled_condition(text)?
+        .root
+        .evaluate(&MapFacts(numbers, texts), text, None)
+        .map(|w| w.matched)
+        .map_err(|(_, e)| e)
+}
+
+pub(crate) fn compiled_condition(text: &str) -> Result<Rc<Condition>, String> {
     thread_local! {
         static PARSED: RefCell<BTreeMap<String, Rc<Condition>>> = const { RefCell::new(BTreeMap::new()) };
     }
-    let parsed = PARSED.with(|cache| {
+    PARSED.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some(c) = cache.get(text) {
             return Ok(Rc::clone(c));
@@ -956,12 +961,7 @@ pub(crate) fn condition(
         }
         cache.insert(text.to_owned(), Rc::clone(&parsed));
         Ok::<_, String>(parsed)
-    })?;
-    parsed
-        .root
-        .evaluate(&MapFacts(numbers, texts), text, None)
-        .map(|w| w.matched)
-        .map_err(|(_, e)| e)
+    })
 }
 
 #[cfg(test)]
