@@ -251,7 +251,7 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
     }
     if t.rows.is_empty() {
         out.push(block("caption", json!({"text": "Types"})));
-        out.push(block("text", json!({"text": "No catalogue sizes here yet. Standard sections (HEA, IPE, W, UB…) come as packs, with every size as a type and its source. Built ships none, so you choose the standards you use. You can also place a custom one now and Save as type… later."})));
+        out.push(block("text", json!({"text": "No types yet. Place a custom size, then choose Save as type… to add the first type."})));
         out.push(block("buttons", json!({"buttons": [verb("typeact:pack", "Import pack…", "", 0), verb("typenew", "New type table…", "", 0)], "align": "left"})));
         return out;
     }

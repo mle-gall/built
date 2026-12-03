@@ -40,6 +40,7 @@ datas = [
     # here is a HARD PyInstaller error, not a warning — the .glb set is gone.)
     ('resources/components/*.igz', 'resources/components'),
     ('resources/components/components.json', 'resources/components'),
+    ('resources/components/import-defaults.json', 'resources/components'),
     ('resources/components/people.json', 'resources/components'),
     ('resources/components/SOURCES.md', 'resources/components'),
     ('resources/components/*.png', 'resources/components'),

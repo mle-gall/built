@@ -274,7 +274,7 @@ pub(crate) fn hint_for(
     if let Some((_, hint)) = NAVIGATION.iter().find(|(k, _)| Some(*k) == nav_mode) {
         return tr(py, hint);
     }
-    if truth(tool,"_wall_family",false)? {return tr(py,"Hover its host · Tab flips side · enter sill;offset · click to place");}
+    if truth(tool,"_wall_family",false)? {return tr(py,"Hover its host · Tab flips side · enter along face from base;offset from face · click to place");}
     if truth(tool,"_stretch",false)? {return tr(py,"Click a face of the copy, then click or type how far in the plane goes · Tab: which side moves · S: symmetric");}
     let kind = tool.getattr_opt("kind")?.and_then(|v| v.extract::<String>().ok());
     let key = key.or(kind.as_deref()).unwrap_or_default();

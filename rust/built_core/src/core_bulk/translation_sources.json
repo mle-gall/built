@@ -1102,7 +1102,7 @@
  "Hollow brick",
  "Horizontal",
  "Hover a meeting: the detail's ghost shows how it fits. Click applies · Alt-click custom · ↓ next detail · L details.",
- "Hover its host · Tab flips side · enter sill;offset · click to place",
+ "Hover its host · Tab flips side · enter along face from base;offset from face · click to place",
  "How far apart the rows of a baseline dimension run sit on paper.",
  "How fast a drag turns the head in First Person",
  "How numbers are shown. Typing takes both: «1,20» and «1.20» are the same.",

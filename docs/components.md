@@ -103,6 +103,12 @@ its opening (`symbol`: `swing`, `sash` or none) and its default sill (`sill`,
 mm from the host face's lower edge). A copy carries it as `ext.host_role`
 (`component_copy` writes it); a socket box in a wall, a vent in a roof, a
 sleeve in a slab or a hanger on a beam are hosted the same way as a door.
+The role can declare an `offset` in millimetres from the host face and bind
+the opening to length parameters, for example
+`"aperture": {"width": "clear_span", "height": "clear_height"}`.
+Placement and resizing read the same parameters. Older imported families
+retain their Opening Width/Height and Rough Width/Height mappings.
+
 The member presets of a type table declare theirs as `values.host` (the
 Door leaf example), so *Cut its opening in its host* hosts a member its
 path crosses.
@@ -197,6 +203,17 @@ evaluated per copy before the recipe runs**, with no table row per copy:
   difference).
 
 ## 3. Imported families (boards A, D, E)
+
+Import reads the category mappings in `resources/components/import-defaults.json`.
+An `import-defaults.json` in the folder being imported overrides the listed
+fields for that collection. For example, the following mapping places a
+fixture on a duct, 100 mm along the face and 25 mm from it. A family’s own
+export class takes precedence. Set `role` to `null` for free placement.
+Reimport the folder to apply edits to its library types.
+
+```json
+{"electrical fixture": {"role": {"hosts": ["IfcDuctSegment"], "sill": 100, "offset": 25}}}
+```
 
 Imported `.rfa` folders are a **source** of Components (Source › Imported
 .rfa › the folder's name); the Families tab is gone and its entry points

@@ -1541,7 +1541,11 @@ pub(crate) fn place_family(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> P
     // A family whose category declares a hosted role (data) is placed into
     // a face of its host, by the detail whose rule takes its class and
     // host, never by a fixed preset.
-    let role = crate::library_collections::family_host_role(&category, class.as_deref());
+    let role = match item.get_item("host_role") {
+        Ok(v) if v.is_none() => None,
+        Ok(v) => Some(serde_json::from_str(&dumps(py, &v)?).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?),
+        Err(_) => crate::library_collections::family_host_role(&category, class.as_deref()),
+    };
     let detail = match &role {
         Some(r) => hosted_detail(ctx, class.as_deref().unwrap_or(""), r)?,
         None => None,
@@ -2429,7 +2433,7 @@ fn families_notice(st: &Bound<'_, PyAny>, content: &Bound<'_, PyAny>, collection
     let n = collections.len();
     content.call_method1("caption", ("Families are now Components",))?;
     content.call_method1("text", (format!(
-        "Your {n} imported folder{} {} under Source › Imported .rfa: {} famil{}, {types} type{}. Nothing in your models changed: placed doors keep their geometry, records and IFC identity.",
+        "Your {n} imported folder{} {} under Source › Imported .rfa: {} famil{}, {types} type{}. Nothing in your models changed: placed components keep their geometry, records and IFC identity.",
         if n == 1 { "" } else { "s" }, if n == 1 { "is" } else { "are" }, families.len(), if families.len() == 1 { "y" } else { "ies" }, if types == 1 { "" } else { "s" }),))?;
     content.call_method1("buttons", (vec![cs_verb(py, "toggle:source:imported", "Show imported", &[])?, cs_verb(py, "families-notice", "Got it", &[])?],))?;
     Ok(())
