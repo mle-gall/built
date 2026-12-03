@@ -319,7 +319,8 @@ impl Component {
             }
             let type_values = d["type_values"].as_array().cloned().unwrap_or_default();
             if !type_values.is_empty() {
-                let sub = if family { "from the .rfa · data".to_owned() } else if n == 1 && custom > 0 { "edited here".into() } else { format!("from {}", label(&d["shown"])) };
+                let mixed_types = d["ids"].as_array().is_some_and(|a| a.len() > 1);
+                let sub = if family { "from the .rfa · data".to_owned() } else if n == 1 && custom > 0 { "edited here".into() } else if mixed_types { "mixed types".into() } else { format!("from {}", label(&d["shown"])) };
                 kit::disclosure(ui, "component type values", &format!("Type values · {sub}"), true, |ui| {
                     // Every value it follows or that was edited is listed;
                     // the rest of an imported family's data folds away.
@@ -411,7 +412,7 @@ impl Component {
                     if d["swap_whole"] == true {
                         kit::menu_separator(ui);
                         let sub = "Every copy of this definition takes another component's whole definition, record and data included · nothing carries";
-                        if kit::task_row(ui, "Replace the whole definition…", sub, "", "", false).on_hover_text(sub).clicked() {
+                        if kit::task_row(ui, "Replace the whole definition…", sub, "nothing carries", "warn", false).on_hover_text(sub).clicked() {
                             send(out, "component.replace_definition", json!({"owners": owners}));
                         }
                     }

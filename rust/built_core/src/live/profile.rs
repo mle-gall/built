@@ -222,6 +222,20 @@ pub fn param_domain(key: &str) -> Domain {
     }
 }
 
+/// The numbers a section family's outline reads (`Profile::outline`): a
+/// rectangle has no web or flange to offer. None: any (an unknown family).
+pub fn family_params(family: &str) -> Option<&'static [&'static str]> {
+    Some(match family {
+        "rectangle" | "round" => &["width", "height"],
+        "chs" => &["width", "height", "web"],
+        "rhs" => &["width", "height", "web", "radius", "inner"],
+        "angle" => &["width", "height", "web", "radius", "toe"],
+        "zed" => &["width", "height", "web", "flange"],
+        "i" | "channel" | "tee" => &["width", "height", "web", "flange", "radius", "toe", "slope", "flange_at"],
+        _ => return None,
+    })
+}
+
 impl Profile {
     /// The family the outline is drawn from: the built-in size's, else the
     /// one carried with the row (a pack size).

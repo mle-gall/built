@@ -325,7 +325,13 @@ pub(crate) fn recipe_fields(item: &Value) -> Vec<(String, String, f64, profile::
         out.push(("length".to_owned(), "Length".to_owned(), p(b).distance(p(a)) * 1000., profile::Domain::positive("mm")));
     }
     out.push(("rotation".to_owned(), "Rotation".to_owned(), item["sweep"]["rotation"].as_f64().unwrap_or(0.), profile::Domain::any("°")));
+    // Only the numbers its section's family reads (a rectangle has no web).
+    let family = serde_json::from_value::<profile::Profile>(item["sweep"]["profile"].clone()).ok().map(|p| p.family_key().to_owned());
+    let reads = family.as_deref().and_then(profile::family_params);
     for (k, v) in item["sweep"]["profile"]["params"].as_object().into_iter().flatten() {
+        if reads.is_some_and(|r| !r.contains(&k.as_str())) {
+            continue;
+        }
         if let Some(n) = v.as_f64() {
             let field = format!("profile.params.{k}");
             let domain = field_domain(&field).unwrap_or(profile::Domain::positive("mm"));
@@ -1534,6 +1540,9 @@ fn component_info<'p>(scene: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Obj<'p>
             named.dedup();
             let more = if who.len() > named.len() && !named.is_empty() { " …" } else { "" };
             let list = if named.is_empty() { String::new() } else { format!(": {}{more}", named.join(", ")) };
+            if who.len() == states.len() {
+                return format!("{words} · all {} copies", who.len());
+            }
             format!("{words} · {} of {} copies{list}", who.len(), states.len())
         })
         .collect();

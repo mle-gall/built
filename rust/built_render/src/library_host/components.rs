@@ -474,18 +474,29 @@ fn family_info(scene: &Bound<'_, PyAny>, groups: &[Bound<'_, PyAny>]) -> PyResul
             }
             _ => Vec::new(),
         };
-        let custom = ext_of(&groups[0], "rfa_custom")?.unwrap_or_default();
+        // Each selected copy's own overrides: a value that differs across
+        // them reads mixed (and an edit patches that field on each copy).
+        let customs: Vec<Value> = groups.iter().map(|g| ext_of(g, "rfa_custom").map(|c| c.unwrap_or_default())).collect::<PyResult<_>>()?;
+        let count = |c: &Value| c.as_object().map_or(0, |m| m.values().filter(|v| !v.is_null()).count());
         // Every override counts and stays reachable (with its Revert),
         // wherever it sits in the family's order: the followed and edited
-        // values first, the rest of the data behind "more".
-        let n_custom = custom.as_object().map_or(0, |m| m.values().filter(|v| !v.is_null()).count());
+        // values first, the rest of the data behind "more". Several copies
+        // count the copies that have one.
+        let n_custom = if groups.len() == 1 { count(&customs[0]) } else { customs.iter().filter(|c| count(c) > 0).count() };
         let mut values: Vec<Value> = rfa["parameters"].as_array().into_iter().flatten().map(|p| {
             let length = p["kind"].as_str().is_some_and(|k| k.eq_ignore_ascii_case("length"));
             let name = p["name"].as_str().unwrap_or("");
-            let edited = custom.get(name).and_then(Value::as_f64);
-            let value = edited.map(built_types::show_number).unwrap_or_else(|| p["value"].as_str().map(String::from).unwrap_or_else(|| p["value"].to_string()));
+            let given = p["value"].as_str().map(String::from).unwrap_or_else(|| p["value"].to_string());
+            let mut shown: Vec<String> = Vec::new();
+            for c in &customs {
+                let v = c.get(name).and_then(Value::as_f64).map(built_types::show_number).unwrap_or_else(|| given.clone());
+                if !shown.contains(&v) {
+                    shown.push(v);
+                }
+            }
+            let edited = customs.iter().any(|c| c.get(name).and_then(Value::as_f64).is_some());
             json!({"key": p["name"], "label": p["name"], "kind": if length { "length" } else { "text" }, "unit": if length { "mm" } else { "" },
-                   "value": value, "editable": length && followed.iter().any(|f| f == name), "custom": edited.is_some()})
+                   "value": shown.join(" · "), "mixed": shown.len() > 1, "editable": length && followed.iter().any(|f| f == name), "custom": edited})
         }).collect();
         values.sort_by_key(|v| !(v["editable"] == true || v["custom"] == true));
         let lead = values.iter().filter(|v| v["editable"] == true || v["custom"] == true).count().max(8);

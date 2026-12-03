@@ -107,6 +107,8 @@ def test_one_value_for_copies_that_differ_and_limits_in_the_inputs_words():
     (both,) = live.component_info(scene, [a.uid, b.uid])["failures"]
     assert both == "Width held at 2400 mm, its maximum (3000 mm asked) · 1 of 2 copies: Bench A"
     assert "W at its limit" not in both
+    live.component_set(h, [a.uid, b.uid], {"W": 3000})
+    assert live.component_info(scene, [a.uid, b.uid])["failures"] == ["Width held at 2400 mm, its maximum (3000 mm asked) · all 2 copies"]
 
 
 # ---- E12 · copies counted by template; E13 · Use in Cut only where supported ---------------------
@@ -232,6 +234,10 @@ def test_a_bulk_edit_changes_one_value_on_each_family_copy(sheet, tmp_path, monk
     act_inspector(win, "component.set", {"owners": [a.uid], "values": {"Depth": 650}})
     act_inspector(win, "component.set", {"owners": [b.uid], "values": {"Depth": 700}})
     assert a.ext["rfa_custom"] == {"Depth": 650} and b.ext["rfa_custom"] == {"Depth": 700}
+    d = inspector(win, [a.uid, b.uid], {})
+    depth_row = next(v for v in d["type_values"] if v["key"] == "Depth")
+    assert depth_row["mixed"] and depth_row["value"] == "650 · 700", "each copy's own value, not the first's"
+    assert d["custom"] == 2
     h = win.viewport.history
     depth = len(h.undo_stack)
     act_inspector(win, "component.set", {"owners": [a.uid, b.uid], "values": {"Width": 1800}})
@@ -416,7 +422,7 @@ def test_drive_from_keeps_a_nested_parts_path_and_placement():
 def test_drive_from_offers_section_numbers_in_their_units_along_a_bent_path():
     scene = Scene()
     h = History(scene)
-    profile = {"family": "rectangle", "params": {"width": 60, "height": 40, "radius": 5}}
+    profile = {"family": "rhs", "params": {"width": 60, "height": 40, "web": 4, "radius": 5}}
     apply(h, "create_sweeps", sweeps=[dict(profile=profile, path=dict(points=[[0, 0, 0], [1, 0, 0], [1, 1, 0]]))])
     g = make_component(h, [scene.groups[0]], "Guide")
     live.component_make_parametric(h, g.uid)
@@ -424,6 +430,7 @@ def test_drive_from_offers_section_numbers_in_their_units_along_a_bent_path():
     fields = {f["field"]: f for f in part["fields"]}
     assert "length" not in fields, "a bent part has no single length"
     assert {"rotation", "profile.params.width", "profile.params.radius"} <= set(fields)
+    assert "profile.params.flange" not in fields, "a hollow section has no flange"
     assert fields["rotation"]["unit"] == "°" and fields["profile.params.radius"]["unit"] == "mm"
     assert fields["profile.params.radius"]["domain"]["min_ok"] is True
     # A zero fillet is valid; a zero width says what is wrong in its unit.
