@@ -52,7 +52,12 @@ pub(super) fn apply(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<(
     let Some(fit) = row.sweep.as_ref().and_then(|s| s.fit.as_ref()) else {
         return Ok(());
     };
-    let Some(Reference::Axis { sweep: host, .. }) = &fit.host else {
+    // A host in a Repeat's copy has its source's sizes.
+    let mut host = fit.host.as_ref();
+    while let Some(Reference::Copy { of, .. }) = host {
+        host = Some(of);
+    }
+    let Some(Reference::Axis { sweep: host, .. }) = host else {
         return Ok(());
     };
     let Some(source) = t.rows.get(host) else {
@@ -154,10 +159,23 @@ pub(crate) fn host(scene: &Obj<'_>, owner: &str) -> PyResult<serde_json::Value> 
 pub(super) fn host_in(scene: &Obj<'_>, t: &LiveTable, owner: &str) -> PyResult<serde_json::Value> {
     let py = scene.py();
     let none = serde_json::Value::Null;
-    let Some(row) = t.owners.get(owner).and_then(|uid| t.rows.get(uid)).filter(|r| r.kind == "sweep" && r.state == "ok") else {
+    // A member in a Repeat's copy offers what its source member does, where
+    // the copy puts it (audit M16): its row is the source's, `copy` says
+    // which copy, so what is placed against it binds to that copy.
+    let (source, copy) = match t.owners.get(owner) {
+        Some(_) => (owner.to_owned(), None),
+        None => match repeat::copies::address(t, owner) {
+            Some(a) => match repeat::copies::source_member(t, &a.repeat, &a.part) {
+                Some(s) => (s, Some(a)),
+                None => return Ok(none),
+            },
+            None => return Ok(none),
+        },
+    };
+    let Some(row) = t.owners.get(&source).and_then(|uid| t.rows.get(uid)).filter(|r| r.kind == "sweep" && r.state == "ok") else {
         return Ok(none);
     };
-    let (Some(s), Some(g), Some(k)) = (row.sweep.as_deref(), group(py, t, owner), t.groups.get(owner)) else {
+    let (Some(s), Some(g), Some(k)) = (row.sweep.as_deref(), group(py, t, &source), t.groups.get(owner)) else {
         return Ok(none);
     };
     let Some(path) = metadata(&g)?
@@ -213,8 +231,9 @@ pub(super) fn host_in(scene: &Obj<'_>, t: &LiveTable, owner: &str) -> PyResult<s
             _ => return None,
         })
     };
+    let copy = copy.map(|a| serde_json::json!({"repeat": a.repeat, "copy": a.copy, "part": a.part}));
     Ok(serde_json::json!({
-        "row": row.uid, "placement": owner, "class": class,
+        "row": row.uid, "placement": owner, "class": class, "copy": copy,
         "points": points.iter().map(|p| p.to_array()).collect::<Vec<_>>(),
         "x": section(glam::DVec2::X).normalize_or_zero().to_array(),
         "y": section(glam::DVec2::Y).normalize_or_zero().to_array(),

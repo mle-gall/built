@@ -43,6 +43,12 @@ fn wanted(scene: &Obj<'_>, t: &LiveTable, row: &Row, p: &presets::Preset) -> PyR
     let (main_name, other_name) = (names.first().cloned().unwrap_or_else(|| "main".into()), names.get(1).cloned().unwrap_or_else(|| "joining".into()));
     let skips: BTreeSet<String> = along["skips"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
     let ends = ends(along);
+    // The detail's own role order for each meeting (its rule says which
+    // member is main): the copy may be either one, a purlin repeated over
+    // a rafter or rafters repeated under a purlin (no layout assumed).
+    let fits: HashMap<String, BTreeMap<String, Value>> =
+        meetings::draft_fits(scene, p)?.into_iter().map(|(key, _, roles, _)| (key, roles)).collect();
+    let same = |a: &Value, b: &Value| a["station"] == b["station"] && a["placement"] == b["placement"] && a["row"] == b["row"];
     let mut out = BTreeMap::new();
     for m in meetings::lite(scene)? {
         if kind.is_some_and(|k| k != m.kind) {
@@ -64,7 +70,15 @@ fn wanted(scene: &Obj<'_>, t: &LiveTable, row: &Row, p: &presets::Preset) -> PyR
         if skips.contains(station) || skips.contains(&key) {
             continue;
         }
-        out.insert(key, json!({main_name.clone(): m.roles[1 - copy], other_name.clone(): m.roles[copy], "meeting": m.key}));
+        let roles = match fits.get(&m.key) {
+            Some(roles) if roles.values().any(|b| same(b, &m.roles[copy])) => {
+                let mut v = json!(roles);
+                v["meeting"] = json!(m.key);
+                v
+            }
+            _ => json!({main_name.clone(): m.roles[1 - copy], other_name.clone(): m.roles[copy], "meeting": m.key}),
+        };
+        out.insert(key, roles);
     }
     Ok(out)
 }
@@ -115,8 +129,8 @@ pub(super) fn expand(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &pres
         // Its copy was cut as a plain solid (the joining member's end
         // cut): with no cut left, the copy's stack goes too.
         for binding in child.joint.roles.as_object().into_iter().flat_map(|o| o.values()) {
-            if let Some(station) = binding["station"].as_str() {
-                drop_empty_stack(scene, t, station)?;
+            if let Some((_, copy, part)) = station_of(binding) {
+                drop_empty_stack(scene, t, &repeat::copies::part_uid(&copy, &part))?;
             }
         }
         if let (Some(assembly), Some(part)) = (group(scene.py(), t, &row.owner), group(scene.py(), t, &child.owner)) {

@@ -324,6 +324,14 @@ impl SweepTool {
         let points: Vec<P3> = serde_json::from_value(host["points"].clone()).ok()?;
         let (hx, hy, centre) = (vec3(&host["x"])?, vec3(&host["y"])?, vec3(&host["centre"])?);
         let row = host["row"].as_str()?;
+        // The host's axis, in its Repeat copy when it is one (audit M16).
+        let axis = |at: &str| {
+            let of = json!({"sweep": row, "at": at});
+            match host["copy"].as_object() {
+                Some(c) => json!({"repeat": c["repeat"], "copy": c["copy"], "part": c["part"], "of": of}),
+                None => of,
+            }
+        };
         let mut values = self.fit["values"].clone();
         let turn = |across: DVec3, up: DVec3| hx.dot(up).atan2(hx.dot(across)).to_degrees();
         let mut spec;
@@ -332,12 +340,12 @@ impl SweepTool {
             let at = if first.z <= last.z { "start" } else { "end" };
             let dir = self.extrude_dir(DVec3::Z);
             let (across, up) = section_frame(dir);
-            let anchor = json!({"to":{"sweep":row,"at":at}});
+            let anchor = json!({"to":axis(at)});
             spec = self.spec(json!({"ends":[anchor, anchor],"depth":depth,"dir":dir.to_array()}));
             spec["attachment"] = json!("centre");
             spec["rotation"] = json!(turn(across, up));
             spec["shift"] = json!([centre.dot(across) * 1000., centre.dot(up) * 1000.]);
-            spec["fit"] = json!({"host":{"sweep":row,"at":at},"values":values});
+            spec["fit"] = json!({"host":axis(at),"values":values});
         } else {
             let dir = (DVec3::from(*points.get(1)?) - DVec3::from(points[0])).try_normalize()?;
             let (across, up) = section_frame(dir);
@@ -360,7 +368,7 @@ impl SweepTool {
             let resolved = self.fitted(host);
             let reach = resolved["profile.params.width"].as_f64().map_or(0., |w| ((w - width) / 2.).max(0.));
             let path = if points.len() == 2 {
-                json!({"ends":[{"to":{"sweep":row,"at":"start"},"offset":-reach,"extend":true},{"to":{"sweep":row,"at":"end"},"offset":-reach,"extend":true}]})
+                json!({"ends":[{"to":axis("start"),"offset":-reach,"extend":true},{"to":axis("end"),"offset":-reach,"extend":true}]})
             } else {
                 json!({"points":points})
             };
@@ -369,7 +377,7 @@ impl SweepTool {
             spec["rotation"] = json!(turn(across, up));
             spec["mirror"] = json!(false);
             spec["shift"] = json!(shift);
-            spec["fit"] = json!({"host":{"sweep":row,"at":"start"},"values":values});
+            spec["fit"] = json!({"host":axis("start"),"values":values});
         }
         Some(spec)
     }
@@ -487,7 +495,8 @@ impl SweepTool {
         Some(Ok(run))
     }
     fn along_spec(&self, run: &Json) -> Option<Json> {
-        let members: Vec<Json> = run["members"].as_array()?.iter().map(|m| json!({"sweep": m, "at": "start"})).collect();
+        // A row uid, or already a reference (a member of a Repeat's copy).
+        let members: Vec<Json> = run["members"].as_array()?.iter().map(|m| if m.is_string() { json!({"sweep": m, "at": "start"}) } else { m.clone() }).collect();
         if self.depth.is_some() {
             let face = if run["picked"] == true { "over" } else { FACES[self.face_mode % FACES.len()] };
             let corners: Vec<P3> = serde_json::from_value(run["faces"][face].clone()).ok()?;

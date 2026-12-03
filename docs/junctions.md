@@ -401,6 +401,15 @@ cutter:
   with their purlin when the count changes, as Repeat skips do.
 - A new copy gets its junction in the same step; a removed copy's parts go.
 
+A junction applied to one meeting on a copy (not along the Repeat) binds
+that copy the same way, `{"row": "<repeat>", "station": "<copy uid>"}`,
+with `"part": [<uids in the source>]` and the member's own `placement`
+when the copy is of a group (a column of a repeated column pair). Its
+role is the source member's, carried by the copy's pose; its cuts go on
+the member in the copy, re-cut after the Repeat runs; its assembly sits
+beside the Repeat, never inside a copy (copies are laid out again). When
+the copy is gone the junction is `lost` with `{"criterion": "copy_gone"}`.
+
 ### 2.9 Undo
 
 Unchanged from general-base §2.8. A junction verb, its expansion and its
@@ -548,11 +557,11 @@ gives candidate pairs. A classifier labels each pair:
 
 | Kind | Test |
 |---|---|
-| `end_face` | an end of B lies within tolerance of A's envelope surface, B's axis is at ≥ 10° to A's; main = A. A post's top end under a member it carries (B within 20° of the vertical, A at most 45° from level, B's top not above A's axis) is always this kind with A main and its underside the face, whether A is seated on the top or drawn through it and whichever way either was drawn: a beam on a column top |
-| `end_end` | two ends within the larger envelope radius; mitre or apex when the axes are at < 175°, splice when nearly collinear |
+| `end_face` | an end of B lies within tolerance of A's envelope surface, B's axis is at ≥ 10° to A's; main = A. No orientation is assumed (docs/audit/modelling.md, J-rows): an end **resting on a side face** (on A's surface, along its span or over its end by up to B's own radius, B coming from outside) is this kind even where the ends are together, so a beam seated on a column's top, a hanger under a joist, a post on a beam and a strut on a column's flange all read the same way; an end **inside A's body**, away from A's ends, frames into it before ends-together is tried (a column's top inside a beam drawn through it) |
+| `end_end` | two ends within the larger envelope radius, neither inside the other's body nor resting on its face; mitre or apex when the axes are at < 175°, splice when nearly collinear. A beam whose axis is drawn through a column's top point, centre to centre, meets it end to end |
 | `crossing` | the axes' closest points are interior to both (outside their end zones) and within the sum of half depths + tolerance: purlin on rafter (stacked), half-lap (interpenetrating). A **seated end** (a purlin end bearing on a rafter's top flange, its axis along the face) is a crossing with the end named, because `end_face`'s frame needs the axis to pierce the face; two ends that both sit on one member meet that member, not each other |
 | `corner` | `end_end` or `end_face` between two planar members (walls: height ≫ thickness): an L (two ends) or a tee (an end on a run) |
-| `base` | an end of a member, or a wall's bottom face, on the top face of a slab or footing |
+| `base` | an end of a member in or on a slab or footing, from its top or its underside, at ≥ 10° to it (a column, a raking strut, a hanger from a soffit), or a wall's bottom face on its top face |
 | `hosted` | an existing host relation (an Opening cut, a `wall_host` marker), or a hostable component (door, window, sleeve) whose box penetrates the host's thickness |
 | `parts` | not detected model-wide: found only inside a junction's own parts (plies under a bolt, a plate on a member) |
 
@@ -1312,10 +1321,12 @@ side of its web and clear of its flanges (the nuts between them), M16 up
 to a 240 mm deep beam and M20 above, at a gauge from the beam's flange
 width; the thickness steps with the column (15 mm on a 200 mm column).
 The beam's end must cover the bolts (`cover` 70 mm: the bolts sit 55 mm
-out, plus the hole): draw it to the
-column's far face; its line may be up to 30 mm off the column's
-(`offset`), as a snapped fillet point is. A beam stopped at the column's axis is a near miss,
-and the Junction tool says the beam stops 0 mm past the meeting. The column is
+out, plus the hole); its line may be up to 30 mm off the column's
+(`offset`), as a snapped fillet point is. A beam seated on the top and
+stopped at the column's axis is a near miss, and the Junction tool and
+the review say which term and by how much ("the beam runs 0 mm past the
+meeting; the detail needs 70 mm"). Nothing offers to lengthen the beam:
+the detail's own terms may be widened, the model is the person's. The column is
 trimmed one plate below the beam's underside and welded to the plate.
 End stiffeners are an on/off parameter, off by default: a content item
 with `"when": "<parameter>"` is expanded only while that parameter (a
@@ -1325,7 +1336,10 @@ class (beam or member), so a column end under a beam is not offered them.
 
 **Fin plate** drills the fin and joining web together. Its pitch follows
 the fin height. For **Purlin cleat**, pick the rafter first and the purlin
-second. Apply seats its lower datum on the flange. The foot follows the rafter's top flange and the cleat
+second. It needs the purlin on the rafter's face (`gap` 0 ± 5 mm, rev 2):
+a purlin drawn through or above the rafter is a near miss saying how far
+they overlap or stand apart, and is never moved onto it (the `seat`
+action of rev 1 is gone). The foot follows the rafter's face toward the purlin and the cleat
 turns with the crossing purlin. For a pipe or duct penetration, select
 the wall or slab and the service, then apply the matching MEP detail.
 Opening clearance and collar dimensions are editable.

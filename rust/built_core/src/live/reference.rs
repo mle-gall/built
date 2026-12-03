@@ -37,6 +37,26 @@ pub(super) fn origin(
     }
     let (g, local) = match reference {
         Reference::Slot { .. } => unreachable!(),
+        Reference::Copy {
+            repeat,
+            copy,
+            part,
+            of,
+        } => {
+            if let Some(element) = copy_element(scene, table, repeat, *copy, part, of)? {
+                return origin(scene, table, &element, row);
+            }
+            let Ok(carry) = repeat::copies::carry(table, repeat, *copy, part) else {
+                return Ok(None);
+            };
+            let Some(p) = origin(scene, table, of, row)? else {
+                return Ok(None);
+            };
+            let owner = frame(owner);
+            return Ok(Some(owner.inverse().transform_point3(
+                carry.transform_point3(owner.transform_point3(p)),
+            )));
+        }
         Reference::Point(p) => {
             let local = {
                 let d = doc::lock();
@@ -251,6 +271,15 @@ pub(super) fn bind_frames(t: &mut LiveTable, uid: &str) -> bool {
                 Reference::Slot { .. } => continue,
                 Reference::Placement { placement } => t.groups.get(placement).copied(),
                 Reference::Element { path, .. } => resolve_path(path),
+                Reference::Copy {
+                    repeat,
+                    copy,
+                    part,
+                    ..
+                } => repeat::copies::member(t, repeat, *copy, part)
+                    .ok()
+                    .and_then(|uid| t.groups.get(&uid))
+                    .copied(),
                 Reference::Frame {
                     junction: sweep, ..
                 }
@@ -285,6 +314,20 @@ pub(super) fn element_points(
             return Ok(None);
         };
         r = next;
+    }
+    let in_copy;
+    if let Reference::Copy {
+        repeat,
+        copy,
+        part,
+        of,
+    } = r
+    {
+        let Some(element) = copy_element(scene, t, repeat, *copy, part, of)? else {
+            return Ok(None);
+        };
+        in_copy = element;
+        r = &in_copy;
     }
     let Reference::Element { path, id } = r else {
         return Ok(None);
@@ -484,4 +527,41 @@ pub(super) fn sweep_path(
         }
     }
     Ok(Some(points.into_iter().map(|p| p.to_array()).collect()))
+}
+
+/// An element of the source's member, read in a Repeat's copy: the same
+/// element on the copy's own occurrence (an adaptive copy's geometry is
+/// its own). None when `of` names no element or the copy is gone.
+fn copy_element(
+    scene: &Obj<'_>,
+    t: &LiveTable,
+    repeat: &str,
+    copy: u64,
+    part: &[String],
+    of: &Reference,
+) -> PyResult<Option<Reference>> {
+    let Reference::Element { id, .. } = of else {
+        return Ok(None);
+    };
+    let Some(g) = repeat::copies::member(t, repeat, copy, part)
+        .ok()
+        .and_then(|uid| group(scene.py(), t, &uid))
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Reference::Element {
+        path: scene.call_method1("occurrence_path", (g,))?.extract()?,
+        id: id.clone(),
+    }))
+}
+
+/// The state of a row bound to a copy its Repeat no longer has (or to a
+/// Repeat that is gone): reported as it is, never bound to another copy.
+pub(super) fn gone(t: &LiveTable, row: &Row) -> Option<&'static str> {
+    row.references().find_map(|r| match r {
+        Reference::Copy {
+            repeat, copy, part, ..
+        } => repeat::copies::member(t, repeat, *copy, part).err(),
+        _ => None,
+    })
 }

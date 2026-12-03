@@ -111,6 +111,9 @@ pub(in crate::live) fn refs(t: &LiveTable, r: &Row) -> BTreeSet<String> {
                     out.extend(j.joint.roles.as_object().into_iter().flatten().filter_map(|(_, b)| placement(b).map(String::from)));
                 }
             }
+            Reference::Copy { repeat, copy, part, .. } => {
+                out.extend(repeat::copies::member(t, repeat, *copy, part).ok());
+            }
             Reference::Point(_) | Reference::Slot { .. } => {}
         }
     }

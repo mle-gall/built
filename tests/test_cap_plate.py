@@ -245,16 +245,29 @@ step state
 
 
 def test_a_beam_stopped_at_the_column_axis_is_a_near_miss_that_says_why():
-    """Drawn top centre to top centre, the beam ends over the column's axis:
-    half the bolts would find no steel. The meeting is a near miss on the
-    detail's cover (the beam runs 0 mm past it), not a fit that fails."""
-    scene, _ = frame(beam_z=2.4, overhang=0.0)
+    """Seated on the tops and drawn top centre to top centre, the beam ends
+    over the column's axis: half the bolts would find no steel. The meeting
+    is a near miss on the detail's cover (the beam runs 0 mm past it), and
+    the words say which term and by how much; nothing offers to change the
+    beam (docs/audit/modelling.md, junctions without assumed layouts)."""
+    scene, _ = frame(beam_z=2.5, overhang=0.0)
     found = live.junction_suggest(scene, CAP)["suggestions"]
     assert [s["fit"] for s in found] == ["near", "near"]
     assert {(s["near"]["criterion"], s["near"]["role"], s["near"]["value"]) for s in found} == {("cover", "main", 0.0)}
+    assert all(s["near"]["words"] == "the beam runs 0 mm past the meeting; the detail needs 70 mm" for s in found), found[0]["near"]
     # Running on over the far face (100 mm past the axis) covers the bolts.
-    scene, _ = frame(beam_z=2.4, overhang=0.1)
+    scene, _ = frame(beam_z=2.5, overhang=0.1)
     assert len(matches(scene)) == 2
+
+
+def test_a_beam_drawn_through_the_column_top_points_meets_them_end_to_end():
+    """Its axis drawn through the columns' top points, centre to centre, the
+    beam's ends and the columns' tops are together: an end-to-end meeting,
+    as for any two members drawn so, whatever their orientation. The Cap
+    plate (an end on a face) is not offered there."""
+    scene, _ = frame(beam_z=2.4, overhang=0.0)
+    assert {m["kind"] for m in live.meetings(scene)} == {"end_end"}
+    assert not live.junction_suggest(scene, CAP)["suggestions"]
 
 
 def test_a_beam_framing_into_a_column_side_is_offered_the_end_plate_not_the_cap_plate():

@@ -436,3 +436,49 @@ def test_members_swept_along_loose_lines_take_the_lines_in_one_step():
     assert not list(scene.mesh.edges) and len(scene.groups) == 1
     apply(history, "undo")
     assert len(list(scene.mesh.edges)) == 1 and not scene.groups
+
+
+def test_a_person_adds_an_assembly_rule_for_a_tagged_group_without_editing_files(tmp_path):
+    """Item 3 (repeat-refs brief): a group tagged Truss (no built-in rule)
+    gets its own roles from the inspector: what `assembly_roles` shows and
+    `member_assembly_rule` saves. One History step; stored in the model;
+    Stair stays the only built-in rule."""
+    from built_core.layers import Layer
+    from built_core.scene import Scene
+    from formats import igz
+    scene, history = steel_model()
+    parts, truss = stair_parts(history)
+    layer = Layer("Truss")
+    scene.layers.append(layer)
+    apply(history, "set_tag", placements=[truss.uid], tag=layer.key)
+    info = cp.assembly_roles(scene, truss.uid)
+    assert info["assembly"] is None and info["tag"] == layer.key and info["tag_label"] == "Truss"
+    assert info["members"] == 3
+    assert [r["when"] for r in info["rule"]["roles"]] == ["vertical", "horizontal", "other"]  # the model's rule
+    rule = {"key": "truss", "label": "Truss", "tags": [layer.key], "classes": [], "class": "IfcElementAssembly",
+            "rule": {"tolerance": 5, "roles": [
+                {"key": "post", "label": "Post", "when": "vertical", "class": "IfcMember", "predefined_type": "USERDEFINED", "object_type": "POST"},
+                {"key": "chord", "label": "Chord", "when": "horizontal", "class": "IfcMember", "predefined_type": "USERDEFINED", "object_type": "CHORD"},
+                {"key": "rafter", "label": "Rafter", "when": "other", "class": "IfcBeam", "predefined_type": "USERDEFINED", "object_type": "RAFTER"}]}}
+    steps = len(history.undo_stack)
+    apply(history, "member_assembly_rule", assembly=rule)
+    assert len(history.undo_stack) == steps + 1
+    assert roles_of(scene, parts) == [("IfcBeam", "USERDEFINED", "RAFTER"), ("IfcMember", "USERDEFINED", "CHORD"),
+                                      ("IfcMember", "USERDEFINED", "POST")]
+    info = cp.assembly_roles(scene, truss.uid)
+    assert info["assembly"]["key"] == "truss" and info["builtin"] is False
+    assert cp.member_roles(scene, [parts[0].uid])["assembly"] == "Truss"
+    path = tmp_path / "truss.built"
+    igz.save_scene(scene, path)
+    back = Scene()
+    igz.load_into(back, path)
+    assert cp.assembly_roles(back, truss.uid)["assembly"]["label"] == "Truss"
+    apply(history, "undo")
+    assert roles_of(scene, parts) == [("IfcMember", "BRACE", None), ("IfcBeam", "BEAM", None), ("IfcColumn", "COLUMN", None)]
+    # A rule that finds nothing, or names a role twice, is refused.
+    bad = dict(rule, tags=[])
+    with __import__("pytest").raises(ValueError, match="matches no tag or class"):
+        apply(history, "member_assembly_rule", assembly=bad)
+    # Stair is the only built-in rule.
+    plain = cp.assembly_roles(scene, truss.uid)
+    assert plain["assembly"] is None

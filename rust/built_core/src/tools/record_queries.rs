@@ -136,7 +136,7 @@ impl ViewportToolHost {
                 let mut curves=Vec::new();
                 let mut basis=None;
                 for ring in std::iter::once(Ok(face.getattr("loop")?)).chain(face.getattr("holes")?.try_iter()?){
-                    let vertices=ring?.try_iter()?.map(|v|Ok(matrix.transform_point3(DVec3::from(v?.call_method0("position_tuple")?.extract::<P3>()?)))).collect::<PyResult<Vec<_>>>()?;
+                    let vertices=ring?.try_iter()?.map(|v|Ok(matrix.transform_point3(DVec3::from(ring_point(&v?)?)))).collect::<PyResult<Vec<_>>>()?;
                     if vertices.len()<3{return Ok(Some(Value::Null));}
                     if basis.is_none(){
                         let Some((_,n))=crate::snap_planes::face_plane(vertices.iter().map(|p|p.to_array()).collect()) else{return Ok(Some(Value::Null));};
@@ -181,7 +181,7 @@ impl ViewportToolHost {
                 let matrix = placement.getattr_opt("xform")?.filter(|m| !m.is_none()).map(|m| m.call_method0("data")?.extract::<[f64; 16]>()).transpose()?.map(|a| DMat4::from_cols_array(&a)).unwrap_or(DMat4::IDENTITY);
                 let mut rings = Vec::new();
                 for ring in std::iter::once(Ok(face.getattr("loop")?)).chain(face.getattr("holes")?.try_iter()?) {
-                    let ring = ring?.try_iter()?.map(|v| Ok(matrix.transform_point3(DVec3::from(v?.call_method0("position_tuple")?.extract::<P3>()?)).to_array())).collect::<PyResult<Vec<_>>>()?;
+                    let ring = ring?.try_iter()?.map(|v| Ok(matrix.transform_point3(DVec3::from(ring_point(&v?)?)).to_array())).collect::<PyResult<Vec<_>>>()?;
                     if ring.len() < 3 {
                         return Ok(Some(Value::Null));
                     }
@@ -237,8 +237,9 @@ impl ViewportToolHost {
                 let Ok(key) = store.call_method1("key_at", ("edge", slot)) else {
                     return Ok(Some(Value::Null));
                 };
-                let id = store.call_method1("id_of", ("edge", key))?.extract()?;
-                json!({"path":path,"id":crate::element_ids::to_text('e',id)})
+                let id = crate::element_ids::to_text('e', store.call_method1("id_of", ("edge", key))?.extract()?);
+                // On a Repeat's copy: that copy's edge (audit M16).
+                crate::live::copy_reference(&scene, &path, |path| json!({"path":path,"id":id}))?
             }
             "sweep_face_ref"=>{
                 let px:(f64,f64)=args(&arg["px"])?;
@@ -277,7 +278,10 @@ impl ViewportToolHost {
                         }
                     }
                 }
-                json!({"to":{"path":path,"id":crate::element_ids::to_text('f',id)},"normal":normal,"snap":snap})
+                let face=crate::element_ids::to_text('f',id);
+                // On a Repeat's copy: that copy's face (audit M16).
+                let to=crate::live::copy_reference(&scene,&path,|path|json!({"path":path,"id":face}))?;
+                json!({"to":to,"normal":normal,"snap":snap})
             }
             "cut_error" => {view.call_method1("flash_status",(arg.as_str().unwrap_or("Cut failed"),))?; Value::Null}
             "cut_sections" => {
@@ -857,5 +861,13 @@ mod cap_tests {
         // A mitred end still faces along the member at its end.
         let mitre = vec![DVec3::new(3., -0.1, -0.1), DVec3::new(3.2, 0.1, -0.1), DVec3::new(3.2, 0.1, 0.1), DVec3::new(3., -0.1, 0.1)];
         assert!(is_cap(&path, &mitre));
+    }
+}
+
+/// A face ring's point: a vertex (its loop) or a plain point (its holes).
+fn ring_point(v: &Bound<'_, PyAny>) -> PyResult<P3> {
+    match v.getattr_opt("position_tuple")? {
+        Some(f) => f.call0()?.extract(),
+        None => Ok([v.call_method0("x")?.extract()?, v.call_method0("y")?.extract()?, v.call_method0("z")?.extract()?]),
     }
 }

@@ -3,7 +3,7 @@
   "name": "Purlin cleat",
   "pack": "Purlin connections · EN",
   "primitive": "junction",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "meeting": "crossing",
     "params": [
@@ -135,7 +135,8 @@
             }
           ],
           "face": [
-            "top"
+            "top",
+            "flange_outer"
           ]
         },
         "joining": {
@@ -144,12 +145,11 @@
             "IfcMember"
           ]
         }
+      },
+      "gap": {
+        "value": 0,
+        "tol_mm": 5
       }
-    },
-    "seat": {
-      "role": "joining",
-      "datum": "joining.bottom",
-      "on": "main.seat"
     }
   },
   "locks": {},
@@ -177,5 +177,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:1cd21efddbf10c10718a3a66149e4db74a8babc63f08a81f016637d385dc9cf6"
+  "hash": "sha256:5966774d0648cf77e694447f356d8bac0d895d773c1ee7f2c98d098621faa4fc"
 }

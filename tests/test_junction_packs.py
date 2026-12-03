@@ -311,22 +311,34 @@ def test_inline_pack_hashes_and_dependencies(filename, tmp_path):
     assert all("needs" not in row and row["source"]["hash"] == row["hash"] for row in pack["rows"])
 
 
-def test_purlin_seats_at_an_oblique_crossing():
+def test_a_purlin_through_a_rafter_is_a_near_miss_and_is_never_moved():
+    """The Purlin cleat needs the purlin on the rafter's top (its `gap`
+    term). Drawn through the rafter, the crossing is a near miss saying how
+    far they overlap; the detail never moves the purlin to make it fit
+    (docs/audit/modelling.md). Seated on the top, it fits."""
     scene = Scene()
     h = History(scene)
     a, b = sweeps(h, (HE, [[-1.5, 0, 0], [1.5, 0, 0]]), (IPE, [[-.4, -1, 0], [.4, 1, 0]]))
     p = next(p for p in starter_details() if p["name"] == "Purlin cleat")
     apply(h, "preset_update", rows=addon_cases.rows("purlin-connections-en"))
     suggestion, = live.junction_suggest(scene, p["uid"])["suggestions"]
-    uid = apply(h, "junction_apply", detail=p["uid"], bindings=suggestion["roles"])["uid"]
-    rows = rows_of(scene)
-    assert all(r["state"] == "ok" for r in rows)
-    joint = next(r for r in rows if r["uid"] == uid)
-    assert joint["frames"]["main.seat"][10] == pytest.approx(1)
-    assert joint["frames"]["joining.bottom"][14] == pytest.approx(joint["frames"]["main.seat"][14])
-    apply(h, "undo")
+    assert suggestion["fit"] == "near" and suggestion["near"]["criterion"] == "gap"
+    assert suggestion["near"]["value"] == pytest.approx(-215, abs=0.1)
+    assert suggestion["near"]["words"] == "the members overlap by 215 mm; the detail needs 0 ± 5 mm"
+    # Applied as custom (Alt-click), the purlin stays where it was drawn.
+    apply(h, "junction_apply", detail=p["uid"], bindings=suggestion["roles"], force=True)
     joining = next(r for r in rows_of(scene) if r["owner"] == b)
     assert all(pt[2] == 0 for pt in joining["path"]["points"])
+    scene = Scene()
+    h = History(scene)
+    sweeps(h, (HE, [[-1.5, 0, 0], [1.5, 0, 0]]), (IPE, [[-.4, -1, .215], [.4, 1, .215]]))
+    apply(h, "preset_update", rows=addon_cases.rows("purlin-connections-en"))
+    suggestion, = live.junction_suggest(scene, p["uid"])["suggestions"]
+    assert suggestion["fit"] == "match"
+    uid = apply(h, "junction_apply", detail=p["uid"], bindings=suggestion["roles"])["uid"]
+    joint = next(r for r in rows_of(scene) if r["uid"] == uid)
+    assert joint["state"] == "ok"
+    assert joint["frames"]["joining.bottom"][14] == pytest.approx(joint["frames"]["main.seat"][14])
 
 
 @pytest.mark.parametrize("name,thickness", [

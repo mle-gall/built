@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Repeat placements are ordinary children of one journalled assembly.
+pub(crate) mod copies;
 mod notch;
 use super::*;
 use crate::math::Matrix4;
@@ -509,7 +510,14 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         .filter(|r| r.kind == "sweep")
         .map(|r| r.as_ref().clone());
     if let Some(recipe) = source_recipe.as_mut() {
-        let external = recipe
+        // A junction applied along this Repeat gives each copy its own
+        // parts and cuts; the source's are its own, never carried over.
+        let before = recipe.cuts.len();
+        recipe.cuts.retain(|id| !along_this(t, id, &row.uid));
+        // Without them the copies are not the source's mesh: each is made
+        // from the recipe (a copy past the junction's reach has no holes).
+        let without = recipe.cuts.len() != before;
+        let external = without || recipe
             .references()
             .any(|r| !matches!(r, Reference::Point(_)))
             || !recipe.slots.is_empty()
@@ -735,7 +743,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
             "built.repeat",
             to_py(
                 py,
-                &json!({"row":row.uid,"at":distance*if polar.is_some(){1.}else{1000.}}),
+                &json!({"row":row.uid,"k":i,"at":distance*if polar.is_some(){1.}else{1000.}}),
             )?,
         )?;
         copy.setattr("ext", ext)?;
@@ -854,6 +862,21 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
     ext.set_item(EXT,to_py(py,&json!({"row":row.uid,"stamp":stamp,"copies":copies.len(),"distinct":distinct,"stations":offsets}))?)?;
     owner.setattr("ext", ext)?;
     Ok(if failed { "end_unresolved" } else { "ok" })
+}
+
+/// Whether a cut belongs to a junction applied along Repeat `repeat`
+/// (through its nested fastener junctions).
+fn along_this(t: &LiveTable, cut: &str, repeat: &str) -> bool {
+    let mut junction = t.rows.get(cut).and_then(|r| r.junction.clone());
+    for _ in 0..16 {
+        let Some(id) = junction else { return false };
+        let Some(j) = t.rows.get(&id) else { return false };
+        if j.joint.along["repeat"] == repeat {
+            return true;
+        }
+        junction = j.joint.parent.clone().or_else(|| j.junction.clone());
+    }
+    false
 }
 
 /// Place the handle on the member itself even when its origin is outside

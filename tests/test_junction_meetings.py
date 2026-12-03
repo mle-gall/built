@@ -255,7 +255,11 @@ def test_cleats_across_the_purlin_repeats_and_the_index_follows_edits():
     suggestions = live.junction_suggest(scene, cleat["uid"])["suggestions"]
     assert Counter(s["fit"] for s in suggestions) == {"match": 48}
     stations = [s for s in suggestions if "station" in s["roles"]["joining"]]
-    assert len(stations) == 2 * 3 * 2
+    # Direct copies of a purlin, and purlins inside the copies of a
+    # repeated group, both bind as a copy of their Repeat (audit M16).
+    direct = [s for s in stations if "part" not in s["roles"]["joining"]]
+    assert len(direct) == 2 * 3 * 2
+    assert len(stations) == 36
     apply(history, "junction_apply", detail=cleat["uid"], bindings=[s["roles"] for s in suggestions])
     junctions = [r for r in live.live_rows(scene) if r["kind"] == "junction"]
     assert len(junctions) == 48 and all(r["state"] == "ok" for r in junctions), \

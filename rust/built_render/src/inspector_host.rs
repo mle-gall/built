@@ -241,6 +241,13 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
         py.import("built_core.command_protocol")?.call_method1("member_roles", (&scene, uids))?
     };
     out.set_item("role", role)?;
+    // One group selected: the assembly its members take their roles from,
+    // and the rule a person may give it (built_core live/roles.rs).
+    let assembly = match groups.as_slice() {
+        [one] if !focused => py.import("built_core.command_protocol")?.call_method1("assembly_roles", (&scene, one.getattr("uid")?))?,
+        _ => py.None().into_bound(py),
+    };
+    out.set_item("assembly", assembly)?;
     out.set_item("records", records)?;
     out.set_item("parts", parts)?;
     let only = if count == 1 { selected.try_iter()?.next().transpose()? } else { None };
@@ -800,6 +807,42 @@ fn inspector_action(win: &Bound<'_, PyAny>, view: &Bound<'_, PyAny>, payload: &s
         "junction" => crate::junction_capture::record_action(win, verb, &v),
         "types" => crate::library_host::types::inspector_action(win, verb, &v),
         "component" => crate::library_host::components::action(win, verb, &v),
+        "role" if verb == "assembly" => {
+            // An assembly rule for the selected group. Untagged, the group
+            // is first given a new tag named after the rule (as the Tags
+            // panel's New tag makes one), which the rule then finds.
+            let rule = v.call_method0("copy")?;
+            if let Some(name) = rule.get_item("new_tag").ok().filter(|n| !n.is_none()) {
+                let scene = vp.getattr("scene")?;
+                let layer = match scene.getattr("layers")?.try_iter()?.flatten().find(|l| l.getattr("name").is_ok_and(|n| n.eq(&name).unwrap_or(false))) {
+                    Some(layer) => layer,
+                    None => {
+                        let layer = py.import("built_core.layers")?.getattr("Layer")?.call1((&name,))?;
+                        scene.getattr("layers")?.call_method1("append", (&layer,))?;
+                        layer
+                    }
+                };
+                let kw = PyDict::new(py);
+                kw.set_item("placements", vec![rule.get_item("group")?])?;
+                kw.set_item("tag", layer.getattr("key")?)?;
+                commands(py)?.call((vp.getattr("history")?, "set_tag"), Some(&kw))?;
+                rule.set_item("tags", vec![layer.getattr("key")?])?;
+            }
+            for extra in ["new_tag", "group"] {
+                if rule.contains(extra)? {
+                    rule.del_item(extra)?;
+                }
+            }
+            let kw = PyDict::new(py);
+            kw.set_item("assembly", rule)?;
+            let reply = commands(py)?.call((vp.getattr("history")?, "member_assembly_rule"), Some(&kw))?;
+            if !reply.get_item("ok").is_ok_and(|o| o.is_truthy().unwrap_or(false)) {
+                let error = reply.get_item("error").ok().and_then(|e| e.extract::<String>().ok()).unwrap_or_else(|| "Could not save the rule".into());
+                vp.call_method1("flash_status", (error,))?;
+            }
+            vp.call_method0("notify_scene_changed")?;
+            Ok(())
+        }
         "role" => {
             // Set by hand (a key) or back to its direction (null).
             let kw = PyDict::new(py);

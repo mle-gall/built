@@ -215,6 +215,41 @@ fn placement(b: &Value) -> Option<&str> {
         .as_str()
         .or_else(|| b["placement"].as_array()?.last()?.as_str())
 }
+/// A role bound to a member of a Repeat's copy (§2.8, audit M16): the
+/// Repeat, the copy's placement uid and the member's path in the source
+/// (empty when the source is the member itself).
+pub(super) fn station_of(b: &Value) -> Option<(String, String, Vec<String>)> {
+    let station = b.get("station")?;
+    let repeat = b["row"].as_str()?;
+    let copy = match station {
+        Value::String(s) if s.len() == 16 => s.clone(),
+        s => repeat::copies::copy_uid(repeat, s.as_u64().or_else(|| s.as_str()?.parse().ok())?),
+    };
+    let part = b["part"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    Some((repeat.to_owned(), copy, part))
+}
+/// How a member in a Repeat's source is bound: by its own row, as a copy
+/// of an inner Repeat (a nested Repeat's copy), else by placement.
+fn member_binding(t: &LiveTable, uid: &str) -> Value {
+    if let Some(row) = t.owners.get(uid) {
+        return json!({"placement": uid, "row": row});
+    }
+    match repeat::copies::address(t, uid) {
+        Some(a) => {
+            let copy = repeat::copies::copy_uid(&a.repeat, a.copy);
+            let mut b = json!({"row": a.repeat, "station": copy});
+            if !a.part.is_empty() {
+                b["part"] = json!(a.part);
+                b["placement"] = json!(uid);
+            }
+            b
+        }
+        None => json!({"placement": uid}),
+    }
+}
 fn box_role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Option<Role>> {
     let Some(uid) = placement(b) else {
         return Ok(None);
@@ -299,10 +334,16 @@ fn role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Option<R
         let Some(source) = r.source.as_deref() else {
             return Ok(None);
         };
+        // The source's member (inside the source when it is a group): its
+        // role, carried onto the copy.
+        let part = station_of(b).map(|s| s.2).unwrap_or_default();
+        let member = part.last().map_or(source, String::as_str);
         let mut binding = b.clone();
-        binding.as_object_mut().unwrap().remove("station");
-        binding["placement"] = json!(source);
-        binding["row"] = json!(t.owners.get(source));
+        let fields = binding.as_object_mut().unwrap();
+        fields.remove("station");
+        fields.remove("part");
+        fields.remove("row");
+        fields.extend(member_binding(t, member).as_object().cloned().unwrap_or_default());
         let Some(mut role) = role(scene, t, j, &binding)? else {
             return Ok(None);
         };
@@ -628,8 +669,11 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
         }
         if *name == main && j.joint.meeting.as_deref() == Some("crossing") {
             // A review suggestion can bind a crossing without a picked face.
-            // Seat on the section's upper datum regardless of pick order or end.
-            if let Some(frame) = r.datums.get("top").and_then(|top| pose(at + *top, r.up, b.axis)) {
+            // Seat on the face the joining member is on (over the main or
+            // under it), whatever the pick order, end or orientation.
+            let near = b.pos + b.axis * (at - b.pos).dot(b.axis);
+            let (side, up) = if (near - at).dot(r.up) >= 0. { ("top", r.up) } else { ("bottom", -r.up) };
+            if let Some(frame) = r.datums.get(side).and_then(|d| pose(at + *d, up, b.axis)) {
                 frames.insert(format!("{name}.seat"), frame.to_cols_array());
             }
         }
@@ -672,7 +716,7 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
         }
     }
     for (name, b) in bindings.iter().filter(|(name, _)| name.starts_with("ply_")) {
-        if let Some(r) = b["row"].as_str().and_then(|id| t.rows.get(id)) {
+        if let Some(r) = binding_sweep(scene, t, b)? {
             let is_plate = r
                 .sweep
                 .as_ref()
@@ -751,6 +795,9 @@ fn binding_sweep(scene: &Obj<'_>, t: &LiveTable, binding: &Value) -> PyResult<Op
             return Ok(Some(r.clone()));
         }
         if r.kind == "repeat" {
+            if let Some(member) = station_of(binding).and_then(|s| s.2.last().cloned()) {
+                return binding_sweep(scene, t, &member_binding(t, &member));
+            }
             return Ok(source(r));
         }
     }
@@ -784,8 +831,12 @@ fn outside_role(
         Some(json!({"role":name,"criterion":what,"value":value,"limit":rule[what]}))
     };
     if let Some(classes) = rule["class"].as_array() {
-        let class = placement(binding)
-            .and_then(|id| group(scene.py(), t, id))
+        // A copy's own class, not its Repeat assembly's.
+        let member = station_of(binding)
+            .map(|(_, copy, part)| repeat::copies::part_uid(&copy, &part))
+            .or_else(|| placement(binding).map(String::from));
+        let class = member
+            .and_then(|id| group(scene.py(), t, &id))
             .and_then(|g| {
                 g.getattr("ifc")
                     .ok()?
@@ -974,6 +1025,14 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
         for (name, binding) in row.joint.roles.as_object().into_iter().flatten() {
             if role(scene, t, &row, binding)?.is_none() {
                 reason["role"] = json!(name);
+                // Its copy is gone (a Repeat made shorter): said so, never
+                // bound to another copy.
+                if let Some((repeat, copy, part)) = station_of(binding) {
+                    if !t.groups.contains_key(&repeat::copies::part_uid(&copy, &part)) {
+                        reason["criterion"] = json!("copy_gone");
+                        reason["repeat"] = json!(repeat);
+                    }
+                }
                 break;
             }
         }
@@ -1064,38 +1123,6 @@ pub(super) fn remove_cut(t: &mut LiveTable, uid: &str) -> PyResult<()> {
     Ok(())
 }
 /// Seat an unanchored member's stock datum on a role plane in the Apply edit.
-fn seat_member(scene: &Obj<'_>, t: &mut LiveTable, j: &Row, seat: &Value) -> PyResult<()> {
-    let Some((frames, _)) = geometry(scene, t, j)? else {
-        return Err(err("The selected members need a non-parallel crossing"));
-    };
-    let frame = |key: &str| seat[key].as_str().and_then(|s| frames.get(s))
-        .map(DMat4::from_cols_array).ok_or_else(|| err("Missing seating datum"));
-    let plane = frame("on")?;
-    let datum = frame("datum")?;
-    let n = plane.z_axis.truncate();
-    let gap = n.dot((plane.w_axis - datum.w_axis).truncate());
-    if gap.abs() < 1e-8 { return Ok(()); }
-    let name = seat["role"].as_str().ok_or_else(|| err("Missing seated member"))?;
-    let mut member = j.joint.roles[name]["row"].as_str().and_then(|id| t.rows.get(id))
-        .map(|r| (**r).clone()).ok_or_else(|| err("Select a swept member to seat"))?;
-    let path = &mut member.sweep.as_mut().ok_or_else(|| err("Select a swept member to seat"))?.path;
-    if !path.chain.is_empty() || path.ends.is_some() {
-        return Err(err("The seated member has anchored ends"));
-    }
-    let owner = t.groups[&member.owner];
-    let path_frame = if path.definition_space { reference::frame(owner) } else {
-        let parent = doc::lock().node(owner).and_then(|node| node.owners.first().copied());
-        parent.map(reference::frame).unwrap_or(DMat4::IDENTITY)
-    };
-    let delta = (path_frame.inverse() * reference::frame(t.groups[&j.owner])).transform_vector3(n * gap);
-    for point in &mut path.points {
-        *point = (DVec3::from(*point) + delta).to_array();
-    }
-    t.pending.insert(member.uid.clone());
-    t.insert(member).map_err(err)?;
-    Ok(())
-}
-
 /// An optional content item (`"when": "<parameter>"`) is expanded only
 /// while that on/off parameter is non-zero: this use's own value, else the
 /// detail's. The parameter is a plain number (0 or 1), so expansion needs
@@ -1164,6 +1191,15 @@ pub(super) fn prepare(
         {
             return Err(err("Unknown member end"));
         }
+        // A member of a group's copy: its own placement in that copy.
+        let station = station_of(binding);
+        if let Some((_, copy, part)) = station.as_ref().filter(|s| !s.2.is_empty()) {
+            let uid = repeat::copies::part_uid(copy, part);
+            if !t.groups.contains_key(&uid) {
+                return Err(err("That copy of the Repeat is gone"));
+            }
+            binding["placement"] = json!(uid);
+        }
         if let Some(path) = binding["placement"].as_array() {
             let occurrence =
                 scene.call_method1("resolve_occurrence", (to_py(scene.py(), path)?,))?;
@@ -1190,7 +1226,7 @@ pub(super) fn prepare(
         if !matches!(r.kind.as_str(), "sweep" | "repeat" | "cut_stack") {
             return Err(err("Unknown member stock"));
         }
-        if member.is_some_and(|s| s != r.owner) {
+        if station.is_none() && member.is_some_and(|s| s != r.owner) {
             return Err(err("Role owner mismatch"));
         }
         binding["row"] = json!(r.uid);
@@ -1220,9 +1256,6 @@ pub(super) fn prepare(
         .get("meeting")
         .and_then(Value::as_str)
         .map(String::from);
-    if let Some(seat) = p.values.get("seat") {
-        seat_member(scene, t, row, seat)?;
-    }
     let mut contents = Vec::new();
     let mut bindings = Vec::new();
     let mut keep = HashSet::new();
@@ -1365,9 +1398,10 @@ pub(super) fn prepare(
         // A Repeat's copy (a junction along the Repeat, §2.8): the cut
         // goes on that copy, a plain solid cut target (general-base §5.6).
         let binding = &row.joint.roles[on];
+        let in_group = station_of(binding).is_some_and(|s| !s.2.is_empty());
         let target = binding["station"]
             .as_str()
-            .filter(|s| t.groups.contains_key(*s))
+            .filter(|s| !in_group && t.groups.contains_key(*s))
             .or_else(|| placement(binding))
             .ok_or_else(|| err("Unknown cut role"))?
             .to_owned();
@@ -1577,8 +1611,11 @@ pub(super) fn ensure_assembly(
                 .and_then(|p| t.groups.get(&p.owner))
                 .copied()
         } else {
+            // Beside the Repeat for a member of its copy: copies are laid
+            // out again whenever the Repeat runs (audit M16).
+            let beside = repeat::copies::outermost_assembly(t, t.groups[main]).unwrap_or(t.groups[main]);
             doc::lock()
-                .node(t.groups[main])
+                .node(beside)
                 .and_then(|n| n.owners.first().copied())
         };
         let siblings = match parent
