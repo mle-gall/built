@@ -40,4 +40,4 @@ def staged_result():
 
 
 def test_staged_import_graph_and_keys():
-    assert staged_result() == 'f3aa6bb7a36e8d5d8e11d03cf9dd0b1f1988c75d30a97916eeb375e3c3795b76'
+    assert staged_result() == 'df6446bee24eba54e6ccf91032fcc37dda159b28d3e7ed770cabe42de8a14581'

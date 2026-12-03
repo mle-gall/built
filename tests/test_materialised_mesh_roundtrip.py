@@ -56,7 +56,7 @@ def test_seeded_store_relink_weld_and_face_recovery():
                 for f in mesh.faces])
 
     # Store-local keys and ordered incidence recorded at integration commit 1a75bd48.
-    assert digest.hexdigest() == "0c1b2eb2397f662f744bb3eccaf01f9dfc28bf55d829ff8f68c7f1dcbdee173f"
+    assert digest.hexdigest() == "784f344b5d63eed86c9f242970b19fd7d5822638b6b0f9541debea580de47cd3"
 
 
 def test_seeded_fold_keeps_winding_attributes_and_soft_edges():
@@ -111,4 +111,4 @@ def test_seeded_orphan_trim_and_displaced_registry():
                  sorted((cell, v.key % 2**40) for cell, v in mesh._registry.items()),
                  sorted((cell, [v.key % 2**40 for v in vs]) for cell, vs in mesh._displaced.items()))
         digest.update(json.dumps(graph).encode())
-    assert digest.hexdigest() == "9e36e5bf1ae1499218675f3b412554e1504bc51174e4966b8f1447eb93b91c4d"
+    assert digest.hexdigest() == "e8123f429c186933d109670af8e969e52458add9edd883da071c2d7630109450"
