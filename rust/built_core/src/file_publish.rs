@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Publish an explicit document save and preserve the last complete version.
+#[cfg(target_os = "macos")]
+#[path = "file_recovery.rs"]
+mod recovery;
 use crate::atomic_document::AtomicDocument;
 use pyo3::{
     exceptions::PyOSError,
@@ -129,7 +132,7 @@ fn igz_write_atomic(py: Python<'_>, path: PathBuf, data: &Obj<'_>) -> PyResult<(
         Ok(())
     })
 }
-#[pyfunction(signature=(path,doc,blobs,fast=false,deflated=None,*,meter=None))]
+#[pyfunction(signature=(path,doc,blobs,fast=false,deflated=None,*,meter=None,recovery_base=None))]
 fn igz_write_container<'p>(
     py: Python<'p>,
     path: PathBuf,
@@ -138,6 +141,7 @@ fn igz_write_container<'p>(
     fast: bool,
     deflated: Option<&Obj<'p>>,
     meter: Option<&Obj<'p>>,
+    recovery_base: Option<PathBuf>,
 ) -> PyResult<()> {
     let api = codec(py)?;
     let fragment = api.getattr("Fragment")?;
@@ -155,6 +159,12 @@ fn igz_write_container<'p>(
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    if let Some(base) = recovery_base {
+        if recovery::update(py, &base, &path, &entries, &fragment, fast)? { return Ok(()); }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = recovery_base;
     writing(py, path, |file| {
         let native = api.call_method0("native_io")?;
         if let Some(writer) = native.getattr_opt("igz_write_zip")? {

@@ -106,11 +106,12 @@ fn next_job<'p>(manager: &Obj<'p>, win: &Obj<'p>) -> PyResult<Obj<'p>> {
 }
 
 #[pyfunction]
-fn write_snapshot(prepared: &Obj<'_>, stage: &Obj<'_>, results: &Obj<'_>) -> PyResult<()> {
+fn write_snapshot(prepared: &Obj<'_>, stage: &Obj<'_>, slot: &Obj<'_>, results: &Obj<'_>) -> PyResult<()> {
     let py = stage.py();
     let result = (|| -> PyResult<()> {
         let kw = PyDict::new(py);
         kw.set_item("background", true)?;
+        kw.set_item("recovery_base", slot)?;
         py.import("built_core.formats.igz")?
             .call_method("write_prepared", (prepared, stage), Some(&kw))?;
         Ok(())
@@ -133,7 +134,7 @@ fn start_writer(manager: &Obj<'_>, job: &Obj<'_>, prepared: &Obj<'_>) -> PyResul
     let stage = slot.call_method1("with_name", (name,))?;
     let kw = PyDict::new(py);
     kw.set_item("target", wrap_pyfunction!(write_snapshot, py)?)?;
-    kw.set_item("args", (prepared, stage, manager.getattr("results")?))?;
+    kw.set_item("args", (prepared, stage, slot, manager.getattr("results")?))?;
     kw.set_item("name", "IGZ autosave")?;
     kw.set_item("daemon", true)?;
     py.import("threading")?
@@ -254,15 +255,12 @@ impl BackgroundAutosave {
             }
             return Ok(());
         }
-        if opening(&win)?
-            || py
+        if opening(&win)? { return Ok(()); }
+        let pointer_down = py
                 .import("built_core")?
                 .getattr("window_input")?
                 .call_method1("mouse_buttons", (&win,))?
-                .is_truthy()?
-        {
-            return Ok(());
-        }
+                .is_truthy()?;
         if job.is_none() {
             job = next_job(manager, &win)?;
         }
@@ -289,13 +287,14 @@ impl BackgroundAutosave {
             job.set_item("navigation_until", now + 0.25)?;
         }
         let tool = vp.getattr("active_tool")?;
-        if now < job.get_item("navigation_until")?.extract()?
-            || (!tool.is_none() && vp.call_method1("_tool_busy", (tool,))?.is_truthy()?)
+        if !tool.is_none() && vp.call_method1("_tool_busy", (tool,))?.is_truthy()?
         {
             return Ok(());
         }
         let start = Instant::now();
-        let slice = slf.borrow().slice_seconds;
+        let navigating = pointer_down || now < job.get_item("navigation_until")?.extract()?;
+        let budget = slf.borrow().slice_seconds;
+        let slice = if navigating { budget.min(0.001) } else { budget };
         let steps = slf.getattr("steps")?;
         let capture = (|| -> PyResult<()> {
             while start.elapsed().as_secs_f64() < slice {

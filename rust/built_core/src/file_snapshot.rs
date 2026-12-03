@@ -79,6 +79,7 @@ struct Geometry {
     attrs: Option<Owned>,
     layers: Option<Owned>,
     deferred: Option<Owned>,
+    store_mesh: Option<Owned>,
     /// The definition uid, captured with the geometry.
     uid: Option<String>,
 }
@@ -98,6 +99,7 @@ impl Geometry {
             layers,
             deferred,
             uid: None,
+            store_mesh: None,
         }
     }
 }
@@ -248,39 +250,41 @@ async fn capture_geometry(mesh: Owned) -> PyResult<Owned> {
     if let Some(e) = empty {
         return Ok(e);
     }
-    let packed = Python::attach(|py| -> PyResult<_> {
-        let p = api(py)?.call_method1("_store_columns", (mesh.bind(py), true))?;
-        if p.is_none() {
+    let store = Python::attach(|py| -> PyResult<_> {
+        let m = mesh.bind(py);
+        if !m.get_type().is(&py.import("built_core.store_mesh")?.getattr("StoreMesh")?) ||
+            !m.getattr("__dict__")?.call_method1("get", ("_instance_definition",))?.is_none() {
             return Ok(None);
         }
-        let (a, attrs, names): (Bound<'_, PyDict>, Owned, Owned) = p.extract()?;
-        let np = py.import("numpy")?;
-        let n = a.get_item("edges")?.unwrap().len()?;
-        let layer = a.call_method1("pop", ("edge_layer", py.None()))?;
-        let full = |t| np.call_method1("full", (n, -1, t));
-        if !a.contains("edge_curve")? {
-            a.set_item("edge_curve", full("int64")?)?
-        }
-        a.set_item(
-            "edge_layer",
-            if layer.is_none() {
-                full("int32")?
-            } else {
-                layer
-            },
-        )?;
-        Ok(Some((a.into_any().unbind(), attrs, names)))
+        let source = m.getattr("_store")?;
+        if !source.is_exact_instance_of::<crate::store::py::PyMeshStore>() { return Ok(None); }
+        let detached = py.import("types")?.call_method0("SimpleNamespace")?;
+        detached.setattr("_store", Py::new(py, source.cast::<crate::store::py::PyMeshStore>()?.try_borrow()?.archive_snapshot())?)?;
+        Ok(Some(detached.unbind()))
     })?;
-    if let Some((a, attrs, names)) = packed {
-        return geometry_record(
-            Geometry::new(Some(a), Some(copy(attrs, 0).await?), Some(names), None),
-            &mesh,
-        );
+    if let Some(detached) = store {
+        for field in ["_attr_table", "_attr_own"] {
+            let attrs = Python::attach(|py| mesh.bind(py).getattr(field).map(Bound::unbind))?;
+            let saved = copy(attrs, 0).await?;
+            Python::attach(|py| detached.bind(py).setattr(field, saved))?;
+        }
+        let mut geometry = Geometry::new(None, None, None, None);
+        geometry.store_mesh = Some(detached);
+        return geometry_record(geometry, &mesh);
     }
     let mut vertices = crate::file_mesh::Vertices::new(true);
     let source = Python::attach(|py| iterator(&mesh.bind(py).getattr("vertices")?))?;
-    while let Some(vertex) = next(&source)? {
-        Python::attach(|py| vertices.index(vertex.bind(py)))?;
+    loop {
+        let finished = Python::attach(|py| -> PyResult<bool> {
+            let mut row = source.bind(py).clone();
+            for _ in 0..128 {
+                let Some(vertex) = row.next() else { return Ok(true) };
+                vertices.index(&vertex?)?;
+            }
+            Ok(false)
+        })?;
+        if finished { break; }
+        pause().await;
     }
     let mut edges = vec![];
     let mut flags = vec![];
@@ -570,12 +574,21 @@ fn encoded_geometry<'p>(
             plan.getattr("nfaces")?.extract::<usize>()?,
         )
     } else {
-        let arrays = d
-            .arrays
-            .as_ref()
-            .ok_or_else(|| PyValueError::new_err("snapshot has no geometry"))?
-            .bind(py)
-            .cast::<PyDict>()?;
+        let columns = d.store_mesh.as_ref().map(|mesh| crate::file_pack::store_columns(mesh.bind(py))).transpose()?.flatten();
+        let (arrays, attrs, layers) = if let Some(cols) = columns {
+            let (arrays, attrs, layers): (Bound<'_, PyDict>, Obj<'_>, Obj<'_>) = cols.extract()?;
+            let n = arrays.get_item("edges")?.unwrap().len()?;
+            for (field, dtype) in [("edge_curve", "int64"), ("edge_layer", "int32")] {
+                if !arrays.contains(field)? {
+                    arrays.set_item(field, py.import("numpy")?.call_method1("full", (n, -1, dtype))?)?;
+                }
+            }
+            (arrays, attrs, layers)
+        } else {
+            let arrays = d.arrays.as_ref().ok_or_else(|| PyValueError::new_err("snapshot has no geometry"))?;
+            let opt = |v: &Option<Owned>| v.as_ref().map(|v| v.bind(py).clone()).unwrap_or_else(|| py.None().into_bound(py));
+            (arrays.bind(py).cast::<PyDict>()?.clone(), opt(&d.attrs), opt(&d.layers))
+        };
         let np = py.import("numpy")?;
         // The exact-geometry encoder consumes JSON strings alongside numeric
         // columns. Preserve those records when the worker packs its snapshot.
@@ -600,7 +613,7 @@ fn encoded_geometry<'p>(
             .ok_or_else(|| PyValueError::new_err("missing ring counts"))?
             .len()?;
         (
-            codec.call_method1("_write_geometry", (a, &d.attrs, &d.layers, sink))?,
+            codec.call_method1("_write_geometry", (a, attrs, layers, sink))?,
             ne,
             nf,
         )

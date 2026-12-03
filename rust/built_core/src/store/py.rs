@@ -327,6 +327,11 @@ impl PyMeshStore {
         Ok(Some(tmp))
     }
 
+    /// Read-only snapshot for detached archive encoding. The geometry columns
+    /// retain this revision through the store's copy-on-write state.
+    pub(crate) fn archive_snapshot(&self) -> Self {
+        Self::wrap(reader(&self.inner.snapshot()))
+    }
     fn wrap(inner: Store) -> Self {
         Self { inner, cache: Mutex::new(Default::default()), edge_index: Mutex::new(None), scan_seed: Mutex::new(None),
                face_index: Default::default(), nonplanar: Mutex::new(None) }

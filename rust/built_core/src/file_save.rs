@@ -232,7 +232,7 @@ fn encode<'p>(
         .call_method("dumps", (data,), Some(&opts))
 }
 #[pyfunction]
-#[pyo3(signature=(prepared,path,background=false,*,stream=None,meter=None))]
+#[pyo3(signature=(prepared,path,background=false,*,stream=None,meter=None,recovery_base=None))]
 fn igz_write_prepared<'p>(
     py: Python<'p>,
     prepared: &Obj<'p>,
@@ -240,6 +240,7 @@ fn igz_write_prepared<'p>(
     background: bool,
     stream: Option<&Obj<'p>>,
     meter: Option<&Obj<'p>>,
+    recovery_base: Option<&Obj<'p>>,
 ) -> PyResult<Obj<'p>> {
     let api = api(py)?;
     if background {
@@ -249,6 +250,7 @@ fn igz_write_prepared<'p>(
             api.getattr("built")?.call_method1("is_built", (path,))?,
         )?;
         scratch(api.call_method("SaveStream", (), Some(&kw))?, |s| {
+            if let Some(base) = recovery_base { s.setattr("recovery_base", base)?; }
             igz_write_prepared_inner(py, prepared, path, true, Some(s), meter)
         })
     } else {
@@ -372,6 +374,11 @@ fn igz_write_prepared_inner<'p>(
         kw.set_item("deflated", geom)?;
         if let Some(m) = meter {
             kw.set_item("meter", m)?;
+        }
+        if background {
+            if let Some(s) = stream {
+                if let Some(base) = s.getattr_opt("recovery_base")? { kw.set_item("recovery_base", base)?; }
+            }
         }
         api.call_method("_write_container", (path, doc, &blobs), Some(&kw))?;
     } else {

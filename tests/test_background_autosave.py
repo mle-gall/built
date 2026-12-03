@@ -197,17 +197,47 @@ def test_survey_arrays_and_images_are_detached(tmp_path):
     assert recovered.photo_mesh.images[0].rgba()[2]>100
 
 
-def test_trackpad_camera_motion_defers_snapshot_slices(win):
+def test_autosave_finishes_during_continuous_camera_motion(win):
     _edit(win)
-    win._on_autosave_tick();manager=win._background_autosave
-    manager.timer.stop();manager.SLICE_SECONDS=0
-    manager.advance()
-    win.viewport.camera.distance *= .9
-    manager.advance()
-    assert manager.job['navigation_until']>time.monotonic()
-    assert not manager.writing
-    manager.cancel()
-    assert not manager.busy
+    win._on_autosave_tick()
+    manager = win._background_autosave
+    manager.timer.stop()
+    deadline = time.monotonic() + 10
+    ticks = 0
+    while manager.busy and time.monotonic() < deadline:
+        win.viewport.camera.distance *= 1.001
+        manager.advance()
+        ticks += 1
+        time.sleep(.002)
+    assert ticks > 1
+    assert not manager.busy and manager.last_error is None
+    doc = win.active_document()
+    assert autosave.pending(doc.path, doc.untitled_no)
+
+
+@pytest.mark.skipif(__import__("sys").platform != "darwin", reason="APFS recovery clone")
+def test_recovery_keeps_unchanged_member_extents(tmp_path):
+    import zipfile
+    from tests.test_igz_format3 import _scene
+
+    scene = _scene(tmp_path)
+    base = tmp_path / "old.built"
+    stage = tmp_path / "new.built"
+    igz.write_prepared(drain(snapshot_steps(scene)), base, background=True)
+    scene.groups[0].name = "Updated name"
+    igz.write_prepared(drain(snapshot_steps(scene)), stage, background=True, recovery_base=base)
+    with zipfile.ZipFile(base) as old, zipfile.ZipFile(stage) as new:
+        assert new.testzip() is None
+        assert set(old.namelist()) == set(new.namelist())
+        assert len(new.infolist()) == len(set(new.namelist()))
+        assert new.getinfo("document.json").header_offset > 0
+        blocks = [k for k in old.namelist() if k.startswith("geom/")]
+        assert blocks
+        for key in blocks:
+            assert new.getinfo(key).header_offset == old.getinfo(key).header_offset
+    recovered = Scene()
+    igz.load_into(recovered, stage)
+    assert recovered.groups[0].name == "Updated name"
 
 
 def test_untitled_catalogue_members_with_cut_and_repeat_survive_autosave(win, tmp_path):
