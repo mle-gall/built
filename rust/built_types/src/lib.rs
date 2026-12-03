@@ -22,6 +22,7 @@
 //! "columns": [...], "rows": [...]}` (docs/general-base.md, Types).
 pub mod hosting;
 
+pub mod completion;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cmp::Ordering;

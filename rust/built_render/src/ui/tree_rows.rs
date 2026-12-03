@@ -203,6 +203,7 @@ pub(super) fn show_menu(
         ],
         Some("cut") => &[("eye", "Hide"), ("capturecut", "Save as junction…"), ("releasecut", "Release")],
         Some("jv") => &[("jvdetail", "By detail"), ("jvarrangement", "By arrangement"), ("jvproblems", "Problems")],
+        Some("jp") if key.starts_with("jp:no_role:") => &[("jpselect", "Select all"), ("jpisolate", "Isolate"), ("addrole", "Add a role…")],
         Some("jp") => &[("jpselect", "Select all"), ("jpisolate", "Isolate")],
         Some("jd") => &[("jdselect", "Select uses"), ("jdreview", "Similar…")],
         Some("sections") => &[("toggle", "Expand"), ("eye", "Hide")],

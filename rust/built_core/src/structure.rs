@@ -905,7 +905,7 @@ pub(crate) fn assembly_filing(scene: &Obj<'_>, class: &str, named: Option<&str>)
     })
 }
 
-pub(crate) fn file_assembly_roles(scene: &Obj<'_>, moves: &[(Obj<'_>, String, String, Option<String>, crate::live::roles::Role)]) -> PyResult<()> {
+pub(crate) fn file_assembly_roles(scene: &Obj<'_>, moves: &[(Obj<'_>, String, String, Option<String>, Option<crate::live::roles::Role>)]) -> PyResult<()> {
     if moves.is_empty() { return Ok(()) }
     let py = scene.py();
     let api = py.import("built_core.structure")?;
@@ -918,6 +918,16 @@ pub(crate) fn file_assembly_roles(scene: &Obj<'_>, moves: &[(Obj<'_>, String, St
     let mut targets = std::collections::HashMap::new();
     let mut edited = false;
     for (group, assembly, class, named, role) in moves {
+        let Some(role) = role else {
+            // An unassigned member keeps its record. Only change its filing pointer.
+            if let AssemblyParent::Found(parent) = assembly_parent(&nodes, class, named.as_deref())? {
+                if node(group)? != parent {
+                    let one = PyList::new(py, [group])?;
+                    set_structure_nodes(one.as_any(), &parent.into_pyobject(py)?)?;
+                }
+            }
+            continue;
+        };
         let identity = (assembly, &role.key);
         let key = if let Some(key) = targets.get(&identity) {
             String::clone(key)

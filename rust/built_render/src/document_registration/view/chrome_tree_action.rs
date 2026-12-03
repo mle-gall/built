@@ -717,6 +717,16 @@ impl<'a, 'py> Row<'a, 'py> {
             }
         } else if self.verb == "capturecut" && rk.starts_with("cut:") {
             crate::junction_capture::action(win, &format!("open:{}", &rk[4..]))?;
+        } else if self.verb == "addrole" && rk.starts_with("jp:no_role:") {
+            let uid = &rk["jp:no_role:".len()..];
+            let groups = scene.call_method0("groups_by_uid")?;
+            if let Ok(group) = groups.get_item(uid) {
+                self.view.setattr("_add_assembly_role", uid)?;
+                self.view.setattr("_panel_selection_sig", py.None())?;
+                self.view.setattr("_ui_insp_node", py.None())?;
+                self.select([group])?;
+                self.rebuild()?;
+            }
         } else if matches!(self.verb.as_str(), "jpselect" | "jpisolate") && rk.starts_with("jp:") {
             let picks = empty(py);
             let groups = scene.call_method0("groups_by_uid")?;

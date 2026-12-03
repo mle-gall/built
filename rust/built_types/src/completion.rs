@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::identifier_char;
+pub fn identifier_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.')
+}
 use std::ops::Range;
 
 /// The template supplies parameter and role names and the values seen in
 /// this model. Positions and replacement ranges are UTF-8 byte offsets.
 #[derive(Default)]
-pub(crate) struct Vocabulary {
+pub struct Vocabulary {
     pub parameters: Vec<String>,
     pub dimensions: Vec<String>,
     pub facts: Vec<String>,
@@ -13,7 +15,7 @@ pub(crate) struct Vocabulary {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Completion {
+pub struct Completion {
     pub replace: Range<usize>,
     pub insert: String,
     pub label: String,
@@ -34,7 +36,7 @@ const FUNCTIONS: &[(&str, &str)] = &[
     ("touches", "touches(zone, tolerance)"),
 ];
 
-pub(crate) fn complete(text: &str, cursor: usize, vocab: &Vocabulary) -> Vec<Completion> {
+pub fn complete(text: &str, cursor: usize, vocab: &Vocabulary) -> Vec<Completion> {
     let Some(before) = text.get(..cursor) else {
         return Vec::new();
     };

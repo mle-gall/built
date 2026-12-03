@@ -657,12 +657,11 @@ pub(crate) fn finish(
                     regrouped.insert(*k);
                     structure = true;
                 }
-                Op::Rem {
-                    k,
-                    list: doc::ListId::Children,
-                    ..
-                } => {
+                Op::Rem { owner, k, list: doc::ListId::Children, .. } => {
                     add(*k);
+                    if matches!(d.node(*owner).map(|n| &n.data), Some(Data::Placement(_))) {
+                        regrouped.insert(*owner);
+                    }
                     structure = true;
                 }
                 Op::Set { k, f: Field::Tag, old, new } if old != new => {
@@ -721,6 +720,7 @@ pub(crate) fn finish(
     // step, or moved with what holds them; or regrouped (roles.rs).
     let mut walked = moved.clone();
     walked.extend(regrouped.iter().copied());
+    walked.extend(records.iter().copied());
     let role_owners = role_candidates(&t, &walked, &created);
     // A hosted door or window whose type changed its size: the opening it
     // cuts follows in the same step (docs/general-base.md, Types).

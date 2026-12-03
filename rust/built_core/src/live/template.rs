@@ -53,12 +53,12 @@ pub(super) fn from_assembly(a: &roles::Assembly) -> Preset {
             files["object_type"] = json!(v);
         }
         let mut def = json!({"name":r.label,"relation":"part_of","count":"many","order":order,"files_as":files});
-        if !r.when.is_empty() {
-            def["takes"] = json!(format!("band == '{}'", r.when));
+        if !r.condition.takes.is_empty() {
+            def["takes"] = json!(r.condition.takes);
         }
         defs.insert(r.key.clone(), def);
     }
-    let rule = json!({"assembly":{"key":a.key,"tags":a.tags,"classes":a.classes,"tolerance":a.rule.tolerance}});
+    let rule = json!({"assembly":{"key":a.key,"tags":a.tags,"classes":a.classes,"tolerance":a.rule.tolerance,"tolerance_mm":a.rule.tolerance_mm}});
     Preset {
         uid: eid::derived_uid(&format!("built:assembly:{}", a.key)),
         name: a.label.clone(),
@@ -88,7 +88,7 @@ fn as_assembly(p: &Preset) -> Option<roles::Assembly> {
             out["key"] = json!(key);
             out["label"] = r["name"].clone();
             if let Some(takes) = r["takes"].as_str() {
-                out["when"] = json!(takes.strip_prefix("band == '")?.strip_suffix("'")?);
+                out["takes"] = json!(takes);
             }
             Some(out)
         })
@@ -96,7 +96,7 @@ fn as_assembly(p: &Preset) -> Option<roles::Assembly> {
     serde_json::from_value(
         json!({"key":rule["key"],"label":p.name,"tags":rule["tags"],"classes":rule["classes"],
         "class":p.record.get("class"),"node":if p.node.is_empty(){None}else{Some(&p.node)},
-        "rule":{"tolerance":rule["tolerance"],"roles":roles}}),
+        "rule":{"tolerance":rule["tolerance"].as_f64().unwrap_or(5.),"tolerance_mm":rule["tolerance_mm"].as_f64().unwrap_or(5.),"roles":roles}}),
     )
     .ok()
 }
@@ -117,7 +117,12 @@ pub(crate) fn migrate_registry(scene: &Obj<'_>) -> PyResult<()> {
         .flat_map(|t| t.presets.values())
         .filter_map(as_assembly)
         .collect();
-    if components.is_none() && assemblies.is_none() && restored.is_empty() {
+    let member_rule = section.get_item("roles")?.filter(|r| !r.is_none()).and_then(|r| super::json::<roles::Rule>(&r).ok());
+    if let Some(rule) = &member_rule {
+        section.set_item("roles", to_py(py, rule)?)?;
+        reg.set_item("structure", &section)?;
+    }
+    if member_rule.is_none() && components.is_none() && assemblies.is_none() && restored.is_empty() {
         return Ok(());
     }
     if let Some(raw) = components {
@@ -166,7 +171,9 @@ pub(super) fn save_registry(
     let assemblies = structure
         .as_ref()
         .and_then(|s| s.get_item("assemblies").ok());
-    if components.is_none() && assemblies.is_none() {
+    let member_rule = structure.as_ref().and_then(|s| s.get_item("roles").ok())
+        .and_then(|r| super::json::<roles::Rule>(&r).ok());
+    if components.is_none() && assemblies.is_none() && member_rule.is_none() {
         return Ok(());
     }
     let reg = reg.call_method0("copy")?;
@@ -177,13 +184,18 @@ pub(super) fn save_registry(
         }
         reg.del_item("components")?;
     }
-    if let (Some(raw), Some(section)) = (assemblies, structure) {
-        for a in super::json::<Vec<roles::Assembly>>(&raw)? {
-            let p = from_assembly(&a);
-            rows.entry(p.uid.clone()).or_insert_with(|| persisted(&p));
-        }
+    if let Some(section) = structure {
         let section = section.call_method0("copy")?;
-        section.del_item("assemblies")?;
+        if let Some(rule) = member_rule {
+            section.set_item("roles", to_py(out.py(), &rule)?)?;
+        }
+        if let Some(raw) = assemblies {
+            for a in super::json::<Vec<roles::Assembly>>(&raw)? {
+                let p = from_assembly(&a);
+                rows.entry(p.uid.clone()).or_insert_with(|| persisted(&p));
+            }
+            section.del_item("assemblies")?;
+        }
         reg.set_item("structure", section)?;
     }
     let data = data.call_method0("copy")?;
@@ -193,6 +205,10 @@ pub(super) fn save_registry(
 
 pub(super) fn persisted(p: &Preset) -> Value {
     let mut row = json!(p);
+    if let Some(rule) = p.values.get("roles").filter(|v| v["roles"].is_array())
+        .and_then(|r| serde_json::from_value::<roles::Rule>(r.clone()).ok()) {
+        row["values"]["roles"] = json!(rule);
+    }
     if matches!(p.primitive.as_str(), "component" | "junction") {
         row["primitive"] = json!("template");
     }

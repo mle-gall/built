@@ -1992,6 +1992,7 @@ pub(super) fn along_repeat(scene: &Obj<'_>, t: &LiveTable, roles: &Value) -> Opt
 }
 
 fn problem(t: &LiveTable, r: &Row, py: Python<'_>) -> Option<(String,String)> {
+    if let Some(uid) = super::roles::unassigned_owner(t, r) { return Some((format!("no_role:{uid}"), "No role takes this member".into())); }
     if r.state == "ok" { return None; }
     for reference in r.references() {
         let mut current = reference;
@@ -2018,7 +2019,7 @@ pub(super) fn junction_problem_owners(scene: &Obj<'_>, cause: &str) -> PyResult<
     };
     Ok(t.rows
         .values()
-        .filter(|r| problem(&t, r, py).is_some_and(|p| p.0 == cause))
+        .filter(|r| problem(&t, r, py).is_some_and(|p| p.0 == cause || (cause == "no_role" && p.0.starts_with("no_role:"))))
         .map(|r| r.owner.clone())
         .collect())
 }
@@ -2094,7 +2095,8 @@ pub(crate) fn view_rows(scene: &Obj<'_>, expanded: &HashSet<String>) -> PyResult
             for (cause, rows) in causes {
                 let key = format!("jp:{cause}");
                 let open = expanded.contains(&key);
-                out.push((key, cause.replace('_'," "), format!("{} to fix",rows.len()), "junction-problem",1,rows.len(),true));
+                let title = cause.strip_prefix("no_role:").map_or_else(|| cause.replace('_', " "), |uid| format!("No role · {}", capture::name_of(py, &t, uid)));
+                out.push((key, title, format!("{} to fix",rows.len()), "junction-problem",1,rows.len(),true));
                 if open {
                     for (j,words) in rows {
                         if let Some((key,name)) = link(j)? {

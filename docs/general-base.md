@@ -996,21 +996,31 @@ type, every other parameter per copy (docs/components.md).
 A profile (HEA 200) says nothing about use: a swept member's **role**
 comes from where it is placed. Owner decision 2026-11-29.
 
-**The rule is data.** Direction bands, each giving one role with an IFC
-class and predefined type:
+Each role has a stable key, its displayed name, an optional `takes`
+condition and the IFC fields it gives a matching member. A manual role
+wins. Otherwise, the first matching role in the rule's order wins.
 
 ```json
 {"tolerance": 5, "roles": [
- {"key": "column", "label": "Column", "when": "vertical",   "class": "IfcColumn", "predefined_type": "COLUMN"},
- {"key": "beam",   "label": "Beam",   "when": "horizontal", "class": "IfcBeam",   "predefined_type": "BEAM"},
- {"key": "brace",  "label": "Brace",  "when": "other",      "class": "IfcMember", "predefined_type": "BRACE"}]}
+ {"key": "column", "label": "Column", "takes": "band == 'vertical'", "class": "IfcColumn", "predefined_type": "COLUMN"},
+ {"key": "beam", "label": "Beam", "takes": "band == 'horizontal'", "class": "IfcBeam", "predefined_type": "BEAM"},
+ {"key": "brace", "label": "Brace", "takes": "band == 'other'", "class": "IfcMember", "predefined_type": "BRACE"}]}
 ```
 
-An axis within `tolerance` degrees of the vertical is `vertical`, within
-`tolerance` of the horizontal plane `horizontal`, anything else `other`.
-Each band has exactly one role; extra roles with no `when` are chosen by
-hand only (a timber rule may add Stud). The axis is the member's evaluated
-path, first point to last, in world coordinates (`live/roles.rs`).
+The axis runs between the first and last stock path points in world
+coordinates. An axis within `tolerance` degrees of the vertical is
+`vertical`, within that tolerance of the horizontal plane is `horizontal`,
+and elsewhere is `other`. Several roles can share a direction. A role
+without a condition is available for manual assignment.
+
+A condition can also use record fields, profile, type, tag membership and
+stock dimensions in millimetres. Inside an assembly, `at` tests the stock
+path against the enclosing member paths in the assembly's own frame.
+For example, `band == 'horizontal' and at in ('bottom', 'top')` takes
+the two outer plates before a later horizontal role takes the noggings.
+The place tolerance is `tolerance_mm`, default 5. An unmatched member
+keeps its class and appears under **No role** in the assembly inspector
+and Problems. Legacy `when` bands read as equivalent `takes` conditions.
 
 | Where the rule lives | Used for |
 |---|---|
@@ -1135,9 +1145,9 @@ ladder:
 ```json
 {"key": "ladder", "label": "Ladder", "tags": ["Ladder"], "class": "IfcElementAssembly",
  "rule": {"roles": [
-  {"key": "stile", "label": "Stile", "when": "vertical",   "class": "IfcMember", "predefined_type": "MEMBER"},
-  {"key": "rung",  "label": "Rung",  "when": "horizontal", "class": "IfcMember", "predefined_type": "USERDEFINED", "object_type": "RUNG"},
-  {"key": "brace", "label": "Brace", "when": "other",      "class": "IfcMember", "predefined_type": "BRACE"}]}}
+  {"key": "stile", "label": "Stile", "takes": "band == 'vertical'",   "class": "IfcMember", "predefined_type": "MEMBER"},
+  {"key": "rung",  "label": "Rung",  "takes": "band == 'horizontal'", "class": "IfcMember", "predefined_type": "USERDEFINED", "object_type": "RUNG"},
+  {"key": "brace", "label": "Brace", "takes": "band == 'other'",      "class": "IfcMember", "predefined_type": "BRACE"}]}}
 ```
 
 A railing is the same shape (posts upright, rails level or sloped, class
@@ -1148,9 +1158,14 @@ touched. The Steel template has a Steel › Stairs node (IfcStair): File to…
 Stairs makes a group a stair.
 
 **Inspector.** A member's role takes its Kind row in the identity card:
-"Role · Column · from direction ▾" (or "set here", "from its assembly"),
-its menu lists From direction and the rule's roles; the reason stays
-under the card.
+the card shows the role and its source (“from rule”, “set here” or
+“from its assembly”). Choose From rule to clear a manual assignment.
+In the assembly inspector, edit a condition in Takes and use Move earlier
+to change priority. `template_roles(scene, assembly)` returns the ordered
+role counts and member UIDs, with the unmatched UIDs in `unassigned`.
+When several conditions take a member, the first role gets it. The inspector
+names the other matching roles. The report lists their members under
+`also_taken_by[winning_role][other_role]`.
 
 **From the demo walk (fix/presets-1129, second round).**
 

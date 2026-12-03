@@ -129,7 +129,10 @@ pub(crate) fn project_sidebar(
         // unfiled branch only in documents with an authored filing structure.
         if let Some(index) = rows.iter().position(|(t, _)| t[0] == "n:") {
             if query.is_empty() && !expanded.contains("n:") && crate::live::cut_labels(scene)?.is_empty() {
-                rows.truncate(index);
+                // Keep later top-level branches such as assembly role problems.
+                let end = rows[index + 1..].iter().position(|(_, flags)| flags[0] == 0)
+                    .map_or(rows.len(), |offset| index + 1 + offset);
+                rows.drain(index..end);
             } else if !query.is_empty() && !expanded.contains("n:") {
                 rows.remove(index);
                 for (_, flags) in &mut rows[index..] {

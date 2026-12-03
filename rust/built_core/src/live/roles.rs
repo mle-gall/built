@@ -23,8 +23,11 @@
 //! The rules are data: built in (Stair), or the model's
 //! `structure.assemblies` (a Ladder, a Railing), by tag or class.
 use super::*;
+mod facts;
+use facts::MemberFacts;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Rule {
@@ -32,6 +35,8 @@ pub(crate) struct Rule {
     /// this of the horizontal plane is horizontal.
     #[serde(default = "default_tolerance")]
     pub tolerance: f64,
+    #[serde(default = "default_tolerance")]
+    pub tolerance_mm: f64,
     pub roles: Vec<Role>,
 }
 
@@ -39,10 +44,8 @@ pub(crate) struct Rule {
 pub(crate) struct Role {
     pub key: String,
     pub label: String,
-    /// The band that gives this role: `vertical`, `horizontal`, `other`;
-    /// empty for a role only chosen by hand.
-    #[serde(default)]
-    pub when: String,
+    #[serde(flatten)]
+    pub condition: RoleCondition,
     pub class: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub predefined_type: Option<String>,
@@ -50,6 +53,40 @@ pub(crate) struct Role {
     /// stair's Tread: IfcMember USERDEFINED "TREAD").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object_type: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "ConditionFields")]
+pub(crate) struct RoleCondition {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub takes: String,
+}
+
+#[derive(Deserialize)]
+struct ConditionFields {
+    takes: Option<String>,
+    when: Option<String>,
+}
+
+impl TryFrom<ConditionFields> for RoleCondition {
+    type Error = String;
+
+    fn try_from(fields: ConditionFields) -> Result<Self, String> {
+        let takes = match (fields.takes, fields.when.as_deref()) {
+            (Some(source), _) => source,
+            (None, Some(b @ ("vertical" | "horizontal" | "other"))) => format!("band == '{b}'"),
+            (None, Some(b)) if !b.is_empty() => return Err(format!("Unknown direction {b}")),
+            _ => String::new(),
+        };
+        Ok(Self { takes })
+    }
+}
+
+impl RoleCondition {
+    fn takes(&self, facts: &MemberFacts<'_>) -> bool {
+        !self.takes.is_empty() && expr::compiled_condition(&self.takes)
+            .is_ok_and(|condition| condition.eval(facts) == expr::Verdict::Pass)
+    }
 }
 
 fn default_tolerance() -> f64 {
@@ -105,7 +142,7 @@ pub(crate) fn builtin_assemblies() -> Vec<Assembly> {
     let role = |key: &str, label: &str, when: &str, pt: &str, ot: Option<&str>| Role {
         key: key.into(),
         label: label.into(),
-        when: when.into(),
+        condition: RoleCondition { takes: format!("band == '{when}'") },
         class: "IfcMember".into(),
         predefined_type: Some(pt.into()),
         object_type: ot.map(Into::into),
@@ -119,6 +156,7 @@ pub(crate) fn builtin_assemblies() -> Vec<Assembly> {
         node: None,
         rule: Rule {
             tolerance: default_tolerance(),
+            tolerance_mm: default_tolerance(),
             roles: vec![
                 role("post", "Post", "vertical", "POST", None),
                 role("tread", "Tread", "horizontal", "USERDEFINED", Some("TREAD")),
@@ -148,20 +186,21 @@ pub(crate) fn model_assemblies(scene: &Obj<'_>) -> PyResult<Vec<Assembly>> {
     Ok(out)
 }
 
-pub(crate) const BANDS: [&str; 3] = ["vertical", "horizontal", "other"];
+
 
 impl Default for Rule {
     fn default() -> Self {
         let role = |key: &str, label: &str, when: &str, class: &str, pt: &str| Role {
             key: key.into(),
             label: label.into(),
-            when: when.into(),
+            condition: RoleCondition { takes: format!("band == '{when}'") },
             class: class.into(),
             predefined_type: Some(pt.into()),
             object_type: None,
         };
         Rule {
             tolerance: default_tolerance(),
+            tolerance_mm: default_tolerance(),
             roles: vec![
                 role("column", "Column", "vertical", "IfcColumn", "COLUMN"),
                 role("beam", "Beam", "horizontal", "IfcBeam", "BEAM"),
@@ -200,36 +239,36 @@ impl Rule {
             if !r.class.starts_with("Ifc") {
                 return Err(format!("{}: expected an IFC class", r.label));
             }
-            if !r.when.is_empty() && !BANDS.contains(&r.when.as_str()) {
-                return Err(format!("{}: unknown direction {}", r.label, r.when));
+            if !r.condition.takes.is_empty() {
+                expr::compiled_condition(&r.condition.takes).map_err(|why| format!("{}: {why}", r.label))?;
             }
         }
-        for b in BANDS {
-            if self.roles.iter().filter(|r| r.when == b).count() != 1 {
-                return Err(format!("Exactly one role must be {b}"));
-            }
+        if !self.tolerance_mm.is_finite() || self.tolerance_mm < 0. {
+            return Err("Place tolerance must be a nonnegative distance".into());
         }
         Ok(())
     }
-    pub fn derive(&self, axis: DVec3) -> Option<&Role> {
-        let b = band(axis, self.tolerance);
-        self.roles.iter().find(|r| r.when == b)
+
+    // Direction-only rules leave a fixed non-member class (such as a railing) alone.
+    fn accepts_class(&self, class: Option<&str>) -> bool {
+        class.is_none_or(|c| self.has_class(c)) || self.roles.iter().any(|r| {
+            !matches!(r.condition.takes.as_str(), "" | "band == 'vertical'" | "band == 'horizontal'" | "band == 'other'")
+        })
+    }
+
+    fn matching(&self, m: &Member) -> Option<&Role> {
+        let facts = MemberFacts { member: m, rule: self };
+        self.roles.iter().find(|r| r.condition.takes(&facts))
+    }
+    #[cfg(test)]
+    fn derive(&self, axis: DVec3) -> Option<&Role> {
+        self.matching(&Member { axis: Some(axis), ..Default::default() })
     }
     pub fn by_key(&self, key: &str) -> Option<&Role> {
         self.roles.iter().find(|r| r.key == key)
     }
     pub fn of_class(&self, class: &str) -> Option<&Role> {
         self.roles.iter().find(|r| r.class == class)
-    }
-    /// The role a record reads as: its class and predefined type (a stair's
-    /// roles share IfcMember), else its class alone.
-    pub fn of_record(&self, class: &str, predefined: Option<&str>, object_type: Option<&str>) -> Option<&Role> {
-        self.roles
-            .iter()
-            .find(|r| r.class == class && predefined.is_some() && r.predefined_type.as_deref() == predefined
-                && r.object_type.as_deref() == object_type)
-            .or_else(|| self.roles.iter().find(|r| r.class == class && predefined.is_some() && r.predefined_type.as_deref() == predefined))
-            .or_else(|| self.of_class(class))
     }
     /// The one role a record names on its own: the role with its class,
     /// predefined and object type, else the only role of its class. None
@@ -304,6 +343,19 @@ pub(crate) struct Member {
     pub manual: Option<String>,
     pub assembly_filing: bool,
     pub axis: Option<DVec3>,
+    length: f64,
+    tags: Vec<String>,
+    row: Option<Arc<Row>>,
+    template: Option<String>,
+    // Before and after filing, for conditions that read a field the role writes.
+    source_record: Option<[Option<String>; 3]>,
+    previous_output: Option<[Option<String>; 3]>,
+    unassigned: Option<String>,
+    stock: Option<Arc<junction::Stock>>,
+    section: std::cell::OnceCell<Option<expr::Values>>,
+    // Axis extents in each enclosing placement frame.
+    extents: HashMap<String, (DVec3, DVec3)>,
+    place: Option<((DVec3, DVec3), (DVec3, DVec3))>,
     /// The groups holding it, nearest first: (placement uid, tag key, tag
     /// label, record class).
     pub holders: Vec<(String, Option<String>, Option<String>, Option<String>)>,
@@ -368,6 +420,7 @@ pub(crate) fn members(t: &LiveTable, owners: &[String]) -> Vec<Member> {
         let mut m = DMat4::IDENTITY;
         let mut at = k;
         let mut holders = Vec::new();
+        let mut extents = HashMap::new();
         let mut root = None;
         while let Some(node) = d.node(at) {
             let Data::Placement(p) = &node.data else {
@@ -376,6 +429,13 @@ pub(crate) fn members(t: &LiveTable, owners: &[String]) -> Vec<Member> {
                 }
                 break;
             };
+            if at != k {
+                if let (Some(uid), Some(points)) = (&p.uid, &local) {
+                    if let Some(bounds) = facts::bounds(points.iter().map(|p| m.transform_point3(*p))) {
+                        extents.insert(uid.clone(), bounds);
+                    }
+                }
+            }
             if let Some(x) = &p.xform {
                 m = DMat4::from_cols_array(&x.doubles()) * m;
             }
@@ -395,9 +455,20 @@ pub(crate) fn members(t: &LiveTable, owners: &[String]) -> Vec<Member> {
                 });
             }
         }
+        let tags = match &n.data {
+            Data::Placement(p) => p.tag.iter().cloned().chain(p.tag.as_ref().and_then(|key|
+                d.node(root?)?.tags.iter().filter_map(|t| d.node(*t)).find_map(|n| match &n.data {
+                    Data::Tag(tag) if tag.key.as_ref() == Some(key) => tag.name.clone(), _ => None,
+                }))).collect(),
+            _ => Vec::new(),
+        };
+        let length = local.as_ref().map_or(0., |p| p.windows(2).map(|w| m.transform_vector3(w[1]-w[0]).length()*1000.).sum());
         let axis = local
             .filter(|pts| pts.len() >= 2)
             .map(|pts| m.transform_vector3(pts[pts.len() - 1] - pts[0]));
+        let marker = n.attr(ext).and_then(|e| field(e, "built.role"));
+        let saved_record = |name| marker.and_then(|m| field(m, name)).map(|r|
+            ["class", "predefined_type", "object_type"].map(|k| field(r,k).and_then(text)));
         out.push(Member {
             owner: owner.clone(),
             class: record.and_then(|r| field(r, "class")).and_then(text),
@@ -407,7 +478,13 @@ pub(crate) fn members(t: &LiveTable, owners: &[String]) -> Vec<Member> {
                 .and_then(text).is_some_and(|key| key.starts_with("role:")),
             manual: record.and_then(|r| field(r, "role")).and_then(text),
             axis,
-            holders,
+            holders, tags, extents, length, place: None,
+            source_record: saved_record("source"), previous_output: saved_record("output"),
+            unassigned: marker.and_then(|m| field(m, "unassigned")).and_then(text),
+            stock: t.stock.get(&row.uid).cloned(),
+            template: presets::follower(row).map(str::to_owned),
+            row: Some(Arc::clone(row)),
+            section: Default::default(),
         });
     }
     out
@@ -425,10 +502,10 @@ fn target_in<'r>(rule: &'r Rule, m: &Member, also: Option<&Rule>) -> Option<&'r 
     if let Some(key) = &m.manual {
         return rule.by_key(key);
     }
-    if m.class.as_deref().is_some_and(|c| !rule.has_class(c) && !also.is_some_and(|a| a.has_class(c))) {
+    if also.is_none() && !rule.accepts_class(m.class.as_deref()) {
         return None;
     }
-    rule.derive(m.axis?)
+    rule.matching(m)
 }
 
 /// The rule deciding a member and the assembly it is in: (rule, assembly
@@ -484,6 +561,52 @@ fn write_as(py: Python<'_>, g: &Obj<'_>, role: Option<&Role>, manual: Option<Opt
     Ok(())
 }
 
+impl Member {
+    fn profile(&self) -> Option<&profile::Profile> {
+        Some(&self.row.as_ref()?.sweep.as_ref()?.profile)
+    }
+
+    fn record_inputs(&self) -> [Option<&str>; 3] {
+        let now = [self.class.as_deref(), self.predefined.as_deref(), self.object_type.as_deref()];
+        std::array::from_fn(|i| match (&self.source_record, &self.previous_output) {
+            (Some(source), Some(output)) if output[i].as_deref() == now[i] => source[i].as_deref(),
+            _ => now[i],
+        })
+    }
+}
+
+fn save_role_state(g: &Obj<'_>, m: &Member, reads_record: bool, role: Option<&Role>, unassigned: Option<&str>) -> PyResult<()> {
+    if !reads_record && m.source_record.is_none() && m.unassigned.as_deref() == unassigned { return Ok(()); }
+    let old = g.getattr("ext")?;
+    let ext = if old.is_none() { PyDict::new(g.py()) } else { old.cast::<PyDict>()?.copy()? };
+    let mut state = serde_json::json!({});
+    if reads_record {
+        let source = m.record_inputs();
+        let output = role.map_or([m.class.as_deref(), m.predefined.as_deref(), m.object_type.as_deref()], |r|
+            [Some(r.class.as_str()), r.predefined_type.as_deref(), r.object_type.as_deref()]);
+        for (i,key) in ["class","predefined_type","object_type"].iter().enumerate() {
+            state["source"][key] = serde_json::json!(source[i]);
+            state["output"][key] = serde_json::json!(output[i]);
+        }
+    }
+    if let Some(uid) = unassigned { state["unassigned"] = serde_json::json!(uid); }
+    if state.as_object().unwrap().is_empty() {
+        if ext.contains("built.role")? { ext.del_item("built.role")?; }
+    } else {
+        let value = to_py(g.py(), &state)?;
+        if ext.get_item("built.role")?.is_some_and(|v| v.eq(&value).unwrap_or(false)) { return Ok(()); }
+        ext.set_item("built.role", value)?;
+    }
+    g.setattr("ext", ext)
+}
+
+pub(super) fn unassigned_owner(t: &LiveTable, r: &Row) -> Option<String> {
+    if r.kind != "sweep" { return None; }
+    let ext = doc::attr_id("ext").ok()?;
+    let d = doc::lock();
+    field(field(d.node(*t.groups.get(&r.owner)?)?.attr(ext)?, "built.role")?, "unassigned").and_then(text)
+}
+
 /// Bring the members of `owners` in line with their role: the class on
 /// the record and the node in the Project Structure. Returns the owners
 /// whose class changed.
@@ -508,13 +631,27 @@ pub(crate) fn follow(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) -> PyRes
     let mut writes: Vec<(Obj<'_>, Role, bool)> = Vec::new();
     let mut assembly_files = Vec::new();
     let mut holders: Vec<(String, String)> = Vec::new();
-    for m in members(t, &candidates) {
+    for m in facts::candidates(t, &candidates, &assemblies, true) {
         let Some((rule, assembly)) = decide(t, &m, &model, &assemblies) else { continue };
         let also = assembly.as_ref().map(|_| &model);
-        let Some(role) = target_in(&rule, &m, also) else { continue };
+        let role = target_in(&rule, &m, also);
         if let Some((a, uid)) = &assembly {
             holders.push((uid.clone(), a.class.clone()));
         }
+        let reads_record = rule.roles.iter().any(|r| r.condition.takes.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|w| matches!(w, "class" | "predefined_type" | "object_type")));
+        let unassigned = assembly.as_ref().filter(|_| role.is_none()).map(|(_, uid)| uid.as_str());
+        if reads_record || m.source_record.is_some() || m.unassigned.as_deref() != unassigned {
+            if let Some(g) = group(py, t, &m.owner) { save_role_state(&g, &m, reads_record, role, unassigned)?; }
+        }
+        let Some(role) = role else {
+            if let Some((a, _)) = assembly {
+                if let Some(g) = group(py, t, &m.owner) {
+                    assembly_files.push((g, a.key.clone(), a.class.clone(), a.node.clone(), None));
+                }
+            }
+            continue;
+        };
         // Roles sharing a class (a stair's, all IfcMember) differ by their
         // predefined type.
         let retype = rule.shares_class(&role.class) && role.predefined_type.is_some() && m.predefined != role.predefined_type;
@@ -529,7 +666,7 @@ pub(crate) fn follow(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) -> PyRes
         // Inside an assembly several roles may share a class. A role-only
         // change still needs to update the filing destination.
         if let Some((a, _)) = assembly {
-            assembly_files.push((g.clone(), a.key.clone(), a.class.clone(), a.node.clone(), role.clone()));
+            assembly_files.push((g.clone(), a.key.clone(), a.class.clone(), a.node.clone(), Some(role.clone())));
         } else if reclass || m.assembly_filing {
             refile.push((g.clone(), role.class.clone()));
         }
@@ -576,15 +713,15 @@ pub(crate) fn adopt_manual(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) ->
     let py = scene.py();
     let model = model_rule(scene)?;
     let assemblies = model_assemblies(scene)?;
-    for m in members(t, owners) {
+    for m in facts::candidates(t, owners, &assemblies, false) {
         if m.manual.is_some() {
             continue;
         }
         let Some((rule, _)) = decide(t, &m, &model, &assemblies) else { continue };
-        let (Some(class), Some(axis)) = (m.class.as_deref(), m.axis) else { continue };
+        let Some(class) = m.class.as_deref() else { continue };
         // Only a record that names one role makes it manual.
-        let (Some(chosen), Some(derived)) = (rule.named_by_record(class, m.predefined.as_deref(), m.object_type.as_deref()), rule.derive(axis)) else { continue };
-        if chosen.key != derived.key {
+        let Some(chosen) = rule.named_by_record(class, m.predefined.as_deref(), m.object_type.as_deref()) else { continue };
+        if rule.matching(&m).is_none_or(|derived| chosen.key != derived.key) {
             if let Some(g) = group(py, t, &m.owner) {
                 write(py, &g, None, Some(Some(&chosen.key)))?;
             }
@@ -599,7 +736,7 @@ pub(crate) fn set_manual(scene: &Obj<'_>, t: &LiveTable, owners: &[String], key:
     let py = scene.py();
     let model = model_rule(scene)?;
     let assemblies = model_assemblies(scene)?;
-    let held = members(t, owners);
+    let held = facts::candidates(t, owners, &assemblies, false);
     let mut any = false;
     for owner in owners {
         let Some(row) = t.owners.get(owner).and_then(|id| t.rows.get(id)) else { continue };
@@ -660,7 +797,7 @@ pub(crate) fn migrate(scene: &Obj<'_>) -> PyResult<()> {
         .map(|p| p.uid.clone())
         .collect();
     let mut derive = Vec::new();
-    for m in members(&t, &owners) {
+    for m in facts::candidates(&t, &owners, &assemblies, false) {
         if m.manual.is_some() {
             if m.assembly(&assemblies).is_some() {
                 derive.push(m.owner.clone());
@@ -725,7 +862,7 @@ pub(crate) fn member_roles<'p>(scene: &Obj<'p>, owners: Vec<String>) -> PyResult
     let mut fixed_by: Option<String> = None;
     let mut eligible = Vec::new();
     let mut inside: std::collections::BTreeSet<Option<String>> = std::collections::BTreeSet::new();
-    for m in members(&t, &owners) {
+    for m in facts::candidates(&t, &owners, &assemblies, false) {
         let row = &t.rows[&t.owners[&m.owner]];
         let Some((r, assembly)) = decide(&t, &m, &model, &assemblies) else {
             if let Some(p) = presets::follower(row).and_then(|id| t.presets.get(id)) {
@@ -733,16 +870,12 @@ pub(crate) fn member_roles<'p>(scene: &Obj<'p>, owners: Vec<String>) -> PyResult
             }
             continue;
         };
-        if m.manual.is_none() && m.class.as_deref().is_some_and(|c| !r.has_class(c)) {
+        if assembly.is_none() && m.manual.is_none() && !r.accepts_class(m.class.as_deref()) {
             continue;
         }
         inside.insert(assembly.as_ref().map(|(a, _)| a.label.clone()));
-        let from_axis = m.axis.and_then(|a| r.derive(a)).map(|x| x.key.clone());
-        let shown = m
-            .manual
-            .clone()
-            .or_else(|| from_axis.clone())
-            .or_else(|| m.class.as_deref().and_then(|c| r.of_record(c, m.predefined.as_deref(), m.object_type.as_deref())).map(|x| x.key.clone()));
+        let from_axis = r.matching(&m).map(|x| x.key.clone());
+        let shown = match &m.manual { Some(key) => r.by_key(key).map(|r| r.key.clone()), None => from_axis.clone() };
         shown_roles.insert(shown);
         derived_roles.insert(from_axis);
         if m.manual.is_some() { manual.0 += 1 } else { manual.1 += 1 }
@@ -845,16 +978,64 @@ pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj
         Some(a) => a.rule.clone(),
         None => model_rule(scene)?,
     };
+    let mut role_members: BTreeMap<&str, Vec<String>> = rule.roles.iter().map(|r| (r.key.as_str(), Vec::new())).collect();
+    let mut overlaps = BTreeMap::<&str, BTreeMap<&str, Vec<String>>>::new();
+    let mut unassigned = Vec::new();
+    if let Some(a) = matched {
+        for m in facts::candidates(&t, &inside, &assemblies, false) {
+            if !m.assembly(&assemblies).is_some_and(|(_, uid)| uid == group) { continue; }
+            let row = &t.rows[&t.owners[&m.owner]];
+            if rule_in(&t, row, m.class.as_deref(), &rule, Some(a)).is_none() { continue; }
+            let role = if let Some(key) = &m.manual {
+                rule.by_key(key)
+            } else {
+                let facts = MemberFacts { member: &m, rule: &rule };
+                let mut matches = rule.roles.iter().filter(|r| r.condition.takes(&facts));
+                let first = matches.next();
+                if let Some(winner) = first {
+                    for other in matches {
+                        overlaps.entry(&winner.key).or_default().entry(&other.key).or_default().push(m.owner.clone());
+                    }
+                }
+                first
+            };
+            if let Some(list) = role.and_then(|r| role_members.get_mut(r.key.as_str())) {
+                list.push(m.owner);
+            } else {
+                unassigned.push(m.owner);
+            }
+        }
+    }
+    let names: BTreeMap<_,_> = unassigned.iter().map(|uid| {
+        let name = super::group(py, &t, uid).and_then(|g| g.getattr("name").ok()?.extract::<String>().ok());
+        (uid, name)
+    }).collect();
+    let counts: Vec<_> = rule.roles.iter().map(|r| {
+        let members = &role_members[r.key.as_str()];
+        serde_json::json!({"key":r.key,"label":r.label,"count":members.len(),"members":members})
+    }).collect();
     to_py(
         py,
         &serde_json::json!({
             "group": group, "name": name, "tag": tag, "tag_label": label, "class": class,
             "members": inside.len(),
-            "assembly": matched, "builtin": builtin, "rule": rule,
+            "assembly": matched, "builtin": builtin, "rule": rule, "roles": counts,
+            "also_taken_by": overlaps, "unassigned": unassigned, "member_names": names,
             // Where its roles file, and the nodes a rule may name (G4).
             "filing": crate::structure::assembly_filing(scene, matched.map_or("IfcElementAssembly", |a| a.class.as_str()), matched.and_then(|a| a.node.as_deref()))?,
         }),
     )
+}
+
+#[pyfunction]
+fn role_condition_error(source: &str) -> Option<String> {
+    if source.trim().is_empty() { return None; }
+    expr::Condition::parse(source).err().map(|e| format!("At byte {}: {}", e.at, e.expected))
+}
+
+#[pyfunction]
+fn template_roles<'p>(scene: &Obj<'p>, assembly: String) -> PyResult<Obj<'p>> {
+    assembly_roles(scene, assembly)
 }
 
 /// Add or replace one of the model's assembly rules (by key); members
@@ -903,6 +1084,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(member_role_rule, m)?)?;
     m.add_function(wrap_pyfunction!(member_assembly_rule, m)?)?;
     m.add_function(wrap_pyfunction!(assembly_roles, m)?)?;
+    m.add_function(wrap_pyfunction!(template_roles, m)?)?;
+    m.add_function(wrap_pyfunction!(role_condition_error, m)?)?;
     Ok(())
 }
 
@@ -926,11 +1109,11 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_needs_one_role_per_band() {
+    fn a_rule_accepts_overlapping_conditions() {
         let mut r = Rule::default();
         assert!(r.validate().is_ok());
-        r.roles[2].when = "horizontal".into();
-        assert!(r.validate().is_err());
+        r.roles[2].condition.takes = "band == 'horizontal'".into();
+        assert!(r.validate().is_ok());
         let mut r = Rule::default();
         r.tolerance = 50.;
         assert!(r.validate().is_err());

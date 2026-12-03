@@ -463,7 +463,7 @@ def test_a_person_adds_an_assembly_rule_for_a_tagged_group_without_editing_files
     info = cp.assembly_roles(scene, truss.uid)
     assert info["assembly"] is None and info["tag"] == layer.key and info["tag_label"] == "Truss"
     assert info["members"] == 3
-    assert [r["when"] for r in info["rule"]["roles"]] == ["vertical", "horizontal", "other"]  # the model's rule
+    assert [r["takes"] for r in info["rule"]["roles"]] == [f"band == '{b}'" for b in ("vertical", "horizontal", "other")]  # the model's rule
     rule = {"key": "truss", "label": "Truss", "tags": [layer.key], "classes": [], "class": "IfcElementAssembly",
             "rule": {"tolerance": 5, "roles": [
                 {"key": "post", "label": "Post", "when": "vertical", "class": "IfcMember", "predefined_type": "USERDEFINED", "object_type": "POST"},
