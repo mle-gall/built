@@ -133,3 +133,32 @@ impl Topology {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn coplanar_seam_becomes_a_profile_until_its_own_tag_is_hidden() {
+        let a = [0., 0., 0.];
+        let b = [1., 0., 0.];
+        let c = [0., 1., 0.];
+        let d = [1., 1., 0.];
+        // Two coplanar triangles, four hard outer edges, one soft seam.
+        let mut vertices = Vec::new();
+        for p in [a, b, c, b, d, c, a, b, a, c, b, d, d, c, b, c] {
+            vertices.extend_from_slice(bytemuck::cast_slice::<f32, u8>(&p));
+            vertices.extend_from_slice(&[0; 16]);
+        }
+        let topology = Topology::new(&vertices, 6, 6..14, 14..16);
+        let hard = [6, 7, 8, 9, 10, 11, 12, 13];
+        let seam = [14, 15];
+        let both = topology.records(&vertices, &[0, 1, 2, 3, 4, 5], &hard, &seam, 6, 14);
+        assert_eq!(both.len(), 4 * 48);
+        let one = topology.records(&vertices, &[3, 4, 5], &hard, &seam, 6, 14);
+        assert_eq!(one.len(), 5 * 48);
+        let normal: [f32; 3] = bytemuck::pod_read_unaligned(&one[4 * 48 + 24..4 * 48 + 36]);
+        assert_eq!(normal, [0., 0., 2.]);
+        let hidden = topology.records(&vertices, &[3, 4, 5], &hard, &[], 6, 14);
+        assert_eq!(hidden.len(), 4 * 48);
+    }
+}
