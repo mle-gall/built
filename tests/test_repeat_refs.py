@@ -341,6 +341,7 @@ def test_cleats_along_repeated_rafters_under_one_purlin_take_the_rafter_as_main(
     apply(h, "preset_update", rows=addon_cases.rows("purlin-connections-en"))
     cleat = next(r for r in addon_cases.rows("purlin-connections-en") if r["name"] == "Purlin cleat")
     rafter, = place(h, (HE, [[0, 0, 0], [4, 0, 0]]))
+    plain = len(rafter.mesh.faces)
     repeat(h, rafter, (0, 1.5, 0), count=3, step=1500)
     place(h, (addon_cases.profile("en/ipe200"), [[2, 0, 0.195], [2, 4.5, 0.195]]))
     found = cp.junction_suggest(scene, cleat["uid"])["suggestions"]
@@ -354,3 +355,8 @@ def test_cleats_along_repeated_rafters_under_one_purlin_take_the_rafter_as_main(
     set_rule(h, count=2, step=1500)
     rows = cp.live_rows(scene)
     assert len([r for r in rows if r["kind"] == "junction" and r.get("key", "").endswith((":start", ":end"))]) == 3
+    # A copy past the purlin's reach has no cleat, and none of the source's
+    # holes either.
+    set_rule(h, count=4, step=1500)
+    assert len(copy_of(scene, 4).mesh.faces) == plain
+    assert len(copy_of(scene, 3).mesh.faces) > plain

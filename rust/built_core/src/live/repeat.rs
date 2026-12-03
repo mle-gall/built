@@ -512,8 +512,12 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
     if let Some(recipe) = source_recipe.as_mut() {
         // A junction applied along this Repeat gives each copy its own
         // parts and cuts; the source's are its own, never carried over.
+        let before = recipe.cuts.len();
         recipe.cuts.retain(|id| !along_this(t, id, &row.uid));
-        let external = recipe
+        // Without them the copies are not the source's mesh: each is made
+        // from the recipe (a copy past the junction's reach has no holes).
+        let without = recipe.cuts.len() != before;
+        let external = without || recipe
             .references()
             .any(|r| !matches!(r, Reference::Point(_)))
             || !recipe.slots.is_empty()
