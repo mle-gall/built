@@ -301,6 +301,17 @@ fn optional<'p>(dict: &Obj<'p>, key: &str) -> PyResult<Option<Obj<'p>>> {
     }
     Ok(Some(dict.call_method1("get", (key,))?).filter(|v| !v.is_none()))
 }
+/// An inspector choice, or the named detail on a template that predates
+/// declared host roles. A Library suggestion on a role is provisional
+/// until placement identifies the actual host.
+pub(crate) fn picked_detail(ext: &Obj) -> PyResult<Option<String>> {
+    let Some(detail) = optional(ext, "junction")? else { return Ok(None) };
+    let picked = match optional(ext, "junction_picked")? {
+        Some(flag) => flag.is_truthy()?,
+        None => optional(ext, "host_role")?.is_none(),
+    };
+    Ok(if picked { detail.extract().ok() } else { None })
+}
 /// "Up" on a host's face of normal `n` (world): world Z on the face, else
 /// along the longest edge of the host's face that has this normal, so a
 /// slab turned in plan gets a frame along its own sides.

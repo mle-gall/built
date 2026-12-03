@@ -130,16 +130,11 @@ pub(in crate::live) fn chosen(t: &LiveTable, named: Option<&str>, fill: &str, ho
         .or_else(|| detail_for(t, fill, host, false, false))
 }
 
-fn named_detail(g: &Obj<'_>) -> PyResult<Option<String>> {
-    Ok(metadata(g)?.get_item("junction")?.and_then(|v| v.extract::<String>().ok()))
-}
-
 fn selected(t: &LiveTable, fill: &Obj, host: &Obj, junction: &str) -> PyResult<Option<presets::Preset>> {
-    let named = named_detail(fill)?;
-    let explicit = metadata(fill)?.get_item("junction_picked")?.is_some_and(|v| v.is_truthy().unwrap_or(false));
+    let named = crate::hosted_openings::picked_detail(&fill.getattr("ext")?)?;
     let current = t.rows.get(junction).and_then(|row| row.joint.detail["uid"].as_str());
-    let preferred = if explicit { named.as_deref() } else { current.or(named.as_deref()) };
-    Ok(chosen(t, preferred, &class_of(fill)?, &class_of(host)?, explicit || current.is_some()))
+    let preferred = named.as_deref().or(current);
+    Ok(chosen(t, preferred, &class_of(fill)?, &class_of(host)?, preferred.is_some()))
 }
 
 fn hosted_id(host: &Obj, fill: &Obj) -> PyResult<String> {

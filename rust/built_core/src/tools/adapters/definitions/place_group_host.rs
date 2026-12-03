@@ -49,10 +49,7 @@ fn place_group_host_init<'py>(a: &Args<'py>) -> Reply<'py> {
         if !record.is_none() {
             role.class = record.call_method1("get", ("class", ""))?.extract().unwrap_or_default();
         }
-        let ext = group.getattr("ext")?;
-        if ext.call_method1("get", ("junction_picked",))?.is_truthy()? {
-            role.detail = ext.call_method1("get", ("junction",))?.extract()?;
-        }
+        role.detail = crate::hosted_openings::picked_detail(&group.getattr("ext")?)?;
         tool.setattr("_wall_family", true)?;
         let dimensions=crate::tools::host_geometry::ToolBounds::opening_size(&group)?;
         tool.getattr("_machine")?.call_method1("set",("dimensions",dimensions))?;
