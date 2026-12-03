@@ -1232,7 +1232,7 @@ pub(in crate::live) fn record_of(scene: &Obj<'_>, t: &LiveTable, uid: &str) -> P
             "lock": d["lock"],
             // An on/off parameter: a content item is there only while it is on.
             "switch": p.as_ref().and_then(|p| p.values.get("contents")).and_then(Value::as_array)
-                .is_some_and(|c| c.iter().any(|c| c["when"] == key)),
+                .is_some_and(|c| c.iter().any(|c| c["when"] == key || c["when"] == format!("{key} != 0").as_str())),
         }));
     }
     for derived in ["length", "area"] {

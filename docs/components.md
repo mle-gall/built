@@ -33,8 +33,10 @@ object) is an optional role, `values.roles.host`, never a door feature
 contents (`expr::condition`): comparisons (`==`, `!=`, `<`, `<=`, `>`,
 `>=`) of number expressions, or of a choice parameter with a quoted text
 (`drawer == 'Left'`), joined by `and`, `or`, `not` and parentheses. A bare
-expression is true when not zero, which is how junction contents switch on
-a parameter.
+expression is true when not zero. Junction contents switch the same way
+(`stiffeners != 0`, `bolts >= 4 and gap > 10`); details saved with the
+older bare on/off form (`"when": "stiffeners"`) are read as
+`stiffeners != 0` and saved so (models, packs, the bundled details).
 
 ## 2. Type values and This copy (decision 2)
 

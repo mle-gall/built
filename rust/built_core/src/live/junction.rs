@@ -1247,22 +1247,26 @@ pub(super) fn remove_cut(t: &mut LiveTable, uid: &str) -> PyResult<()> {
     Ok(())
 }
 /// Seat an unanchored member's stock datum on a role plane in the Apply edit.
-/// An optional content item (`"when": "<parameter>"`) is expanded only
-/// while that on/off parameter is non-zero: this use's own value, else the
-/// detail's. The parameter is a plain number (0 or 1), so expansion needs
-/// no evaluation; a missing parameter keeps the item.
+/// A content item with a Show when condition (`"when"`, the components'
+/// grammar, `expr::condition`: `stiffeners != 0`, `n >= 2 and gap > 10`)
+/// is expanded only while it holds, from this use's own values (its
+/// overrides), else its last resolved ones, else the detail's. Older
+/// details' bare `"<parameter>"` reads the same (true when not zero); a
+/// condition that cannot be read keeps the item.
 pub(super) fn switched_on(row: &Row, p: &presets::Preset, when: &Value) -> bool {
-    let Some(key) = when.as_str() else { return true };
-    let detail = p
-        .values
-        .get("params")
-        .and_then(Value::as_array)
-        .and_then(|defs| defs.iter().find(|d| d["key"] == key))
-        .map(|d| d["expr"].clone());
-    let value = row.joint.overrides.get(key).cloned().or(detail);
-    let Some(value) = value else { return true };
-    let number = value.as_f64().or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()));
-    number.is_none_or(|n| n != 0.)
+    let Some(text) = when.as_str().map(str::trim).filter(|t| !t.is_empty()) else { return true };
+    let number = |v: &Value| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()));
+    let mut numbers = expr::Values::new();
+    for d in p.values.get("params").and_then(Value::as_array).into_iter().flatten() {
+        let Some(key) = d["key"].as_str() else { continue };
+        let value = row.joint.overrides.get(key).and_then(number)
+            .or_else(|| row.joint.params.get(key).and_then(number))
+            .or_else(|| number(&d["expr"]));
+        if let Some(v) = value {
+            numbers.insert(key.to_owned(), v);
+        }
+    }
+    expr::condition(text, &numbers, &std::collections::BTreeMap::new()).unwrap_or(true)
 }
 
 pub(super) fn prepare(

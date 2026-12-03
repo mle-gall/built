@@ -1331,9 +1331,11 @@ meeting; the detail needs 70 mm"). Nothing offers to lengthen the beam:
 the detail's own terms may be widened, the model is the person's. The column is
 trimmed one plate below the beam's underside and welded to the plate.
 End stiffeners are an on/off parameter, off by default: a content item
-with `"when": "<parameter>"` is expanded only while that parameter (a
-plain 0 or 1, this use's own value first) is on, and the record shows it
-as a switch. End plate and Fin plate now name their joining member's
+with a Show when condition (`"when": "stiffeners != 0"`, the components'
+grammar, docs/components.md §1) is expanded only while it holds, this
+use's own values first, and the record shows a parameter tested that way
+as a switch. Older details' bare `"when": "<parameter>"` is read as
+`<parameter> != 0` and saved so. End plate and Fin plate now name their joining member's
 class (beam or member), so a column end under a beam is not offered them.
 
 **Fin plate** drills the fin and joining web together. Its pitch follows

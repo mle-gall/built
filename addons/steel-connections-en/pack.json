@@ -4,7 +4,7 @@
   "pack": {
     "id": "ac868834411f84b1d4d61a14b0c89c6a",
     "name": "Steel connections · EN",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "author": {
       "name": "Built"
     },
@@ -41,7 +41,7 @@
       "rows/b07a16e8a0000002.builtpreset": "sha256:38e0f8cd231598c8e7aa44226445979645a179c74fa19f6ad5b2f6893b3780c8",
       "rows/9090f8e107a037c2.builtpreset": "sha256:e9c9eb83b5b47481dff5bafb8e44994c9fee238efed5a58be692240050107e61",
       "rows/c4e9a1d27b3f5068.builtpreset": "sha256:fc70fd91b2d743d51b8495653b844e318cffa894e43fa1f11e65b7a0cc26ae56",
-      "rows/e3c1a5d07b2f4c96.builtpreset": "sha256:e506231759c9756a906a08a3d08eff12b43e49a6c071d86c6379ac192dd68751"
+      "rows/e3c1a5d07b2f4c96.builtpreset": "sha256:19bed47620f236ce289ed9972bb4379919fde53a22d9372ec2a352c878d30a48"
     }
   },
   "rows": [
