@@ -56,6 +56,9 @@ pub fn skp_defn_geom<'p>(d: &Obj<'p>) -> PyResult<Obj<'p>> {
         }
         let f = f?;
         let loops = values(&f, "loops")?;
+        if loops.is_empty() {
+            skipped += 1;
+        }
         let mut spans = Vec::new();
         for (i, l) in loops.iter().enumerate() {
             let mut ids = Vec::new();
@@ -160,14 +163,18 @@ fn append_pairs(arr: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, soft: bool) -> PyRes
     }
     Ok(())
 }
-pub(super) fn segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, soft: bool, labels: Option<&Obj<'_>>) -> PyResult<()> {
+pub(super) fn segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, soft: bool, labels: Option<&Obj<'_>>) -> PyResult<usize> {
     let py = d.py();
     let key = if soft { "_soft_arr" } else { "_loose_arr" };
     let id_key = if soft { "_soft_edge_ids" } else { "_loose_edge_ids" };
+    let mut skipped = 0usize;
     let cached = d.getattr_opt(key)?;
     let saved_ids = d.getattr_opt(id_key)?;
     let a = if let Some(a) = cached.filter(|_| labels.is_none() || saved_ids.is_some()) {
-        if let (Some(out), Some(ids)) = (labels, saved_ids) { out.call_method1("extend", (ids,))?; }
+        if let (Some(out), Some(saved)) = (labels, saved_ids) {
+            out.call_method1("extend", (saved.get_item(0)?,))?;
+            skipped = saved.get_item(1)?.extract()?;
+        }
         a
     } else {
         let mut coords = vec![];
@@ -211,6 +218,9 @@ pub(super) fn segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, soft: bool, lab
                         ids.push(edge_ids(&e, slots)?);
                     }
                     coords.extend(points.into_iter().flatten());
+                } else if !soft {
+                    // A soft flag also visits its wire. Count the missing wire once.
+                    skipped += 1;
                 }
             }
         }
@@ -218,22 +228,24 @@ pub(super) fn segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, soft: bool, lab
             let bytes = ids.len() * 16;
             let ids = PyList::new(py, ids)?;
             out.call_method1("extend", (&ids,))?;
-            cache(d, id_key, ids.as_any(), bytes)?;
+            let saved = (ids, skipped).into_pyobject(py)?;
+            cache(d, id_key, saved.as_any(), bytes)?;
         }
         let bytes = coords.len() * 8;
         let a = array(py, coords);
         cache(d, key, &a, bytes)?;
         a
     };
-    append_pairs(&a, xf, out, soft)
+    append_pairs(&a, xf, out, soft)?;
+    Ok(skipped)
 }
 #[pyfunction]
 pub fn skp_soft_segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>) -> PyResult<()> {
-    segments(d, xf, out, true, None)
+    segments(d, xf, out, true, None).map(|_| ())
 }
 #[pyfunction]
 pub fn skp_loose_segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>) -> PyResult<()> {
-    segments(d, xf, out, false, None)
+    segments(d, xf, out, false, None).map(|_| ())
 }
 #[pyfunction]
 pub fn skp_curve_segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>) -> PyResult<()> {
@@ -373,7 +385,11 @@ impl<'p> Collect<'_, 'p> {
             segments(d, xf, out, true, labels("soft")?.as_ref())?;
         }
         if let Some(out) = self.lines {
-            segments(d, xf, out, false, labels("loose")?.as_ref())?;
+            let skipped = segments(d, xf, out, false, labels("loose")?.as_ref())?;
+            if skipped > 0 {
+                let current = chunk.as_any().get_item("repairs")?.extract::<usize>()?;
+                chunk.set_item("repairs", current + skipped)?;
+            }
         }
         if let Some(out) = self.sources { out.call_method1("append", (chunk,))?; }
         if let Some(release) = self.release {
