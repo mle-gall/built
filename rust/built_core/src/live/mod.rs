@@ -201,6 +201,16 @@ fn evaluate(
     let Some(g) = group(py, t, &row.owner) else {
         return Ok("ref_lost");
     };
+    evaluate_geometry(scene, t, row, active, skipped, stamps, &g, false)
+}
+
+/// Evaluate in the source frame. A projection only takes the resulting mesh.
+fn evaluate_geometry(
+    scene: &Obj<'_>, t: &LiveTable, row: &Row, active: &mut Option<String>,
+    skipped: &mut Vec<(String, &'static str)>, stamps: &mut repeat::MeshStamps,
+    g: &Obj<'_>, projection: bool,
+) -> PyResult<&'static str> {
+    let py = scene.py();
     if !matches!(
         row.kind.as_str(),
         "test_box" | "sweep" | "sketch" | "cut" | "cut_stack"
@@ -291,6 +301,10 @@ fn evaluate(
     } else {
         mesh
     };
+    if projection {
+        g.setattr("mesh", mesh)?;
+        return Ok("ok");
+    }
     let result_store = mesh.getattr("_store")?.cast_into::<PyMeshStore>()?;
     let stamp = geometry::stamp(&result_store.try_borrow()?.inner);
     if row.junction.is_some() {

@@ -1484,7 +1484,7 @@ pub(super) fn repeat_variant<'p>(scene: &Obj<'p>, source: &Obj<'p>, edit: &drive
     component.del_item("registry_types")?;
     if component.get_item("key")?.eq(state["key"].as_str().unwrap_or(""))? {
         variant.setattr("mesh", source.getattr("mesh")?)?;
-        variant.setattr("children", source.getattr("children")?)?;
+
     }
     Ok(variant)
 }

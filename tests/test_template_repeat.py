@@ -41,8 +41,37 @@ def test_repeated_values_share_geometry_follow_and_survive_a_missing_station():
         live.component_set(history, [b], {"W": 1500})
 
 
-@pytest.mark.parametrize("grouped", [False, True])
-def test_hosted_cut_and_ifc_fill_only_repeat_together(grouped, tmp_path):
+def test_value_equal_to_source_is_still_owned_after_save(tmp_path):
+    from formats import igz
+
+    scene = Scene()
+    history = History(scene)
+    source = place(history, bench(), "1800")
+    row = repeat(source)
+    apply(history, "live_set", row=row)
+    copy = scene.groups[-1].children[0]
+    uid = copy.uid
+    live.component_set(history, [uid], {"W": 1800})
+    assert copy.definition is source.definition
+    position = [1.0, 0.3, 0.0]
+    apply(history, "live_set", row=dict(row, driven_edit={"set_position": {"copy": uid, "position": position}}))
+    path = tmp_path / "hand-values.built"
+    igz.save_scene(scene, path)
+    opened = Scene()
+    igz.load_into(opened, path)
+    edit = live.live_repeat(opened, uid)["manual"][uid]
+    assert edit["values"] == {"W": 1800} and edit["position"] == position
+    history = History(opened)
+    live.component_set(history, [source.uid], {"W": 1500})
+    assert size(opened.groups[-1].children[0])[0] == pytest.approx(1.8)
+    apply(history, "live_set", row=dict(row, driven_edit={"follow": uid}))
+    assert size(opened.groups[-1].children[0])[0] == pytest.approx(1.5)
+    apply(history, "undo")
+    assert live.live_repeat(opened, uid)["manual"][uid] == edit
+
+
+@pytest.mark.parametrize("contents", ["wall", "group with wall", "group with wall and door"])
+def test_hosted_cut_and_ifc_fill_only_repeat_together(contents, tmp_path):
     from formats.ifc import save_ifc
 
     scene = Scene()
@@ -54,8 +83,10 @@ def test_hosted_cut_and_ifc_fill_only_repeat_together(grouped, tmp_path):
           basis=[[1, 0, 0], [0, 1, 0], [0, 0, 1]], offset=[1, 0, 0],
           wall_host=dict(uid=wall.uid, sill=0, offset=0, flipped=False))
     source = wall
+    grouped = contents.startswith("group")
+    carries_door = contents.endswith("door")
     if grouped:
-        group = MakeNestedGroupCommand([], [], [wall, door])
+        group = MakeNestedGroupCommand([], [], [wall, door] if carries_door else [wall])
         history.execute(group)
         assert history.last_error is None
         source = group.container
@@ -65,12 +96,12 @@ def test_hosted_cut_and_ifc_fill_only_repeat_together(grouped, tmp_path):
     assert len(assembly.children) == 2
     for copy in assembly.children:
         host = copy.children[0] if grouped else copy
-        assert solid_volume(host) == pytest.approx(solid_volume(wall) if grouped else stock)
+        assert solid_volume(host) == pytest.approx(solid_volume(wall) if carries_door else stock)
     ifcopenshell = pytest.importorskip("ifcopenshell")
     path = tmp_path / "repeat.ifc"
     save_ifc(scene, path)
     model = ifcopenshell.open(str(path))
-    expected = 3 if grouped else 1
+    expected = 3 if carries_door else 1
     openings = model.by_type("IfcOpeningElement")
     assert len({o.GlobalId for o in openings}) == len(openings) == expected
     assert len(model.by_type("IfcRelFillsElement")) == expected

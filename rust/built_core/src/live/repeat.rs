@@ -827,19 +827,40 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
     let source_mesh = source.getattr("mesh")?;
     let component_source = source.getattr("ext")?.get_item("built.component").is_ok();
     let reuse_leaf = leaf && !component_source;
-    let mut stock_mesh = None;
-    let mut omitted_cuts = HashSet::new();
-    if let Some(target) = t.owners.get(source_uid).and_then(|id| t.rows.get(id)) {
-        omitted_cuts.extend(target.cuts.iter().filter(|id| along_this(t, id, row)).cloned());
-        if target.kind == "cut_stack" && !omitted_cuts.is_empty() {
-            let Some(stock) = cut::stack_source(scene, t, target)? else { return Ok("ref_lost") };
-            let mut filtered = target.as_ref().clone();
-            filtered.cuts.retain(|id| !omitted_cuts.contains(id));
-            stock_mesh = Some(match cut::bodies(scene,t,&filtered,stock,&mut None,&mut Vec::new())? {
-                Ok(mesh) => mesh,
-                Err(state) => return Ok(state),
-            });
+    // Each affected member has the same path through every copy. Rebuild
+    // its source-local mesh once, preserving the cuts from meetings inside.
+    let mut projections = Vec::new();
+    for input in &row.inputs {
+        let Reference::Placement { placement } = input else { continue };
+        let Some(target) = t.owners.get(placement).and_then(|id| t.rows.get(id)) else { continue };
+        let omitted: HashSet<_> = target.cuts.iter().filter(|id| along_this(t, id, row)).cloned().collect();
+        if omitted.is_empty() { continue; }
+        let mut path = Vec::new();
+        {
+            let d = doc::lock();
+            let mut k = t.groups[placement];
+            while k != t.groups[source_uid] {
+                let Some(parent) = d.node(k).and_then(|n| n.owners.first()) else { break };
+                let Some(index) = d.node(*parent).and_then(|n| n.children.iter().position(|c| *c == k)) else { break };
+                path.push(index);
+                k = *parent;
+            }
+            if k != t.groups[source_uid] { continue; }
         }
+        path.reverse();
+        let mesh = if path.is_empty() && source_recipe.is_some() {
+            None // Evaluated at each station below.
+        } else {
+            let mut filtered = target.as_ref().clone();
+            filtered.cuts.retain(|id| !omitted.contains(id));
+            let holder = py.import("built_core.group")?.call_method0("Group")?;
+            let mut skipped = Vec::new();
+            let state = super::evaluate_geometry(scene, t, &filtered, &mut None, &mut skipped, stamps, &holder, true)?;
+            if state != "ok" { return Ok(state); }
+            if let Some((_, state)) = skipped.first() { return Ok(state); }
+            Some(holder.getattr("mesh")?)
+        };
+        projections.push((path, mesh, omitted));
     }
     // Grid stations instance the bolt assembly. Its fastener definition
     // and record can change while the assembly keeps the same station IDs.
@@ -927,7 +948,10 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         // Selection, editing context, and the outline all refer to that handle.
         let copy = if let Some(existing) = old.get(&uid).filter(|_| component_source) {
             if !existing.is(&copy) {
-                for field in ["definition", "children", "ifc", "ext", "name"] {
+                let children = pyo3::types::PyList::new(py, copy.getattr("children")?.try_iter()?.collect::<PyResult<Vec<_>>>()?)?;
+                copy.setattr("children", pyo3::types::PyList::empty(py))?;
+                existing.setattr("children", children)?;
+                for field in ["definition", "ifc", "ext", "name"] {
                     existing.setattr(field, copy.getattr(field)?)?;
                 }
             }
@@ -935,9 +959,18 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         } else {
             copy
         };
-        if let Some(stock) = &stock_mesh { copy.setattr("mesh", stock)?; }
-        if !omitted_cuts.is_empty() {
-            let record = copy.getattr("ifc")?;
+        for (path, mesh, omitted_cuts) in &projections {
+            let mut part = copy.clone();
+            for index in path { part = part.getattr("children")?.get_item(*index)?; }
+            // An independently cut copy takes its stock through stack_source
+            // and its own row applies its cuts later in this evaluation.
+            let part_uid = part.getattr("uid")?.extract::<String>()?;
+            let driven = t.owners.get(&part_uid).and_then(|id| t.rows.get(id))
+                .is_some_and(|r| r.kind == "cut_stack");
+            if let Some(stock) = mesh.as_ref().filter(|_| !driven) {
+                part.setattr("mesh", stock)?;
+            }
+            let record = part.getattr("ifc")?;
             if let Ok(entries) = record.get_item("openings") {
                 let kept = pyo3::types::PyList::empty(py);
                 for e in entries.try_iter()? {

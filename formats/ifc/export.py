@@ -225,6 +225,8 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
     opening_nodes = {}
     pending_fills = []
     copied_openings = {}
+    source_fills = {o['guid']: o['fill'] for cut in cuts.values()
+                    if (o := cut.get('cutter', {}).get('opening'))}
     problems = []
     classifications = defaultdict(list)
     classification_names = {}
@@ -240,6 +242,13 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
             parents[id(group)] = parent
             walk(group.children, group)
     walk(scene.groups)
+
+    def repeat_copy(group):
+        while group is not None:
+            if (group.ext or {}).get('built.repeat'):
+                return group.uid
+            group = parents.get(id(group))
+        return None
 
     def psets(data, key):
         result = []
@@ -484,8 +493,9 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
         # Copied host records keep the source cut and carry their own fill
         # GUID. Evaluate the tool in source-local space and place it on
         # this occurrence of the host.
+        scope = repeat_copy(group) if r.get('openings') or r.get('fills') else None
         carried = {entry['cut']: entry for entry in r.get('openings', [])
-                   if entry.get('cut') in cuts and cuts[entry['cut']]['owner'] != uid}
+                   if scope and entry.get('cut') in cuts and cuts[entry['cut']]['owner'] != uid}
         if group is not None and (group.uid in cut_targets or carried):
             from built_core.command_protocol import live_openings
             if uid in hole_targets and not view.startswith('ReferenceView'):
@@ -505,7 +515,7 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
                 for k, tool, _ in live_openings(recipe_scene, source, skip_holes=True):
                     if k in carried:
                         stable = guid('repeat-opening', uid, k)
-                        copied_openings[carried[k]['guid']] = stable
+                        copied_openings[scope, carried[k]['guid']] = stable
                         tools.append((k, tool, stable))
             for cut_uid, tool, opening_guid in tools:
                 og = opening_guid or guid('cut', group.uid, cut_uid)
@@ -551,7 +561,7 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
             opening_nodes[og] = onode
             relation('IfcRelVoidsElement', (eg, og), RelatingBuildingElement=ref(node), RelatedOpeningElement=ref(onode))
         if r.get('fills'):
-            pending_fills.append((eg, node, r['fills']))
+            pending_fills.append((eg, node, r['fills'], scope, uid))
         exported.append((obj, node, eg, spatial, cls))
         if group is not None:
             products[uid] = group_nodes[id(group)] = (node, eg, spatial, cls)
@@ -604,8 +614,10 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
         relation('IfcRelDefinesByType', ('junction-type', *key), RelatedObjects=refs(members),
                  RelatingType=ref(type_node))
     appearance.finish()
-    for eg, node, opening in pending_fills:
-        opening = copied_openings.get(opening, opening)
+    for eg, node, opening, scope, uid in pending_fills:
+        if scope and source_fills.get(opening, uid) != uid and (scope, opening) not in copied_openings:
+            continue
+        opening = copied_openings.get((scope, opening), opening)
         if opening in opening_nodes:
             relation('IfcRelFillsElement', (eg, opening), RelatingOpeningElement=ref(opening_nodes[opening]), RelatedBuildingElement=ref(node))
         else:
