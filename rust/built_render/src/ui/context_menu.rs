@@ -22,9 +22,17 @@ pub struct Menu {
     rows: Vec<Row>,
 }
 
-/// The width of the menu (points) and of a segmented row's family label.
+/// The width of the menu (points) and the least a segmented row gives its
+/// family label.
 const WIDTH: f32 = 272.0;
 const FAMILY_W: f32 = 84.0;
+
+/// The column a family label takes: what the label measures (12 points in,
+/// 12 before the first segment), at least `FAMILY_W`. A type row's label is
+/// an item's name ("Rectangular section"), not a short verb.
+fn family_column(label_width: f32) -> f32 {
+    (label_width + 24.0).max(FAMILY_W)
+}
 
 impl Ui {
     /// Python's menu for the right-click at (x, y); no rows closes it.
@@ -57,7 +65,9 @@ impl Ui {
         // available on a mixed selection. Narrow viewports keep hover labels.
         let desired_width = ctx.fonts(|fonts| {
             menu.rows.iter().filter(|(_, verbs)| verbs.len() > 1).fold(WIDTH, |width, (family, verbs)| {
-                let family_width = if family.is_empty() { 0.0 } else { FAMILY_W };
+                let family_width = if family.is_empty() { 0.0 } else {
+                    family_column(fonts.layout_no_wrap(family.clone(), body(), DIM).size().x)
+                };
                 let padding = if family.is_empty() { 24.0 } else { 10.0 };
                 let longest = verbs.iter().map(|seg|
                     fonts.layout_no_wrap(seg.1.clone(), body(), INK).size().x
@@ -158,10 +168,22 @@ pub(super) fn segment_row(ui: &mut egui::Ui, family: &str, segs: &[Seg]) -> Opti
     // options, centred; without one ("Make group | Make component…") each
     // segment is a verb of its own, read from the left like a row.
     let plain = family.is_empty();
+    // The label's own width, so it never runs under the first segment; on a
+    // narrow menu it gives up at most 45% of the row and is elided.
+    let mut column = 0.0;
     if !plain {
-        ui.painter().text(pos2(row.min.x + 12.0, row.center().y), egui::Align2::LEFT_CENTER, family, body(), DIM);
+        let label = ui.painter().layout_no_wrap(family.to_owned(), body(), DIM);
+        column = family_column(label.size().x).min((row.width() * 0.45).max(FAMILY_W));
+        let label = if label.size().x > column - 24.0 {
+            let mut job = egui::text::LayoutJob::single_section(family.to_owned(), egui::TextFormat {
+                font_id: body(), color: DIM, ..Default::default() });
+            job.wrap = egui::text::TextWrapping { max_width: column - 24.0, max_rows: 1, break_anywhere: true,
+                                                  overflow_character: Some('…') };
+            ui.painter().layout_job(job)
+        } else { label };
+        ui.painter().galley(pos2(row.min.x + 12.0, row.center().y - label.size().y / 2.0), label, DIM);
     }
-    let left = row.min.x + if plain { 0.0 } else { FAMILY_W };
+    let left = row.min.x + column;
     let n = segs.len().max(1) as f32;
     let w = (row.max.x - left) / n;
     let mut out = None;
@@ -190,4 +212,53 @@ pub(super) fn segment_row(ui: &mut egui::Ui, family: &str, segs: &[Seg]) -> Opti
         if truncated { resp.on_hover_text(label); }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each text painted by a segment row `width` wide, with its rect.
+    fn painted(width: f32, family: &str, segs: &[Seg]) -> Vec<(String, Rect)> {
+        let ctx = super::super::test_context();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280., 800.));
+        let mut out = Vec::new();
+        for _ in 0..2 {
+            let raw = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+            let frame = ctx.run(raw, |c| {
+                egui::Area::new(egui::Id::new("row")).fixed_pos(pos2(10., 10.)).show(c, |ui| {
+                    ui.set_width(width);
+                    segment_row(ui, family, segs);
+                });
+            });
+            out = frame.shapes.into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.visual_bounding_rect())),
+                _ => None,
+            }).collect();
+        }
+        out
+    }
+
+    fn sizes() -> Vec<Seg> {
+        ["100×50", "120×60", "150×100", "200×100", "More…"].iter().enumerate()
+            .map(|(i, l)| (format!("types.swap.{i}"), (*l).to_owned(), String::new(), true, if i == 1 { 1 } else { -1 }))
+            .collect()
+    }
+
+    /// A type row's label is an item's name: it ends before the first size
+    /// chip begins, at the width the menu gives it and on a narrow one
+    /// (polish 2026-12-03, template-core lane's finding).
+    #[test]
+    fn a_family_label_never_runs_under_its_first_segment() {
+        for width in [700., WIDTH] {
+            let texts = painted(width, "Rectangular section", &sizes());
+            let label = texts.iter().find(|(t, _)| t.starts_with("Rectangular") || t.starts_with("Rect")).expect("label");
+            let first = texts.iter().find(|(t, _)| t.starts_with("100") || t.starts_with('1')).expect("first chip");
+            assert!(label.1.max.x < first.1.min.x, "{width}: {label:?} overlaps {first:?}");
+        }
+        // Short families keep the old column.
+        let texts = painted(WIDTH, "Flip along", &[("x".into(), "Red".into(), String::new(), true, -1)]);
+        let red = texts.iter().find(|(t, _)| t == "Red").unwrap();
+        assert!(red.1.min.x > 10. + FAMILY_W);
+    }
 }
