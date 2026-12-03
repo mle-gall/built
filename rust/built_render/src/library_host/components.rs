@@ -116,7 +116,7 @@ pub(crate) fn place(ctx: &Bound<'_, PyAny>, verb: &str, item: &Bound<'_, PyAny>)
     let scene = ctx.getattr("scene")?;
     let group = proto(py)?.call_method1("component_copy", (&scene, obj(py, &t)?, id.clone()))?;
     let class = t["record"]["class"].as_str().unwrap_or("");
-    let detail = if hosted(&t) { hosted_detail(ctx, if class.is_empty() { "IfcDoor" } else { class })? } else { None };
+    let detail = if hosted(&t) { hosted_detail(ctx, class)? } else { None };
     if let Some(d) = &detail {
         group.getattr("ext")?.set_item("library_host", "wall")?;
         group.getattr("ext")?.set_item("junction", d)?;
