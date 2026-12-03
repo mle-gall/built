@@ -221,6 +221,27 @@ fn skip(scene: &Obj<'_>, history: &Obj<'_>, keys: Vec<String>, on: bool) -> PyRe
     follow(scene, history)
 }
 
+pub(crate) fn widen_rule(rule: &mut Value, near: &Value) -> bool {
+    let to = near["widen_to"].clone();
+    if to.is_null() { return false; }
+    match (near["criterion"].as_str(), near["role"].as_str()) {
+        (Some("angle"), _) => rule["angle"] = to,
+        (Some("offset"), _) => rule["offset"] = to,
+        (Some("overlap"), _) => rule["overlap"] = to,
+        (Some("cover"), _) => rule["cover"] = to,
+        (Some("gap"), _) => rule["gap"] = to,
+        (Some("mirror"), _) => rule["mirror"] = to,
+        (Some("size"), Some(role)) => {
+            for (dim, range) in to.as_object().into_iter().flatten() {
+                rule["roles"][role]["size"][dim] = range.clone();
+            }
+        }
+        (Some(criterion), Some(role)) => rule["roles"][role][criterion] = to,
+        _ => return false,
+    }
+    true
+}
+
 /// Widen the detail by the near miss's one change: a detail revision.
 fn widen(scene: &Obj<'_>, history: &Obj<'_>, index: usize) -> PyResult<String> {
     let py = scene.py();
@@ -241,22 +262,8 @@ fn widen(scene: &Obj<'_>, history: &Obj<'_>, index: usize) -> PyResult<String> {
     else {
         return Ok(String::new());
     };
-    let rule = &mut row["values"]["rule"];
-    let to = near["widen_to"].clone();
-    match (near["criterion"].as_str(), near["role"].as_str()) {
-        (Some("angle"), _) => rule["angle"] = to,
-        (Some("offset"), _) => rule["offset"] = to,
-        (Some("overlap"), _) => rule["overlap"] = to,
-        (Some("cover"), _) => rule["cover"] = to,
-        (Some("gap"), _) => rule["gap"] = to,
-        (Some("mirror"), _) => rule["mirror"] = to,
-        (Some("size"), Some(role)) => {
-            for (dim, range) in to.as_object().into_iter().flatten() {
-                rule["roles"][role]["size"][dim] = range.clone();
-            }
-        }
-        (Some(criterion), Some(role)) => rule["roles"][role][criterion] = to,
-        _ => return Ok(String::new()),
+    if !widen_rule(&mut row["values"]["rule"], &near) {
+        return Ok(String::new());
     }
     let kw = PyDict::new(py);
     kw.set_item("rows", to_py(py, &json!([row]))?)?;
@@ -451,7 +458,7 @@ pub fn panel(py: Python<'_>, scene: &Obj<'_>) -> PyResult<Option<(String, String
             }
         };
         let mut meta = item.why.join(" · ");
-        if item.fit == "near" {
+        if item.near.is_object() {
             let n = &item.near;
             // Which term failed and by how much (core's words); Widen
             // changes the detail's rule, never the model.
@@ -467,7 +474,8 @@ pub fn panel(py: Python<'_>, scene: &Obj<'_>) -> PyResult<Option<(String, String
         rows.push((i, item.label.clone(), meta, status, tone.to_string(), item.ticked, tickable, actions));
     }
     let title = tr(py, "Apply {name}")?.replace("{name}", &r.name);
-    let count = tr(py, "{n} similar")?.replace("{n}", &shown.to_string());
+    let near = r.items.iter().filter(|i| i.fit == "near").count();
+    let count = tr(py, "Fits {fits} · Near misses {near}")?.replace("{fits}", &shown.to_string()).replace("{near}", &near.to_string());
     Ok(Some((title, count, rows, r.ticked())))
 }
 

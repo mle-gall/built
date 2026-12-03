@@ -61,6 +61,7 @@ pub struct Node {
     pub role: String,
 }
 pub struct Outline {
+    pub sketch_uid: String,
     pub face_labels: BTreeMap<String, String>,
     pub named: BTreeMap<String, DVec2>,
     pub family: String,
@@ -403,6 +404,7 @@ impl Profile {
         };
         Ok(Outline {
             face_labels: BTreeMap::new(),
+            sketch_uid: String::new(),
             named: Default::default(),
             family: family.to_owned(),
             rings,

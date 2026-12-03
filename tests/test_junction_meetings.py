@@ -148,10 +148,11 @@ def first_knee(scene):
 
 
 @pytest.mark.parametrize(("family", "y", "z", "normal", "face", "rule_face"), [
-    ("channel", .025, .09, (0, -1), "flange_inner", "top"),
-    ("channel", -.05, 0., (-1, 0), "web", "side"),
+    ("channel", .025, .09, (0, -1), "flange_inner", "flange_inner"),
+    ("channel", -.05, 0., (-1, 0), "web", "web"),
     ("tee", .025, .09, (0, -1), "underside", "underside"),
     ("angle", .025, -.094, (0, 1), "flange_inner", "flange_inner"),
+    ("rhs", 0., .094, (0, -1), "inner_top", "inner_top"),
     ("rhs", 0., -.1, (0, -1), "bottom", "bottom"),
     ("rectangle", 0., .1, (0, 1), "top", "top"),
 ])
@@ -176,6 +177,45 @@ def test_section_faces_bind_the_frame_to_the_met_flat(family, y, z, normal, face
     assert joint["state"] == "ok", joint
     assert joint["frames"]["meet"][12:15] == pytest.approx([1., y, z])
     assert joint["frames"]["meet"][8:11] == pytest.approx([0., *normal])
+    if family == "channel":
+        # Fresh face terms use the actual flat; the envelope vocabulary is
+        # only available to migrated rules.
+        detail["values"]["rule"]["roles"]["main"]["face"] = ["top"]
+        review = live.junction_suggest(scene, detail)
+        assert review["suggestions"][0]["near"]["criterion"] == "face"
+
+
+def test_only_unversioned_channel_rules_migrate_when_opened(tmp_path):
+    import json
+    from zipfile import ZipFile
+
+    scene = Scene()
+    history = History(scene)
+    channel = {"family": "channel", "params": {"width": 100, "height": 200, "web": 6, "flange": 10}}
+    stem = {"family": "rectangle", "params": {"width": 10, "height": 10}}
+    apply(history, "create_sweeps", sweeps=[
+        member(channel, [[0, 0, 0], [3, 0, 0]]),
+        member(stem, [[1, .025, .09], [1, .025, .03]])])
+    detail = cleat_detail(scene)
+    detail["values"].update(meeting="end_face", rule={"roles": {"main": {"face": ["top"]}}})
+    apply(history, "preset_update", rows=[detail])
+    ordinary = tmp_path / "new.built"
+    legacy = tmp_path / "old.built"
+    igz.save_scene(scene, ordinary)
+    with ZipFile(ordinary) as source, ZipFile(legacy, "w") as target:
+        for entry in source.infolist():
+            data = source.read(entry)
+            if entry.filename == "document.json":
+                document = json.loads(data)
+                saved, = document["ext"]["built.presets"]["rows"]
+                assert saved["values"]["rule"].pop("face_version") == 2
+                data = json.dumps(document).encode()
+            target.writestr(entry, data)
+    for path, fit in [(ordinary, "near"), (legacy, "match")]:
+        opened = Scene()
+        igz.load_into(opened, path)
+        suggestion, = live.junction_suggest(opened, detail["uid"])["suggestions"]
+        assert suggestion["fit"] == fit
 
 
 @pytest.mark.parametrize("sketch_row, points, edge, label", [
@@ -220,6 +260,13 @@ def test_drawn_section_face_rule_and_frame(sketch_row, points, edge, label):
     joint, = [r for r in live.live_rows(scene) if r["kind"] == "junction"]
     assert joint["frames"]["meet"][12:15] == pytest.approx([1., y, z])
     assert joint["frames"]["meet"][8:11] == pytest.approx([0., *normal])
+    if sketch_row:
+        curves[edge - 1]["face_label"] = "Renamed seat"
+        apply(history, "sketch_commit", row=drawing)
+        joint, = [r for r in live.live_rows(scene) if r["kind"] == "junction"]
+        assert joint["state"] == "ok"
+        assert live.meetings(scene)[0]["face"] == "Renamed seat"
+        assert live.junction_suggest(scene, detail["uid"])["suggestions"][0].get("near") is None
 
 
 @pytest.mark.parametrize("family", ["chs", "round", "channel"])
@@ -270,6 +317,12 @@ def test_lap_rule_names_the_shortfall_and_applies_at_the_contact():
     item, = live.junction_suggest(scene, detail["uid"])["suggestions"]
     assert item["fit"] == "near" and item["near"]["criterion"] == "overlap"
     assert item["near"]["widen_to"] == {"min": 2000}
+    from types import SimpleNamespace
+    from built_render.wgpu_library import PresetsProvider
+    entry = next(r for r in PresetsProvider().items(SimpleNamespace(scene=scene)) if r["key"] == detail["uid"])
+    assert "review" in entry["verbs"]
+    assert ("Similar meetings", "Fits 0 · Near misses 1", "free") in map(tuple, entry["defaults"])
+
     detail["rev"] += 1
     detail["values"]["rule"]["overlap"] = item["near"]["widen_to"]
     apply(history, "preset_update", rows=[detail])
@@ -279,6 +332,16 @@ def test_lap_rule_names_the_shortfall_and_applies_at_the_contact():
     junction, = [r for r in live.live_rows(scene) if r["kind"] == "junction"]
     assert junction["state"] == "ok", junction
     assert junction["frames"]["meet"][12:15] == pytest.approx([3., .05, 0.])
+    joining = live.live_sweep(scene, scene.groups[1].uid)
+    # The joining member runs in -X, so local -Y moves its stock away.
+    for point in joining["path"]["points"]:
+        point[1] -= .3
+    apply(history, "live_set", row=joining)
+    moved = next(r for r in live.live_rows(scene) if r["uid"] == junction["uid"])
+    assert moved["state"] == "outside"
+    assert moved["reason"]["criterion"] == "meeting"
+    assert moved["reason"]["value"] == pytest.approx(300)
+    assert moved["frames"] == junction["frames"]
 
 
 def test_garage_meetings_are_found_with_no_false_positives():

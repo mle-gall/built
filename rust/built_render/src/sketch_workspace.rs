@@ -173,6 +173,18 @@ fn enter_session(win: &Obj<'_>, mut spec: serde_json::Value, then: serde_json::V
         spec["look"] = serde_json::json!(l);
     }
     let scene = win.getattr("viewport")?.getattr("scene")?;
+    if let Some(uid) = spec["uid"].as_str() {
+        let prefix = format!("curve/{uid}/");
+        let catalog = to_value(&protocol(py)?.call_method1("preset_catalog", (&scene,))?)?;
+        let mut counts = std::collections::BTreeMap::<String,usize>::new();
+        for entry in catalog.as_array().into_iter().flatten() {
+            let ids: std::collections::BTreeSet<_> = entry[0]["values"]["rule"]["roles"].as_object().into_iter()
+                .flat_map(|roles| roles.values()).flat_map(|r| r["face"].as_array().into_iter().flatten())
+                .filter_map(|f| f.as_str()?.strip_prefix(&prefix)).collect();
+            for id in ids { *counts.entry(id.to_owned()).or_default() += 1; }
+        }
+        spec["face_rules"] = serde_json::json!(counts);
+    }
     if !spec["frame"].is_null() && spec["context"].is_null() {
         spec["context"] = context(py, &scene, &spec["frame"])?;
     }

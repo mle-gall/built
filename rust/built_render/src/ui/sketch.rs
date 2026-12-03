@@ -132,6 +132,7 @@ pub(super) struct SketchWs {
     crumbs: Vec<String>,
     plane_label: String,
     users: String,
+    face_rules: serde_json::Value,
     pub tool: String,
     groups: Vec<Vec<Tool>>,
     /// Points the active tool has collected.
@@ -278,6 +279,7 @@ impl SketchWs {
             uid: spec["uid"].as_str().map(str::to_owned),
             crumbs: spec["crumbs"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
             plane_label: spec["plane_label"].as_str().unwrap_or("").to_owned(),
+            face_rules: spec["face_rules"].clone(),
             users: spec["users"].as_str().unwrap_or("").to_owned(),
             tool: "select".into(),
             groups: std::mem::take(&mut self.groups),
@@ -1871,6 +1873,8 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
             row(ui, &tr("Face name"), &mut |ui| {
                 ui.push_id(id, |ui| ui.add(kit::field(&mut label).hint_text(&default).desired_width(w - 100.0).font(body())));
             });
+            let uses = s.face_rules[id.to_string()].as_u64().unwrap_or(0);
+            ui.label(if uses == 1 { tr("1 rule uses this face") } else { tr("{n} rules use this face").replace("{n}", &uses.to_string()) });
             if label != original {
                 s.step();
                 s.doc.curve_mut(id).unwrap().face_label = label;

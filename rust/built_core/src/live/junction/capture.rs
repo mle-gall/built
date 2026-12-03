@@ -138,7 +138,7 @@ fn record(py: Python<'_>, t: &LiveTable, uid: &str) -> Value {
         })
         .unwrap_or(Value::Null)
 }
-fn name_of(py: Python<'_>, t: &LiveTable, uid: &str) -> String {
+pub(super) fn name_of(py: Python<'_>, t: &LiveTable, uid: &str) -> String {
     group(py, t, uid)
         .and_then(|g| g.getattr("name").ok()?.extract::<String>().ok())
         .filter(|n| !n.is_empty())
@@ -1206,13 +1206,14 @@ pub(in crate::live) fn record_of(scene: &Obj<'_>, t: &LiveTable, uid: &str) -> P
             // A member named after its section says it once.
             .filter(|p| *p != label)
             .unwrap_or_default();
-        let how = match (b["face"].as_str(), b["end"].as_str()) {
+        let how = match (b["face_label"].as_str().or(b["face"].as_str()), b["end"].as_str()) {
             (Some(f), _) => f.replace('_', " "),
             (None, Some(e)) => format!("its {e}"),
             _ => String::new(),
         };
         names.insert(name.clone(), label.clone());
-        roles.push(json!({"role": name, "member": member, "name": label, "profile": profile, "how": how}));
+        let role_label = p.as_ref().and_then(|p| p.values.get("roles")).and_then(|r| r[name]["name"].as_str());
+        roles.push(json!({"role_label":role_label,"role": name, "member": member, "name": label, "profile": profile, "how": how}));
     }
     let defs: Vec<Value> = p.as_ref().and_then(|p| p.values.get("params")).and_then(Value::as_array).cloned().unwrap_or_default();
     let overridden: Vec<&String> = j.joint.overrides.as_object().into_iter().flatten().map(|(k, _)| k).collect();

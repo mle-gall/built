@@ -99,7 +99,7 @@ pub(in crate::live) fn details_taking(t: &LiveTable, fill: &str, host: &str) -> 
         }
     };
     if let Some(p) = detail_for(t, fill, host, false, false) {
-        add(&p);
+        if rule_takes(&p, "hosted", fill) && rule_takes(&p, "host", host) { add(&p); }
     }
     for p in &all {
         let takes_fill = rule_classes(p, "hosted").is_none_or(|c| c.iter().any(|c| c == fill));
@@ -116,7 +116,7 @@ pub(in crate::live) fn details_taking(t: &LiveTable, fill: &str, host: &str) -> 
 pub(in crate::live) fn chosen(t: &LiveTable, named: Option<&str>, fill: &str, host: &str) -> Option<presets::Preset> {
     named
         .and_then(|uid| presets::lookup(t, uid))
-        .filter(|p| p.values.get("meeting") == Some(&json!("hosted")) && rule_takes(p, "host", host))
+        .filter(|p| p.values.get("meeting") == Some(&json!("hosted")) && rule_takes(p, "host", host) && rule_takes(p, "hosted", fill))
         .or_else(|| detail_for(t, fill, host, false, false))
 }
 
@@ -167,12 +167,19 @@ pub(crate) fn hosted_choices(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) ->
         Some(n) => Some(n),
         None => linked_detail(scene, host, fill)?,
     };
-    let now = chosen(&t, named.as_deref(), &fill_class, &host_class).map(|p| p.uid);
+    let now = named.or_else(|| detail_for(&t, &fill_class, &host_class, false, false).map(|p| p.uid));
+    let saved = now.as_ref().and_then(|uid| presets::lookup(&t, uid));
+    let problem = match &saved {
+        Some(p) => [("hosted", &fill_class), ("host", &host_class)].into_iter().find(|(role,class)| !rule_takes(p, role,class))
+            .map(|(role,class)| format!("{} requires {} for {role}; this element is {class}", p.name, rule_classes(p,role).unwrap_or_default().join(", "))),
+        None if now.is_some() => Some("The saved detail is missing".into()),
+        _ => None,
+    };
     let list: Vec<Value> = details_taking(&t, &fill_class, &host_class)
         .iter()
         .map(|p| json!({"uid": p.uid, "name": p.name, "cuts": HostedCut::of(p).word()}))
         .collect();
-    Ok(json!({"details": list, "detail": now}))
+    Ok(json!({"details": list, "detail": now,"detail_name":saved.map(|p|p.name),"problem":problem}))
 }
 
 /// A recess's depth (mm): the detail's `depth` expression, over its own
@@ -755,6 +762,8 @@ mod tests {
         assert!(matches!(HostedCut::of(&recess), HostedCut::Recess(_)));
         let names: Vec<String> = details_taking(&t, "IfcOutlet", "IfcWall").into_iter().map(|p| p.name).collect();
         assert_eq!(names, ["Hosted opening", "Hosted recess", "Hosted fitting"]);
+        let door = detail_for(&t, "IfcDoor", "IfcWall", false, false).unwrap();
+        assert_ne!(name(chosen(&t, Some(&door.uid), "IfcSensor", "IfcWall")), door.name);
         // A named detail holds only while its rule takes the actual host.
         assert_eq!(name(chosen(&t, Some("8ccdd727386a50c6"), "IfcOutlet", "IfcBeam")), "Hosted fitting");
         assert_eq!(name(chosen(&t, Some("e3c5a0f1b2d40017"), "IfcOutlet", "IfcWall")), "Hosted recess");

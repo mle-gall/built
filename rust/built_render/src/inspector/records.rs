@@ -611,15 +611,19 @@ impl Records {
             let (status, tone) = match j["state"].as_str().unwrap_or("") {
                 "ok" if j["forced"] == true => ("custom fit · outside its rule".to_string(), tokens::WARN),
                 "ok" => ("fits".to_string(), tokens::OK),
-                "outside" => (format!("outside: {} {}", j["reason"]["criterion"].as_str().unwrap_or(""), j["reason"]["value"].as_f64().map(|v| format!("{:.1}", v)).unwrap_or_default()), tokens::WARN),
-                "failed" => (format!("failed: {}", j["reason"]["criterion"].as_str().or(j["reason"]["message"].as_str()).unwrap_or("")), tokens::WARN),
+                "outside" => ("outside the rule".to_string(), tokens::WARN),
+                "failed" => ("failed".to_string(), tokens::WARN),
                 "lost" => ("lost: a member is gone".to_string(), tokens::WARN),
                 other => (choice_label(other), tokens::DIM),
             };
             kit::property_control(ui, "Status", |ui| kit::status_chip(ui, &status, tone));
+            let reason = &j["reason"];
+            if let Some(words) = reason["words"].as_str().or(reason["message"].as_str()).or(reason["criterion"].as_str()) {
+                ui.add(egui::Label::new(words).wrap());
+            }
             if j["state"] == "outside" {
                 ui.horizontal(|ui| {
-                    if kit::quiet(ui, "Widen the detail").clicked() { send(out, "junction.widen", uid.clone()); }
+                    if (!reason["widen_to"].is_null() || (reason.get("widen_to").is_none() && matches!(reason["criterion"].as_str(), Some("angle" | "size" | "profile")))) && kit::quiet(ui, "Widen the detail").clicked() { send(out, "junction.widen", uid.clone()); }
                     if kit::quiet(ui, "Keep as custom").clicked() { send(out, "junction.detach", uid.clone()); }
                 });
             }
@@ -630,7 +634,7 @@ impl Records {
                 kit::prop_row(ui, "Along the Repeat", &format!("{} meetings", j["stations"]));
             }
             for (i, role) in j["roles"].as_array().into_iter().flatten().enumerate() {
-                let label = match role["role"].as_str().unwrap_or("") { "main" => "Main", "joining" => "Joining", r => r };
+                let label = role["role_label"].as_str().unwrap_or_else(|| match role["role"].as_str().unwrap_or("") { "main" => "Main", "joining" => "Joining", r => r });
                 kit::property_control(ui, label, |ui| {
                     let words: Vec<&str> = ["name", "profile", "how"].iter().filter_map(|k| role[*k].as_str()).filter(|w| !w.is_empty()).collect();
                     ui.label(egui::RichText::new(words.join(" · ")).font(tokens::meta()).color(tokens::INK_2));
@@ -672,7 +676,7 @@ impl Records {
                     let draft = ui.make_persistent_id(("junction value", uid.as_str(), key));
                     let mut v = ui.data(|d| d.get_temp(draft)).unwrap_or(before);
                     ui.add_enabled_ui(editable && p["derived"] != true, |ui| {
-                        let r = ui.add(kit::number(&mut v, p["unit"].as_str().unwrap_or("mm")));
+                        let r = ui.add(kit::number(&mut v, match p["unit"].as_str() { Some("count") => "", u => u.unwrap_or("mm") }));
                         if r.changed() {
                             ui.data_mut(|d| d.insert_temp(draft, v));
                         }

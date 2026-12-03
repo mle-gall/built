@@ -59,7 +59,7 @@ pub(crate) fn carry(t: &LiveTable, repeat: &str, k: u64, part: &[String]) -> Res
     Ok(reference::frame(t.groups[&copy]) * reference::frame(source).inverse())
 }
 
-fn ordinal(t: &LiveTable, repeat: &Row, copy: &str) -> Option<u64> {
+pub(in crate::live) fn ordinal(t: &LiveTable, repeat: &Row, copy: &str) -> Option<u64> {
     if let Some(layout) = t.stock.get(&repeat.uid).and_then(|s| s.layout.as_ref()) {
         if let Some((i, _, _)) = layout
             .poses

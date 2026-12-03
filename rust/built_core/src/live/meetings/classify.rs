@@ -100,6 +100,9 @@ pub struct Member {
 }
 
 impl Member {
+    pub fn face_label<'a>(&'a self, key: &'a str) -> &'a str {
+        self.drawn.iter().find(|f| f.name == key).and_then(|f| f.label.as_deref()).unwrap_or(key)
+    }
     pub fn len(&self) -> f64 {
         self.a.distance(self.b)
     }
@@ -519,6 +522,63 @@ fn hosted(host: &Member, fill: &Member) -> Option<DVec3> {
         .then_some(centre)
 }
 
+/// A referenced side of a rectangular host can also be met along the
+/// joining member's span (a member passing through a face).
+pub(super) fn through_face<'a>(main: &Member, joining: &Member, face: &'a str) -> Option<Found<'a>> {
+    if !matches!(main.shape, Shape::Wall | Shape::Slab) {
+        return None;
+    }
+    let (n, extent, tangent, width) = match face {
+        "left" => (-main.across, main.half[0], main.up, main.half[1]),
+        "right" => (main.across, main.half[0], main.up, main.half[1]),
+        "top" => (main.up, main.half[1], main.across, main.half[0]),
+        "bottom" => (-main.up, main.half[1], main.across, main.half[0]),
+        _ => return None,
+    };
+    let run = joining.dir();
+    let dot = n.dot(run);
+    if dot.abs() < 1e-8 {
+        return None;
+    }
+    let t = (main.a + n * extent - joining.a).dot(n) / dot;
+    if t < -TOL || t > joining.len() + TOL {
+        return None;
+    }
+    let at = joining.a + run * t;
+    let local = at - main.a;
+    if local.dot(tangent).abs() > width + TOL || !(-TOL..=main.len() + TOL).contains(&local.dot(main.dir())) {
+        return None;
+    }
+    Some(Found {
+        kind: "end_face",
+        main: 0,
+        tags: ["side", "mid"],
+        face,
+        hand: 0,
+        joining_face: ("end", 0),
+        at,
+        overlap: 0.,
+        angle: angle(main, joining),
+        offset: line_distance(main, joining),
+        main_end: nearest_end(main, at),
+    })
+}
+
+/// Largest separating-axis interval between the two stock envelopes, metres.
+pub(super) fn envelope_gap(a: &Member, b: &Member) -> f64 {
+    let axes = |m: &Member| [m.dir(), m.across, m.up];
+    let (x, y) = (axes(a), axes(b));
+    let delta = (a.a + a.b - b.a - b.b) * 0.5;
+    x.into_iter()
+        .chain(y)
+        .chain(x.into_iter().flat_map(|u| y.map(|v| u.cross(v))))
+        .filter_map(|n| n.try_normalize())
+        .map(|n| {
+            delta.dot(n).abs() - a.depth(n) - b.depth(n) - 0.5 * ((a.b - a.a).dot(n).abs() + (b.b - b.a).dot(n).abs())
+        })
+        .fold(0., f64::max)
+}
+
 /// Classify the pair, or `None` when the members do not meet.
 pub fn classify<'a>(x: &'a Member, y: &'a Member) -> Option<Found<'a>> {
     use Shape::*;
@@ -616,8 +676,14 @@ pub fn classify<'a>(x: &'a Member, y: &'a Member) -> Option<Found<'a>> {
     let mut best: Option<(f64, usize, usize)> = None;
     for i in (0..2).filter(|&i| x.ends[i]) {
         for j in (0..2).filter(|&j| y.ends[j]) {
-            let d = x.end(i).distance(y.end(j));
-            if d <= rx.max(ry) + TOL
+            let between = y.end(j) - x.end(i);
+            let d = between.length();
+            // The height of a wall does not extend its end along its run.
+            let reach = if walls {
+                let axis = between.normalize_or_zero();
+                x.depth(axis) + y.depth(axis)
+            } else { rx.max(ry) };
+            if d <= reach + TOL
                 && touches(y, x.end(i), rx)
                 && touches(x, y.end(j), ry)
                 && best.is_none_or(|b| d < b.0)
@@ -1086,6 +1152,12 @@ pub(crate) mod tests {
             beam.family = family.into();
             beam.dims.set("web", 6.);
             beam.dims.set("flange", 10.);
+            if family == "rhs" {
+                let profile: crate::live::profile::Profile = serde_json::from_value(serde_json::json!({
+                    "family":family, "params":{"width":100,"height":200,"web":6,"flange":10}
+                })).unwrap();
+                beam.drawn = crate::live::profile_faces::drawn(&profile.outline(24).unwrap()).into();
+            }
             let tip = [1., x / 1000., y / 1000.];
             let post = bar(
                 "join",

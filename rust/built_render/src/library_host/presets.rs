@@ -394,7 +394,8 @@ impl PresetsProvider {
             let open_matches = &counts["details"][p["uid"].as_str().unwrap_or_default()];
             if open_matches.is_object() {
                 let open = open_matches["counts"]["match"].as_u64().unwrap_or(0);
-                if open > 0 {
+                let near = open_matches["counts"]["near"].as_u64().unwrap_or(0);
+                if open + near > 0 {
                     verbs.insert(0, "review");
                 }
                 verbs.push(if open_matches["follow"] == true { "unfollow" } else { "follow" });
@@ -404,7 +405,7 @@ impl PresetsProvider {
                     crate::settings_rows::tr(py, "Off")?
                 };
                 details.insert(0, (crate::settings_rows::tr(py, "Follow")?, state, "free".into()));
-                details.insert(0, (crate::settings_rows::tr(py, "Similar meetings")?, open.to_string(), "free".into()));
+                details.insert(0, (crate::settings_rows::tr(py, "Similar meetings")?, crate::settings_rows::tr(py, "Fits {fits} · Near misses {near}")?.replace("{fits}", &open.to_string()).replace("{near}", &near.to_string()), "free".into()));
             }
             let mut row = json!({"key":p["uid"],"name":p["name"],"category":p["pack"],"source":source,"verbs":verbs,"defaults":details,
                 "base":p["primitive"],"thumb":profile_thumb(&p["values"]["profile"])});

@@ -4,6 +4,7 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Face<N = &'static str> {
     pub name: N,
+    pub label: Option<N>,
     pub across: bool,
     pub sign: i8,
     mid: glam::DVec2,
@@ -30,6 +31,7 @@ pub(super) fn faces<'a>(
         };
         Face {
             name,
+            label: None,
             across,
             sign,
             mid: axis * level + tangent * ((a + b) * 0.5) - centre,
@@ -87,7 +89,7 @@ pub(super) fn faces<'a>(
             ..edge(name, false, sign, z, a, b)
         }
     };
-    let has_catalogue_faces = family != "sketch";
+    let has_catalogue_faces = !matches!(family, "sketch" | "rhs");
     let round = matches!(family, "round" | "chs");
     let rings = if family == "chs" {
         2
@@ -103,6 +105,7 @@ pub(super) fn faces<'a>(
         let half = radius * half_angle.sin();
         let normal = DVec2::from_angle((2 * (i % segments) + 1) as f64 * half_angle);
         Face {
+            label: None,
             name: if inside { "bore" } else { "side" },
             across: normal.x.abs() >= normal.y.abs(),
             sign: if inside { -1 } else { 1 },
@@ -174,13 +177,49 @@ pub(super) fn drawn(outline: &super::profile::Outline) -> Vec<Face<String>> {
             let edge = b.p - a.p;
             let Some(tangent) = edge.try_normalize() else { continue };
             // Drawn rings are counterclockwise, including holes.
-            let normal = if ring_index == 0 { -tangent.perp() } else { tangent.perp() };
+            let normal = if ring_index == 0 {
+                -tangent.perp()
+            } else {
+                tangent.perp()
+            };
             let across = normal.x.abs() >= normal.y.abs();
-            let sign = if (if across { normal.x } else { normal.y }) > 0. { 1 } else { -1 };
-            let name = outline.face_labels.get(&a.role).cloned().unwrap_or_else(||
-                built_draft2d::regions::flat_name(normal, a.role.trim_matches('"')));
-            flats.push(Face { name, across, sign, mid: (a.p + b.p) * 0.5 - centre,
-                normal, tangent, half: edge.length() * 0.5 });
+            let sign = if (if across { normal.x } else { normal.y }) > 0. {
+                1
+            } else {
+                -1
+            };
+            let name = if outline.family == "rhs" {
+                match (ring_index == 0, across, sign) {
+                    (true, true, _) => "side",
+                    (true, false, 1) => "top",
+                    (true, false, _) => "bottom",
+                    (false, true, _) => "inner_side",
+                    (false, false, -1) => "inner_top",
+                    (false, false, _) => "inner_bottom",
+                }
+                .to_owned()
+            } else {
+                outline
+                    .face_labels
+                    .get(&a.role)
+                    .cloned()
+                    .unwrap_or_else(|| built_draft2d::regions::flat_name(normal, a.role.trim_matches('"')))
+            };
+            let (name, label) = if outline.family == "sketch" {
+                (format!("curve/{}/{}", outline.sketch_uid, a.role), Some(name))
+            } else {
+                (name, None)
+            };
+            flats.push(Face {
+                name,
+                label,
+                across,
+                sign,
+                mid: (a.p + b.p) * 0.5 - centre,
+                normal,
+                tangent,
+                half: edge.length() * 0.5,
+            });
         }
     }
     flats
@@ -191,7 +230,7 @@ pub(super) type Flat = (glam::DVec3, glam::DVec3, glam::DVec3, f64);
 
 impl<N> Face<N> {
     pub(super) fn with_name<M>(&self, name: M) -> Face<M> {
-        Face { name, across: self.across, sign: self.sign, mid: self.mid, normal: self.normal,
+        Face { name, label: None, across: self.across, sign: self.sign, mid: self.mid, normal: self.normal,
             tangent: self.tangent, half: self.half }
     }
 
@@ -255,9 +294,9 @@ pub(super) fn contact(
 
 /// Earlier channel rules used envelope axes. Keep those rules usable on
 /// embedded details while new rules can specify individual section faces.
-pub(super) fn matches(family: &str, wanted: &str, actual: &str) -> bool {
+pub(super) fn matches(legacy: bool, family: &str, wanted: &str, actual: &str) -> bool {
     wanted == actual
-        || family == "channel"
+        || legacy && family == "channel"
             && match wanted {
                 "top" => matches!(actual, "flange_outer" | "flange_inner"),
                 "side" => matches!(actual, "web" | "toe"),
