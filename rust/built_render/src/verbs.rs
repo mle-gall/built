@@ -18,7 +18,7 @@ pub const KINDS: [&str; 15] = ["faces", "edges", "geometry", "group", "component
 /// Kinds whose model is not this document's to edit.
 pub const READ_ONLY: [&str; 2] = ["link", "linked_part"];
 /// Verbs that edit the selected model: never offered on a read-only kind.
-pub const EDITING: [&str; 24] = ["open", "rename", "explode", "makegroup", "makecomp", "fileto", "unique",
+pub const EDITING: [&str; 25] = ["edittemplate", "open", "rename", "explode", "makegroup", "makecomp", "fileto", "unique",
     "split", "merge", "intersect", "soften", "flip", "reverse", "orient", "heal", "rebuild", "simplify",
     "replace", "keep", "axes", "join", "topath", "status", "repair"];
 /// The most rows a kind's menu may have under its header (Repeat included).
@@ -426,7 +426,9 @@ pub fn menu_rows(f: &Facts, kind: &str) -> Vec<Row> {
         "group" | "component" => {
             if f.repeat_copy {r.one(vec![e("skiprepeat","Skip this copy")]);}
             if f.live { r.one(vec![e("editprofile","Edit profile"),e("savepreset","Save as preset…")]); }
-            r.one(vec![ek("open", "Open for editing", "double-click")]);
+            r.one(vec![if kind == "component" && !f.live && !f.repeat_copy {
+                ek("edittemplate","Edit template","double-click")
+            } else { ek("open", "Open for editing", "double-click") }]);
             r.one(vec![e("rename", "Rename…")]);
             let mut visibility = vec![e("hide", "Hide")];
             visibility.extend(isolate_if(f));
@@ -614,7 +616,7 @@ fn inspector_order(kind: &str) -> &'static [&'static str] {
         "edges" => &["hide", "makegroup", "soften", "join", "makefaces", "bridge"],
         "geometry" => &["hide", "makegroup", "intersect", "soften", "reverse", "orient", "heal", "rebuild", "simplify", "makefaces"],
         "group" => &["fileto", "isolate", "hide", "open", "explode", "makecomp", "status", "repair", "intersect", "soften", "split"],
-        "component" => &["fileto", "isolate", "hide", "open", "explode", "unique", "status", "repair", "intersect"],
+        "component" => &["fileto", "isolate", "hide", "edittemplate", "open", "explode", "unique", "status", "repair", "intersect"],
         "groups" => &["fileto", "isolate", "hide", "makegroup", "makecomp", "status", "merge", "intersect", "soften"],
         "mixed" => &["fileto", "isolate", "hide", "makegroup", "intersect", "soften", "reverse", "orient"],
         "link" => &["isolate", "hide", "zoom", "contents", "linkopen", "linkreload", "linknested"],
@@ -746,6 +748,7 @@ pub fn dispatch(kind: &str, id: &str) -> (&'static str, String, String) {
         "weld_edges" => slot("_on_weld_edges", ""),
         "explodecurve" => slot("_on_explode_curve", ""),
         "bridge" => slot("_on_bridge", ""),
+        "edittemplate" => glue("edittemplate",""),
         "open" => tree("open"),
         "skiprepeat" => glue("skiprepeat", ""),
         "savepreset" => glue("savepreset",""),

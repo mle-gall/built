@@ -1,6 +1,7 @@
 //! Native inspector and tool controls. Input snapshots belong to one document.
 pub(crate) mod bevel;
 mod parts;
+mod template;
 mod records;
 mod role;
 mod types;
@@ -19,6 +20,7 @@ pub(crate) use component::class_words;
 pub struct Panels {
     pub data: Value,
     pub popup_layers: Vec<egui::Id>,
+    pub template: template::Editor,
     parts: parts::Parts,
     curve_editor: kit::CurveEditor,
     bevel_curve: Option<bevel::Curve>,
@@ -147,6 +149,11 @@ fn number(
 
 impl Panels {
     pub fn set(&mut self, key: &str, data: Value) {
+        if key == "selection" && self.data[key]["templateEditor"]["template"]["uid"] != data["templateEditor"]["template"]["uid"] {
+            self.data["templateDimension"] = Value::Null;
+            self.template = Default::default();
+            self.data["templateChecks"] = Value::Null;
+        }
         if key == "selection" && data != self.data[key] {
             self.rule.set(&data["rule"]);
             self.data["rulePreview"] = Value::Null;

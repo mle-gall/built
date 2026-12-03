@@ -273,7 +273,6 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
 /// The table editor (board D1–D2): a toolbar, the grid, every problem in
 /// one bar, a column's settings on a header click.
 fn editor(e: &Item, t: &Table, st: &State, mut out: Vec<Value>) -> Vec<Value> {
-    use crate::ui::kit::type_list::{GridCol, GridRow, TypeGrid};
     let drives: Vec<String> = t.columns.iter().filter(|c| !c.drives.is_empty()).map(|c| format!("{} = {}", c.drives, c.key)).collect();
     out.push(block("text", json!({"text": format!("Editing · {} types · {} pick key{} · drives {}", t.rows.len(), t.picks().len(), if t.picks().len() == 1 { "" } else { "s" }, if drives.is_empty() { "nothing yet".into() } else { drives.join(", ") }), "tone": "faint"})));
     let undo_n = st.undo.get(&e.key).map_or(0, Vec::len);
@@ -292,19 +291,7 @@ fn editor(e: &Item, t: &Table, st: &State, mut out: Vec<Value>) -> Vec<Value> {
         out.push(block("text", json!({"text": std::iter::once(summary.to_owned()).chain(list.iter().filter_map(|p| p.as_str().map(|s| format!("· {s}")))).collect::<Vec<_>>().join("\n"), "tone": "warn"})));
         let _ = rows;
     }
-    let problems = t.validate();
-    let columns: Vec<GridCol> = t.picks().into_iter().chain(t.columns.iter().filter(|c| c.pick == 0)).map(|c| GridCol {
-        key: c.key.clone(), label: c.shown().to_owned(),
-        sub: if c.computed { "computed".into() } else if c.unit.is_empty() { c.kind.word().into() } else { format!("{} · {}", c.kind.word(), c.unit) },
-        kind: c.kind.word().into(), unit: c.unit.clone(), pick: c.pick, drives: c.drives.clone(), computed: c.computed,
-    }).collect();
-    let rows = t.sorted().into_iter().enumerate().map(|(n, i)| {
-        let r = &t.rows[i];
-        GridRow { id: r.id.clone(), cells: columns.iter().map(|c| r.values.get(&c.key).map(show).unwrap_or_default()).collect(),
-                  bad: problems.iter().filter(|p| p.row == Some(i)).map(|p| p.column.clone()).collect::<Vec<_>>().into_iter().chain((n == usize::MAX).then(String::new)).collect() }
-    }).collect();
-    let grid = TypeGrid { item: e.key.clone(), columns, rows, problems: problems.iter().map(|p| p.message.clone()).collect(), column: st.column.clone(),
-        drives: ["width", "height", "web", "flange", "radius", "toe"].iter().map(|s| s.to_string()).collect() };
+    let grid = editor_grid(t, &e.key, &st.column);
     out.push(json!({"kind": "type_grid", "grid": grid}));
     out.push(block("text", json!({"text": "Tab next cell · a header opens its settings · right-click a row number to duplicate or delete it · saved as you go", "tone": "faint"})));
     out
@@ -467,4 +454,21 @@ pub(crate) fn component_detail(inp: &Input, e: &Item, out: Vec<Value>) -> Vec<Va
         out.push(block("text", json!({"text": honesty_text(facet), "tone": "faint"})));
     }
     out
+}
+
+pub(crate) fn editor_grid(t: &Table, key: &str, column: &str) -> crate::ui::kit::TypeGrid {
+    use crate::ui::kit::type_list::{GridCol, GridRow, TypeGrid};
+    let problems = t.validate();
+    let columns: Vec<GridCol> = t.picks().into_iter().chain(t.columns.iter().filter(|c| c.pick == 0)).map(|c| GridCol {
+        key: c.key.clone(), label: c.shown().to_owned(),
+        sub: if c.computed { "computed".into() } else if c.unit.is_empty() { c.kind.word().into() } else { format!("{} · {}", c.kind.word(), c.unit) },
+        kind: c.kind.word().into(), unit: c.unit.clone(), pick: c.pick, drives: c.drives.clone(), computed: c.computed,
+    }).collect();
+    let rows = t.sorted().into_iter().enumerate().map(|(n, i)| {
+        let r = &t.rows[i];
+        GridRow { id: r.id.clone(), cells: columns.iter().map(|c| r.values.get(&c.key).map(show).unwrap_or_default()).collect(),
+                  bad: problems.iter().filter(|p| p.row == Some(i)).map(|p| p.column.clone()).collect::<Vec<_>>().into_iter().chain((n == usize::MAX).then(String::new)).collect() }
+    }).collect();
+    TypeGrid { item: key.into(), columns, rows, problems: problems.iter().map(|p| p.message.clone()).collect(), column: column.into(),
+        drives: ["width", "height", "web", "flange", "radius", "toe"].iter().map(|s| s.to_string()).collect() }
 }

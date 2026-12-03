@@ -380,7 +380,8 @@ pub enum GridEvent {
 
 /// The type table as an editable grid: a cell commits on Enter or when it
 /// loses focus; a header click opens the column's settings below.
-pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<GridEvent>) {
+pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<GridEvent>) -> Option<String> {
+    let mut hovered = None;
     let n = spec.columns.len();
     let w = ui.available_width();
     let id_w = 26.0;
@@ -410,7 +411,7 @@ pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<G
     });
     egui::ScrollArea::vertical().id_salt((salt, "grid")).max_height(PROP_H * 16.0).auto_shrink([false, true]).show(ui, |ui| {
         for (k, r) in spec.rows.iter().enumerate() {
-            ui.horizontal(|ui| {
+            let row_rect = ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let (nr, resp) = ui.allocate_exact_size(vec2(id_w, PROP_H + 2.0), Sense::click());
                 let g = ui.painter().layout_no_wrap((k + 1).to_string(), meta(), FAINT);
@@ -450,7 +451,8 @@ pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<G
                         }
                     }
                 }
-            });
+            }).response.rect.intersect(ui.clip_rect());
+            if ui.rect_contains_pointer(row_rect) { hovered = Some(r.id.clone()); }
         }
     });
     if !spec.problems.is_empty() {
@@ -518,4 +520,5 @@ pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<G
             });
         });
     }
+    hovered
 }

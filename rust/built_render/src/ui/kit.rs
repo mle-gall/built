@@ -5,6 +5,8 @@
 //! [`paint_state`]: hover and press are neutral washes, selection is a quiet
 //! accent wash (rows add a leading marker), focus is a thin ring outside the
 //! control and never a fill.
+mod condition;
+pub use condition::condition_field;
 mod bevel_curve;
 pub use bevel_curve::CurveEditor;
 pub mod view_gizmo;

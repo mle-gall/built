@@ -41,7 +41,7 @@ mod activity;
 mod plugins;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DrawerMode { Fillet, Form, Pinned }
+enum DrawerMode { Fillet, Form, Pinned, Template }
 
 impl DrawerMode {
     fn resolve(form: bool, fillet: bool, pinned: bool) -> Option<Self> {
@@ -87,7 +87,7 @@ pub mod command_palette;
 /// The tool rail's deterministic layout (two columns, three, then scroll).
 mod rail;
 /// The value field on the geometry and its readback after Enter (B1).
-mod value_field;
+pub(crate) mod value_field;
 mod site_map;
 mod view_overlay;
 mod tasks;
@@ -118,7 +118,7 @@ pub struct Form {
 }
 
 #[cfg(test)]
-fn test_context()->egui::Context{
+pub(crate) fn test_context()->egui::Context{
     let ctx=egui::Context::default();
     let mut fonts=egui::FontDefinitions::empty();
     let data=include_bytes!("../../../resources/fonts/inter/Inter-Regular.ttf");
@@ -2287,6 +2287,7 @@ impl Ui {
     fn bevel_active(&self) -> bool { matches!(self.active.as_str(), "fillet" | "chamfer") }
 
     fn drawer_mode(&self) -> Option<DrawerMode> {
+        if self.panels.template.drawer && self.dialog.is_none() { return Some(DrawerMode::Template); }
         DrawerMode::resolve(self.dialog.as_ref().is_some_and(|d| d.in_drawer()),
                             self.bevel_active() && self.panels.data["bevel"].is_object(),
                             self.plugins.has_pinned())
@@ -2313,6 +2314,7 @@ impl Ui {
                     ui.push_id(&self.active, |ui| self.panels.bevel(ui, &mut self.actions));
                 }
                 DrawerMode::Form => self.drawer_form(ui),
+                DrawerMode::Template => self.panels.template.table(ui,&self.panels.data,&mut self.actions),
             }
         });
     }
@@ -2569,7 +2571,9 @@ impl Ui {
                     // The split follows what is in focus, never the columns.
                     let available = ui.available_height();
                     let tag_focus = col.mode.is_empty() && col.styles.active() && !col.tag_from_node;
-                    let room = if !col.mode.is_empty() && col.inspector.is_empty() {
+                    let room = if self.panels.data["selection"]["templateEditor"].is_object() {
+                        available.min(ROW_H * 6.)
+                    } else if !col.mode.is_empty() && col.inspector.is_empty() {
                         available - 44.0
                     } else if tag_focus {
                         available * 0.5
@@ -3051,6 +3055,12 @@ impl Ui {
                     if let Some(d) = self.dialog.as_mut().filter(|d| d.placement == "inspector") {
                         kit::caption_plain(ui, &d.title);
                         dialog::fields(ui, d, &mut self.actions);
+                        return;
+                    }
+                    if self.panels.data["selection"]["templateEditor"].is_object() {
+                        egui::ScrollArea::vertical().id_salt("template inspector").auto_shrink([false,false]).show(ui, |ui| {
+                            self.panels.template.inspector(ui,&self.panels.data["selection"],&mut cmds);
+                        });
                         return;
                     }
                     // A line type being edited takes the inspector until it is saved or closed.
@@ -3553,7 +3563,15 @@ impl Ui {
                 }
                 if !self.review && !sheet_up { self.junction_review_panel(ctx, screen); }
                 if !self.review && !sheet_up { self.junction_capture_layer(ctx, screen); }
-                if !sheet_up { self.cursor_value(ctx, screen); }
+                if !sheet_up {
+                    self.cursor_value(ctx, screen);
+                    let pos = &self.panels.data["templateDimension"];
+                    if self.active == "dimension" && self.panels.data["selection"]["templateEditor"].is_object() {
+                        if let (Some(x),Some(y)) = (pos.get(0).and_then(|v|v.as_f64()),pos.get(1).and_then(|v|v.as_f64())) {
+                            value_field::template_dimension(ctx,pos2(x as f32,y as f32),&mut self.actions);
+                        }
+                    }
+                }
                 if !sheet_up { self.keystrokes(ctx, screen); }
                 if !self.review && !sheet_up { self.task_pins(ctx, screen); }
                 self.view_overlay(ctx);
