@@ -201,7 +201,11 @@ template or evaluator format. Shared files it touched: `live/junction.rs`
 `Reference::Copy` variant: any `match` on `Reference` there must handle it),
 `live/mod.rs` (`Edit::AssemblyRule`), `live/fit.rs` (`host_in` reads copies).
 A component placed by that lane inside a Repeat's copy is addressed the
-same way (`repeat::copies::address`).
+same way (`repeat::copies::address`). That lane merged first (`dc2fc3da1`);
+rebased on it, the only conflict was the inspector's action arms
+(`component` beside `role.assembly`). Its components repeat their own
+parts (`contents[].repeat`), not Repeat rows, so references into copies
+do not reach inside a component's parts.
 
 ### Assembly role rules from the window (item 3)
 
