@@ -208,7 +208,7 @@ struct Role {
     up: DVec3,
     dims: expr::Values,
     datums: BTreeMap<String, DVec3>,
-    flats: Vec<(profile_faces::Face, profile_faces::Flat)>,
+    flats: Vec<(profile_faces::Face<String>, profile_faces::Flat)>,
     face: Option<(DVec3, DVec3)>,
 }
 fn placement(b: &Value) -> Option<&str> {
@@ -316,7 +316,7 @@ fn box_role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Opti
             [0.; 2],
             0,
         )
-        .map(|f| (f, f.flat(DVec3::ZERO, across * 0.001, up * 0.001)))
+        .map(|f| (f.with_name(f.name.to_owned()), f.flat(DVec3::ZERO, across * 0.001, up * 0.001)))
         .collect(),
         face: None,
     }))
@@ -425,15 +425,15 @@ fn role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Option<R
                 convert(origin + glam::DVec2::Y) - convert(origin),
             ];
             let centre = convert(glam::DVec2::new(o.width, o.height) * 0.5);
-            for f in profile_faces::faces(
-                &o.family,
-                o.width,
-                o.height,
-                o.web,
-                o.flange_ends,
-                s.segments,
-            ) {
-                flats.push((f, f.flat(centre, section_axes[0], section_axes[1])));
+            let faces = if o.family == "sketch" {
+                profile_faces::drawn(&o)
+            } else {
+                profile_faces::faces(&o.family, o.width, o.height, o.web, o.flange_ends, s.segments)
+                    .map(|f| f.with_name(f.name.to_owned())).collect()
+            };
+            for f in faces {
+                let flat = f.flat(centre, section_axes[0], section_axes[1]);
+                flats.push((f, flat));
             }
             if o.web > 0. {
                 for (name, sign) in [("web_left", -1.), ("web_right", 1.)] {

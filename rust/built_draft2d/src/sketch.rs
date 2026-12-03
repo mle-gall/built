@@ -23,6 +23,8 @@ pub enum Use {
 /// roles from it, so a sweep side face survives an edit of its profile.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Curve {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub face_label: String,
     pub id: u32,
     #[serde(flatten)]
     pub shape: Shape,
@@ -189,7 +191,7 @@ impl Sketch {
     }
     pub fn add(&mut self, shape: Shape) -> u32 {
         let id = self.fresh_id();
-        self.curves.push(Curve { id, shape, segments: None });
+        self.curves.push(Curve { id, shape, segments: None, face_label: String::new() });
         id
     }
     pub fn curve(&self, id: u32) -> Option<&Curve> {

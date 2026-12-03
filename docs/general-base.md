@@ -703,6 +703,10 @@ Interfaces lanes 1 and 3 build on:
   `tests/test_sketch_rows.py` sweeps a drawn 45 × 145 rectangle as a model
   sketch row, as a saved Library file and as the catalogue's
   `basic/timber`, and checks the three members are the same.
+- **Junction faces.** A straight boundary edge gives a face named by its
+  outward direction and persistent curve id (for example `underside_5`).
+  Select a line in the Sketch workspace and edit **Face name** to label
+  that flat for junction rules. The label travels with Library drawings.
 - **Regions.** `built_draft2d::profile(&sketch)` returns outer loops (CCW)
   with holes (CW), exact lines and arcs per edge with the curve id and
   direction, the net area and the problems (open ends, branches,
@@ -1115,8 +1119,9 @@ Member · two points" to leave it. Beams and braces stay the plain Sweep.
 **Assembly role rules.** The member role rule may be held by an assembly:
 `{"key", "label", "tags": [...], "classes": [...], "class", "rule"}`.
 Members inside a group whose tag (key or label) or IFC class matches take
-their role from the assembly's rule; a manual role still wins; they stay
-filed where they were. The group takes the rule's `class` when it has none
+their role from the assembly's rule; a manual role still wins; in a model with a Project Structure they file under a node named for the
+resolved role, under the assembly-class node when present. The role node
+gives the member class, including when several roles share that class. The group takes the rule's `class` when it has none
 or a member or generic one, so IFC aggregates the members under it. Built
 in: **Stair** (tag Stair or Stairs, class IfcStair): sloped Stringer
 (IfcMember STRINGER), level Tread (IfcMember USERDEFINED, object type

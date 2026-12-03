@@ -178,6 +178,50 @@ def test_section_faces_bind_the_frame_to_the_met_flat(family, y, z, normal, face
     assert joint["frames"]["meet"][8:11] == pytest.approx([0., *normal])
 
 
+@pytest.mark.parametrize("sketch_row, points, edge, label", [
+    # Lipped channel, the inside face of its upper lip.
+    (True, [(0, 0), (100, 0), (100, 20), (96, 20), (96, 4), (4, 4),
+            (4, 196), (96, 196), (96, 180), (100, 180), (100, 200), (0, 200)], 8, "Lip seat"),
+    # A timber I-joist supplied as an embedded drawing, under the top chord.
+    (False, [(0, 0), (100, 0), (100, 30), (55, 30), (55, 170), (100, 170),
+             (100, 200), (0, 200), (0, 170), (45, 170), (45, 30), (0, 30)], 5, ""),
+])
+def test_drawn_section_face_rule_and_frame(sketch_row, points, edge, label):
+    from tests.test_sketch_rows import sketch
+    curves = [dict(kind="line", id=i + 1, a=p, b=points[(i + 1) % len(points)])
+              for i, p in enumerate(points)]
+    scene = Scene()
+    history = History(scene)
+    drawing = sketch(curves)
+    if sketch_row:
+        apply(history, "sketch_commit", row=drawing)
+        profile = {"sketch": drawing["uid"]}
+        y, z, normal, face = .046, .088, (-1, 0), label
+    else:
+        profile = {"drawing": drawing}
+        y, z, normal, face = .025, .070, (0, -1), "underside_5"
+    stem = {"family": "rectangle", "params": {"width": 4, "height": 4}}
+    apply(history, "create_sweeps", sweeps=[
+        member(profile, [[0, 0, 0], [3, 0, 0]]),
+        member(stem, [[1, y, z], [1, y + normal[0], z + normal[1]]])])
+    if sketch_row:
+        assert live.meetings(scene)[0]["face"] == "left_8"
+        curves[edge - 1]["face_label"] = label
+        apply(history, "sketch_commit", row=drawing)
+    found, = live.meetings(scene)
+    assert (found["kind"], found["face"]) == ("end_face", face)
+    detail = cleat_detail(scene)
+    detail["values"].update(meeting="end_face", rule={
+        "meeting": "end_face", "roles": {"main": {"face": [face]}}})
+    apply(history, "preset_update", rows=[detail])
+    item, = live.junction_suggest(scene, detail["uid"])["suggestions"]
+    assert item["fit"] == "match", item
+    apply(history, "junction_apply", detail=detail["uid"], bindings=item["roles"])
+    joint, = [r for r in live.live_rows(scene) if r["kind"] == "junction"]
+    assert joint["frames"]["meet"][12:15] == pytest.approx([1., y, z])
+    assert joint["frames"]["meet"][8:11] == pytest.approx([0., *normal])
+
+
 @pytest.mark.parametrize("family", ["chs", "round", "channel"])
 def test_contact_frame_follows_a_facet_or_a_sloping_flange(family):
     scene = Scene()

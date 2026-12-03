@@ -3140,8 +3140,8 @@ impl LibrarySheet {
         if verb == "duplicate" {
             st.set_item("force_focus", true)?;
         }
-        if matches!(verb, "apply" | "usecut") || (verb == "edit" && prov.getattr("id")?.eq("materials")?) {
-            // Painting, placing and the material inspector use the model workspace.
+        if matches!(verb, "apply" | "usecut" | "review") || (verb == "edit" && prov.getattr("id")?.eq("materials")?) {
+            // Painting, placement, junction review and the inspector use the model workspace.
             cs(py)?.call_method1("close", (&win,))?;
         }
         Ok(())

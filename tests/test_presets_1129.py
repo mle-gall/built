@@ -109,6 +109,13 @@ def roles_of(scene, parts):
              _find(scene, g.uid).ifc.get("object_type")) for g in parts]
 
 
+def filing_of(scene, parts):
+    from built_core import structure
+    nodes = structure.bim_registry.get(scene)["structure"]["nodes"]
+    return [(nodes[key]["name"], nodes[key]["recipe"]["class"], nodes[key]["parent"])
+            for part in parts for key in [structure.node_of(_find(scene, part.uid))]]
+
+
 def test_members_of_a_group_tagged_stair_take_their_role_from_the_stair():
     from built_core.layers import Layer
     scene, history = steel_model()
@@ -120,12 +127,14 @@ def test_members_of_a_group_tagged_stair_take_their_role_from_the_stair():
     assert len(history.undo_stack) == steps + 1  # one step: tag and roles
     assert roles_of(scene, parts) == [("IfcMember", "STRINGER", None), ("IfcMember", "USERDEFINED", "TREAD"),
                                       ("IfcMember", "POST", None)]
+    assert filing_of(scene, parts) == [(name, "IfcMember", "steel.stairs") for name in ("Stringer", "Tread", "Post")]
     assert _find(scene, stair.uid).ifc["class"] == "IfcStair"
     info = cp.member_roles(scene, [parts[1].uid])
     assert info["assembly"] == "Stair" and info["current"] == "tread" and info["manual"] is False
     assert [r["key"] for r in info["roles"]] == ["post", "tread", "stringer"]
     # A manual role still wins, through a later move.
     apply(history, "member_role", owners=[parts[0].uid], role="tread")
+    assert filing_of(scene, parts[:1])[0][0] == "Tread"
     assert roles_of(scene, parts[:1]) == [("IfcMember", "USERDEFINED", "TREAD")]
     apply(history, "undo")
     apply(history, "undo")
@@ -466,6 +475,8 @@ def test_a_person_adds_an_assembly_rule_for_a_tagged_group_without_editing_files
     assert roles_of(scene, parts) == [("IfcBeam", "USERDEFINED", "RAFTER"), ("IfcMember", "USERDEFINED", "CHORD"),
                                       ("IfcMember", "USERDEFINED", "POST")]
     info = cp.assembly_roles(scene, truss.uid)
+    assert [(n, c) for n, c, _ in filing_of(scene, parts)] == [
+        ("Rafter", "IfcBeam"), ("Chord", "IfcMember"), ("Post", "IfcMember")]
     assert info["assembly"]["key"] == "truss" and info["builtin"] is False
     assert cp.member_roles(scene, [parts[0].uid])["assembly"] == "Truss"
     path = tmp_path / "truss.built"
