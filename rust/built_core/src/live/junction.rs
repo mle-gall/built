@@ -308,7 +308,16 @@ fn box_role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Opti
         up,
         dims,
         datums,
-        flats: Vec::new(),
+        flats: profile_faces::faces(
+            "rectangle",
+            size[wide] * 1000.,
+            size[thin] * 1000.,
+            0.,
+            [0.; 2],
+            0,
+        )
+        .map(|f| (f, f.flat(DVec3::ZERO, across * 0.001, up * 0.001)))
+        .collect(),
         face: None,
     }))
 }
@@ -415,22 +424,16 @@ fn role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Option<R
                 convert(origin + glam::DVec2::X) - convert(origin),
                 convert(origin + glam::DVec2::Y) - convert(origin),
             ];
-            for f in profile_faces::faces(&o.family, o.width, o.height, o.web, o.flange) {
-                let mid = (f.span[0] + f.span[1]) * 0.5;
-                let (xy, n, t) = if f.across {
-                    ([f.level, mid], section_axes[0], section_axes[1])
-                } else {
-                    ([mid, f.level], section_axes[1], section_axes[0])
-                };
-                flats.push((
-                    f,
-                    (
-                        convert(xy.into()),
-                        n.normalize() * f64::from(f.sign),
-                        t.normalize(),
-                        (f.span[1] - f.span[0]) * t.length() * 0.5,
-                    ),
-                ));
+            let centre = convert(glam::DVec2::new(o.width, o.height) * 0.5);
+            for f in profile_faces::faces(
+                &o.family,
+                o.width,
+                o.height,
+                o.web,
+                o.flange_ends,
+                s.segments,
+            ) {
+                flats.push((f, f.flat(centre, section_axes[0], section_axes[1])));
             }
             if o.web > 0. {
                 for (name, sign) in [("web_left", -1.), ("web_right", 1.)] {
@@ -572,6 +575,7 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
         }
         let aim = b.pos - a.pos - b.axis * 0.001;
         if let Some(name) = face {
+            let aim = if name == "bore" { -aim } else { aim };
             if let Some((_, (offset, n, _, _))) = a
                 .flats
                 .iter()
@@ -739,7 +743,9 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
     }
     for (name, r) in &roles {
         let at = r.pos + r.axis * (meet - r.pos).dot(r.axis);
-        let (pt, n) = if *name == main {
+        let (pt, n) = if *name == main && overlap.is_some() {
+            (meet, z)
+        } else if *name == main {
             (contact, normal)
         } else {
             let Some(contact) = facing(r, a, &bindings[*name]) else {

@@ -25,9 +25,20 @@ pub enum Shape {
 
 /// Role dimensions in millimetres, inline (no allocation per member).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Dims([f64; 7]);
+pub struct Dims([f64; 10]);
 impl Dims {
-    const NAMES: [&'static str; 7] = ["width", "height", "thickness", "web", "flange", "radius", "length"];
+    const NAMES: [&'static str; 10] = [
+        "width",
+        "height",
+        "thickness",
+        "web",
+        "flange",
+        "radius",
+        "length",
+        "segments",
+        "flange_tip",
+        "flange_root",
+    ];
     pub fn of(pairs: &[(&str, f64)]) -> Self {
         let mut d = Dims::default();
         for (k, v) in pairs {
@@ -176,6 +187,7 @@ const NAMES: &[&str] = &[
     "toe",
     "underside",
     "lap",
+    "bore",
 ];
 fn code(name: &str) -> u8 {
     NAMES.iter().position(|n| *n == name).expect("a meeting name") as u8
@@ -268,6 +280,23 @@ fn nearest_end(m: &Member, p: DVec3) -> &'static str {
 fn face(main: &Member, other: &Member, end: usize) -> (&'static str, i8, DVec3) {
     let p = other.end(end);
     let (_, x, y) = main.local(p);
+    if matches!(main.family.as_str(), "round" | "chs") {
+        let aim = if x.hypot(y) > TOL {
+            main.across * x + main.up * y
+        } else if end == 0 {
+            other.dir()
+        } else {
+            -other.dir()
+        };
+        if let Some((_, normal, _, _)) = main
+            .faces()
+            .filter(|f| f.name == "side")
+            .map(|f| main.flat(f))
+            .max_by(|a, b| a.1.dot(aim).total_cmp(&b.1.dot(aim)))
+        {
+            return ("side", 1, normal);
+        }
+    }
     let (sx, sy) = (x / (main.half[0] + 1e-6), y / (main.half[1] + 1e-6));
     let (across, sign) = if sx.abs().max(sy.abs()) > 0.25 {
         (sx.abs() >= sy.abs(), if sx.abs() >= sy.abs() { sx } else { sy })
@@ -378,6 +407,9 @@ fn bears(m: &Member, o: &Member, ro: f64) -> Option<(usize, &'static str, i8, DV
                 return Some((j, flat.name, flat.sign, normal));
             }
         }
+        if matches!(m.family.as_str(), "round" | "chs") {
+            return None;
+        }
         let on_up = (y.abs() - m.half[1]).abs() <= TOL && x.abs() <= m.half[0] + reach;
         let on_across = (x.abs() - m.half[0]).abs() <= TOL && y.abs() <= m.half[1] + reach;
         let across = if on_up { false } else if on_across { true } else { return None };
@@ -400,25 +432,18 @@ impl Member {
             self.half[0] * 2000.,
             self.half[1] * 2000.,
             self.dims.get("web").unwrap_or(0.),
-            self.dims.get("flange").unwrap_or(0.),
+            ["flange_tip", "flange_root"].map(|k| {
+                self.dims
+                    .get(k)
+                    .or_else(|| self.dims.get("flange"))
+                    .unwrap_or(0.)
+            }),
+            self.dims.get("segments").unwrap_or(24.) as usize,
         )
     }
 
     fn flat(&self, face: Face) -> (DVec3, DVec3, DVec3, f64) {
-        let (axis, tangent, i) = if face.across {
-            (self.across, self.up, 0)
-        } else {
-            (self.up, self.across, 1)
-        };
-        let centre = self.a
-            + axis * (face.level / 1000. - self.half[i])
-            + tangent * ((face.span[0] + face.span[1]) / 2000. - self.half[1 - i]);
-        (
-            centre,
-            axis * f64::from(face.sign),
-            tangent,
-            (face.span[1] - face.span[0]) / 2000.,
-        )
+        face.flat(self.a, self.across * 0.001, self.up * 0.001)
     }
 
     fn face_name(&self, across: bool, hand: i8, p: DVec3) -> &'static str {
@@ -440,13 +465,12 @@ impl Member {
 /// Clip the projected overlap of two finite flats to the portion where
 /// the planes touch and their widths overlap (including skewed axes).
 fn lap(m: &Member, o: &Member) -> Option<(Face, Face, DVec3, f64)> {
-    if [m, o]
-        .iter()
-        .any(|m| matches!(m.family.as_str(), "round" | "chs"))
+    let dir = m.dir();
+    if (o.a - m.a).cross(dir).length_squared() < 1e-18
+        && (o.b - m.a).cross(dir).length_squared() < 1e-18
     {
         return None;
     }
-    let dir = m.dir();
     let start = (o.a - m.a).dot(dir);
     let end = (o.b - m.a).dot(dir);
     if end.max(start) < 0.

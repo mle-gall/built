@@ -170,6 +170,7 @@ pub fn outline(sketch: &Value, segments: usize) -> Result<Outline, &'static str>
         height: hi.y - lo.y,
         web: 0.,
         flange: 0.,
+        flange_ends: [0.; 2],
         radius: 0.,
     })
 }

@@ -135,6 +135,9 @@ impl Template {
             ("web", o.web),
             ("flange", o.flange),
             ("radius", o.radius),
+            ("segments", s.segments as f64),
+            ("flange_tip", o.flange_ends[0]),
+            ("flange_root", o.flange_ends[1]),
         ]);
         Some(Template {
             path,

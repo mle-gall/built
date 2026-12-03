@@ -6,8 +6,10 @@ pub(super) struct Face {
     pub name: &'static str,
     pub across: bool,
     pub sign: i8,
-    pub level: f64,
-    pub span: [f64; 2],
+    mid: glam::DVec2,
+    normal: glam::DVec2,
+    tangent: glam::DVec2,
+    half: f64,
 }
 
 pub(super) fn faces(
@@ -15,14 +17,26 @@ pub(super) fn faces(
     w: f64,
     h: f64,
     web: f64,
-    flange: f64,
+    flange: [f64; 2],
+    segments: usize,
 ) -> impl Iterator<Item = Face> {
-    let edge = |name, across, sign, level, a, b| Face {
-        name,
-        across,
-        sign,
-        level,
-        span: [a, b],
+    use glam::DVec2;
+    let centre = DVec2::new(w, h) * 0.5;
+    let edge = move |name, across, sign: i8, level, a: f64, b: f64| {
+        let (axis, tangent) = if across {
+            (DVec2::X, DVec2::Y)
+        } else {
+            (DVec2::Y, DVec2::X)
+        };
+        Face {
+            name,
+            across,
+            sign,
+            mid: axis * level + tangent * ((a + b) * 0.5) - centre,
+            normal: axis * f64::from(sign),
+            tangent,
+            half: (b - a) * 0.5,
+        }
     };
     let (l, r) = match family {
         "channel" | "angle" => (0., web),
@@ -36,9 +50,9 @@ pub(super) fn faces(
     } else if angle {
         web
     } else {
-        flange
+        flange[1]
     };
-    let high = if !open || angle { h } else { h - flange };
+    let high = if !open || angle { h } else { h - flange[1] };
     let bottom_left = if tee { l } else { 0. };
     let bottom_right = if tee || family == "zed" { r } else { w };
     let top_left = if family == "zed" { l } else { 0. };
@@ -57,6 +71,46 @@ pub(super) fn faces(
     } else {
         "flange_outer"
     };
+    let toe_low = if angle { web } else { flange[0] };
+    let toe_high = h - flange[0];
+    let inside = |name, sign, left: bool, a, b| {
+        let z = if sign < 0 { high } else { low };
+        let tip = if sign < 0 { toe_high } else { toe_low };
+        let (za, zb) = if left { (tip, z) } else { (z, tip) };
+        let d = DVec2::new(b - a, zb - za);
+        let tangent = d.normalize_or_zero();
+        Face {
+            mid: DVec2::new((a + b) * 0.5, (za + zb) * 0.5) - centre,
+            tangent,
+            normal: tangent.perp() * f64::from(sign),
+            half: d.length() * 0.5,
+            ..edge(name, false, sign, z, a, b)
+        }
+    };
+    let round = matches!(family, "round" | "chs");
+    let rings = if family == "chs" {
+        2
+    } else if round {
+        1
+    } else {
+        0
+    };
+    let facets = (0..rings * segments).map(move |i| {
+        let half_angle = std::f64::consts::PI / segments as f64;
+        let inside = i >= segments;
+        let radius = w * 0.5 - if inside { web } else { 0. };
+        let half = radius * half_angle.sin();
+        let normal = DVec2::from_angle((2 * (i % segments) + 1) as f64 * half_angle);
+        Face {
+            name: if inside { "bore" } else { "side" },
+            across: normal.x.abs() >= normal.y.abs(),
+            sign: if inside { -1 } else { 1 },
+            mid: normal * radius * half_angle.cos(),
+            normal: if inside { -normal } else { normal },
+            tangent: normal.perp(),
+            half,
+        }
+    });
     [
         Some(edge(bottom, false, -1, 0., bottom_left, bottom_right)),
         Some(edge(top, false, 1, h, top_left, top_right)),
@@ -76,28 +130,26 @@ pub(super) fn faces(
             low,
             high,
         )),
-        (open && bottom_left < l).then(|| edge("toe", true, -1, 0., 0., low)),
-        (open && bottom_right > r).then(|| edge("toe", true, 1, w, 0., low)),
-        (open && top_left < l).then(|| edge("toe", true, -1, 0., high, h)),
-        (open && top_right > r).then(|| edge("toe", true, 1, w, high, h)),
-        (open && bottom_left < l).then(|| edge("flange_inner", false, 1, low, bottom_left, l)),
-        (open && bottom_right > r).then(|| edge("flange_inner", false, 1, low, r, bottom_right)),
+        (open && bottom_left < l).then(|| edge("toe", true, -1, 0., 0., toe_low)),
+        (open && bottom_right > r).then(|| edge("toe", true, 1, w, 0., toe_low)),
+        (open && top_left < l).then(|| edge("toe", true, -1, 0., toe_high, h)),
+        (open && top_right > r).then(|| edge("toe", true, 1, w, toe_high, h)),
+        (open && bottom_left < l).then(|| inside("flange_inner", 1, true, bottom_left, l)),
+        (open && bottom_right > r).then(|| inside("flange_inner", 1, false, r, bottom_right)),
         (open && top_left < l).then(|| {
-            edge(
+            inside(
                 if tee { "underside" } else { "flange_inner" },
-                false,
                 -1,
-                high,
+                true,
                 top_left,
                 l,
             )
         }),
         (open && top_right > r).then(|| {
-            edge(
+            inside(
                 if tee { "underside" } else { "flange_inner" },
-                false,
                 -1,
-                high,
+                false,
                 r,
                 top_right,
             )
@@ -105,11 +157,27 @@ pub(super) fn faces(
     ]
     .into_iter()
     .flatten()
-    .filter(|e| e.span[1] > e.span[0])
+    .filter(move |e| !round && e.half > 0.)
+    .chain(facets)
 }
 
 /// Centre, outward normal, transverse tangent and half width of a flat.
 pub(super) type Flat = (glam::DVec3, glam::DVec3, glam::DVec3, f64);
+
+impl Face {
+    /// Pose the flat relative to the centre, with length units determined
+    /// by the two section basis vectors (world displacement per mm).
+    pub(super) fn flat(self, centre: glam::DVec3, x: glam::DVec3, y: glam::DVec3) -> Flat {
+        let vector = |v: glam::DVec2| x * v.x + y * v.y;
+        let tangent = vector(self.tangent);
+        (
+            centre + vector(self.mid),
+            vector(self.normal).normalize_or_zero(),
+            tangent.normalize_or_zero(),
+            tangent.length() * self.half,
+        )
+    }
+}
 
 pub(super) fn contact(
     a: Flat,

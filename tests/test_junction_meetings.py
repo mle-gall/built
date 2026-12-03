@@ -147,6 +147,67 @@ def first_knee(scene):
                 if scene.groups_by_uid()[m["members"][0]].name == "C-1 · frame 1")
 
 
+@pytest.mark.parametrize(("family", "y", "z", "direction", "face", "rule_face"), [
+    ("channel", .025, .09, -1, "flange_inner", "top"),
+    ("tee", .025, .09, -1, "underside", "underside"),
+    ("angle", .025, -.094, 1, "flange_inner", "flange_inner"),
+    ("rhs", 0., -.1, -1, "bottom", "bottom"),
+    ("rectangle", 0., .1, 1, "top", "top"),
+])
+def test_section_faces_bind_the_frame_to_the_met_flat(family, y, z, direction, face, rule_face):
+    scene = Scene()
+    history = History(scene)
+    profile = {"family": family, "params": {"width": 100, "height": 200, "web": 6, "flange": 10}}
+    stem = {"family": "rectangle", "params": {"width": 20, "height": 20}}
+    apply(history, "create_sweeps", sweeps=[
+        member(profile, [[0, 0, 0], [3, 0, 0]]),
+        member(stem, [[1, y, z], [1, y, z + direction]])])
+    found, = live.meetings(scene)
+    assert (found["kind"], found["face"]) == ("end_face", face)
+    detail = cleat_detail(scene)
+    detail["values"].update(meeting="end_face", rule={
+        "meeting": "end_face", "roles": {"main": {"face": [rule_face]}}})
+    apply(history, "preset_update", rows=[detail])
+    item, = live.junction_suggest(scene, detail["uid"])["suggestions"]
+    assert item["fit"] == "match", item
+    apply(history, "junction_apply", detail=detail["uid"], bindings=item["roles"])
+    joint, = [r for r in live.live_rows(scene) if r["kind"] == "junction"]
+    assert joint["state"] == "ok", joint
+    assert joint["frames"]["meet"][12:15] == pytest.approx([1., y, z])
+    assert joint["frames"]["meet"][10] == pytest.approx(direction)
+
+
+@pytest.mark.parametrize("family", ["chs", "round", "channel"])
+def test_contact_frame_follows_a_facet_or_a_sloping_flange(family):
+    scene = Scene()
+    history = History(scene)
+    sizes = dict(width=100, height=100, web=6, flange=10, slope=10 if family == "channel" else 0)
+    if family == "channel":
+        # At x=75 mm the inner surface rises 2.5 mm from the toe, which is
+        # 5.3 mm thick on this 1:10 flange.
+        y, z, ny, nz = .025, -.0422, .1 / 1.01**.5, 1 / 1.01**.5
+        face = "flange_inner"
+    else:
+        ny, nz = cos(radians(37.5)), sin(radians(37.5))
+        radius = .05 * cos(radians(7.5))
+        y, z, face = ny * radius, nz * radius, "side"
+    apply(history, "create_sweeps", sweeps=[
+        member({"family": family, "params": sizes}, [[0, 0, 0], [3, 0, 0]]),
+        member({"family": "rectangle", "params": {"width": 20, "height": 20}},
+               [[1, y, z], [1, y + ny, z + nz]])])
+    found, = live.meetings(scene)
+    assert (found["kind"], found["face"]) == ("end_face", face)
+    detail = cleat_detail(scene)
+    detail["values"].update(meeting="end_face", rule={"meeting": "end_face"})
+    apply(history, "preset_update", rows=[detail])
+    item, = live.junction_suggest(scene, detail["uid"])["suggestions"]
+    apply(history, "junction_apply", detail=detail["uid"], bindings=item["roles"])
+    joint, = [r for r in live.live_rows(scene) if r["kind"] == "junction"]
+    frame = joint["frames"]["meet"]
+    assert frame[12:15] == pytest.approx([1., y, z])
+    assert frame[8:11] == pytest.approx([0., ny, nz])
+
+
 def test_lap_rule_names_the_shortfall_and_applies_at_the_contact():
     scene = Scene()
     history = History(scene)
