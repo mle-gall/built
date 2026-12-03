@@ -3126,6 +3126,10 @@ impl Renderer {
     fn ui_set_view_state(&mut self, yaw: f64, pitch: f64, label: String) {
         if let Some(ui) = self.ui.as_mut() { ui.set_view_state(yaw, pitch, label); }
     }
+    /// Whether the dock's filter field has the keyboard (a search may follow).
+    fn ui_filter_focused(&self) -> bool {
+        self.ui.as_ref().is_some_and(|ui| ui.input_state().get("filter_focus").copied().unwrap_or(false))
+    }
     fn ui_input_state(&self) -> std::collections::HashMap<&'static str, bool> {
         self.ui.as_ref().map(ui::Ui::input_state).unwrap_or_default()
     }

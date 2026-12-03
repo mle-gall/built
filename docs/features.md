@@ -18,6 +18,8 @@ Built is pre-release. This is what the current build does.
 - One tree with three column sets: Filing, Drawing and Export.
 - A node carries a recipe: IFC class and type, tag, classification and default properties. The elements filed under it follow.
 - The Drawing columns set line weight, hatch and colour per node.
+- Each linked file is a root: its filing nodes, then every tag no node files by, in its folders, so each part of a file can be reached without searching.
+- Search answers as you type on models of hundreds of thousands of items: it shows the first rows (Show more results adds more) and Select all takes every match.
 
 ![The Drawing columns of the project tree: line weight, hatch, line and colour per node](images/built/drawing-columns.png)
 

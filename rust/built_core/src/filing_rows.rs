@@ -3,8 +3,10 @@
 use crate::project_tree::{
     project_item_matches, project_name_matches, row, source_placement_rows, Row,
 };
+use crate::filing_search::{FilingSearch, PtrSet};
 use pyo3::prelude::*;
 use std::{
+    cell::Cell,
     cmp::Ordering,
     collections::{HashMap, HashSet},
     path::Path,
@@ -134,8 +136,15 @@ struct Catalogue<'py> {
     bad: HashSet<usize>,
     unfiled: HashSet<usize>,
     filter: String,
-    matching_branches: HashSet<usize>,
+    matching_branches: PtrSet,
     providers: Option<Obj<'py>>,
+    /// A search shows its first rows only: how many, and whether some were
+    /// left out (`m:search` shows more).
+    limit: Option<usize>,
+    truncated: Cell<bool>,
+    /// The scene's tags by key and by first label, read once per rebuild
+    /// (`scene.layer` scans the list: a file of 2 000 tags made it quadratic).
+    tags: std::cell::OnceCell<(HashMap<String, Obj<'py>>, HashMap<String, Obj<'py>>)>,
 }
 impl<'py> Catalogue<'py> {
     fn cap(&self, key: &str) -> usize {
@@ -146,23 +155,40 @@ impl<'py> Catalogue<'py> {
         }
     }
     fn kind(&self, g: &Obj<'py>) -> PyResult<&'static str> {
-        Ok(
-            if crate::model::links::is_linked(g)? {
-                "link"
-            } else if g.call_method0("is_component")?.is_truthy()? {
-                "component"
-            } else {
-                "group"
-            },
-        )
+        crate::filing_search::group_kind(g)
     }
     fn extension_kind(&self, group: &Obj<'py>) -> PyResult<(String, String)> {
-        let Some(providers) = &self.providers else { return Ok(Default::default()) };
-        let description = group.py().import("built_core.outliner")?.call_method1("custom_kind", (group, providers))?;
-        if description.is_none() { return Ok(Default::default()); }
-        let kind = description.get_item("type")?.extract()?;
-        let properties: Vec<(String, String)> = description.get_item("props")?.extract()?;
-        Ok((kind, properties.into_iter().map(|(k,v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n")))
+        crate::filing_search::extension_kind(group, self.providers.as_ref())
+    }
+    /// `scene.layer(name)`: the tag keyed `name`, else the first labelled so.
+    fn tag(&self, name: &str) -> PyResult<Obj<'py>> {
+        let py = self.scene.py();
+        if name.is_empty() {
+            return Ok(py.None().into_bound(py));
+        }
+        if self.tags.get().is_none() {
+            let (mut keys, mut names) = (HashMap::new(), HashMap::new());
+            for ly in self.scene.getattr("layers")?.try_iter()? {
+                let ly = ly?;
+                if let Ok(k) = ly.getattr("key")?.extract::<String>() {
+                    keys.entry(k).or_insert_with(|| ly.clone());
+                }
+                if let Ok(n) = ly.getattr("name")?.extract::<String>() {
+                    names.entry(n).or_insert_with(|| ly.clone());
+                }
+            }
+            let _ = self.tags.set((keys, names));
+        }
+        let (keys, names) = self.tags.get().unwrap();
+        Ok(keys.get(name).or_else(|| names.get(name)).cloned().unwrap_or_else(|| py.None().into_bound(py)))
+    }
+    /// The search page is full: the row is left for "Show more results".
+    fn full(&self, rows: &[Row]) -> bool {
+        let full = self.limit.is_some_and(|limit| rows.len() >= limit);
+        if full {
+            self.truncated.set(true);
+        }
+        full
     }
 
     fn label_kind(&self, group: &Obj<'py>, kind: &str) -> PyResult<String> {
@@ -174,7 +200,7 @@ impl<'py> Catalogue<'py> {
 
     /// Include the way to each match. A closed group is still searchable, and
     /// opening a search result never changes the user's saved disclosure state.
-    fn filter_branches(&self) -> PyResult<HashSet<usize>> {
+    fn filter_branches(&self) -> PyResult<PtrSet> {
         let walk = self
             .scene
             .py()
@@ -185,7 +211,7 @@ impl<'py> Catalogue<'py> {
         let visibility = query.contains("is:hidden") || query.contains("is:visible");
         let locks = query.contains("is:locked");
         let mut rows = Vec::new();
-        let mut hits = HashSet::new();
+        let mut hits = PtrSet::default();
         for entry in walk.try_iter()? {
             let entry = entry?;
             let group = entry.get_item(0)?;
@@ -258,6 +284,9 @@ impl<'py> Catalogue<'py> {
         d: usize,
         nested: bool,
     ) -> PyResult<()> {
+        if self.full(rows) {
+            return Ok(());
+        }
         let key: String = self.tree.call_method1("row_id", (g,))?.extract()?;
         let name = text(&g.getattr("name")?)?;
         let name = if name.is_empty() {
@@ -413,6 +442,9 @@ impl<'py> Catalogue<'py> {
         let total = entries.len();
         let max = self.cap(node);
         for (_, name, mut gs) in entries.into_iter().take(max) {
+            if self.full(rows) {
+                return Ok(());
+            }
             if gs.len() == 1 {
                 self.item(rows, &gs.pop().unwrap(), node, d, false)?;
                 continue;
@@ -458,14 +490,14 @@ impl<'py> Catalogue<'py> {
     }
 }
 
-fn layer<'py>(scene: &Obj<'py>, tag: &Obj<'py>) -> PyResult<Obj<'py>> {
+fn layer<'py>(c: &Catalogue<'py>, tag: &Obj<'py>) -> PyResult<Obj<'py>> {
     let Some(name) = tag.extract::<Option<String>>()? else {
-        return Ok(scene.py().None().into_bound(scene.py()));
+        return Ok(c.scene.py().None().into_bound(c.scene.py()));
     };
-    let mut ly = scene.call_method1("layer", (&name,))?;
+    let mut ly = c.tag(&name)?;
     if ly.is_none() {
         if let Some((_, tail)) = name.rsplit_once('/') {
-            ly = scene.call_method1("layer", (tail,))?;
+            ly = c.tag(tail)?;
         }
     }
     Ok(ly)
@@ -491,21 +523,17 @@ fn controls<'py>(
         let tags = c.tree.call_method1("file_tags", (key,))?;
         let mut locked = tags.is_truthy()?;
         for tag in tags.try_iter()? {
-            locked &= c
-                .scene
-                .call_method1("layer", (tag?,))?
-                .getattr("locked")?
-                .is_truthy()?;
+            locked &= c.tag(&tag?.extract::<String>()?)?.getattr("locked")?.is_truthy()?;
         }
         return Ok((eye as i64, locked as i64, vec![]));
     }
     let main = if kind == "host" {
         layer(
-            &c.scene,
+            c,
             &node.get_item("recipe")?.call_method1("get", ("tag",))?,
         )?
     } else {
-        layer(&c.scene, &node.get_item("tag")?)?
+        layer(c, &node.get_item("tag")?)?
     };
     let styles = if drawing && !main.is_none() {
         main.call_method0("_drawing_cells")?.extract()?
@@ -519,12 +547,12 @@ fn controls<'py>(
             let k = k?;
             let tags = node_layers.get_item(&k)?;
             if let Some(t) = tags.try_iter()?.next() {
-                ly = layer(&c.scene, &t?)?;
+                ly = layer(c, &t?)?;
             }
             if ly.is_none() {
                 let child = c.nodes.get_item(&k)?;
                 ly = layer(
-                    &c.scene,
+                    c,
                     &child.get_item("recipe")?.call_method1("get", ("tag",))?,
                 )?;
             }
@@ -553,7 +581,7 @@ fn controls<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (scene, model, expanded, pages, filter, discover, cap, lens, selected, active, kinds, tips, states, providers=None))]
+#[pyo3(signature = (scene, model, expanded, pages, filter, discover, cap, lens, selected, active, kinds, tips, states, providers=None, search=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn filing_rows<'py>(
     scene: Obj<'py>,
@@ -570,6 +598,7 @@ pub(crate) fn filing_rows<'py>(
     tips: HashMap<String, String>,
     states: HashMap<String, String>,
     providers: Option<Obj<'py>>,
+    search: Option<Bound<'py, FilingSearch>>,
 ) -> PyResult<Vec<Row>> {
     let tree = model.get_item("tree")?;
     let nodes = tree.getattr("nodes")?;
@@ -585,6 +614,8 @@ pub(crate) fn filing_rows<'py>(
         }
         Ok(text(cls)?.trim_start_matches("Ifc").to_string())
     };
+    let searching = !discover && !filter.trim().is_empty();
+    let page = pages.get(SEARCH_PAGE_KEY).copied().unwrap_or(SEARCH_PAGE);
     let mut c = Catalogue {
         junctions: crate::live::junction::labels(&scene)?,
         cuts: crate::live::cut_labels(&scene)?,
@@ -606,8 +637,11 @@ pub(crate) fn filing_rows<'py>(
             .map(id)
             .collect(),
         filter: filter.trim().to_owned(),
-        matching_branches: HashSet::new(),
+        matching_branches: PtrSet::default(),
         providers: providers.filter(|p| p.is_truthy().unwrap_or(false)),
+        limit: searching.then_some(page),
+        truncated: Cell::new(false),
+        tags: Default::default(),
     };
     let mut selected = HashMap::<String, usize>::new();
     for &g in &c.selected {
@@ -644,11 +678,27 @@ pub(crate) fn filing_rows<'py>(
         .split_whitespace()
         .map(str::to_owned)
         .collect();
+    let mut reading = false;
+    let mut matched = None;
     let mut visible = HashSet::new();
     let mut members = HashMap::new();
     let mut matching_files = HashSet::new();
     if filtering {
-        c.matching_branches = c.filter_branches()?;
+        // The kept index answers plain words; `is:`/`has:` walk the model.
+        // Until it is read, the nodes' names answer alone (never a frame-long walk).
+        reading = search.as_ref().is_some_and(|s| s.borrow().waits(&c.filter));
+        let indexed = search.as_ref().and_then(|s| s.borrow_mut().branches(&c.filter));
+        // Each node's hits from the index's own copy of the filed lists.
+        let mut filed = None;
+        c.matching_branches = match indexed {
+            Some(found) => {
+                matched = Some(found.count);
+                filed = search.as_ref().unwrap().borrow_mut().filed_hits(&tree, &found.mask)?;
+                found.branches
+            }
+            None if reading => PtrSet::default(),
+            None => c.filter_branches()?,
+        };
         for (key, _) in &order {
             let node = nodes.get_item(key)?;
             let cls = node.get_item("recipe")?.call_method1("get", ("class",))?;
@@ -658,13 +708,19 @@ pub(crate) fn filing_rows<'py>(
                     &cls_name(&cls)?,
                     words.clone(),
                 );
-            let mut hits = Vec::new();
-            for g in direct.get_item(key)?.try_iter()? {
-                let g = g?;
-                if c.matching_branches.contains(&id(&g)) {
-                    hits.push(g);
+            let hits = match filed.as_mut() {
+                Some(filed) => filed.remove(key).unwrap_or_default(),
+                None => {
+                    let mut hits = Vec::new();
+                    for g in direct.get_item(key)?.try_iter()? {
+                        let g = g?;
+                        if c.matching_branches.contains(&id(&g)) {
+                            hits.push(g);
+                        }
+                    }
+                    hits
                 }
-            }
+            };
             if text(&node.get_item("kind")?)? == "link" {
                 let state = crate::model::links::link_state(&c.scene, &node.get_item("path")?)?;
                 for g in copies(key)? {
@@ -700,6 +756,9 @@ pub(crate) fn filing_rows<'py>(
     for (key, depth) in order {
         if filtering && !visible.contains(&key) || folded.is_some_and(|d| depth > d) {
             continue;
+        }
+        if c.full(&rows) {
+            break;
         }
         let node = nodes.get_item(&key)?;
         let kind = text(&node.get_item("kind")?)?;
@@ -805,7 +864,7 @@ pub(crate) fn filing_rows<'py>(
             loose.push(g);
         }
     }
-    if !loose.is_empty() {
+    if !loose.is_empty() && !c.full(&rows) {
         let open = filtering || c.expanded.contains("n:");
         let mut r = row(
             "n:".into(),
@@ -825,6 +884,25 @@ pub(crate) fn filing_rows<'py>(
         if open {
             c.items(&mut rows, loose, "", 1)?;
         }
+    }
+    if reading {
+        rows.push(row("searching:".into(), "Searching every item…".into(), "", "", 0, 4, 0, 0));
+    } else if c.truncated.get() {
+        rows.push(row(
+            format!("m:{SEARCH_PAGE_KEY}"),
+            format!("Show {SEARCH_PAGE} more results"),
+            "",
+            "",
+            0,
+            4,
+            0,
+            0,
+        ));
+    }
+    // Select all acts on every match, shown or not.
+    if let Some(total) = matched.filter(|&n| n > 0 && !reading) {
+        // The count sits in the Items column; the dock's caption reads it.
+        rows.push(row(format!("sm:{SEARCH_PAGE_KEY}"), "Select all matches".into(), "", "", 0, 4, total, 0));
     }
     // The project Junctions view (docs/junctions.md §11).
     if !filtering {
@@ -848,6 +926,11 @@ pub(crate) fn filing_rows<'py>(
     }
     Ok(rows)
 }
+
+/// The rows a search shows at first, and the page key its
+/// "Show more results" row adds to (`_ui_pages`).
+pub(crate) const SEARCH_PAGE: usize = 200;
+pub(crate) const SEARCH_PAGE_KEY: &str = "search";
 
 /// Attribute selection to the deepest displayed occurrence or its paged
 /// parent. An ancestor of a selected row gets the quiet partial mark.
