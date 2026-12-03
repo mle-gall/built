@@ -751,6 +751,10 @@ fn inspector_action(win: &Bound<'_, PyAny>, view: &Bound<'_, PyAny>, payload: &s
             vp.call_method0("notify_scene_changed")?;
             Ok(())
         }
+        "sweep" if verb == "outline" => {
+            crate::sketch_workspace::enter(win, "edit", &v.extract::<String>()?)?;
+            Ok(())
+        }
         "sweep" => {
             let owner=if verb=="field"{v.get_item(0)?}else{v.clone()};
             let row=py.import("built_core.command_protocol")?.call_method1("live_sweep",(vp.getattr("scene")?,owner))?;
@@ -775,7 +779,7 @@ fn inspector_action(win: &Bound<'_, PyAny>, view: &Bound<'_, PyAny>, payload: &s
                             }
                             row.set_item("preset_uid",val.get_item("uid")?)?;
                             row.set_item("preset_definition",&val)?;
-                        }else if matches!(field.as_str(),"profile"|"rotation"|"attachment"|"mirror"){row.set_item(field,val)?;}
+                        }else if matches!(field.as_str(),"profile"|"rotation"|"attachment"|"mirror"|"driven_edit"){row.set_item(field,val)?;}
                         else if field=="depth"{row.get_item("path")?.set_item("depth",val)?;}
                         else if matches!(field.as_str(),"edge"|"fit"){
                             if val.is_none(){if row.contains(&field)?{row.del_item(&field)?;}}else{row.set_item(field,val)?;}

@@ -301,6 +301,7 @@ impl Panels {
         if !role::in_card(&role) {
             role::draw(ui, &role, out, &mut self.popup_layers);
         }
+        self.records.driven(ui, out);
         self.types.draw(ui, out, &mut self.popup_layers);
     }
     /// The identity card. A member's Kind is its role: one row, "Role ·

@@ -235,6 +235,11 @@ fn section_frame(dir: DVec3) -> (DVec3, DVec3) {
     (across, dir.cross(across))
 }
 
+/// Follow source can replace a hand outline only when the run resolves.
+pub(super) fn available(scene: &Obj<'_>, t: &LiveTable, along: &sweep::Along) -> PyResult<bool> {
+    Ok(lines_in(scene, t, &member_uids(along))?.is_some_and(|lines| !lines.is_empty()))
+}
+
 /// Resolve `uid`'s path along its members and write it into the row (and
 /// an extrusion's outline into its sketch) before it is evaluated. A
 /// member that is gone or does not resolve leaves the element as it was.
@@ -242,10 +247,10 @@ pub(super) fn apply(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<(
     let Some(row) = t.rows.get(uid) else { return Ok(()) };
     let Some(spec) = row.sweep.as_deref() else { return Ok(()) };
     let Some(along) = spec.path.along.clone() else { return Ok(()) };
-    let Some(lines) = lines_in(scene, t, &member_uids(&along))? else { return Ok(()) };
-    if lines.is_empty() {
+    let Some(lines) = lines_in(scene, t, &member_uids(&along))?.filter(|lines| !lines.is_empty()) else {
+        driven::lost(t, uid, "outline");
         return Ok(());
-    }
+    };
     let mut z = lines.iter().map(|l| l.z).fold(f64::INFINITY, f64::min);
     let on_top = along.face == "over";
     if on_top {
@@ -277,7 +282,14 @@ pub(super) fn apply(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<(
     let local: Vec<[f64; 3]> = world.iter().map(|p| inverse.transform_point3(*p).to_array()).collect();
     let mut next = spec.clone();
     let mut outline = None;
-    if spec.path.depth.is_some() {
+    if row.manual.contains_key("outline") {
+        // Keep the plan in its authored frame. Elevation remains a separate input.
+        for point in &mut next.path.points {
+            let mut world = frame.transform_point3((*point).into());
+            world.z = z;
+            *point = inverse.transform_point3(world).to_array();
+        }
+    } else if spec.path.depth.is_some() {
         // An extrusion: the polygon is its outline, from its first corner
         // in the section frame of its direction.
         let dir = spec.path.dir.map(DVec3::from).or_else(|| Some(-DVec3::Z)).and_then(|d| d.try_normalize());
