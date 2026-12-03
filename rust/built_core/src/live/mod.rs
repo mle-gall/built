@@ -1727,7 +1727,7 @@ fn set_row(scene: &Obj<'_>, t: &mut LiveTable, request: &Row) -> PyResult<()> {
             }
         }
     }
-    if let Some(driven::Edit::SetPosition { copy, .. } | driven::Edit::UseSavedPosition(copy)) = &row.driven_edit {
+    if let Some(driven::Edit::SetValues { copy, .. } | driven::Edit::SetPosition { copy, .. } | driven::Edit::UseSavedPosition(copy)) = &row.driven_edit {
         let marker = group(py, t, copy).and_then(|g| g.getattr("ext").ok()?.get_item("built.repeat").ok());
         if !marker.is_some_and(|m| m.get_item("row").is_ok_and(|r| r.eq(&row.uid).unwrap_or(false))) {
             return Err(PyValueError::new_err("The copy no longer belongs to this Repeat"));
@@ -1898,7 +1898,7 @@ fn live_repeat<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
                 // them by name and a copy shows only its own (council E15).
                 let edits: Vec<_> = row.manual.iter().map(|(uid, edit)| serde_json::json!({
                     "copy": uid, "station": driven::station(&row.uid, uid, edit),
-                    "review": edit.review, "position": edit.position,
+                    "review": edit.review, "position": edit.position, "values": edit.values,
                     "present": t.groups.contains_key(uid),
                 })).collect();
                 result.set_item("edits", to_py(scene.py(), &edits)?)?;

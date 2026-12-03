@@ -1443,13 +1443,59 @@ impl ComponentStep {
     }
 }
 
+fn placement<'p>(scene: &Obj<'p>, p: Obj<'p>) -> PyResult<Obj<'p>> {
+    if p.hasattr("uid")? { return Ok(p); }
+    let uid = p.extract::<String>()?;
+    let g = scene.call_method1("resolve_occurrence", (vec![&uid],))?;
+    if g.is_none() {
+        if let Some(t) = current(scene.py(), root(scene)?) {
+            if let Some(g) = group(scene.py(), &t, &uid) { return Ok(g); }
+            if let Some(row) = t.rows.values().find(|r| r.manual.contains_key(&uid)) {
+                return Err(err(format!("Repeat {} no longer makes this copy", row.uid)));
+            }
+        }
+    }
+    Ok(g)
+}
+
+/// Keep the selected type separate from its parameter values on a placement.
+fn overlay_values(state: &mut Map<String, Value>, patch: &Map<String, Value>) {
+    let mut values = state.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+    for (key, value) in patch {
+        if key == "type" {
+            state.insert(key.clone(), value.clone());
+        } else {
+            values.insert(key.clone(), value.clone());
+        }
+    }
+    state.insert("values".into(), Value::Object(values));
+}
+
+pub(super) fn repeat_variant<'p>(scene: &Obj<'p>, source: &Obj<'p>, edit: &driven::Manual) -> PyResult<Obj<'p>> {
+    let mut state = copy_state(source)?.ok_or_else(|| err("The Repeat source has no component values"))?;
+    overlay_values(&mut state, &edit.values);
+    let preset = state["preset"].as_str().unwrap_or_default();
+    let t = template(scene, preset)?.ok_or_else(|| err("The Repeat source template is missing"))?;
+    let ty = state["type"].as_str();
+    let values = &state["values"];
+    let variant = component_copy(scene, &super::to_py(scene.py(), &t)?, ty.map(String::from), Some(&super::to_py(scene.py(), &values)?))?;
+    let component = variant.getattr("ext")?.get_item(EXT_COMPONENT)?;
+    component.del_item("template")?;
+    component.del_item("registry_types")?;
+    if component.get_item("key")?.eq(state["key"].as_str().unwrap_or(""))? {
+        variant.setattr("mesh", source.getattr("mesh")?)?;
+        variant.setattr("children", source.getattr("children")?)?;
+    }
+    Ok(variant)
+}
+
 pub(super) fn groups_of<'p>(history: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Vec<Obj<'p>>> {
     let py = history.py();
     let scene = history.getattr("scene")?;
     let mut out = Vec::new();
     for p in placements.try_iter()? {
         let p = p?;
-        let g = if p.hasattr("uid")? { p } else { scene.call_method1("resolve_occurrence", (vec![p.extract::<String>()?],))? };
+        let g = placement(&scene, p)?;
         if g.is_none() {
             return Err(err("Unknown placement"));
         }
@@ -1536,6 +1582,37 @@ fn component_set<'p>(history: &Obj<'p>, placements: &Obj<'p>, values: Option<&Ob
         Some(v) if !v.is_none() => super::json::<Value>(v)?.as_object().cloned().unwrap_or_default(),
         _ => Map::new(),
     };
+    if let Some(table) = current(py, root(&scene)?) {
+        let mut rows = Vec::new();
+        for g in &groups {
+            let uid = g.getattr("uid")?.extract::<String>()?;
+            if let Some(address) = repeat::copies::address(&table, &uid) {
+                if !address.part.is_empty() {
+                    return Err(err(format!("Edit the component inside the source of Repeat {}", address.repeat)));
+                }
+                let mut row = table.rows[&address.repeat].as_ref().clone();
+                let mut patch = values.clone();
+                if set_type {
+                    if !keep {
+                        if let Some(state) = copy_state(g)? {
+                            if let Some(t) = template(&scene, state["preset"].as_str().unwrap_or(""))? {
+                                for key in columns(&t).keys() {
+                                    patch.entry(key.clone()).or_insert(Value::Null);
+                                }
+                            }
+                        }
+                    }
+                    patch.insert("type".into(), json!(type_id));
+                }
+                row.driven_edit = Some(driven::Edit::SetValues { copy: uid, values: patch });
+                rows.push(row);
+            }
+        }
+        if !rows.is_empty() {
+            if rows.len() != groups.len() { return Err(err("Select the Repeat copies separately from their sources")); }
+            return super::edit(history, super::Edit::Set(rows, Vec::new()));
+        }
+    }
     let registry = py.import("core.bim_registry")?.call_method1("get", (&scene,))?;
     let mut by_template: BTreeMap<String, Vec<Obj<'p>>> = BTreeMap::new();
     for g in groups {
@@ -1844,16 +1921,37 @@ fn component_info<'p>(scene: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Obj<'p>
     let mut groups = Vec::new();
     for p in placements.try_iter()? {
         let p = p?;
-        let g = if p.hasattr("uid")? { p } else { scene.call_method1("resolve_occurrence", (vec![p.extract::<String>()?],))? };
+        let g = placement(&scene, p)?;
         if g.is_none() {
             return Ok(py.None().into_bound(py));
         }
         groups.push(g);
     }
+    let table = current(py, root(scene)?);
+    let mut repeat_copy = Value::Null;
     let mut states = Vec::new();
     for g in &groups {
-        let Some(s) = copy_state(g)? else { return Ok(py.None().into_bound(py)) };
-        states.push((g.getattr("uid")?.extract::<String>()?, s));
+        let copy = g.getattr("uid")?.extract::<String>()?;
+        let mut state = copy_state(g)?;
+        if let Some(t) = &table {
+            if let Some(address) = repeat::copies::address(t, &copy) {
+                let row = &t.rows[&address.repeat];
+                let member = repeat::copies::source_member(t, &row.uid, &address.part);
+                let source = member.as_ref().and_then(|uid| group(py, t, uid));
+                if let Some(source) = &source { state = copy_state(source)?; }
+                let name = source.and_then(|g| g.getattr("name").ok()?.extract::<String>().ok());
+                let hand = row.manual.get(&copy).filter(|m| !m.review);
+                if let (Some(s), Some(edit)) = (&mut state, hand) {
+                    overlay_values(s, &edit.values);
+                }
+                if groups.len() == 1 {
+                    repeat_copy = json!({"row":row.uid,"source":member,"source_name":name,"values":hand.map(|m| &m.values),
+                        "nested": !address.part.is_empty()});
+                }
+            }
+        }
+        let Some(state) = state else { return Ok(py.None().into_bound(py)) };
+        states.push((copy, state));
     }
     let Some(first) = states.first() else { return Ok(py.None().into_bound(py)) };
     let uid = first.1.get("preset").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -1946,7 +2044,7 @@ fn component_info<'p>(scene: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Obj<'p>
         .collect();
     to_py_value(py, &json!({
         "owners": states.iter().map(|s| &s.0).collect::<Vec<_>>(),
-        "template": t.uid, "name": t.name, "shown": shown, "custom": custom_n,
+        "repeat":repeat_copy, "template": t.uid, "name": t.name, "shown": shown, "custom": custom_n,
         "ids": distinct_ids, "type_values": type_values, "copy_values": copy_values,
         "table": table.map(|tb| tb.to_value()), "failures": failures, "drawn": t.values.get("master").is_some(),
         "hosts": t.values.get("roles").and_then(|r| r.get("host")).and_then(crate::hosted_openings::HostRole::from_json).map(|r| r.hosts),

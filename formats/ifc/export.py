@@ -224,6 +224,7 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
     appearance = Appearance(scene, w, relation)
     opening_nodes = {}
     pending_fills = []
+    copied_openings = {}
     problems = []
     classifications = defaultdict(list)
     classification_names = {}
@@ -480,7 +481,12 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
                              attributes, data[0] if data is not None else [])
         else:
             appearance.apply(r, group, faces, node, eg, rep, item)
-        if group is not None and group.uid in cut_targets:
+        # Copied host records keep the source cut and carry their own fill
+        # GUID. Evaluate the tool in source-local space and place it on
+        # this occurrence of the host.
+        carried = {entry['cut']: entry for entry in r.get('openings', [])
+                   if entry.get('cut') in cuts and cuts[entry['cut']]['owner'] != uid}
+        if group is not None and (group.uid in cut_targets or carried):
             from built_core.command_protocol import live_openings
             if uid in hole_targets and not view.startswith('ReferenceView'):
                 from built_core.command_protocol import live_holes
@@ -494,7 +500,14 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
                                  RelatedOpeningElement=ref(feature))
             # A hosted detail's recess is a recess, not an opening through.
             recesses = {o.get('cut') for o in (group.ifc or {}).get('openings', []) if o.get('recess')}
-            for cut_uid, tool, opening_guid in live_openings(recipe_scene, group.uid, skip_holes=True):
+            tools = list(live_openings(recipe_scene, uid, skip_holes=True)) if uid in cut_targets else []
+            for source in {cuts[k]['owner'] for k in carried}:
+                for k, tool, _ in live_openings(recipe_scene, source, skip_holes=True):
+                    if k in carried:
+                        stable = guid('repeat-opening', uid, k)
+                        copied_openings[carried[k]['guid']] = stable
+                        tools.append((k, tool, stable))
+            for cut_uid, tool, opening_guid in tools:
                 og = opening_guid or guid('cut', group.uid, cut_uid)
                 placement_frame = _compose(bases[id(group)], group.xform)
                 opening_arrays = merged(world_arrays(tool, placement_frame))
@@ -592,6 +605,7 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
                  RelatingType=ref(type_node))
     appearance.finish()
     for eg, node, opening in pending_fills:
+        opening = copied_openings.get(opening, opening)
         if opening in opening_nodes:
             relation('IfcRelFillsElement', (eg, opening), RelatingOpeningElement=ref(opening_nodes[opening]), RelatedBuildingElement=ref(node))
         else:

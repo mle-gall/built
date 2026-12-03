@@ -167,7 +167,7 @@ impl Records {
                 let review = manual["review"] == true;
                 kit::property_control(ui, "Position", |ui| {
                     ui.label(if review { crate::ui::tr("Station changed · review") }
-                        else if manual.is_object() { crate::ui::tr("Your position") } else { crate::ui::tr("From Repeat") });
+                        else if manual["position"].is_array() { crate::ui::tr("Your position") } else { crate::ui::tr("From Repeat") });
                 });
                 for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
                     if let Some(metres) = row["copy_position"][i].as_f64() {
@@ -180,12 +180,12 @@ impl Records {
                         }
                     }
                 }
-                if review && kit::quiet(ui, "Use saved position").clicked() {
+                if review && manual["position"].is_array() && kit::quiet(ui, "Use saved position").clicked() {
                     let mut next = row.clone();
                     next["driven_edit"] = json!({"use_saved_position": uid});
                     send(out, "repeat.edit", next);
                 }
-                if manual.is_object() && kit::quiet(ui, "Follow source").clicked() {
+                if manual["position"].is_array() && kit::quiet(ui, "Follow source").clicked() {
                     let mut next = row.clone();
                     next["driven_edit"] = json!({"follow": uid});
                     send(out, "repeat.edit", next);
@@ -203,18 +203,18 @@ impl Records {
                     ui.push_id(uid, |ui| {
                         let review = edit["review"] == true;
                         kit::property_control(ui, &name, |ui| {
-                            ui.label(if review { crate::ui::tr("Station changed · review") } else { crate::ui::tr("Your position") });
+                            ui.label(if review { crate::ui::tr("Station changed · review") } else if edit["position"].is_array() { crate::ui::tr("Your position") } else { crate::ui::tr("Set here") });
                         });
                         if let Some(v) = edit["position"].as_array().filter(|_| review) {
                             let at = format!("{:.0}, {:.0}, {:.0} mm", v[0].as_f64().unwrap_or_default()*1000., v[1].as_f64().unwrap_or_default()*1000., v[2].as_f64().unwrap_or_default()*1000.);
                             ui.add(egui::Label::new(egui::RichText::new(at).font(tokens::meta()).color(tokens::DIM)));
                         }
-                        if review && edit["present"] == true && kit::quiet(ui, "Use saved position").clicked() {
+                        if review && edit["present"] == true && kit::quiet(ui, if edit["position"].is_array() { "Use saved position" } else { "Use saved values" }).clicked() {
                             let mut next = row.clone();
                             next["driven_edit"] = json!({"use_saved_position": uid});
                             send(out, "repeat.edit", next);
                         }
-                        if kit::quiet(ui, if review { "Clear position edit" } else { "Follow source" }).clicked() {
+                        if kit::quiet(ui, if review && edit["position"].is_array() { "Clear position edit" } else { "Follow source" }).clicked() {
                             let mut next = row.clone();
                             next["driven_edit"] = json!({"follow": uid});
                             send(out, "repeat.edit", next);
