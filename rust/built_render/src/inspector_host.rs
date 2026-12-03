@@ -779,7 +779,7 @@ fn inspector_action(win: &Bound<'_, PyAny>, view: &Bound<'_, PyAny>, payload: &s
                             }
                             row.set_item("preset_uid",val.get_item("uid")?)?;
                             row.set_item("preset_definition",&val)?;
-                        }else if matches!(field.as_str(),"profile"|"rotation"|"attachment"|"mirror"|"follow_property"){row.set_item(field,val)?;}
+                        }else if matches!(field.as_str(),"profile"|"rotation"|"attachment"|"mirror"|"driven_edit"){row.set_item(field,val)?;}
                         else if field=="depth"{row.get_item("path")?.set_item("depth",val)?;}
                         else if matches!(field.as_str(),"edge"|"fit"){
                             if val.is_none(){if row.contains(&field)?{row.del_item(&field)?;}}else{row.set_item(field,val)?;}

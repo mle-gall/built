@@ -121,7 +121,7 @@ pub struct Row {
     #[serde(default)]
     pub uid: String,
     #[serde(default, skip_serializing)]
-    pub follow_property: Option<String>,
+    pub driven_edit: Option<super::driven::Edit>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub owner: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -559,7 +559,7 @@ mod tests {
     fn row(id: &str, owner: &str, inputs: Vec<Reference>) -> Row {
         Row {
             manual: Default::default(),
-            follow_property: None,
+            driven_edit: None,
             frames: Default::default(),
             joint: Default::default(),
             junction: None,

@@ -2591,6 +2591,7 @@
  "Use in whole model",
  "Use map centre",
  "Use mm",
+ "Use saved position",
  "Using English because your saved language ({name}) is unavailable.",
  "Using {var} from the environment",
  "Value",

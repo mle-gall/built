@@ -499,9 +499,6 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         Some(layout) => layout,
         None => return Ok(t.stock.get(&row.uid).map_or("invalid_run", |s| s.state)),
     };
-    if row.manual.values().any(|m| m.review) {
-        return Ok("edit_needs_review");
-    }
     let base = layout.base;
     let between = row.repeat.run.get("between").is_some();
     let polar = row.repeat.run.get("polar");

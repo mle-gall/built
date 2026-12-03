@@ -56,7 +56,7 @@ def test_hand_outline_and_follow_source(kind, tmp_path):
     igz.load_into(opened, path)
     assert "outline" in cp.live_sweep(opened, uid)["manual"]
     assert outline(opened) == manual
-    apply(history, "live_set", row=dict(cp.live_sweep(scene, uid), follow_property="outline"))
+    apply(history, "live_set", row=dict(cp.live_sweep(scene, uid), driven_edit={"follow": "outline"}))
     assert outline(scene) != manual
     apply(history, "undo")
     assert outline(scene) == manual and "outline" in cp.live_sweep(scene, uid)["manual"]
@@ -72,11 +72,15 @@ def test_copy_position_conflict_and_recovery(tmp_path):
     apply(history, "move_placements", placements=[copy.uid], delta=[0, .3, 0])
     position = copy.xform.data()[12:15]
     assert position == pytest.approx([2, .3, 0])
-    apply(history, "live_set", row=dict(rule, rule={"divide": 5}))
+    stale = cp.live_repeat(scene, copy.uid)
+    apply(history, "live_set", row=dict(stale, driven_edit={"set_position": {"copy": copy.uid, "position": [2, .4, 0]}}))
+    position = [2, .4, 0]
+    apply(history, "live_set", row=dict(stale, rule={"divide": 5}))
     assert assembly.children[3].xform.data()[12:15] == pytest.approx(position)
     apply(history, "live_set", row=dict(rule, rule={"divide": 2}))
     conflict = cp.live_repeat(scene, assembly.uid)
     assert conflict["manual"][copy.uid]["review"]
+    assert [g.xform.data()[12] for g in assembly.children] == pytest.approx([1., 2.])
     path = tmp_path / "station-needs-review.built"
     igz.save_scene(scene, path)
     opened = Scene()
@@ -84,7 +88,11 @@ def test_copy_position_conflict_and_recovery(tmp_path):
     assert cp.live_repeat(opened, assembly.uid)["manual"] == conflict["manual"]
     apply(history, "live_set", row=rule)
     assert cp.live_repeat(scene, assembly.uid)["state"] == "edit_needs_review"
-    apply(history, "live_set", row=dict(rule, follow_property=copy.uid))
+    assert assembly.children[-1].xform.data()[12:15] == pytest.approx([2, 0, 0])
+    apply(history, "live_set", row=dict(rule, driven_edit={"use_saved_position": copy.uid}))
+    assert assembly.children[-1].xform.data()[12:15] == pytest.approx(position)
+    apply(history, "undo")
+    apply(history, "live_set", row=dict(rule, driven_edit={"follow": copy.uid}))
     assert assembly.children[-1].xform.data()[12:15] == pytest.approx([2, 0, 0])
     apply(history, "undo")
     assert cp.live_repeat(scene, assembly.uid)["manual"][copy.uid]["review"]

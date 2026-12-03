@@ -13,6 +13,16 @@ pub struct Manual {
     pub review: bool,
 }
 
+/// A user command changes exactly one property. The ownership table in an
+/// inspector snapshot may be older than the document and is never replayed.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Edit {
+    Follow(String),
+    SetPosition { copy: String, position: [f64; 3] },
+    UseSavedPosition(String),
+}
+
 /// Each generator declares which of its outputs can be authored independently.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Property {
@@ -38,14 +48,30 @@ pub(super) fn edited(t: &mut LiveTable, row: &mut Row) {
     let Some(old) = t.rows.get(&row.uid) else {
         return;
     };
-    for (key, saved) in &old.manual {
-        row.manual
-            .entry(key.clone())
-            .or_insert_with(|| saved.clone())
-            .review |= saved.review;
-    }
-    if let Some(key) = row.follow_property.take() {
-        row.manual.remove(&key);
+    row.manual.clone_from(&old.manual);
+    match row.driven_edit.take() {
+        Some(Edit::Follow(key)) => {
+            row.manual.remove(&key);
+        }
+        Some(Edit::SetPosition { copy, position })
+            if property(row) == Some(Property::CopyPosition) && t.groups.contains_key(&copy) =>
+        {
+            row.manual.insert(
+                copy,
+                Manual {
+                    position: Some(position),
+                    review: false,
+                },
+            );
+        }
+        Some(Edit::UseSavedPosition(key))
+            if property(row) == Some(Property::CopyPosition) && t.groups.contains_key(&key) =>
+        {
+            if let Some(edit) = row.manual.get_mut(&key) {
+                edit.review = false;
+            }
+        }
+        _ => {}
     }
     if row.kind == "sketch" && old.curves != row.curves {
         let users: Vec<_> = t.users(&Key::Row(row.uid.clone())).cloned().collect();
@@ -129,7 +155,9 @@ pub(super) fn moved_copy(
             .truncate()
             .to_array()
     };
-    Arc::make_mut(row).manual.entry(copy).or_default().position = Some(position);
+    let edit = Arc::make_mut(row).manual.entry(copy).or_default();
+    edit.position = Some(position);
+    edit.review = false;
     Ok(Some(uid))
 }
 

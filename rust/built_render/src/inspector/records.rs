@@ -136,7 +136,7 @@ impl Records {
                     ).is_none_or(|(sources, members)| sources.len() == members.len());
                     ui.add_enabled_ui(available, |ui| {
                         if kit::quiet(ui, "Follow source").on_disabled_hover_text(crate::ui::tr("Restore the missing source first")).clicked() {
-                            send(out, "sweep.field", json!([self.sweep["owner"], "follow_property", "outline"]));
+                            send(out, "sweep.field", json!([self.sweep["owner"], "driven_edit", {"follow": "outline"}]));
                         }
                     });
                 }
@@ -144,7 +144,7 @@ impl Records {
             if let Some(uid) = row["selected_copy"].as_str() {
                 let manual = &row["manual"][uid];
                 kit::property_control(ui, "Position", |ui| {
-                    ui.label(if manual.is_object() { crate::ui::tr("Your position") } else { crate::ui::tr("From Repeat") });
+                    ui.label(if manual.is_object() && manual["review"] != true { crate::ui::tr("Your position") } else { crate::ui::tr("From Repeat") });
                 });
                 for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
                     if let Some(metres) = row["copy_position"][i].as_f64() {
@@ -152,14 +152,14 @@ impl Records {
                             let mut next = row.clone();
                             let mut position = row["copy_position"].clone();
                             position[i] = json!(mm / 1000.);
-                            next["manual"][uid]["position"] = position;
+                            next["driven_edit"] = json!({"set_position": {"copy": uid, "position": position}});
                             send(out, "repeat.edit", next);
                         }
                     }
                 }
                 if manual.is_object() && kit::quiet(ui, "Follow source").clicked() {
                     let mut next = row.clone();
-                    next["follow_property"] = json!(uid);
+                    next["driven_edit"] = json!({"follow": uid});
                     send(out, "repeat.edit", next);
                 }
             }
@@ -170,9 +170,15 @@ impl Records {
                         if let Some(v) = edit["position"].as_array() {
                             ui.label(format!("{:.0}, {:.0}, {:.0} mm", v[0].as_f64().unwrap_or_default()*1000., v[1].as_f64().unwrap_or_default()*1000., v[2].as_f64().unwrap_or_default()*1000.));
                         }
+                        if row["present_edits"].as_array().is_some_and(|ids| ids.iter().any(|v| v == uid))
+                            && kit::quiet(ui, "Use saved position").clicked() {
+                            let mut next = row.clone();
+                            next["driven_edit"] = json!({"use_saved_position": uid});
+                            send(out, "repeat.edit", next);
+                        }
                         if kit::quiet(ui, "Clear position edit").clicked() {
                             let mut next = row.clone();
-                            next["follow_property"] = json!(uid);
+                            next["driven_edit"] = json!({"follow": uid});
                             send(out, "repeat.edit", next);
                         }
                     });

@@ -1272,7 +1272,7 @@ impl Mutation {
                     let target_uid = owner.clone();
                     t.insert(Row {
                         manual: Default::default(),
-                        follow_property: None,
+                        driven_edit: None,
                         frames: Default::default(),
                         joint: Default::default(),
                         junction: None,
@@ -1591,11 +1591,17 @@ fn freeze_users(t: &mut LiveTable, sketch: &Row) -> PyResult<Vec<String>> {
 fn set_row(scene: &Obj<'_>, t: &mut LiveTable, request: &Row) -> PyResult<()> {
     let mut row = request.clone();
     let py = scene.py();
-    if row.follow_property.as_deref() == Some("outline") {
+    if matches!(&row.driven_edit, Some(driven::Edit::Follow(key)) if key == "outline") {
         if let Some(along) = row.sweep.as_ref().and_then(|s| s.path.along.as_ref()) {
             if !along::available(scene, t, along)? {
                 return Err(PyValueError::new_err("Restore the source before following it"));
             }
+        }
+    }
+    if let Some(driven::Edit::SetPosition { copy, .. } | driven::Edit::UseSavedPosition(copy)) = &row.driven_edit {
+        let marker = group(py, t, copy).and_then(|g| g.getattr("ext").ok()?.get_item("built.repeat").ok());
+        if !marker.is_some_and(|m| m.get_item("row").is_ok_and(|r| r.eq(&row.uid).unwrap_or(false))) {
+            return Err(PyValueError::new_err("The copy no longer belongs to this Repeat"));
         }
     }
     driven::edited(t, &mut row);
@@ -1755,6 +1761,10 @@ fn live_repeat<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
                     let frame = reference::frame(t.groups[&row.owner]).inverse() * reference::frame(*k);
                     result.set_item("copy_position", frame.w_axis.truncate().to_array())?;
                 }
+            }
+            if !row.manual.is_empty() {
+                let present: Vec<_> = row.manual.keys().filter(|uid| t.groups.contains_key(*uid)).collect();
+                result.set_item("present_edits", present)?;
             }
             let owner = &row.owner;
             let mut breadcrumb = Vec::new();
