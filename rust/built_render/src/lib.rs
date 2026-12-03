@@ -2380,6 +2380,7 @@ impl Renderer {
     #[pyo3(signature = (present=true))]
     fn render(&mut self, present: bool) -> PyResult<(f64, Option<f64>)> {
         let ready = self.ready_drawable.take();
+        let navigating = ready.is_some();
         let ready = if present && ready.is_none() {
             self.acquisition
                 .as_mut()
@@ -2706,7 +2707,14 @@ impl Renderer {
         let command = e.finish();
         let encoded = Instant::now();
         let queue = &self.queue;
-        Python::attach(|py| py.detach(|| queue.submit([command])));
+        if navigating {
+            // The drawable worker already handles compositor backpressure.
+            // Releasing the GIL for this short submission can leave input
+            // waiting on the inference or recovery worker after Metal returns.
+            queue.submit([command]);
+        } else {
+            Python::attach(|py| py.detach(|| queue.submit([command])));
+        }
         let submitted = Instant::now();
         if let Some(read) = capture {
             let (tx, rx) = std::sync::mpsc::channel();
