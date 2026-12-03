@@ -2367,7 +2367,7 @@ impl Renderer {
             return self.render(true).map(Some);
         }
         if self.acquisition.is_none() {
-            self.acquisition = Some(drawable::Acquisition::new(surface.clone())?);
+            self.acquisition = Some(drawable::Acquisition::new(surface.clone(), self.device.clone())?);
         }
         let Some(frame) = self.acquisition.as_mut().unwrap().poll() else {
             return Ok(None);
@@ -2392,8 +2392,11 @@ impl Renderer {
         };
         self.pick_read.pixel = None;
         let start = Instant::now();
-        // Poll completion only; never wait for a timestamp in the render path.
-        self.device.poll(wgpu::Maintain::Poll);
+        // An interactive drawable arrives after the worker has polled its
+        // device. Poll on this thread for synchronous and offscreen frames.
+        if !navigating {
+            self.device.poll(wgpu::Maintain::Poll);
+        }
         for slot in &mut self.timings {
             let ready = slot.pending.as_ref().and_then(|rx| rx.try_recv().ok());
             if let Some(result) = ready {

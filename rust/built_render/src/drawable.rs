@@ -12,13 +12,16 @@ pub(super) struct Acquisition {
 }
 
 impl Acquisition {
-    pub fn new(surface: Arc<wgpu::Surface<'static>>) -> std::io::Result<Self> {
+    pub fn new(surface: Arc<wgpu::Surface<'static>>, device: wgpu::Device) -> std::io::Result<Self> {
         let (request, work) = mpsc::channel();
         let (send, frames) = mpsc::channel();
         let worker = std::thread::Builder::new()
             .name("surface drawable".into())
             .spawn(move || {
                 while work.recv().is_ok() {
+                    // Metal may release many staging buffers while polling a
+                    // completed scene upload, even with Maintain::Poll.
+                    device.poll(wgpu::Maintain::Poll);
                     if send.send(surface.get_current_texture()).is_err() {
                         break;
                     }
