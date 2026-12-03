@@ -26,6 +26,7 @@ pub(crate) struct Part {
     names: Vec<String>,
     source_edges: Vec<u32>,
     edge_count: usize,
+    counts: [u32; 4],
     rules: Vec<Rule>,
     runs: [Vec<(u32, u32)>; 4], // rule, length in index words, in source order
 }
@@ -99,6 +100,7 @@ impl Part {
         };
         let mut ids = HashMap::<Rule, u32>::new();
         let mut add = |table: usize, rule: Rule, len: u32| {
+            out.counts[table] += len;
             let code = *ids.entry(rule.clone()).or_insert_with(|| {
                 out.rules.push(rule);
                 (out.rules.len() - 1) as u32
@@ -211,7 +213,7 @@ impl ElementRanges {
     pub fn triangle_count(&self, code: usize) -> Option<usize> {
         self.parts
             .get(&code)
-            .map(|p| p.runs[0].iter().map(|r| r.1 as usize).sum())
+            .map(|p| p.counts[0] as usize)
     }
 }
 
@@ -280,7 +282,7 @@ impl ElementRanges {
                     continue;
                 }
                 let row = &mut words[(k * n + code) * 5..][..5];
-                row[0] = part.runs[k].iter().map(|r| r.1).sum();
+                row[0] = part.counts[k];
                 for j in row[2]..row[2] + row[0] {
                     dst[j as usize] = j - row[3];
                 }
@@ -325,18 +327,17 @@ impl ElementRanges {
         for code in codes {
             let at = code as usize;
             let part = &self.parts[&at];
-            let full = |k: usize| part.runs[k].iter().map(|r| r.1).sum::<u32>();
             let col = |k: usize, i: usize| tables[k][at * 5 + i];
             out.extend([
                 code,
                 col(0, 3),
-                full(0),
+                part.counts[0],
                 col(0, 0),
                 col(1, 2),
-                if sprites.contains(&at) { 0 } else { full(1) },
+                if sprites.contains(&at) { 0 } else { part.counts[1] },
                 col(1, 0),
                 col(3, 2),
-                full(3),
+                part.counts[3],
                 col(3, 0),
             ]);
         }
@@ -405,24 +406,20 @@ impl ElementRanges {
                 })
                 .into_iter()
                 .collect::<PyResult<Vec<_>>>()?;
+            let mut allowed = Vec::new();
+            let mut keep = Vec::new();
             for &code in &affected {
                 let part = &self.parts[&code];
-                let allowed: Vec<_> = std::iter::once(true)
-                    .chain(
-                        part.names
-                            .iter()
-                            .map(|name| inactive.contains(&code) || !hidden.contains(name)),
-                    )
-                    .collect();
-                let tag_visible = |t: &u32| allowed[*t as usize];
-                let keep: Vec<_> = part
-                    .rules
-                    .iter()
-                    .map(|r| {
-                        r.explicit.iter().all(tag_visible)
-                            && (r.adjacent.is_empty() || r.adjacent.iter().any(tag_visible))
-                    })
-                    .collect();
+                let restore = hidden.is_empty() || inactive.contains(&code);
+                if !restore {
+                    allowed.clear();
+                    allowed.push(true);
+                    allowed.extend(part.names.iter().map(|name| !hidden.contains(name)));
+                    let visible = |t: &u32| allowed[*t as usize];
+                    keep.clear();
+                    keep.extend(part.rules.iter().map(|r| r.explicit.iter().all(visible)
+                        && (r.adjacent.is_empty() || r.adjacent.iter().any(visible))));
+                }
                 for (k, table) in tables.iter_mut().enumerate() {
                     let words = table.as_slice_mut()?;
                     let row = &mut words[code * 5..code * 5 + 5];
@@ -431,17 +428,30 @@ impl ElementRanges {
                     if k == 1 && sprites.contains(&code) {
                         continue;
                     }
+                    let origin = first as u32 - row[3];
                     let mut at = first;
-                    let mut source = (first as u32) - row[3];
-                    for &(rule, len) in &part.runs[k] {
-                        if keep[rule as usize] {
-                            for (i, word) in dst[at..at + len as usize].iter_mut().enumerate() {
-                                *word = source + i as u32;
-                            }
-                            at += len as usize;
+                    // Write continuous visible spans in one pass, even when
+                    // neighboring runs have different tags. Restoring all
+                    // faces needs only one span.
+                    let mut write = |begin: u32, end: u32| {
+                        let count = (end - begin) as usize;
+                        for (i, dst) in dst[at..at + count].iter_mut().enumerate() {
+                            *dst = origin + begin + i as u32;
                         }
-                        source += len;
+                        at += count;
+                    };
+                    let mut begin = 0;
+                    if !restore {
+                        let mut cursor = 0;
+                        for &(rule, len) in &part.runs[k] {
+                            if !keep[rule as usize] {
+                                if cursor > begin { write(begin, cursor); }
+                                begin = cursor + len;
+                            }
+                            cursor += len;
+                        }
                     }
+                    if begin < part.counts[k] { write(begin, part.counts[k]); }
                     row[0] = (at - first) as u32;
                 }
             }

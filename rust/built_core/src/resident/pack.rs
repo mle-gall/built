@@ -860,6 +860,9 @@ pub fn pack_scene<'py>(
     packed.setattr("_element_tags", element_tags)?;
     packed.setattr("_element_filters", element_filters)?;
     packed.setattr("_baked_hidden", &hidden_tags)?;
+    if let Some(room) = range_sources.get_item("room")? {
+        packed.setattr("_room", room)?;
+    }
     if let Some(plan) = range_sources.get_item("plan")? {
         packed.setattr("_sprite_codes", sprites)?;
         packed.setattr("_range_plan", &plan)?;

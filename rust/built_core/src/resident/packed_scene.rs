@@ -772,9 +772,18 @@ impl Room {
     }
 }
 
-/// The first `count` vertices and indices of `room`, as the record's arrays.
-fn room_views<'py>(room: &Bound<'py, Room>, count: usize) -> PyResult<(Obj<'py>, Obj<'py>)> {
-    let py = room.py();
+/// The packed scene and its NumPy arrays share one allocation, with a
+/// bounded tail for editing. A tag change can write indices in place
+/// without racing a background copy of those indices.
+pub(crate) fn baked_room<'py>(
+    py: Python<'py>, vertices: Vec<u8>, indices: Vec<u32>, count: usize,
+) -> PyResult<(Bound<'py, Room>, Bound<'py, PyArray1<u8>>, Bound<'py, PyArray1<u32>>)> {
+    let room = Bound::new(py, Room { vertices: vertices.into_boxed_slice(), indices: indices.into_boxed_slice() })?;
+    let (vertices, indices) = room_arrays(&room, count)?;
+    Ok((room, vertices, indices))
+}
+
+fn room_arrays<'py>(room: &Bound<'py, Room>, count: usize) -> PyResult<(Bound<'py, PyArray1<u8>>, Bound<'py, PyArray1<u32>>)> {
     let (vertices, indices) = {
         let r = room.borrow();
         if count > r.capacity() {
@@ -783,14 +792,17 @@ fn room_views<'py>(room: &Bound<'py, Room>, count: usize) -> PyResult<(Obj<'py>,
         (r.vertices.as_ptr(), r.indices.as_ptr())
     };
     // SAFETY: the room's allocations never move or shrink, each array
-    // keeps the room alive as its base, and `count` is within capacity.
-    let (vertices, indices) = unsafe {
-        (
-            PyArray1::<u8>::borrow_from_array(&ArrayView1::from_shape_ptr(count * VERTEX_BYTES, vertices), room.clone().into_any()),
-            PyArray1::<u32>::borrow_from_array(&ArrayView1::from_shape_ptr(count, indices), room.clone().into_any()),
-        )
-    };
-    Ok((vertices.call_method1("view", (dtype(py, "VERTEX")?,))?, indices.into_any()))
+    // keeps the room alive as its base, and count is within capacity.
+    unsafe { Ok((
+        PyArray1::<u8>::borrow_from_array(&ArrayView1::from_shape_ptr(count * VERTEX_BYTES, vertices), room.clone().into_any()),
+        PyArray1::<u32>::borrow_from_array(&ArrayView1::from_shape_ptr(count, indices), room.clone().into_any()),
+    )) }
+}
+
+/// The first count vertices and indices as the record's structured arrays.
+fn room_views<'py>(room: &Bound<'py, Room>, count: usize) -> PyResult<(Obj<'py>, Obj<'py>)> {
+    let (vertices, indices) = room_arrays(room, count)?;
+    Ok((vertices.call_method1("view", (dtype(room.py(), "VERTEX")?,))?, indices.into_any()))
 }
 
 /// A structured array over `bytes` (`INSTANCE` or `COMMAND`).
