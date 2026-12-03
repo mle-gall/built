@@ -355,3 +355,17 @@ def test_member_conditions_read_stock_tag_and_original_record():
     scene.layers.append(other)
     apply(history, "set_tag", placements=[beam.uid], tag=other.key)
     assert cp.member_roles(scene, [beam.uid])["current"] is None
+
+
+def test_tag_only_sidebar_preserves_assembly_problem_branch():
+    from types import SimpleNamespace
+    from built_core import project_sidebar
+
+    scene = Scene()
+    tree = SimpleNamespace(_host_roots=-1, unfiled=[], links={})
+    rows = [([key], [depth] + [0] * 10) for key, depth in
+            [("n:", 0), ("g:unfiled", 1), ("jv:", 0), ("jp:no_role:assembly", 1)]]
+    shown, _ = project_sidebar(scene, tree, rows, "", set(), "", False, set())
+    keys = [fields[0] for fields, _ in shown]
+    assert "n:" not in keys and "g:unfiled" not in keys
+    assert keys[-2:] == ["jv:", "jp:no_role:assembly"]
