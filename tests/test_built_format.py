@@ -147,24 +147,28 @@ def test_python_reader_handles_distinct_points_in_one_float32_cell(tmp_path, mon
     assert manifest(saved)["scene"]["geom"]["arrays"]["pos"][0] == "<f8"
 
 
-@pytest.mark.parametrize("dtype,extension,marker", [
-    ("<f4", ".igz", {"igz_format": 3}), ("<f8", ".built", {"built_format": 1}),
-])
-@pytest.mark.parametrize("materialize", [False, True])
-def test_open_and_save_preserve_indexed_vertices(tmp_path, dtype, extension, marker, materialize):
-    points = np.array([[0, -0.0, 0], [0.00002, 0, 0], [0.0001, 0, 0]], dtype=dtype)
-    edges = np.array([[2, 1], [1, 0]], dtype="<i4")
+def write_indexed_fixture(path, points, edges):
+    marker = {"igz_format": 3} if path.suffix == ".igz" else {"built_format": 1}
     offset = points.nbytes + edges.nbytes
-    arrays = {"pos": [dtype, [3, 3], 0], "edges": ["<i4", [2, 2], points.nbytes],
-              "edge_flags": ["|u1", [2], offset]}
+    arrays = {"pos": [points.dtype.str, list(points.shape), 0],
+              "edges": ["<i4", list(edges.shape), points.nbytes],
+              "edge_flags": ["|u1", [len(edges)], offset]}
     for key in ("rings", "ring_sizes", "ring_counts", "face_attr"):
-        arrays[key] = ["<i4", [0], offset + 2]
+        arrays[key] = ["<i4", [0], offset + len(edges)]
     member = "geom/0.bin"
     document = {**marker, "scene": {"geom": {"member": member, "arrays": arrays}}}
-    path = tmp_path / ("fixture" + extension)
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("document.json", json.dumps(document))
-        archive.writestr(member, points.tobytes() + edges.tobytes() + bytes(2))
+        archive.writestr(member, points.tobytes() + edges.tobytes() + bytes(len(edges)))
+
+
+@pytest.mark.parametrize("dtype,extension", [("<f4", ".igz"), ("<f8", ".built")])
+@pytest.mark.parametrize("materialize", [False, True])
+def test_open_and_save_preserve_indexed_vertices(tmp_path, dtype, extension, materialize):
+    points = np.array([[0, -0.0, 0], [0.00002, 0, 0], [0.0001, 0, 0]], dtype=dtype)
+    edges = np.array([[2, 1], [1, 0]], dtype="<i4")
+    path = tmp_path / ("fixture" + extension)
+    write_indexed_fixture(path, points, edges)
     scene = Scene()
     igz.load_into(scene, path)
     assert scene.load_repairs == 0
@@ -179,6 +183,29 @@ def test_open_and_save_preserve_indexed_vertices(tmp_path, dtype, extension, mar
             width, shape, start = meta["arrays"][name]
             assert shape == list(expected.shape)
             assert blob[start:start + np.dtype(width).itemsize * expected.size] == expected.astype(width).tobytes()
+
+
+def test_nonfinite_and_invalid_edges_report_repairs(tmp_path):
+    points = np.array([[0., 0, 0], [0.00002, 0, 0], [float("nan"), 1, 0]], dtype="<f8")
+    edges = np.array([[0, 1], [1, 0], [1, 1], [1, 2]], dtype="<i4")
+    src = tmp_path / "damaged.built"
+    write_indexed_fixture(src, points, edges)
+    scene = Scene()
+    igz.load_into(scene, src)
+    assert scene.load_repairs == 4  # one position, one incident edge, a duplicate and a self-edge
+    assert len(scene.mesh.vertices) == 2 and len(scene.mesh.edges) == 1
+    igz.save_scene(scene, tmp_path / "repaired.built")
+
+
+def test_coincident_vertices_with_separate_indices_survive(tmp_path):
+    points = np.array([[0., 0, 0], [0., 0, 0], [1., 0, 0]], dtype="<f8")
+    edges = np.array([[0, 2], [1, 2]], dtype="<i4")
+    src = tmp_path / "shells.built"
+    write_indexed_fixture(src, points, edges)
+    scene = Scene()
+    igz.load_into(scene, src)
+    assert scene.load_repairs == 0
+    assert len(scene.mesh.vertices) == 3 and len(scene.mesh.edges) == 2
 
 
 @pytest.mark.parametrize("gap,count", [(0.00002, 3), (0.00005, 4), (0.0001, 4)])

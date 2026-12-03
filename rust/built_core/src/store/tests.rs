@@ -222,7 +222,7 @@ fn moving_a_chain_along_itself_queues_then_promotes() {
     }
     assert!(s.state.displaced.is_empty());
     for v in 0..3u32 {
-        assert_eq!(s.state.registry.get(&(10_000 * (v as i64 + 1), 0, 0)), Some(v));
+        assert_eq!(s.state.registry.get(&s.cell(&[v as f64 + 1., 0., 0.])), Some(v));
         assert!(s.registers(v));
     }
     assert_eq!(s.state.registry.len(), 3);
