@@ -69,6 +69,7 @@ fn source_columns<'p>(
     scene: &Obj<'p>,
     grouped: bool,
     reveal: bool,
+    include_tagged: bool,
 ) -> PyResult<[Obj<'p>; 4]> {
     let py = np.py();
     let pos = np.call_method1("ascontiguousarray", (source.get_item("pos")?, "float64"))?;
@@ -81,7 +82,7 @@ fn source_columns<'p>(
         optional(Some(source.call_method1("get", ("meta",))?)),
     ) {
         let names = meta.call_method1("get", ("edge_layers",))?;
-        if names.is_truthy()? {
+        if !include_tagged && names.is_truthy()? {
             let ns = py.import("types")?.getattr("SimpleNamespace")?;
             let mut allowed = Vec::new();
             for name in names.try_iter()? {
@@ -168,10 +169,6 @@ fn prototype_arrays<'p>(
     let start = cmd.get_item("base")?.extract()?;
     let count = cmd.get_item("count")?.extract()?;
     let vertices = packed.getattr("vertices")?.get_item("pos")?;
-    let triangles = np.call_method1(
-        "ascontiguousarray",
-        (vertices.get_item(slice(py, start, count))?,),
-    )?;
     let group = match (optional(packed.getattr_opt("groups")?), row) {
         (Some(g), Some(i)) => optional(Some(g.get_item(i)?)),
         _ => None,
@@ -181,7 +178,17 @@ fn prototype_arrays<'p>(
         Some(g) => Some(g.getattr("mesh")?),
         None => optional(scene.getattr_opt("loose_mesh")?),
     };
-    let key = (mesh.as_ref().map(|m| m.as_ptr() as usize), grouped);
+    use crate::resident::element_ranges::ElementRanges;
+    let ranges = packed
+        .getattr_opt("_range_plan")?
+        .map(|p| p.cast_into::<ElementRanges>())
+        .transpose()?;
+    let full_count = ranges.as_ref().and_then(|p| p.borrow().triangle_count(code));
+    let key = (
+        mesh.as_ref().map(|m| m.as_ptr() as usize),
+        grouped,
+        full_count.is_some(),
+    );
     let columns = if let Some(hit) = cache.get_item(key)? {
         hit.extract::<[Obj<'p>; 4]>()?
     } else {
@@ -204,7 +211,35 @@ fn prototype_arrays<'p>(
             .transpose()?
             .unwrap_or(false);
         let mut cols = match source {
-            Some(s) => source_columns(&s, np, scene, grouped, reveal)?,
+            Some(s) => {
+                let mask = if full_count.is_some() {
+                    let curves = s.call_method1("get", ("curves",))?;
+                    let named = !curves.is_none() && curves.len()? != 0 && np.call_method1("max", (&curves,))?.ge(0)?;
+                    let exact = packed
+                        .getattr_opt("_exact_prototypes")?
+                        .is_some_and(|table| table.contains(code).unwrap_or(false));
+                    !named && !exact
+                } else {
+                    false
+                };
+                let cols = source_columns(&s, np, scene, grouped, reveal, mask)?;
+                if mask {
+                    let keep = cols[2].extract::<numpy::PyReadonlyArray1<bool>>()?;
+                    if let Some(tags) = ranges
+                        .as_ref()
+                        .unwrap()
+                        .borrow()
+                        .snap_inputs(py, code, keep.as_slice()?)
+                    {
+                        let inputs = packed
+                            .getattr("__dict__")?
+                            .call_method1("setdefault", ("_snap_tag_inputs", PyDict::new(py)))?;
+                        inputs.set_item(code, &tags)?;
+                        cache.set_item(("tag_inputs", key), tags)?;
+                    }
+                }
+                cols
+            }
             None => {
                 let n = packed
                     .getattr("edge_commands")?
@@ -234,6 +269,24 @@ fn prototype_arrays<'p>(
         }
         cols
     };
+    let tag_inputs = cache.get_item(("tag_inputs", key))?;
+    let face_pos = if let Some(tags) = tag_inputs {
+        packed
+            .getattr("__dict__")?
+            .call_method1("setdefault", ("_snap_tag_inputs", PyDict::new(py)))?
+            .set_item(code, tags)?;
+        vertices.get_item(slice(py, start, full_count.unwrap()))?
+    } else if full_count.is_some() {
+        let first = cmd.get_item("first")?.extract()?;
+        let ix = packed
+            .getattr("indices")?
+            .get_item(slice(py, first, count))?
+            .add(start)?;
+        vertices.get_item(ix)?
+    } else {
+        vertices.get_item(slice(py, start, count))?
+    };
+    let triangles = np.call_method1("ascontiguousarray", (face_pos,))?;
     let [pos, edges, keep, curves] = columns;
     Ok((triangles, pos, edges, keep, curves)
         .into_pyobject(py)?
@@ -319,6 +372,9 @@ fn resident_rebase<'p>(index: &Obj<'p>, packed: &Obj<'p>) -> PyResult<Obj<'p>> {
     if let Some(exact) = index.getattr("packed")?.getattr_opt("_exact_prototypes")? {
         packed.setattr("_exact_prototypes", exact.call_method0("copy")?)?;
     }
+    if let Some(inputs) = index.getattr_opt("tag_inputs")? {
+        packed.setattr("_snap_tag_inputs", inputs.call_method0("copy")?)?;
+    }
     let protos = index.getattr("protos")?;
     let base = py.import("built_core")?.call_method1("InstanceSet", (
         &protos, &p.ids, &p.mats, p.center.sub(&p.extent)?, p.center.add(&p.extent)?,
@@ -342,7 +398,7 @@ fn patch_store<'p>(
 ) -> PyResult<Option<Obj<'p>>> {
     use crate::store::{keys::Kind, py::PyMeshStore};
     let py = packed.py();
-    if packed.hasattr("_snap_sources")? || row < 0 {
+    if packed.hasattr("_range_plan")? || packed.hasattr("_snap_sources")? || row < 0 {
         return Ok(None);
     }
     let Some(groups) = optional(packed.getattr_opt("groups")?) else {

@@ -213,3 +213,86 @@ def test_tag_on_both_a_link_placement_and_its_faces_uses_the_row_mask(native_hos
         assert view.packed is packed
         assert bool(packed.instances["info"][row, 2] & 1) != visible
         assert packed.commands["count"].sum() == 3
+
+
+def test_mixed_face_edge_tags_restore_draws_picks_and_snaps(native_host):
+    import numpy as np
+    from built_core import Vec3 as V, resident_prepare, packed_surface, surface_hit
+    from built_core.group import Group
+    from tests.shell_isolation import attach_test_renderer
+
+    attach_test_renderer(native_host)
+    scene = native_host.viewport.scene
+    scene.clear()
+    scene.layers.extend([L.Layer("Panels"), L.Layer("Guides")])
+    part = Group(name="Mixed")
+    for x in (0, 3):
+        face = part.mesh.add_face([V(x, 0, 0), V(x + 1, 0, 0), V(x, 1, 0)])
+        if x == 0:
+            face.attrs["layer"] = "Panels"
+    ghost = part.mesh.add_face([V(6, 0, 0), V(7, 0, 0), V(6, 1, 0)])
+    ghost.attrs.update({"hidden": True, "layer": "Panels"})
+    guide = part.mesh.add_edge(V(0, 3, 0), V(1, 3, 0))
+    guide.layer = "Guides"
+    seam = part.mesh.add_edge(V(0, 4, 0), V(1, 4, 0))
+    seam.hidden = True
+    seam.layer = "Guides"
+    scene.groups.append(part)
+    scene.show_hidden_geometry = True
+    view = native_host.view
+    view.set_scene(scene, focus=(0., 0., 0.))
+    packed = view.packed
+    row = packed.groups.index(part)
+    code = packed.instances["info"][row, 0]
+    index = resident_prepare(packed, scene)
+    view.inference_index = index
+    tree = index.protos[code]
+    initial = [int(getattr(packed, t)["count"][code])
+               for t in ("commands", "edge_commands", "hidden_commands", "hidden_edge_commands")]
+    assert initial[0] == 6 and initial[2] == 3 and initial[3] == 2
+    for tag, shown, counts in [("Panels", False, (3, initial[1], 0, 2)),
+                               ("Guides", False, (3, initial[1] - 2, 0, 0)),
+                               ("Panels", True, (6, initial[1] - 2, 3, 0)),
+                               ("Guides", True, initial)]:
+        commands.set_tag_state(native_host.viewport.history, tags=[tag], visible=shown)
+        view.set_scene(scene)
+        assert view.packed is packed and view.inference_index is index
+        assert [int(getattr(packed, t)["count"][code]) for t in
+                ("commands", "edge_commands", "hidden_commands", "hidden_edge_commands")] == list(counts)
+        for x, visible in [(0.25, scene.layer("Panels").visible), (3.25, True)]:
+            origin, direction = V(x, .25, 4), V(0, 0, -1)
+            assert (packed_surface(packed, row, origin, direction) is not None) == visible
+            assert (surface_hit(index, row, origin, direction) is not None) == visible
+        assert index.protos[code] is tree
+        fresh = resident_prepare(packed, scene)
+        args = (np.array([row], dtype=np.int64), np.eye(4).ravel().tolist(), 100., 100.,
+                50., 50., 1000., 200)
+        for a, b in zip(index.edges_near(*args), fresh.edges_near(*args)):
+            np.testing.assert_allclose(a, b)
+
+
+def test_mixed_tags_open_hidden_and_restore_after_mesh_edit(native_host):
+    from built_core import Vec3 as V
+    from tests.shell_isolation import attach_test_renderer
+
+    attach_test_renderer(native_host)
+    scene = native_host.viewport.scene
+    scene.clear()
+    scene.layers.append(L.Layer("Panels"))
+    scene.layer("Panels").visible = False
+    face = scene.mesh.add_face([V(0, 0, 0), V(1, 0, 0), V(0, 1, 0)])
+    face.attrs["layer"] = "Panels"
+    scene.mesh.add_face([V(3, 0, 0), V(4, 0, 0), V(3, 1, 0)])
+    view = native_host.view
+    view.set_scene(scene, focus=(0., 0., 0.))
+    packed = view.packed
+    assert packed.commands["count"].sum() == 3
+    commands.set_tag_state(native_host.viewport.history, tags=["Panels"], visible=True)
+    view.set_scene(scene)
+    assert view.packed is packed and packed.commands["count"].sum() == 6
+    scene.mesh.move_vertex(scene.mesh.vertices[0], V(0, 0, .2))
+    view.set_scene(scene)
+    edited = view.packed
+    commands.set_tag_state(native_host.viewport.history, tags=["Panels"], visible=False)
+    view.set_scene(scene)
+    assert view.packed is edited and edited.commands["count"].sum() == 3

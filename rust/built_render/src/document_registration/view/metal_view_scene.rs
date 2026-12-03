@@ -190,7 +190,11 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
         }
         let parity = py.import("views.wgpu_parity")?;
         let packed = view.getattr("packed")?;
-        let changed = tracker.getattr("changed")?.is_truthy()?;
+        let partial = truthy(&tracker, "visibility_delta")?
+            && packed
+                .getattr_opt("_range_changes")?
+                .is_some_and(|ids| ids.len().unwrap_or(0) > 0);
+        let changed = partial || tracker.getattr("changed")?.is_truthy()?;
         let removed = tracker.getattr("removed")?;
         // Prototypes new from this edit far from the origin: the tools see
         // their meshes in the view frame like the others' (GeometryFrame).
@@ -645,7 +649,13 @@ fn inference_snapshot<'py>(a: &Args<'py>) -> Reply<'py> {
     for name in ["instances", "bounds", "commands", "edge_commands"] {
         kw.set_item(name, current.getattr(name)?.call_method0("copy")?)?;
     }
+    if current.hasattr("_range_plan")? {
+        kw.set_item("indices", current.getattr("indices")?.call_method0("copy")?)?;
+    }
     let packed = current.call_method("replace", (), Some(&kw))?;
+    if let Some(plan) = current.getattr_opt("_range_plan")? {
+        packed.setattr("_range_plan", plan.call_method0("snapshot")?)?;
+    }
     let mut anchored = any_of(py, &packed.getattr("origin")?)?;
     for origin in packed.getattr("prototype_origins")?.try_iter()? {
         anchored |= any_of(py, &origin?)?;

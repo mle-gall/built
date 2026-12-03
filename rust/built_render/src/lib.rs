@@ -150,6 +150,8 @@ mod backend;
 mod align;
 mod edge_memo;
 mod edges;
+mod tag_draws;
+mod tag_draws_topology;
 mod drawable;
 mod faces;
 mod scene_upload;
@@ -180,6 +182,8 @@ struct TimingSlot {
     pending: Option<std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>>,
 }
 struct Scene {
+    tag_edge_slots: std::collections::HashMap<usize, (usize, usize)>,
+    tag_topology: std::collections::HashMap<usize, std::sync::Arc<tag_draws_topology::Topology>>,
     material_shifts: Vec<i64>,
     material_data: Vec<u8>,
     material_layout_dirty: bool,
@@ -1217,6 +1221,8 @@ impl Renderer {
                 face.first as usize, nf + edit_slack(nf), edge.first as usize / 6, ne + if keep_edge_slack { edit_slack(ne) } else { 0 }]);
         }
         self.scene = Some(Scene {
+            tag_edge_slots: Default::default(),
+            tag_topology: Default::default(),
             edge_data: expanded_v,
             edge_records,
             viewpoints,
@@ -1275,12 +1281,60 @@ impl Renderer {
         Ok(())
     }
     /// Append compact replacement ranges while preserving placement identities.
+    #[getter]
+    fn tag_topology_bytes(&self) -> usize {
+        self.scene.as_ref().map_or(0, |s| {
+            let mut seen = std::collections::HashSet::new();
+            s.tag_topology
+                .values()
+                .filter(|t| seen.insert(std::sync::Arc::as_ptr(t)))
+                .map(|t| t.bytes())
+                .sum()
+        })
+    }
+
+    fn set_tag_layout(
+        &mut self,
+        vertices: PyReadonlyArray1<'_, u8>,
+        draws: numpy::PyReadonlyArray2<'_, u32>,
+    ) -> PyResult<()> {
+        use numpy::PyUntypedArrayMethods;
+        if draws.shape()[1] != 10 {
+            return Err(PyValueError::new_err("invalid tagged draw table"));
+        }
+        let scene = self
+            .scene
+            .as_mut()
+            .ok_or_else(|| PyValueError::new_err("set_scene first"))?;
+        tag_draws::install(scene, vertices.as_slice()?, draws.as_slice()?.as_chunks::<10>().0)
+    }
+
+    fn filter_draws(
+        &mut self,
+        vertices: PyReadonlyArray1<'_, u8>,
+        indices: PyReadonlyArray1<'_, u32>,
+        draws: numpy::PyReadonlyArray2<'_, u32>,
+    ) -> PyResult<()> {
+        use numpy::PyUntypedArrayMethods;
+        if draws.shape()[1] != 10 {
+            return Err(PyValueError::new_err("invalid tagged draw table"));
+        }
+        tag_draws::apply(
+            self,
+            vertices.as_slice()?,
+            indices.as_slice()?,
+            draws.as_slice()?.as_chunks::<10>().0,
+        )
+    }
+
     fn replace_prototype(&mut self, id: usize, vertices: PyReadonlyArray1<'_, u8>,
         indices: PyReadonlyArray1<'_, u8>, bounds: PyReadonlyArray1<'_, u8>, faces: u32) -> PyResult<()> {
         self.end_tool_geometry();
         self.sun.invalidate();
         let (v, ix, bounds) = (vertices.as_slice()?, indices.as_slice()?, bounds.as_slice()?);
         let s = self.scene.as_mut().ok_or_else(|| PyValueError::new_err("set_scene first"))?;
+        s.tag_edge_slots.remove(&id);
+        s.tag_topology.remove(&id);
         if id > s.p as usize || v.len()%28 != 0 || ix.len()%4 != 0 || bounds.len()!=32 || faces as usize > ix.len()/4 {
             return Err(PyValueError::new_err("invalid prototype"));
         }

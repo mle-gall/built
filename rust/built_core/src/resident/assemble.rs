@@ -178,6 +178,7 @@ pub(super) fn assemble<'py>(
     wide: bool,
     hypot: &str,
     cache: Option<&crate::scene_bake::GeometryCache>,
+    range_sources: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let np = py.import("numpy")?;
     let prototype_count = sources.len();
@@ -221,6 +222,7 @@ pub(super) fn assemble<'py>(
         if sources.exact { Some(rows_of(py, sources.corner_normals, 3)?.readonly()) } else { None },
         true,
         cache,
+        Some(range_sources),
     )?;
 
     // The prototypes' frame anchors and boxes.

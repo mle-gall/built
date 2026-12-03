@@ -581,6 +581,7 @@ pub fn pack_scene<'py>(
     }
     let no_tags = PySet::empty(py)?;
     let element_filters = PyDict::new(py);
+    let range_sources = PyDict::new(py);
     let mut masked_codes = std::collections::HashSet::new();
     let mut total = 1usize;
     if let Some(progress) = &progress {
@@ -657,7 +658,8 @@ pub fn pack_scene<'py>(
             };
             let used = PySet::empty(py)?;
             let coverage = PyDict::new(py);
-            if group.is_none() || roots.is_some() {
+            source_kw.set_item("element_ranges", if roots.is_none() { Some(&coverage) } else { None })?;
+            if group.is_none() || roots.is_some() || baked_paints.is_some() {
                 source_kw.set_item("whole_tag", py.None())?;
             } else {
                 source_kw.set_item("whole_tag", &coverage)?;
@@ -671,6 +673,11 @@ pub fn pack_scene<'py>(
                 element_tags.call_method1("update", (&used,))?;
                 let code = if arrays.get_item(0)?.len()? == 0 { -1 } else { meshes.len() as i64 };
                 let whole = coverage.get_item("tag")?;
+                if code >= 0 {
+                    if let Some(source) = coverage.get_item("source")? {
+                        range_sources.set_item(code, source)?;
+                    }
+                }
                 let applied = if whole.is_some() { PySet::empty(py)?.into_any() } else { used.call_method1("intersection", (filter,))? };
                 if whole.as_ref().is_some_and(|tag| hidden_tags.contains(tag).unwrap_or(false)) {
                     masked_codes.insert(code);
@@ -776,7 +783,24 @@ pub fn pack_scene<'py>(
     } else if with_maps && edit_sources.is_empty() {
         Some(Bound::new(py, crate::scene_bake::GeometryCache::empty())?)
     } else { None };
-    let built = assemble(py, meshes, codes, worlds, flags, paints, tints, &coordinates, billboard_codes, with_maps, &previous_origin, wide, &hypot, cache.as_ref().map(|v| v.get()))?;
+    let sprites = PySet::new(py, &billboard_codes)?;
+    let built = assemble(
+        py,
+        meshes,
+        codes,
+        worlds,
+        flags,
+        paints,
+        tints,
+        &coordinates,
+        billboard_codes,
+        with_maps,
+        &previous_origin,
+        wide,
+        &hypot,
+        cache.as_ref().map(|v| v.get()),
+        &range_sources,
+    )?;
     let texture_paths = py.get_type::<PyTuple>().call1((&texture_ids,))?;
     let stamps = PyList::empty(py);
     let textures = if texture_images {
@@ -835,7 +859,14 @@ pub fn pack_scene<'py>(
     packed.setattr("_wide_frames", wide_frames)?;
     packed.setattr("_element_tags", element_tags)?;
     packed.setattr("_element_filters", element_filters)?;
-    packed.setattr("_baked_hidden", hidden_tags)?;
+    packed.setattr("_baked_hidden", &hidden_tags)?;
+    if let Some(plan) = range_sources.get_item("plan")? {
+        packed.setattr("_sprite_codes", sprites)?;
+        packed.setattr("_range_plan", &plan)?;
+        let initial = if baked_paints.is_some() { &no_tags } else { &hidden_tags };
+        let changed = plan.call_method1("apply", (&packed, initial))?;
+        packed.setattr("_range_changes", changed)?;
+    }
     if !edit_sources.is_empty() { packed.setattr("_edit_sources", edit_sources)?; }
     Ok(packed)
 }

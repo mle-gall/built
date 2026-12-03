@@ -446,7 +446,7 @@ pub(super) fn palette(rows: &[Obj<'_>]) -> PyResult<(Array2<u8>, Vec<bool>)> {
 /// frame of its own, appended there as `(origin, box, wide)`.
 #[pyfunction]
 #[pyo3(signature = (mesh, paint = None, texture_ids = None, face_overrides = None, billboard = None, origins = None,
-    previous_origin = None, focus = None, matrix = None, hidden_tags = None, element_tags = None, material_cache = None, texture_stamps = None, whole_tag = None))]
+    previous_origin = None, focus = None, matrix = None, hidden_tags = None, element_tags = None, material_cache = None, texture_stamps = None, whole_tag = None, element_ranges = None))]
 #[allow(clippy::too_many_arguments)]
 fn source_arrays<'py>(
     py: Python<'py>,
@@ -464,6 +464,7 @@ fn source_arrays<'py>(
     material_cache: Option<Bound<'py, PyDict>>,
     texture_stamps: Option<Bound<'py, PyDict>>,
     whole_tag: Option<Bound<'py, PyDict>>,
+    element_ranges: Option<Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyTuple>> {
     let np = py.import("numpy")?;
     let overrides = face_overrides.filter(|o| o.is_truthy().unwrap_or(false));
@@ -500,7 +501,10 @@ fn source_arrays<'py>(
                 .ok_or_else(|| PyTypeError::new_err("a store mesh has a store"))?
                 .call_method1("display_arrays", (true,))?;
             let field = |key: &str| arrays.get_item(key);
-            if whole_tag.is_some() || hidden_tags.as_ref().is_some_and(|tags| !tags.is_empty()) {
+            if element_ranges.is_some()
+                || whole_tag.is_some()
+                || hidden_tags.as_ref().is_some_and(|tags| !tags.is_empty())
+            {
                 stored_edge_layers = Some(field("layer")?);
             }
             let exact = arrays.contains("face_owner")?;
@@ -542,6 +546,7 @@ fn source_arrays<'py>(
     // independent tags; retain their suppression even when a ring shares one.
     let (mut corners, mut sizes, mut counts, mut attr, mut flags) = (corners, sizes, counts, attr, flags);
     let mut uniform = false;
+    let mut retain = false;
     if let Some(used) = element_tags {
         let mut tagged_faces = true;
         for row in table.try_iter()? {
@@ -570,8 +575,64 @@ fn source_arrays<'py>(
                 if let Some(tag) = used.iter().next() { out.set_item("tag", tag)?; }
             }
         }
+        if let Some(out) = element_ranges.filter(|_| !uniform && !used.is_empty()) {
+            let names: Vec<String> = used.iter().map(|n| n.extract()).collect::<PyResult<_>>()?;
+            let codes: std::collections::HashMap<&str, u32> = names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| (name.as_str(), i as u32 + 1))
+                .collect();
+            let code = |name: Obj<'py>| -> PyResult<u32> {
+                if name.is_none() {
+                    Ok(0)
+                } else {
+                    Ok(codes[name.extract::<String>()?.as_str()])
+                }
+            };
+            let mut rows = vec![0];
+            for item in table.try_iter()? {
+                rows.push(code(item?.call_method1("get", ("layer",))?)?);
+            }
+            let mapped = |ids: &Obj<'py>, palette: &[u32]| -> PyResult<Vec<u32>> {
+                integers(ids)?
+                    .into_iter()
+                    .map(|i| {
+                        i.checked_add(1)
+                            .and_then(|n| usize::try_from(n).ok())
+                            .and_then(|n| palette.get(n))
+                            .copied()
+                            .ok_or_else(|| PyValueError::new_err("tag index out of range"))
+                    })
+                    .collect()
+            };
+            let faces = mapped(&attr, &rows)?;
+            let mut edge_names = vec![0];
+            let local_names = match &source {
+                Some(src) => src.get_item("meta")?.call_method1("get", ("edge_layers",))?,
+                None => mesh.getattr("_store")?.call_method0("layer_names")?,
+            };
+            if !local_names.is_none() {
+                for n in local_names.try_iter()? {
+                    edge_names.push(code(n?)?);
+                }
+            }
+            let ids = match &source {
+                Some(src) => src.call_method1("get", ("layers",))?,
+                None => stored_edge_layers.as_ref().unwrap().clone(),
+            };
+            let edge_codes = if ids.is_none() {
+                vec![0; edges.len()?]
+            } else {
+                mapped(&ids, &edge_names)?
+            };
+            out.set_item(
+                "source",
+                (names, PyArray1::from_vec(py, faces), PyArray1::from_vec(py, edge_codes)),
+            )?;
+            retain = true;
+        }
     }
-    if let Some(tags) = hidden_tags.filter(|tags| !uniform && !tags.is_empty()) {
+    if let Some(tags) = hidden_tags.filter(|tags| !uniform && !retain && !tags.is_empty()) {
         let mut allowed = vec![true]; // attribute -1 is untagged
         for row in table.try_iter()? {
             let tag = row?.call_method1("get", ("layer",))?;

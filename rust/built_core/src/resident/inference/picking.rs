@@ -131,11 +131,15 @@ fn packed_surface<'p>(
         .get_item("pos")?
         .extract::<PyReadonlyArray2<f32>>()?;
     let pos = pos.as_array();
-    let end = start
+    let indices = packed.getattr("indices")?.extract::<numpy::PyReadonlyArray1<u32>>()?;
+    let indices = indices.as_slice()?;
+    let first: usize = face.get_item("first")?.extract()?;
+    let end = first
         .checked_add(count - count % 3)
         .ok_or_else(|| PyIndexError::new_err(start))?
-        .min(pos.nrows());
+        .min(indices.len());
     let point = |i: usize| {
+        let i = start + indices[i] as usize;
         glam::DVec3::from_array(std::array::from_fn(|j| {
             (pos[[i, 0]] as f64 * world[[row, 0, j]] as f64
                 + pos[[i, 1]] as f64 * world[[row, 1, j]] as f64
@@ -146,7 +150,7 @@ fn packed_surface<'p>(
     let o = origin.call_method0("toTuple")?.extract()?;
     let d = direction.call_method0("toTuple")?.extract()?;
     let mut best = f64::INFINITY;
-    for i in (start..end.saturating_sub(2)).step_by(3) {
+    for i in (first..end.saturating_sub(2)).step_by(3) {
         let a = point(i);
         if let Some(t) = crate::pick::ray_triangle(
             o,
