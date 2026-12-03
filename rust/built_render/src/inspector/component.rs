@@ -421,7 +421,7 @@ impl Component {
                     };
                     let open = self.drive.as_ref().is_some_and(|(p, k, _)| *p == key && *k == field);
                     kit::property_control(ui, label(&f["label"]), |ui| {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(egui::RichText::new(&shown).font(tokens::meta()).color(if f["expr"].is_null() { tokens::INK_2 } else { tokens::ACCENT }));
                             if kit::row_link(ui, "Drive from…").clicked() {
                                 self.drive = if open { None } else { Some((key.clone(), field.clone(), f["expr"].as_str().unwrap_or("").to_owned())) };
@@ -451,9 +451,15 @@ impl Component {
                             if kit::quiet(ui, &format!("= {name}")).clicked() {
                                 apply = Some(json!(k));
                             }
+                            // Keep today's difference, when the number is of
+                            // the parameter's order (a rail 100 short of Width).
                             let gap = now - value;
-                            if gap.abs() > 0.5 && kit::quiet(ui, &format!("{name} − {}", built_types::show_number(gap))).on_hover_text("Keeps today's difference as the parameter changes").clicked() {
-                                apply = Some(json!(format!("{k} - {}", built_types::show_number(gap))));
+                            if gap.abs() > 0.5 && gap.abs() < now.abs() {
+                                let (sign, n) = if gap > 0. { ("−", gap) } else { ("+", -gap) };
+                                let shown = format!("{name} {sign} {}", built_types::show_number(n));
+                                if kit::quiet(ui, &shown).on_hover_text("Keeps today's difference as the parameter changes").clicked() {
+                                    apply = Some(json!(format!("{k} {} {}", if gap > 0. { "-" } else { "+" }, built_types::show_number(n))));
+                                }
                             }
                         }
                     });
