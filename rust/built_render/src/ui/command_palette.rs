@@ -123,6 +123,16 @@ impl Ui {
                             r.request_focus();
                             self.cmd_focus = false;
                         }
+                        // A query with no row: the field says so, and Enter runs nothing.
+                        if self.cmd_no_match() {
+                            ui.painter().text(
+                                r.rect.right_center() - vec2(10., 0.),
+                                egui::Align2::RIGHT_CENTER,
+                                tr("No match"),
+                                meta(),
+                                FAINT,
+                            );
+                        }
                         if r.changed() {
                             changed = true;
                             self.cmd_at = 0;
@@ -142,13 +152,6 @@ impl Ui {
                             .min_scrolled_height(rows_height)
                             .max_height(rows_height)
                             .show(ui, |ui| {
-                                if self.cmd_results.is_empty() && !self.cmd_query.is_empty() {
-                                    ui.label(
-                                        egui::RichText::new(if matches!(self.cmd_scope.as_str(), "Cut presets" | "Sweep presets") {"No matching presets or profiles"}else if self.cmd_scope=="Sweep types" {"No type matches"}else if self.cmd_scope=="Junction details" {"No detail matches"}else{"No command matches"})
-                                            .font(body())
-                                            .color(FAINT),
-                                    );
-                                }
                                 for (i, (label, path, key, enabled)) in
                                     self.cmd_results.iter().enumerate()
                                 {
@@ -303,6 +306,45 @@ mod tests {
         chrome.actions.clear();
         chrome.key("Escape", true, 0);
         assert!(!chrome.cmd_open && chrome.actions.is_empty());
+    }
+
+    /// Sweep › L with a query nothing matches: only the pinned Other
+    /// sources are left, and Enter must not run the first of them (Pick a
+    /// face). An arrow key still reaches them (polish 2026-12-03 item 4).
+    #[test]
+    fn enter_with_no_match_runs_nothing_and_the_field_says_so() {
+        let Some(mut chrome) = super::super::test_chrome() else { return };
+        let pinned = || vec![
+            ("Pick a face in the model".into(), OTHER_SOURCES.into(), "Alt-click".into(), true),
+            ("Draw a profile…".into(), OTHER_SOURCES.into(), "D".into(), true),
+        ];
+        chrome.start_commands("zzz".into(), "Sweep presets".into());
+        chrome.set_command_results(pinned());
+        assert!(chrome.cmd_no_match());
+        chrome.actions.clear();
+        chrome.key("Enter", true, 0);
+        assert!(chrome.actions.is_empty() && chrome.cmd_open, "{:?}", chrome.actions);
+        chrome.key("ArrowDown", true, 0);
+        chrome.key("Enter", true, 0);
+        assert_eq!(chrome.actions, ["cmdrun:0"]);
+        // A match keeps Enter on the first row; an empty query is no "no match".
+        chrome.start_commands("hea".into(), "Sweep presets".into());
+        let mut rows = vec![("HEA 200".into(), "EN".into(), "".into(), true)];
+        rows.extend(pinned());
+        chrome.set_command_results(rows);
+        assert!(!chrome.cmd_no_match());
+        chrome.actions.clear();
+        chrome.key("Enter", true, 0);
+        assert_eq!(chrome.actions, ["cmdrun:0"]);
+        chrome.start_commands(String::new(), "Sweep presets".into());
+        chrome.set_command_results(pinned());
+        assert!(!chrome.cmd_no_match());
+        // The other lists: nothing found, Enter runs nothing.
+        chrome.start_commands("zzz".into(), "Junction details".into());
+        chrome.set_command_results(vec![]);
+        chrome.actions.clear();
+        chrome.key("Enter", true, 0);
+        assert!(chrome.actions.is_empty());
     }
 }
 
