@@ -489,6 +489,9 @@ fn set_hosted_detail<'py>(history: &Obj<'py>, placement: &Obj<'py>, detail: &str
     }
     let ext = py.import("copy")?.call_method1("deepcopy", (g.getattr("ext")?,))?;
     ext.set_item("junction", detail)?;
+    // The person's choice: a swap to another item keeps it (the rule's
+    // pick follows the new item's class).
+    ext.set_item("junction_picked", true)?;
     let step = Bound::new(py, HostedDetailStep)?;
     step.as_any().setattr("_group", &g)?;
     step.as_any().setattr("_ext", ext)?;

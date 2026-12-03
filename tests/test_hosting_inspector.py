@@ -31,8 +31,8 @@ def test_hosted_detail_and_hosted_in_from_the_inspector(native_host):
     assert junctions(scene)[0]["detail"]["uid"] == RECESS
     act(win, "component.hosted_detail", {"owners": [g.uid], "detail": FITTING})
     assert junctions(scene)[0]["detail"]["uid"] == FITTING and not wall.ifc.get("openings")
-    # Hosted in: several classes at once; a wall brings its standard case.
+    # The picker stores the classes selected. Matching resolves their descendants.
     act(win, "component.host", {"owners": [g.uid], "hosts": ["IfcWall", "IfcBeam"]})
-    assert g.ext["host_role"]["hosts"] == ["IfcWall", "IfcBeam", "IfcWallStandardCase"]
+    assert g.ext["host_role"]["hosts"] == ["IfcWall", "IfcBeam"]
     act(win, "component.host", {"owners": [g.uid], "hosts": []})
     assert "host_role" not in g.ext

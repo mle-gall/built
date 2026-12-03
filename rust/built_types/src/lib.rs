@@ -20,6 +20,8 @@
 //!
 //! The item row stores the table as `"types": {"v": 1, "label", "name",
 //! "columns": [...], "rows": [...]}` (docs/general-base.md, Types).
+pub mod hosting;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cmp::Ordering;

@@ -1630,7 +1630,9 @@ pub(crate) fn family_template_with<'py>(scene: &Bound<'py, PyAny>, item: &Bound<
         template.getattr("ext")?.set_item("host_role", json(py)?.call_method1("loads", (role.to_string(),))?)?;
     }
     if let Some(detail) = detail {
-        template.getattr("ext")?.set_item("junction", detail)?;
+        let ext = template.getattr("ext")?;
+        ext.set_item("junction", detail)?;
+        ext.set_item("junction_picked", false)?;
     }
     cache.set_item(key, &template)?;
     Ok(template)
@@ -1647,17 +1649,12 @@ fn hosted_detail(ctx: &Bound<'_, PyAny>, class: &str, role: &serde_json::Value) 
 }
 
 pub(crate) fn hosted_detail_in(rows: &[serde_json::Value], class: &str, hosts: &[&str]) -> Option<String> {
-    let hosted = |p: &&serde_json::Value| p["primitive"] == "junction" && p["values"]["meeting"] == "hosted";
-    let list = |p: &serde_json::Value, role: &str| -> Option<Vec<String>> {
-        p["values"]["rule"]["roles"][role]["class"].as_array()
-            .map(|c| c.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect::<Vec<_>>())
-            .filter(|c| !c.is_empty())
-    };
-    let on_host = |p: &serde_json::Value| hosts.is_empty() || list(p, "host").is_none_or(|c| c.iter().any(|c| hosts.contains(&c.as_str())));
-    let takes = |p: &&serde_json::Value| list(p, "hosted").is_some_and(|c| c.iter().any(|c| c == class)) && on_host(p);
-    let open = |p: &&serde_json::Value| list(p, "hosted").is_none() && on_host(p);
-    let pick = |f: &dyn Fn(&&serde_json::Value) -> bool| rows.iter().filter(hosted).find(|p| f(p)).and_then(|p| p["uid"].as_str().map(str::to_owned));
-    pick(&takes).or_else(|| pick(&open))
+    let hosts = if hosts.is_empty() { &["IfcWall"][..] } else { hosts };
+    rows.iter().filter(|p| p["primitive"] == "junction" && p["values"]["meeting"] == "hosted")
+        .filter_map(|p| hosts.iter().filter_map(|host|
+            built_types::hosting::default_rank(&p["values"]["rule"], class, host, false)
+        ).min().map(|rank| (rank, p)))
+        .min_by_key(|(rank, _)| *rank).and_then(|(_, p)| p["uid"].as_str().map(str::to_owned))
 }
 
 /// Display styles: Built's own, then the saved ones wherever they are.

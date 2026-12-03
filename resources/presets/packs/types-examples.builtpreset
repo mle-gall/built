@@ -285,8 +285,7 @@
     "attachment": "bottom_left",
     "host": {
      "class": [
-      "IfcWall",
-      "IfcWallStandardCase"
+      "IfcWall"
      ],
      "symbol": "swing"
     }

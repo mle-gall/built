@@ -44,8 +44,24 @@ fn rule_classes(p: &presets::Preset, role: &str) -> Option<Vec<String>> {
         .filter(|a| !a.is_empty())
 }
 
-fn rule_takes(p: &presets::Preset, role: &str, class: &str) -> bool {
-    rule_classes(p, role).is_none_or(|c| c.iter().any(|c| c == class))
+fn may_choose(p: &presets::Preset, host: &str) -> bool {
+    let role = &p.values.get("rule").unwrap_or(&Value::Null)["roles"]["host"];
+    built_types::hosting::host_rank(role, "may_be_chosen_on", host).is_some()
+}
+
+/// The unmet applicability term, its allowed classes and the class actually found.
+fn failed_role<'a, 'b>(p: &'a presets::Preset, fill: &'b str, host: &'b str) -> Option<(&'static str, &'a Value, &'b str)> {
+    let roles = &p.values.get("rule").unwrap_or(&Value::Null)["roles"];
+    let fills = &roles["hosted"]["class"];
+    if fills.as_array().is_some_and(|classes| !classes.is_empty() && !classes.iter().any(|c| c == fill)) {
+        return Some(("hosted", fills, fill));
+    }
+    if !may_choose(p, host) {
+        let role = &roles["host"];
+        let term = if role["may_be_chosen_on"].is_array() { "may_be_chosen_on" } else { "class" };
+        return Some(("host", &role[term], host));
+    }
+    None
 }
 
 fn hosted_details(t: &LiveTable) -> Vec<presets::Preset> {
@@ -58,29 +74,25 @@ fn hosted_details(t: &LiveTable) -> Vec<presets::Preset> {
         .collect()
 }
 
-/// The hosted detail for a copy of class `fill` in a host of class `host`
-/// (library audit M3): the first hosted detail whose rule takes the copy's
-/// class and the host's, then a generic one (a rule naming no hosted
-/// class) whose rule names the host's class, then a generic one taking any
-/// host, then any generic one. The model's own details come first, then
-/// the bundled ones; `generic_only` skips the first step (opening an older
-/// file keeps the generic opening it had); `cutting` keeps only details
-/// that cut (a copy whose opening is already cut).
+/// A stored opening from an older file keeps a cutting detail even if its
+/// host would now default to a fitting.
 pub(in crate::live) fn detail_for(t: &LiveTable, fill: &str, host: &str, generic_only: bool, cutting: bool) -> Option<presets::Preset> {
-    let all: Vec<presets::Preset> = hosted_details(t)
-        .into_iter()
+    let details = hosted_details(t);
+    let preferred = details.iter()
         .filter(|p| !cutting || HostedCut::of(p) != HostedCut::Nothing)
-        .collect();
-    let named = |p: &presets::Preset| rule_classes(p, "hosted").is_some_and(|c| c.iter().any(|c| c == fill));
-    let generic = |p: &presets::Preset| rule_classes(p, "hosted").is_none();
-    let names_host = |p: &presets::Preset| rule_classes(p, "host").is_some_and(|c| c.iter().any(|c| c == host));
-    let first = |f: &dyn Fn(&presets::Preset) -> bool| all.iter().find(|p| f(p)).cloned();
-    (!generic_only)
-        .then(|| first(&|p| named(p) && rule_takes(p, "host", host)))
-        .flatten()
-        .or_else(|| first(&|p| generic(p) && names_host(p)))
-        .or_else(|| first(&|p| generic(p) && rule_takes(p, "host", host)))
-        .or_else(|| first(&generic))
+        .filter_map(|p| {
+            let rule = p.values.get("rule").unwrap_or(&Value::Null);
+            Some((built_types::hosting::default_rank(rule, fill, host, generic_only)?, p))
+        })
+        .min_by_key(|(rank, _)| *rank);
+    if let Some((_, p)) = preferred {
+        return Some(p.clone());
+    }
+    if generic_only && cutting {
+        return details.into_iter().find(|p| rule_classes(p, "hosted").is_none()
+            && may_choose(p, host) && HostedCut::of(p) == HostedCut::Opening);
+    }
+    None
 }
 
 fn class_of(g: &Obj<'_>) -> PyResult<String> {
@@ -99,11 +111,10 @@ pub(in crate::live) fn details_taking(t: &LiveTable, fill: &str, host: &str) -> 
         }
     };
     if let Some(p) = detail_for(t, fill, host, false, false) {
-        if rule_takes(&p, "hosted", fill) && rule_takes(&p, "host", host) { add(&p); }
+        add(&p); // default_rank already checks both roles and availability.
     }
     for p in &all {
-        let takes_fill = rule_classes(p, "hosted").is_none_or(|c| c.iter().any(|c| c == fill));
-        if takes_fill && rule_takes(p, "host", host) {
+        if failed_role(p, fill, host).is_none() {
             add(p);
         }
     }
@@ -113,15 +124,28 @@ pub(in crate::live) fn details_taking(t: &LiveTable, fill: &str, host: &str) -> 
 /// The hosted detail a copy takes in its host: the one it names
 /// (`ext.junction`, the Library's or the person's choice) while that
 /// detail's rule takes the host's class, else the rule's (`detail_for`).
-pub(in crate::live) fn chosen(t: &LiveTable, named: Option<&str>, fill: &str, host: &str) -> Option<presets::Preset> {
-    named
-        .and_then(|uid| presets::lookup(t, uid))
-        .filter(|p| p.values.get("meeting") == Some(&json!("hosted")) && rule_takes(p, "host", host) && rule_takes(p, "hosted", fill))
+pub(in crate::live) fn chosen(t: &LiveTable, named: Option<&str>, fill: &str, host: &str, explicit: bool) -> Option<presets::Preset> {
+    named.filter(|_| explicit).and_then(|id| presets::lookup(t, id))
+        .filter(|p| p.values.get("meeting") == Some(&json!("hosted")) && failed_role(p, fill, host).is_none())
         .or_else(|| detail_for(t, fill, host, false, false))
 }
 
 fn named_detail(g: &Obj<'_>) -> PyResult<Option<String>> {
     Ok(metadata(g)?.get_item("junction")?.and_then(|v| v.extract::<String>().ok()))
+}
+
+fn selected(t: &LiveTable, fill: &Obj, host: &Obj, junction: &str) -> PyResult<Option<presets::Preset>> {
+    let named = named_detail(fill)?;
+    let explicit = metadata(fill)?.get_item("junction_picked")?.is_some_and(|v| v.is_truthy().unwrap_or(false));
+    let current = t.rows.get(junction).and_then(|row| row.joint.detail["uid"].as_str());
+    let preferred = if explicit { named.as_deref() } else { current.or(named.as_deref()) };
+    Ok(chosen(t, preferred, &class_of(fill)?, &class_of(host)?, explicit || current.is_some()))
+}
+
+fn hosted_id(host: &Obj, fill: &Obj) -> PyResult<String> {
+    let owner: String = host.getattr("uid")?.extract()?;
+    let fill: String = fill.getattr("uid")?.extract()?;
+    Ok(eid::derived_uid(&format!("built:junction:v1:hosted:{owner}:{fill}")))
 }
 
 fn table(scene: &Obj<'_>) -> PyResult<LiveTable> {
@@ -140,11 +164,7 @@ pub(crate) fn hosted_cut(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyR
     let t = table(scene)?;
     // The detail the copy names, else the one its junction has (an older
     // file keeps the generic opening it had), else the rule's.
-    let named = match named_detail(fill)? {
-        Some(n) => Some(n),
-        None => linked_detail(scene, host, fill)?,
-    };
-    let p = chosen(&t, named.as_deref(), &class_of(fill)?, &class_of(host)?);
+    let p = selected(&t, fill, host, &hosted_id(host, fill)?)?;
     Ok(match p {
         Some(p) => (HostedCut::of(&p), Some(p.uid)),
         None => (HostedCut::Opening, None),
@@ -155,7 +175,7 @@ pub(crate) fn hosted_cut(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyR
 /// of class `host` (the place tool's preview, before anything is placed).
 pub(crate) fn cut_for(scene: &Obj<'_>, named: Option<&str>, class: &str, host: &str) -> PyResult<HostedCut> {
     let t = table(scene)?;
-    Ok(chosen(&t, named, class, host).map(|p| HostedCut::of(&p)).unwrap_or(HostedCut::Opening))
+    Ok(chosen(&t, named, class, host, named.is_some()).map(|p| HostedCut::of(&p)).unwrap_or(HostedCut::Opening))
 }
 
 /// The hosted details a placed copy may take in its host, with what each
@@ -163,15 +183,28 @@ pub(crate) fn cut_for(scene: &Obj<'_>, named: Option<&str>, class: &str, host: &
 pub(crate) fn hosted_choices(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyResult<Value> {
     let t = table(scene)?;
     let (fill_class, host_class) = (class_of(fill)?, class_of(host)?);
-    let named = match named_detail(fill)? {
-        Some(n) => Some(n),
-        None => linked_detail(scene, host, fill)?,
-    };
-    let now = named.or_else(|| detail_for(&t, &fill_class, &host_class, false, false).map(|p| p.uid));
+    let ext = metadata(fill)?;
+    let named = ext.get_item("junction")?.and_then(|v| v.extract::<String>().ok());
+    let picked = ext.get_item("junction_picked")?.map(|v| v.is_truthy()).transpose()?;
+    // The Library can suggest a detail before the host is known. Show the
+    // junction it actually produced. An invalid saved choice, including an
+    // unmarked choice in an older model, stays visible until replaced.
+    let requested = named.filter(|uid| match picked {
+        Some(flag) => flag,
+        None => presets::lookup(&t, uid).is_none_or(|p| failed_role(&p, &fill_class, &host_class).is_some()),
+    });
+    let now = requested.or(linked_detail(scene, host, fill)?)
+        .or_else(|| detail_for(&t, &fill_class, &host_class, false, false).map(|p| p.uid));
     let saved = now.as_ref().and_then(|uid| presets::lookup(&t, uid));
     let problem = match &saved {
-        Some(p) => [("hosted", &fill_class), ("host", &host_class)].into_iter().find(|(role,class)| !rule_takes(p, role,class))
-            .map(|(role,class)| format!("{} requires {} for {role}; this element is {class}", p.name, rule_classes(p,role).unwrap_or_default().join(", "))),
+        Some(p) => failed_role(p, &fill_class, &host_class).map(|(role, allowed, actual)| {
+            let classes = allowed.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+            if classes.is_empty() {
+                format!("{} allows no classes for {role}; this element is {actual}", p.name)
+            } else {
+                format!("{} requires {classes} for {role}; this element is {actual}", p.name)
+            }
+        }),
         None if now.is_some() => Some("The saved detail is missing".into()),
         _ => None,
     };
@@ -348,7 +381,7 @@ pub(crate) fn hosted_link(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>, face:
     let anchor = host_anchor(&t, &owner, true).unwrap_or(DMat4::IDENTITY);
     let relative = (anchor.inverse() * reference::frame(t.groups[&fill_uid])).to_cols_array();
     let face = anchor.inverse() * face;
-    let p = chosen(&t, named_detail(fill)?.as_deref(), &class_of(fill)?, &class_of(host)?)
+    let p = selected(&t, fill, host, &uid)?
         .filter(|p| HostedCut::of(p) == HostedCut::Nothing)
         .ok_or_else(|| err("Missing hosted detail"))?;
     if t.rows.get(&uid).is_some_and(|j| j.joint.detail["uid"] != json!(p.uid)) {
@@ -417,7 +450,8 @@ pub(in crate::live) fn adopt(
     let p = if migration {
         detail_for(t, &fill_class, &host_class, true, true)
     } else {
-        chosen(t, named_detail(&hosted)?.as_deref().or(t.rows.get(&uid).and_then(|j| j.joint.detail["uid"].as_str())), &fill_class, &host_class)
+        let host = group(scene.py(), t, &cut.owner).ok_or_else(|| err("Missing host"))?;
+        selected(t, &hosted, &host, &uid)?
             .filter(|p| HostedCut::of(p) != HostedCut::Nothing)
             .or_else(|| detail_for(t, &fill_class, &host_class, false, true))
     }
@@ -816,9 +850,9 @@ mod tests {
         let names: Vec<String> = details_taking(&t, "IfcOutlet", "IfcWall").into_iter().map(|p| p.name).collect();
         assert_eq!(names, ["Hosted opening", "Hosted recess", "Hosted fitting"]);
         let door = detail_for(&t, "IfcDoor", "IfcWall", false, false).unwrap();
-        assert_ne!(name(chosen(&t, Some(&door.uid), "IfcSensor", "IfcWall")), door.name);
+        assert_ne!(name(chosen(&t, Some(&door.uid), "IfcSensor", "IfcWall", true)), door.name);
         // A named detail holds only while its rule takes the actual host.
-        assert_eq!(name(chosen(&t, Some("8ccdd727386a50c6"), "IfcOutlet", "IfcBeam")), "Hosted fitting");
-        assert_eq!(name(chosen(&t, Some("e3c5a0f1b2d40017"), "IfcOutlet", "IfcWall")), "Hosted recess");
+        assert_eq!(name(chosen(&t, Some("8ccdd727386a50c6"), "IfcOutlet", "IfcBeam", false)), "Hosted fitting");
+        assert_eq!(name(chosen(&t, Some("e3c5a0f1b2d40017"), "IfcOutlet", "IfcWall", true)), "Hosted recess");
     }
 }

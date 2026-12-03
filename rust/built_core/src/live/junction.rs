@@ -949,7 +949,11 @@ fn outside_role(
                     .ok()
             });
         let value = json!(class);
-        if !classes.contains(&value) {
+        let matches = if name == "host" {
+            value.as_str().is_some_and(|actual| classes.iter().filter_map(Value::as_str)
+                .any(|base| built_types::hosting::is_class(actual, base)))
+        } else { classes.contains(&value) };
+        if !matches {
             return Ok(problem("class", value));
         }
     }

@@ -54,7 +54,7 @@ pub(crate) struct HostRole {
 
 /// Walls: what a role naming no host class sits in (every hosted copy did
 /// before roles named their hosts).
-pub(crate) const DEFAULT_HOSTS: &[&str] = &["IfcWall", "IfcWallStandardCase"];
+pub(crate) const DEFAULT_HOSTS: &[&str] = &["IfcWall"];
 
 /// Older files and copies placed before roles were declared: their hosted
 /// door or window took its symbol and sill from its class. Data for reading
@@ -145,7 +145,7 @@ impl HostRole {
         })))
     }
     pub(crate) fn takes(&self, class: &str) -> bool {
-        self.hosts.iter().any(|h| h == class)
+        self.hosts.iter().any(|h| built_types::hosting::is_class(class, h))
     }
 }
 

@@ -372,7 +372,7 @@
       "name": "Hosted opening",
       "pack": "Architecture",
       "primitive": "junction",
-      "rev": 2,
+      "rev": 3,
       "values": {
         "meeting": "hosted",
         "roles": {
@@ -383,9 +383,11 @@
           "meeting": "hosted",
           "roles": {
             "host": {
-              "class": [
+              "may_be_chosen_on": [
+                "*"
+              ],
+              "default_on": [
                 "IfcWall",
-                "IfcWallStandardCase",
                 "IfcSlab",
                 "IfcRoof",
                 "IfcCovering",
@@ -429,7 +431,7 @@
       "name": "Hosted recess",
       "pack": "Architecture",
       "primitive": "junction",
-      "rev": 1,
+      "rev": 2,
       "values": {
         "meeting": "hosted",
         "roles": {
@@ -440,14 +442,10 @@
           "meeting": "hosted",
           "roles": {
             "host": {
-              "class": [
-                "IfcWall",
-                "IfcWallStandardCase",
-                "IfcSlab",
-                "IfcRoof",
-                "IfcCovering",
-                "IfcPlate"
-              ]
+              "may_be_chosen_on": [
+                "*"
+              ],
+              "default_on": []
             },
             "hosted": {}
           }
@@ -477,7 +475,7 @@
       "name": "Hosted fitting",
       "pack": "Architecture",
       "primitive": "junction",
-      "rev": 1,
+      "rev": 2,
       "values": {
         "meeting": "hosted",
         "roles": {
@@ -487,7 +485,14 @@
         "rule": {
           "meeting": "hosted",
           "roles": {
-            "host": {},
+            "host": {
+              "may_be_chosen_on": [
+                "*"
+              ],
+              "default_on": [
+                "*"
+              ]
+            },
             "hosted": {}
           }
         },
@@ -667,8 +672,7 @@
           "roles": {
             "host": {
               "class": [
-                "IfcWall",
-                "IfcWallStandardCase"
+                "IfcWall"
               ],
               "size": {
                 "thickness": [
@@ -967,8 +971,7 @@
           "roles": {
             "host": {
               "class": [
-                "IfcWall",
-                "IfcWallStandardCase"
+                "IfcWall"
               ],
               "size": {
                 "thickness": [

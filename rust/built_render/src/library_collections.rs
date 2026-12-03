@@ -400,13 +400,11 @@ pub(crate) fn family_class(export_as: Option<&str>, category: &str) -> Option<St
 /// placement" without a role.
 pub(crate) fn host_label(role: Option<&serde_json::Value>) -> String {
     let Some(role) = role else { return "Free placement".into() };
-    let mut names: Vec<String> = Vec::new();
-    for c in role["class"].as_array().or(role["hosts"].as_array()).into_iter().flatten().filter_map(|c| c.as_str()) {
-        let n = c.trim_start_matches("Ifc").trim_end_matches("StandardCase").to_owned();
-        if !names.contains(&n) {
-            names.push(n);
-        }
-    }
+    let classes: Vec<&str> = role["class"].as_array().or(role["hosts"].as_array())
+        .into_iter().flatten().filter_map(|c| c.as_str()).collect();
+    let names: Vec<_> = classes.iter()
+        .filter(|class| !classes.iter().any(|base| base != *class && built_types::hosting::is_class(class, base)))
+        .map(|class| crate::inspector::class_words(class)).collect();
     if names.is_empty() { "Wall".into() } else { names.join(" or ") }
 }
 

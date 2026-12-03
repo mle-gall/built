@@ -3,8 +3,7 @@
     "class": "IfcDoor",
     "role": {
       "class": [
-        "IfcWall",
-        "IfcWallStandardCase"
+        "IfcWall"
       ],
       "symbol": "swing",
       "sill": 0
@@ -14,8 +13,7 @@
     "class": "IfcWindow",
     "role": {
       "class": [
-        "IfcWall",
-        "IfcWallStandardCase"
+        "IfcWall"
       ],
       "symbol": "sash",
       "sill": 900
@@ -25,8 +23,7 @@
     "class": "IfcOutlet",
     "role": {
       "class": [
-        "IfcWall",
-        "IfcWallStandardCase"
+        "IfcWall"
       ],
       "symbol": "",
       "sill": 300

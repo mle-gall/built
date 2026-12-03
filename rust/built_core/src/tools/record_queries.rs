@@ -702,7 +702,7 @@ impl ViewportToolHost {
                 let owner = placement.getattr_opt("source_occurrence")?.unwrap_or_else(|| placement.clone());
                 let record = owner.getattr_opt("ifc")?.filter(|r| !r.is_none());
                 let class = record.and_then(|r| r.get_item("class").ok()).and_then(|v| v.extract::<String>().ok());
-                if face.is_none() || !class.as_ref().is_some_and(|c| hosts.contains(c))
+                if face.is_none() || !class.as_ref().is_some_and(|c| hosts.iter().any(|h| built_types::hosting::is_class(c, h)))
                     || owner.getattr_opt("locked")?.is_some_and(|v| v.is_truthy().unwrap_or(true)) {
                     return Ok(Some(crate::hosted_openings::aperture_at(&view.getattr("scene")?,origin,dir)?.unwrap_or(Value::Null)));
                 }

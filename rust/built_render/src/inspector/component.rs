@@ -56,20 +56,20 @@ pub(super) fn cuts_words(cuts: &str) -> &'static str {
 
 /// The classes the Hosted in picker lists: the model's, most used first
 /// (with their counts), then the IFC vocabulary's by name; `search`
-/// filters both by class or words. A wall's standard case rides with it.
-pub(super) fn host_rows<'a>(model: &'a [(String, u64)], vocabulary: &'a [(String, String)], search: &str) -> Vec<(&'a str, String)> {
+/// filters both by class or words.
+pub(super) fn host_rows<'a>(model: &'a [(String, u64)], vocabulary: &'a [String], search: &str) -> Vec<(&'a str, String)> {
     let needle = search.trim().to_lowercase();
     let hit = |c: &str| needle.is_empty() || c.to_lowercase().contains(&needle) || class_words(c).to_lowercase().contains(&needle);
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for (c, n) in model {
-        if c.is_empty() || c == "IfcWallStandardCase" || !hit(c) || !seen.insert(c.as_str()) {
+        if c.is_empty() || !hit(c) || !seen.insert(c.as_str()) {
             continue;
         }
         out.push((c.as_str(), n.to_string()));
     }
-    for (c, _) in vocabulary {
-        if c == "IfcWallStandardCase" || !hit(c) || !seen.insert(c.as_str()) {
+    for c in vocabulary {
+        if !hit(c) || !seen.insert(c.as_str()) {
             continue;
         }
         out.push((c.as_str(), String::new()));
@@ -144,10 +144,7 @@ impl Component {
     /// Hosted in: a class picker over every class in the model and the IFC
     /// vocabulary; ticking several hosts it in any of them, none is free.
     fn hosted_in(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, d: &Value, owners: &Value, layers: &mut Vec<egui::Id>) {
-        let mut hosts: Vec<String> = d["hosts"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_owned)).collect();
-        if hosts.iter().any(|w| w == "IfcWall") {
-            hosts.retain(|h| h != "IfcWallStandardCase");
-        }
+        let hosts: Vec<String> = d["hosts"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_owned)).collect();
         let model: Vec<(String, u64)> = d["host_classes"]
             .as_array()
             .into_iter()
@@ -184,7 +181,7 @@ impl Component {
                             send_hosts(vec![], out);
                         }
                         kit::menu_separator(ui);
-                        let rows = host_rows(&model, &vocabulary, &self.host_search);
+                        let rows = host_rows(&model, vocabulary, &self.host_search);
                         let in_model = rows.iter().filter(|r| !r.1.is_empty()).count();
                         egui::ScrollArea::vertical().max_height(tokens::CONTROL_H * 12.).show(ui, |ui| {
                             for (i, (class, count)) in rows.iter().enumerate() {
@@ -195,15 +192,16 @@ impl Component {
                                     kit::caption_plain(ui, "IFC classes");
                                 }
                                 let on = hosts.iter().any(|h| h == class);
-                                // The model's classes say how many use them; the
-                                // class name itself is the hover (long words fit).
-                                let tip = count.clone();
-                                let item: crate::ui::Item = ((*class).to_owned(), class_words(class), tip, "check".into(), i8::from(on), true);
+                                let parent = hosts.iter().find(|h| h.as_str() != *class && built_types::hosting::is_class(class, h));
+                                let note = parent.map(|h| class_words(h)).unwrap_or_else(|| count.clone());
+                                let checked = on || parent.is_some();
+                                let item: crate::ui::Item = ((*class).to_owned(), class_words(class), note, "check".into(), i8::from(checked), parent.is_none());
                                 if kit::menu_row_resp(ui, &item).0.on_hover_text(*class).clicked() {
                                     let mut next = hosts.clone();
                                     if on {
                                         next.retain(|h| h != class);
                                     } else {
+                                        next.retain(|h| !built_types::hosting::is_class(h, class));
                                         next.push((*class).to_owned());
                                     }
                                     send_hosts(next, out);

@@ -364,3 +364,51 @@ def test_a_recess_keeps_its_face_on_a_swept_host():
     assert abs(opening["frame"][6]) == pytest.approx(.7)
     assert solid_volume(wall) == pytest.approx(volume - .3 * .3 * .05)
     assert junctions(scene)[0]["state"] == "ok"
+
+
+@pytest.mark.parametrize("base,actual", [("IfcBeam", "IfcBeamStandardCase"),
+                                        ("IfcFlowSegment", "IfcDuctSegment")])
+def test_host_subtypes_take_a_chosen_recess_but_default_to_no_cut(base, actual, tmp_path):
+    scene = Scene()
+    history = History(scene)
+    host = box(scene, "Host", actual, (4, .4, 1))
+    volume = solid_volume(host)
+    fill = live.component_copy(scene, template("00000000000000ca", "Sensor", "IfcSensor",
+                                               [base], (100, 50, 100)), None)
+    apply(history, "place_group", template=fill.uid, _pending=fill, basis=FRONT, offset=[1, 0, .3],
+          wall_host={"uid": host.uid, "sill": .3, "offset": 0, "flipped": False})
+    choices = live.hosted_details(scene, fill.uid)
+    assert choices["detail"] == FITTING and solid_volume(host) == pytest.approx(volume)
+    assert {d["uid"] for d in choices["details"]} == {FITTING, OPENING, RECESS}
+    apply(history, "set_hosted_detail", placement=fill.uid, detail=RECESS)
+    assert junctions(scene)[0]["state"] == "ok"
+    assert solid_volume(host) == pytest.approx(volume - .1 * .05 * .1)
+    assert host.ifc["openings"][0]["recess"]
+    path = tmp_path / "chosen.built"
+    igz.save_scene(scene, path)
+    reopened = Scene()
+    igz.load_into(reopened, path)
+    assert live.hosted_details(reopened, fill.uid)["detail"] == RECESS
+    apply(history, "undo")
+    assert live.hosted_details(scene, fill.uid)["detail"] == FITTING
+
+
+def test_model_detail_declares_which_hosts_prefer_it_and_which_can_choose_it():
+    detail = recess_detail("IfcSensor")
+    detail["values"]["rule"]["roles"]["host"] = {
+        "may_be_chosen_on": ["IfcBeam", "IfcDuctSegment"],
+        "default_on": ["IfcBeam"],
+    }
+    for cls, default, available in [("IfcBeamStandardCase", detail["uid"], True),
+                                    ("IfcDuctSegment", FITTING, True), ("IfcPlate", OPENING, False)]:
+        scene = Scene()
+        history = History(scene)
+        host = box(scene, "Host", cls, (4, .4, 1))
+        apply(history, "preset_update", rows=[detail])
+        t = template("00000000000000cb", "Sensor", "IfcSensor", [cls], (100, 50, 100))
+        fill = live.component_copy(scene, t, None)
+        apply(history, "place_group", template=fill.uid, _pending=fill, basis=FRONT, offset=[1, 0, .3],
+              wall_host={"uid": host.uid, "sill": .3, "offset": 0, "flipped": False})
+        info = live.hosted_details(scene, fill.uid)
+        assert info["detail"] == default
+        assert (detail["uid"] in {d["uid"] for d in info["details"]}) is available
