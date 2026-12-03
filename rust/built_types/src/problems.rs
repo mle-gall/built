@@ -18,6 +18,8 @@ const HEADINGS: &[(&str, &str)] = &[
     ("expression", "Formula error"),
     ("part", "Part cannot be made"),
     ("limit", "Value at its limit"),
+    // A check the detail's template states (templates: `checks`).
+    ("check", "Detail check not met"),
     // Terms of the detail's rule the meeting misses (meetings.rs).
     ("meeting", "Members no longer meet"),
     ("arrangement", "Different arrangement"),
