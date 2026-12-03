@@ -220,3 +220,26 @@ or timber preset was added (`rust/built_render/src/inspector/role.rs`
 tests `an_assembly_rule_is_written_from_the_groups_tag…`,
 `test_a_person_adds_an_assembly_rule_for_a_tagged_group…`).
 
+### Hands-on (repeat-refs)
+
+Each item used in the window as a first-time user, members placed from
+Sweep › L (the Library profiles picker), frames in
+`frames-repeat-refs/handson/` (the app's own 2x frames, not committed).
+What was unclear or failed, and what changed:
+
+| Step | Found | Fix |
+|---|---|---|
+| Purlin cleat applied on a crossing with a copied rafter, *Apply along the Repeat* (h1-05) | the expansion assumed the copy is the joining member: with rafters repeated under one purlin the roles were swapped, every copy "outside" on class (it read the Repeat assembly's class) | along takes each meeting's roles from the detail's rule (`draft_fits`); a copy's class is its own (`junction/along.rs`, `outside_role`) |
+| the same, after the fix | the Repeat read `end_unresolved`: copies were given the source's cleat holes in their own frames | cuts from a junction along the same Repeat stay the source's; copies are made without them (`repeat.rs` `along_this`) |
+| Count 3 → 4 (h1-11) | the new copy, past the purlin, showed the source's holes | copies are made from the recipe without those cuts |
+| a purlin ending on the first and last rafter | those two cleats were near misses: the rule's face term said `top`, an I section's top is `flange_outer` | the Purlin cleat's face term names both (rev 2) |
+| finding a Repeat's Count after selecting a copy (h1-08…h1-10) | Count and Spacing were only under the collapsed *Export details* | the Repeat section sits under the identity, with the type |
+| sweeping over a drilled flange (garage take, beat 5) | "Vec3 has no attribute position_tuple": hole points are plain points | Sweep's target reads both |
+| *Roles inside* on a group in a Blank model (h3-02, h3-03) | the editor needed a tag and a Blank model has none to pick | the editor offers *a new tag, named after the rule*; saving makes it and tags the group (h3-07) |
+| the rule editor's role rows (h3-05) | name and class on one row overflowed the dock | the class on its own row |
+| a purlin drawn through a rafter, Junction tool (h2-02) | — | the status bar says "Outside the detail: the members overlap by 195 mm; the detail needs 0 ± 5 mm · ⌥-click applies it as custom" |
+
+Left: a lap meeting (J10); the M9 face table (a channel's or a tee's
+flanges); Q2's Truss rule and timber member preset stay out (owner rule:
+no new built-in rules; a person writes the rule, item 3).
+
