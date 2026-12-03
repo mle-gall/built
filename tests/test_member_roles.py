@@ -351,5 +351,7 @@ def test_member_conditions_read_stock_tag_and_original_record():
     apply(history, "member_role_rule", rule=rule)
     assert cp.member_roles(scene, [beam.uid])["current"] == "long"
     assert by_uid(scene, beam.uid).ifc["class"] == "IfcMember"
-    apply(history, "set_tag", placements=[beam.uid], tag=None)
+    other = Layer("Spare members")
+    scene.layers.append(other)
+    apply(history, "set_tag", placements=[beam.uid], tag=other.key)
     assert cp.member_roles(scene, [beam.uid])["current"] is None
