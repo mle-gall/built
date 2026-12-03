@@ -45,3 +45,38 @@ def test_edit_2000_copies_40_value_sets():
     assert times["preview"] < 0.016
     assert times["first_eight"] < 0.05
     assert times["done"] < 0.15
+
+
+@pytest.mark.skipif(not os.environ.get("BUILT_PERF"), reason="release performance budget")
+def test_private_rebuild_with_large_master_and_driven_sweep():
+    import numpy as np
+    from built_core.group import Group
+
+    scene = Scene()
+    history = History(scene)
+    master = Group(name="Grid")
+    # 250 x 200 adjacent quads share their mesh between the private previews.
+    cells = np.indices((250, 200)).reshape(2, -1).T
+    xy = cells[:, None, :] + np.array([[0, 0], [1, 0], [1, 1], [0, 1]])
+    points = np.zeros((len(cells), 4, 3))
+    points[:, :, :2] = xy / 1000
+    master.mesh.add_faces_bulk(points.reshape(-1, 3), [4] * len(cells), [1] * len(cells))
+    assert len(master.mesh.faces) == 50_000
+    scene.kept_components.append(master)
+    t = bench()
+    t["values"]["master"] = master.uid
+    t["values"]["contents"] = [
+        t["values"]["contents"][0],
+        dict(key="rail", name="Rail", sweep={"profile": {"family": "rectangle", "params": {"width": 40, "height": 20}}},
+             path={"points": [[0, 0, 0], [1, 0, 0]]}, fields={"length": "W"}),
+    ]
+    copy = place(history, t, "1200")
+    session = live.template_edit_begin(history, copy)
+    start = perf_counter()
+    result = live.template_edit_op(session, dict(op="part_field", key="rail", field="length", value="=W + 100"))
+    elapsed = perf_counter() - start
+    assert len(result["preview"].children[0].mesh.faces) == 50_000
+    assert len(result["preview"].children[-1].mesh.faces) > 0
+    print("Private rebuild with 50,000 faces, box and driven sweep (ms)", round(elapsed * 1000, 2))
+    assert elapsed < 0.016
+    live.template_edit_cancel(session)

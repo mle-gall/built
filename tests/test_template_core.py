@@ -151,8 +151,7 @@ def test_template_corpus_stable_after_migration(fixture, tmp_path):
     a, b = contents(first), contents(second)
     assert a.get("ext") == b.get("ext")
     rows = a.get("ext", {}).get("built.presets", {}).get("rows", [])
-    if fixture.stem != "stair":
-        assert rows and all(r["primitive"] == "template" for r in rows)
+    assert rows and all(r["primitive"] == "template" for r in rows)
     registry = a["scene"].get("plugin_data", {}).get("bim_registry", {})
     assert "components" not in registry and "assemblies" not in registry.get("structure", {})
 
@@ -164,13 +163,184 @@ def test_pack_edit_duplicates_only_the_edited_use():
     a = place(history, t, "1200")
     b = place(history, t, "1800")
     session = live.template_edit_begin(history, a)
-    live.template_edit_op(session, dict(op="param_rename", key="W", value="Span"))
+    staged = live.template_edit_op(session, dict(op="param_rename", key="W", value="Span"))
+    assert "duplicated" in staged["toast"]
+    new_id = staged["template"]["uid"]
+    assert new_id != t["uid"] and staged["template"]["pack"] == ""
+    assert state(a)["preset"] == state(b)["preset"] == t["uid"]
     reply = live.template_edit_done(session)
     assert reply["ok"] and "duplicated" in reply["toast"]
-    new_id = state(a)["preset"]
+    assert state(a)["preset"] == new_id
     assert reply["template"] == new_id and new_id != t["uid"]
     assert state(b)["preset"] == t["uid"]
     assert live.component_template(scene, new_id)["pack"] == ""
     apply(history, "undo")
     assert state(a)["preset"] == t["uid"]
     assert live.component_template(scene, new_id) is None
+
+
+def test_layout_offsets_are_local_and_stable_across_pages():
+    scene = Scene()
+    history = History(scene)
+    copy = place(history, bench(), "1200")
+    session = live.template_edit_begin(history, copy)
+    both = live.template_layout(session)
+    first, second = both
+    assert second["offset"][0] >= first["offset"][0] + size(first["preview"])[0]
+    assert second["offset"][1:] == [0, 0]
+    assert live.template_layout(session, 1, 1)[0]["offset"] == second["offset"]
+    assert len(scene.groups) == 1
+    live.template_edit_cancel(session)
+
+
+def test_edit_stair_assembly_use_and_undo():
+    from built_core.layers import Layer
+    from tests.test_presets_1129 import steel_model, stair_parts
+
+    scene, history = steel_model()
+    _, group = stair_parts(history)
+    layer = Layer("Stair")
+    scene.layers.append(layer)
+    apply(history, "set_tag", placements=[group.uid], tag=layer.key)
+    session = live.template_edit_begin(history, group)
+    assert session.inspector["use"] == "assembly"
+    template = session.inspector["template"]
+    post = template["values"]["roles"]["post"]
+    before = len(history.undo_stack)
+    live.template_edit_op(session, dict(op="role_set", key="post", value=dict(post, name="Support")))
+    assert live.template_edit_done(session)["ok"]
+    info = live.assembly_roles(scene, group.uid)
+    assert info["rule"]["roles"][0]["label"] == "Support"
+    assert len(history.undo_stack) == before + 1
+    apply(history, "undo")
+    assert live.assembly_roles(scene, group.uid)["rule"]["roles"][0]["label"] == "Post"
+
+
+@pytest.mark.parametrize("done", [False, True])
+def test_drawn_history_steps_close_with_session(done):
+    from built_core import Vec3
+    from built_core.history import AddEdgeCommand
+    from tests.test_parametric_components import box_component
+
+    scene = Scene()
+    history = History(scene)
+    group = box_component(scene)
+    live.component_make_parametric(history, group)
+    stack = len(history.undo_stack)
+    s = live.template_edit_begin(history, group)
+    master = s.master
+    loose = scene.mesh
+    scene.mesh = master.mesh
+    try:
+        history.execute(AddEdgeCommand(Vec3(3, 0, 0), Vec3(4, 0, 0)))
+    finally:
+        scene.mesh = loose
+    assert len(history.undo_stack) == stack + 1
+    assert size(group)[0] == 1.8
+    if done:
+        assert live.template_edit_done(s)["ok"]
+        assert size(group)[0] == 4 and len(history.undo_stack) == stack + 1
+        apply(history, "undo")
+        assert size(group)[0] == 1.8
+        apply(history, "redo")
+        assert size(group)[0] == 4
+    else:
+        live.template_edit_cancel(s)
+        assert len(history.undo_stack) == stack and not history.redo_stack
+        assert size(group)[0] == 1.8
+
+
+def test_migrate_archived_document_corpus(tmp_path):
+    with ZipFile(Path(__file__).parent / "fixtures" / "document-parity.zip") as archived:
+        for i, member in enumerate(archived.namelist()):
+            if not member.endswith((".igz", ".built")):
+                continue
+            original = tmp_path / (str(i) + Path(member).suffix)
+            original.write_bytes(archived.read(member))
+            scene = Scene()
+            igz.load_into(scene, original)
+            migrated = tmp_path / f"migrated-{i}.built"
+            igz.save_scene(scene, migrated)
+            with ZipFile(migrated) as current:
+                assert json.loads(current.read("document.json"))["built_format"] == 3, member
+            restored = Scene()
+            igz.load_into(restored, migrated)
+            assert len(restored.groups) == len(scene.groups), member
+            assert len(restored.mesh.faces) == len(scene.mesh.faces), member
+
+
+def test_protocol_fixture():
+    scene = Scene()
+    history = History(scene)
+    context = {"history": history, "placement": place(history, bench(), "1200")}
+    calls = json.loads((Path(__file__).parent / "fixtures" / "template-session.json").read_text())
+    for call in calls:
+        args = [context[a[1:]] if isinstance(a, str) and a.startswith("$") else a for a in call["args"]]
+        answer = getattr(live, call["verb"])(*args)
+        if "save" in call:
+            context[call["save"]] = answer
+        if "keys" in call:
+            assert set(call["keys"]) <= answer.keys(), call["verb"]
+        if "row_keys" in call:
+            assert answer and all(set(call["row_keys"]) <= row.keys() for row in answer), call["verb"]
+        if call.get("null"):
+            assert answer is None
+        if call.get("group"):
+            assert answer.mesh is not None
+
+
+def test_junction_session_uses_role_dimensions_and_commits_checks_once():
+    from tests.test_live_junction import junction, setup
+
+    scene, history, _, _, _ = setup()
+    before = len(history.undo_stack)
+    row = junction(scene)
+    session = live.template_edit_begin(history, row["owner"])
+    assert session.inspector["use"] == "applied"
+    check = {"key": "clearance", "name": "Clearance", "test": "gap > main.width"}
+    staged = live.template_edit_op(session, {"op": "check_set", "value": check})
+    assert "main.width" in staged["reason"] and "Clearance" in staged["reason"]
+    assert junction(scene)["state"] == "ok"
+    assert live.template_edit_done(session)["ok"]
+    row = junction(scene)
+    assert row["state"] == "outside" and row["reason"]["criterion"] == "check"
+    assert len(history.undo_stack) == before + 1
+    apply(history, "undo")
+    assert junction(scene)["state"] == "ok"
+
+
+def test_dimension_refuses_a_plane_that_would_invert_another_type():
+    from tests.test_parametric_components import box_component
+
+    scene = Scene()
+    history = History(scene)
+    master = box_component(scene)
+    scene.groups.remove(master)
+    scene.kept_components.append(master)
+    t = bench()
+    t["values"]["master"] = master.uid
+    t["values"]["contents"] = []
+    t["values"]["params"][0].pop("limits")
+    t["types"]["rows"][0]["values"]["W"] = 200
+    copy = place(history, t, "1800")
+    session = live.template_edit_begin(history, copy)
+    with pytest.raises(ValueError, match="1200.*smaller than the part beyond"):
+        live.template_param_from_dimension(session, {"point": [0, 0, 0], "normal": [1, 0, 0]},
+                                         {"point": [1800, 0, 0], "normal": [1, 0, 0]}, "Width")
+    assert "stretch" not in session.inspector["template"]["values"]
+    live.template_edit_cancel(session)
+
+
+def test_preview_copy_keeps_its_pose_and_identity_during_edits():
+    scene = Scene()
+    history = History(scene)
+    copy = place(history, bench(), "1200", (8, 2, 0))
+    session = live.template_edit_begin(history, copy)
+    private = session.copy
+    assert private is not copy and private.mesh is not copy.mesh
+    revised = {"op": "part_field", "key": "top", "field": "box.size.0", "value": "=W + 250"}
+    result = live.template_edit_op(session, revised)
+    assert result["preview"] is private and size(private)[0] == 1.45
+    assert size(copy)[0] == 1.2 and session.inspector == result["inspector"]
+    live.template_edit_cancel(session)
+    assert size(copy)[0] == 1.2

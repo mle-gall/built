@@ -1,0 +1,13 @@
+[
+  {"verb": "template_edit_begin", "args": ["$history", "$placement"], "save": "session"},
+  {"verb": "template_edit_op", "args": ["$session", {"op": "param_rename", "key": "W", "value": "Span"}], "keys": ["template", "preview"]},
+  {"verb": "template_try", "args": ["$session"], "row_keys": ["type", "case", "reason"]},
+  {"verb": "template_preview", "args": ["$session", "1800"], "group": true},
+  {"verb": "template_layout", "args": ["$session", 0, 1], "row_keys": ["type", "preview", "offset"]},
+  {"verb": "template_complete", "args": ["$session", "sl", 2], "row_keys": ["insert"]},
+  {"verb": "template_param_from_dimension", "args": ["$session", {"point": [0, 0, 0], "normal": [-1, 0, 0]}, {"point": [1800, 0, 0], "normal": [1, 0, 0]}, "Span", "second"], "keys": ["template", "preview"]},
+  {"verb": "template_edit_cancel", "args": ["$session"], "null": true},
+  {"verb": "template_edit_begin", "args": ["$history", "$placement"], "save": "session"},
+  {"verb": "template_edit_op", "args": ["$session", {"op": "record_set", "value": {"class": "IfcFurniture"}}], "keys": ["template", "preview"]},
+  {"verb": "template_edit_done", "args": ["$session"], "keys": ["ok", "template"]}
+]
