@@ -161,8 +161,9 @@ fn prepare_tree_model<'py>(a: &Args<'py>) -> Reply<'py> {
             counts.set_item(&key, py.import("built_core")?.call_method1("source_direct_count", (copies,))?)?;
         }
     }
+    let filing_problems = py.import("built_core")?.call_method1("filing_problem_count", (&scene, tree.getattr("unfiled")?, &to_fix))?;
     Ok(fields!(py;
-        "tree" => tree, "registry" => registry, "recipes" => recipes, "counts" => counts, "problems" => problems,
+        "filing_problems" => filing_problems, "tree" => tree, "registry" => registry, "recipes" => recipes, "counts" => counts, "problems" => problems,
         "to_fix" => to_fix, "node_layers" => node_layers, "order" => order,
     )
     .into_any())
@@ -471,7 +472,7 @@ fn tree<'py>(a: &Args<'py>) -> Reply<'py> {
     } else {
         "".into_bound_py_any(py)?
     };
-    renderer.call_method1("ui_set_delivery", (path, unfiled.len()?, to_fix.len()?))?;
+    renderer.call_method1("ui_set_delivery", (path, unfiled.len()?, part("filing_problems")?))?;
     Ok(none(py))
 }
 

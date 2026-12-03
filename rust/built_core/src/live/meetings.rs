@@ -90,23 +90,20 @@ fn canonical(d: DVec3) -> (DVec3, bool) {
     }
 }
 
-fn template(t: &LiveTable, row: &Row, path: Vec<DVec3>, class: &str) -> Option<Template> {
-    let s = row.sweep.as_deref()?;
-    if path.len() < 2 {
-        return None;
-    }
-    let o = match &s.profile.sketch {
-        Some(id) => {
-            let mut profile = s.profile.clone();
-            profile.drawing = Some(json!(t.rows.get(id).filter(|r| r.state == "ok")?));
-            profile.outline(s.segments).ok()?
-        }
-        None => s.profile.outline(s.segments).ok()?,
-    };
-    Template::new(s, &o, path, class)
+type Flats = Arc<[profile_faces::Face<String>]>;
+
+/// Catalogue occurrences often share a section but have different paths, rotations or attachments.
+struct Section {
+    family: String,
+    params: BTreeMap<String, f64>,
+    segments: usize,
+    outline: profile::Outline,
+    flats: Flats,
 }
+
 impl Template {
-    fn new(s: &sweep::Sweep, o: &profile::Outline, path: Vec<DVec3>, class: &str) -> Option<Self> {
+    fn new(s: &sweep::Sweep, o: &profile::Outline, drawn: Flats, path: Vec<DVec3>, class: &str) -> Option<Self> {
+        if path.len() < 2 { return None; }
         let origin = s.origin(o).ok()?;
         let (sin, cos) = s.rotation.to_radians().sin_cos();
         let mx = if s.mirror { -1. } else { 1. };
@@ -146,7 +143,7 @@ impl Template {
             profile: s.profile.library.as_str().into(),
             profile_label: s.profile.name().unwrap_or(&s.profile.library).into(),
             family: o.family.as_str().into(),
-            drawn: if o.family == "sketch" { profile_faces::drawn(o).into() } else { Arc::default() },
+            drawn,
             dims,
             wall: kind::wall_class(Some(class).filter(|c| !c.is_empty()), &s.profile.library),
         })
@@ -269,6 +266,7 @@ struct Walk<'a> {
     /// Definition key → the sweep owner it was generated for (built when a
     /// copy first needs it).
     defs: Option<HashMap<u64, String>>,
+    sections: std::cell::RefCell<HashMap<String, Section>>,
     ext: u16,
     ifc: u16,
     names: HashMap<String, String>,
@@ -292,7 +290,27 @@ impl Walk<'_> {
             Some(s) => s.path.iter().map(|p| DVec3::from(*p)).collect(),
             None => self.marker_path(d, owner)?,
         };
-        template(self.t, row, path, class)
+        let sweep = row.sweep.as_deref()?;
+        let profile = &sweep.profile;
+        if profile.sketch.is_some() || profile.drawing.is_some() {
+            let mut profile = profile.clone();
+            if let Some(id) = &profile.sketch {
+                profile.drawing = Some(json!(self.t.rows.get(id).filter(|r| r.state == "ok")?));
+            }
+            let outline = profile.outline(sweep.segments).ok()?;
+            return Template::new(sweep, &outline, profile_faces::drawn(&outline).into(), path, class);
+        }
+        let mut sections = self.sections.borrow_mut();
+        let same = sections.get(&profile.library).is_some_and(|s| s.segments == sweep.segments
+            && s.family == profile.family && s.params == profile.params);
+        if !same {
+            let outline = profile.outline(sweep.segments).ok()?;
+            let flats = if outline.family == "rhs" { profile_faces::drawn(&outline).into() } else { Arc::default() };
+            sections.insert(profile.library.clone(), Section { family: profile.family.clone(),
+                params: profile.params.clone(), segments: sweep.segments, outline, flats });
+        }
+        let s = sections.get(&profile.library)?;
+        Template::new(sweep, &s.outline, s.flats.clone(), path, class)
     }
     fn node(
         &mut self,
@@ -541,6 +559,9 @@ struct DocIndex {
     names: HashMap<String, String>,
     top: Vec<doc::Key>,
     cursor: (u64, usize),
+    // Members of one hollow section share the resolved ring flats. Weak
+    // references let an unused section disappear with its last occurrence.
+    flats: HashMap<[u64; 4], Vec<std::sync::Weak<[profile_faces::Face<String>]>>>,
     boxes: HashMap<u64, (u64, Bounds)>,
     build_ms: f64,
     update_ms: f64,
@@ -556,6 +577,7 @@ impl DocIndex {
         let mut walk = Walk {
             t,
             defs: None,
+            sections: Default::default(),
             ext: doc::attr_id("ext").map_err(PyValueError::new_err)?,
             ifc: doc::attr_id("ifc").map_err(PyValueError::new_err)?,
             names: HashMap::new(),
@@ -573,7 +595,7 @@ impl DocIndex {
         self.names.extend(walk.names);
         let mut out = Vec::new();
         for (chain, pending) in walk.out {
-            let members = match pending {
+            let mut members = match pending {
                 Pending::Ready(m) => m,
                 Pending::Box { base, def, geometry, world, along } => {
                     let revision = store_revision(py, &geometry)?;
@@ -592,6 +614,16 @@ impl DocIndex {
                     }
                 }
             };
+            for member in members.iter_mut().filter(|m| m.family.as_ref() == "rhs") {
+                let key = ["width","height","web","radius"].map(|k|member.dims.get(k).unwrap_or_default().to_bits());
+                let pool = self.flats.entry(key).or_default();
+                if let Some(shared) = pool.iter().filter_map(std::sync::Weak::upgrade).find(|flat| Arc::ptr_eq(flat, &member.drawn) || **flat == *member.drawn) {
+                    member.drawn = shared;
+                } else {
+                    pool.retain(|entry| entry.strong_count() > 0);
+                    pool.push(Arc::downgrade(&member.drawn));
+                }
+            }
             out.push((chain, members));
         }
         Ok(out)
@@ -800,6 +832,7 @@ fn joining_binding(m: &Member, end: &str, f: &Found) -> Value {
     let mut b = binding(m, end);
     if f.kind == "lap" {
         b["face"] = json!(f.joining_face.0);
+        b["face_label"] = json!(m.face_label(f.joining_face.0));
         b["face_sign"] = json!(f.joining_face.1);
     }
     b
@@ -841,7 +874,7 @@ fn binding(m: &Member, end: &str) -> Value {
     }
 }
 /// The member a junction role binding names.
-fn bound_member(t: &LiveTable, b: &Value) -> Option<String> {
+pub(super) fn bound_member(t: &LiveTable, b: &Value) -> Option<String> {
     if let Some(station) = b.get("station") {
         let row = b["row"].as_str()?;
         if b.get("part").and_then(Value::as_array).is_some_and(|p| !p.is_empty()) {
@@ -925,10 +958,10 @@ fn signature(main: &Member, other: &Member, f: &Found) -> (String, String) {
     }
     let bucket = f.angle.round();
     let how = match f.kind {
-        "end_face" => format!("end to {}", f.face.replace('_', " ")),
+        "end_face" => format!("end to {}", main.face_label(f.face).replace('_', " ")),
         "end_end" if f.angle < 5. => "splice".into(),
         "end_end" => "end to end".into(),
-        "crossing" if f.tags[0] == "side" => format!("seated on {}", f.face.replace('_', " ")),
+        "crossing" if f.tags[0] == "side" => format!("seated on {}", main.face_label(f.face).replace('_', " ")),
         "corner" => arrangement(f).replace("corner", "L corner"),
         k => k.replace('_', " "),
     };
@@ -1013,11 +1046,12 @@ fn end_misses(
         if !allowed
             .iter()
             .filter_map(Value::as_str)
-            .any(|wanted| profile_faces::matches(&m.family, wanted, face))
+            .any(|wanted| wanted == m.face_label(face) || profile_faces::matches(crit["legacy_channel_faces"] == true, &m.family, wanted, face))
         {
             let mut wider = allowed.clone();
             wider.push(json!(face));
-            out.push(miss("face", Some(name), json!(face), json!(allowed), json!(wider)));
+            let labels: Vec<_> = allowed.iter().filter_map(Value::as_str).map(|key| m.face_label(key)).collect();
+            out.push(miss("face", Some(name), json!(m.face_label(face)), json!(labels), json!(wider)));
         }
     }
     if exact {
@@ -1220,6 +1254,88 @@ fn rule_of(p: &presets::Preset) -> Value {
     }
     rule
 }
+/// Evaluate this use against its two bound stocks in the transaction's
+/// current table. Reading just these occurrences also works before commit.
+pub(super) fn applied_miss(scene: &Obj<'_>, t: &LiveTable, row: &Row, p: &presets::Preset) -> PyResult<Option<Value>> {
+    let rule = rule_of(p);
+    let Some(kind) = rule["meeting"].as_str() else {
+        return Ok(None);
+    };
+    if !matches!(kind, "end_face" | "end_end" | "crossing" | "lap" | "corner" | "base")
+        || row.joint.local["forced"] == true
+    {
+        return Ok(None);
+    }
+    let names = role_names(p);
+    let ids = names.each_ref().map(|n| bound_member(t, &row.joint.roles[n]));
+    let [Some(a), Some(b)] = ids else { return Ok(None) };
+    let (Some(ka), Some(kb)) = (t.groups.get(&a), t.groups.get(&b)) else {
+        return Ok(None);
+    };
+    let members = DocIndex::default().read(scene.py(), t, &[*ka, *kb])?;
+    let spans = |uid: &str| {
+        members
+            .iter()
+            .flat_map(|(_, m)| m)
+            .filter(|m| leaf(&m.uid) == uid)
+            .collect::<Vec<_>>()
+    };
+    let (left, right) = (spans(&a), spans(&b));
+    let mut reason = None;
+    let mut gap = f64::INFINITY;
+    for x in left {
+        for &y in &right {
+            let plane = (kind == "end_face")
+                .then(|| row.joint.roles[&names[0]]["face"].as_str())
+                .flatten()
+                .and_then(|face| classify::through_face(x, y, face));
+            let Some(mut found) = plane.or_else(|| classify::classify(x, y)) else {
+                gap = gap.min(classify::envelope_gap(x, y));
+                continue;
+            };
+            // The corner frame may join two member ends as well as two walls.
+            if kind == "corner" && found.kind == "end_end" {
+                found.kind = "corner";
+            }
+            if found.kind != kind {
+                reason.get_or_insert_with(|| json!({"criterion":"meeting","value":found.kind,"limit":kind,
+                    "words":format!("the members form {}; the detail needs {}", found.kind.replace('_'," "),kind.replace('_'," "))}));
+                continue;
+            }
+            if kind == "corner" && arrangement(&found) != rule["arrangement"].as_str().unwrap_or("corner") {
+                let need = rule["arrangement"].as_str().unwrap_or("corner");
+                reason = Some(
+                    json!({"criterion":"arrangement","value":arrangement(&found),"limit":need,
+                    "words":format!("the members form a {}; the detail needs a {need}", arrangement(&found))}),
+                );
+                continue;
+            }
+            if found.main == 1 && found.kind == "lap" {
+                std::mem::swap(&mut found.face, &mut found.joining_face.0);
+                std::mem::swap(&mut found.hand, &mut found.joining_face.1);
+            }
+            let ends = [x, y].map(|m| end_of(m, "side", found.at));
+            let terms = misses(&rule, [&names[0], &names[1]], [(x, ends[0]), (y, ends[1])], &found);
+            let Some(mut term) = terms.into_iter().next() else {
+                return Ok(None);
+            };
+            let key = term.role.as_deref().unwrap_or("member");
+            let role = p
+                .values
+                .get("roles")
+                .and_then(|v| v[key]["name"].as_str())
+                .unwrap_or(key);
+            term.words = miss_words(&term, &role.to_lowercase());
+            reason = Some(json!(term));
+        }
+    }
+    Ok(reason.or_else(|| gap.is_finite().then(|| {
+        let mm = (gap * 10000.).round()/10.;
+        json!({"criterion":"meeting","value":mm,"limit":classify::TOL*1000.,
+            "words":format!("the members no longer form {} (stock separation {} mm, limit {} mm)", kind.replace('_'," "), shown(&json!(mm)),classify::TOL*1000.)})
+    })))
+}
+
 /// A corner is an L (two ends) or a tee (an end on the other's run).
 fn arrangement(f: &Found) -> &'static str {
     match (f.kind, f.tags[0]) {
@@ -1231,6 +1347,7 @@ fn arrangement(f: &Found) -> &'static str {
 
 #[derive(Serialize)]
 struct Suggestion {
+    signature: String,
     key: String,
     kind: &'static str,
     at: [f64; 3],
@@ -1268,6 +1385,15 @@ fn suggestion(
     if symmetric(f) {
         orders.push([(other, f.tags[1]), (main, f.tags[0])]);
     }
+    // A placed detail keeps the roles chosen for that use. Trying the reverse
+    // order here could conceal a failed term as soon as its stock changes.
+    if let Some(bound) = existing.get(&pair(main, other)).into_iter().flatten()
+        .find(|j| j.joint.detail["uid"] == p.uid.as_str())
+        .and_then(|j| bound_member(t, &j.joint.roles[names[0]])) {
+        if orders.iter().any(|o| leaf(&o[0].0.uid) == bound) {
+            orders.retain(|o| leaf(&o[0].0.uid) == bound);
+        }
+    }
     let (roles, failed, f) = orders
         .into_iter()
         .map(|o| {
@@ -1288,7 +1414,7 @@ fn suggestion(
             let order = |m: &Member| m.row.as_ref().and_then(|r| t.order.get(r)).copied().unwrap_or(u64::MAX);
             (m.len(), -width(roles[0].0), order(roles[0].0))
         })?;
-    if failed.len() > 1 {
+    if failed.len() > 1 && !existing.get(&pair(main,other)).is_some_and(|uses| uses.iter().any(|j| j.joint.detail["uid"] == p.uid.as_str())) {
         return None;
     }
     let key = meeting_key(f.kind, [(main, f.tags[0]), (other, f.tags[1])]);
@@ -1323,7 +1449,7 @@ fn suggestion(
     let name = |m: &Member| ix.names.get(leaf(&m.uid)).cloned().unwrap_or_else(|| label_of(m));
     let detailed = existing
         .get(&pair(main, other))
-        .and_then(|js| js.first())
+        .and_then(|js| js.iter().find(|j| j.joint.detail["uid"] == p.uid.as_str()).or_else(|| js.first()))
         .map(|j| json!({"uid": j.uid, "detail": j.joint.detail.get("uid"), "name": j.joint.detail.get("name"), "state": j.state, "same": j.joint.detail.get("uid").and_then(Value::as_str) == Some(p.uid.as_str())}));
     let skipped = t.prefs.skips.get(&p.uid).is_some_and(|s| s.contains(&key));
     let fit = match (&detailed, failed.is_empty(), skipped) {
@@ -1334,6 +1460,7 @@ fn suggestion(
         (None, false, false) => "near",
     };
     Some(Suggestion {
+        signature: signature(main, other, &f).0,
         key,
         kind: f.kind,
         at: f.at.to_array(),
@@ -1348,6 +1475,7 @@ fn suggestion(
                     && (f.kind == "lap" || ptr_eq(roles[0].0, main))
                 {
                     b["face"] = json!(f.face);
+                    b["face_label"] = json!(roles[0].0.face_label(f.face));
                     b["face_sign"] = json!(f.hand);
                 }
                 b
@@ -1397,6 +1525,14 @@ fn suggest(t: &LiveTable, ix: &DocIndex, p: &presets::Preset) -> Vec<Suggestion>
     out
 }
 
+/// A placed detail can stop fitting even when its members no longer produce
+/// an indexed meeting. Keep these diagnostics separate from placements to apply.
+fn outside_uses<'a>(t: &'a LiveTable, uid: &'a str) -> impl Iterator<Item = &'a Row> {
+    t.junctions.iter().filter_map(|id| t.rows.get(id).map(Arc::as_ref)).filter(move |r| {
+        r.joint.parent.is_none() && r.state == "outside" && r.joint.detail["uid"] == uid
+    })
+}
+
 /// Meetings that fit a detail, its near misses, skipped and detailed ones.
 #[pyfunction]
 pub(super) fn junction_suggest<'p>(scene: &Obj<'p>, detail: &Obj<'p>) -> PyResult<Obj<'p>> {
@@ -1408,10 +1544,21 @@ pub(super) fn junction_suggest<'p>(scene: &Obj<'p>, detail: &Obj<'p>) -> PyResul
         for s in &list {
             *counts.entry(s.fit).or_default() += 1;
         }
+        let outside: Vec<_> = outside_uses(t, &p.uid).map(|row| {
+            let at = row.frames.get("meet").and_then(|frame| {
+                let owner = reference::frame(*t.groups.get(&row.owner)?);
+                Some(owner.transform_point3(DMat4::from_cols_array(frame).w_axis.truncate()).to_array())
+            });
+            let names: Vec<_> = row.joint.roles.as_object().into_iter().flat_map(|roles| roles.values())
+                .filter_map(|b| bound_member(t, b).and_then(|uid| ix.names.get(&uid).cloned())
+                    .or_else(|| b["member_name"].as_str().map(str::to_owned))).collect();
+            json!({"key":row.uid,"at":at,"fit":"outside","label":names.join(" × "),"near":row.joint.reason})
+        }).collect();
         Ok(json!({
             "detail": {"uid": p.uid, "rev": p.rev, "name": p.name},
             "follow": t.prefs.follow.contains(&p.uid),
             "suggestions": list,
+            "outside": outside,
             "counts": counts,
         }))
     })?;
@@ -1434,7 +1581,7 @@ pub(super) fn junction_counts<'p>(scene: &Obj<'p>) -> PyResult<Obj<'p>> {
             let follow = t.prefs.follow.contains(&p.uid);
             out.insert(
                 p.uid.clone(),
-                json!({"name": p.name, "counts": counts, "follow": follow,
+                json!({"name": p.name, "counts": counts, "outside": outside_uses(t, &p.uid).count(), "follow": follow,
                        "new": if follow { counts.get("match").copied().unwrap_or(0) } else { 0 }}),
             );
         }
@@ -1480,6 +1627,7 @@ pub(super) fn meetings_query<'p>(scene: &Obj<'p>, filter: Option<&Obj<'p>>) -> P
             );
             if f.tags[0] == "side" && matches!(f.kind, "end_face" | "crossing" | "lap") {
                 main_binding["face"] = json!(f.face);
+                main_binding["face_label"] = json!(main.face_label(f.face));
                 main_binding["face_sign"] = json!(f.hand);
             }
             out.push(json!({
@@ -1489,7 +1637,7 @@ pub(super) fn meetings_query<'p>(scene: &Obj<'p>, filter: Option<&Obj<'p>>) -> P
                 "angle": (f.angle * 100.).round() / 100.,
                 "offset": (f.offset * 10.).round() / 10.,
                 "overlap": f.overlap,
-                "face": f.face,
+                "face": main.face_label(f.face),
                 "hand": f.hand,
                 "signature": sig,
                 "arrangement": words,
@@ -1682,6 +1830,7 @@ pub(in crate::live) fn lite(scene: &Obj<'_>) -> PyResult<Vec<Lite>> {
                 );
                 if f.tags[0] == "side" && matches!(f.kind, "end_face" | "crossing" | "lap") {
                     main_binding["face"] = json!(f.face);
+                main_binding["face_label"] = json!(main.face_label(f.face));
                     main_binding["face_sign"] = json!(f.hand);
                 }
                 let name = |m: &Member| ix.names.get(leaf(&m.uid)).cloned().unwrap_or_else(|| label_of(m));

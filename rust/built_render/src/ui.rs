@@ -2443,7 +2443,11 @@ impl Ui {
                             if more.clicked() {
                                 col.head_menu = (!open).then_some((dock_menus::HeadMenu::More, more.rect));
                             }
-                            let total = delivery.as_ref().map_or(0, |d| d.2) + col.unfiled;
+                            let total = if report.is_object() {
+                                blocked
+                            } else {
+                                delivery.as_ref().map_or(0, |d| u64::from(d.2))
+                            };
                             if total > 0 && !col.proposal_available && kit::quiet(ui,&format!("⚠ {total}")).on_hover_text("Show the Export columns and what to fix").clicked() {
                                 col.columns = lens::Columns::preset(Lens::Export);
                                 col.cells_scroll = 0.;
@@ -2652,7 +2656,11 @@ impl Ui {
                                 // list scrolled under the pointer instead.
                                 let sense = if editable || n.local_placement || tag_row || n.key.starts_with("cut:") { Sense::click_and_drag() } else { Sense::click() };
                                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), sense);
-                                let cols = lens::RowLayout::plan(columns, rect.min.x, rect.max.x, col.cells_scroll);
+                                // A Problems entry is a diagnostic linked to a placement. Give
+                                // its member names and failed term the full width of the row.
+                                let failure = n.icon == "junction-failure";
+                                let row_columns = if failure { columns.name_only() } else { columns };
+                                let cols = lens::RowLayout::plan(row_columns, rect.min.x, rect.max.x, col.cells_scroll);
                                 // The model's content, then a divider, then its scenes and sheets.
                                 if n.depth == 0 && tree_order::document_row(n) && i > 0
                                     && !tree_order::document_row(&col.nodes[if by_order { order[i - 1] } else { i - 1 }]) {
@@ -2832,10 +2840,17 @@ impl Ui {
                                 let name_w = g.size().x;
                                 // A name cut at the column shows whole on hover.
                                 let cut = g.elided || name_w >= right - tx - 1.0;
-                                let resp = if cut { resp.on_hover_text(full) }
+                                let resp = if failure {
+                                    resp.on_hover_text(format!("{full}\n{}", n.badge))
+                                } else if cut { resp.on_hover_text(full) }
                                     else if n.mark == 1 && n.row == 0 && n.selected > 1 { resp.on_hover_text(format!("{} selected here", n.selected)) }
                                     else { resp };
-                                ui.painter().galley(pos2(tx, cy - g.size().y / 2.0), g, ink);
+                                let name_y = if failure { rect.top() } else { cy - g.size().y / 2.0 };
+                                ui.painter().galley(pos2(tx, name_y), g, ink);
+                                if failure {
+                                    let term = ui.painter().layout_job(one_line(n.badge.clone(), meta(), WARN, right - tx));
+                                    ui.painter().galley(pos2(tx, rect.bottom() - term.size().y), term, WARN);
+                                }
                                 let mut kx = tx + name_w + 8.0;
                                 if let Some(state) = file_state {
                                     let c = pos2(kx + 2.0, cy);
@@ -2866,7 +2881,7 @@ impl Ui {
                                     kx += 10.0;
                                 }
                                 let right = right + marks_w;
-                                if !n.badge.is_empty() && n.row != 5 && kx + 20.0 < right {
+                                if !failure && !n.badge.is_empty() && n.row != 5 && kx + 20.0 < right {
                                     let col_b = if n.row == 3 { ACCENT } else { FAINT };
                                     let g = ui.painter().layout_job(one_line(n.badge.clone(), meta(), col_b, right - kx));
                                     let w = g.size().x;
@@ -4541,6 +4556,17 @@ fn tag_proxy_reveals_selection_and_its_filing_menu_targets_the_tag() {
     assert_eq!(ui.take_actions(), ["tree:tagselect\x1fpreview-tag:oak"]);
     assert!(ui.mark_tag_paths(vec![], 0));
     assert_eq!(ui.column.unwrap().nodes[0].mark, 0);
+}
+
+#[test]
+fn problem_rows_show_the_member_and_failed_term_without_hover() {
+    let Some(mut ui) = test_chrome() else { return };
+    ui.ctx = test_context();
+    let text = ["g:detail", "Joining rail · Main rail", "", "Missing station 2", "junction-failure"].map(String::from);
+    ui.set_tree(vec![(text.to_vec(), vec![2, 0, 0, 0, 3])], 0);
+    for _ in 0..3 { tree_frame(&mut ui, vec![]); }
+    let frame = tree_frame(&mut ui, vec![]);
+    assert!(frame["Joining rail · Main rail"].y < frame["Missing station 2"].y);
 }
 
 #[test]

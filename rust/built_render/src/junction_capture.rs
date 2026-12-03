@@ -628,7 +628,9 @@ pub fn record_action(win: &Obj<'_>, verb: &str, v: &Obj<'_>) -> PyResult<()> {
             let Some(mut preset) = catalog.as_array().into_iter().flatten().filter_map(|e| e.get(0)).find(|p| p["uid"] == detail.as_str()).cloned() else { return Ok(()) };
             let rule = &mut preset["values"]["rule"];
             let value = &reason["value"];
-            match (reason["criterion"].as_str(), reason["role"].as_str()) {
+            if reason.get("widen_to").is_some() {
+                if !crate::junction_review::widen_rule(rule, reason) { return Ok(()); }
+            } else { match (reason["criterion"].as_str(), reason["role"].as_str()) {
                 (Some("angle"), _) => {
                     let want = rule["angle"]["value"].as_f64().unwrap_or(0.);
                     rule["angle"]["tol"] = json!((value.as_f64().unwrap_or(want) - want).abs().ceil());
@@ -646,8 +648,8 @@ pub fn record_action(win: &Obj<'_>, verb: &str, v: &Obj<'_>) -> PyResult<()> {
                         list.push(json!({"library": value}));
                     }
                 }
-                _ => {}
-            }
+                _ => return Ok(()),
+            }}
             run(&history, "preset_update", json!({"rows": [preset]}))?
         }
         "edit" => {

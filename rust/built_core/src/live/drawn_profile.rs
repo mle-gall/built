@@ -167,6 +167,7 @@ pub fn outline(sketch: &Value, segments: usize) -> Result<Outline, &'static str>
         named.insert(name.to_owned(), at - lo);
     }
     Ok(Outline {
+        sketch_uid: sketch["uid"].as_str().unwrap_or("").into(),
         face_labels,
         named,
         family: "sketch".into(),

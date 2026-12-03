@@ -49,7 +49,10 @@ def test_corner_follows_members_and_keeps_identity(tmp_path):
     guid = occurrence_guid(scene, [j["owner"]])
     ids = (all_ids(a.mesh), all_ids(b.mesh), j["owner"], j["contents"])
     apply(h, "move_placements", placements=[b.uid], delta=[0.2, 0, 0])
-    assert live.junction_frames(scene, uid)["meet"][12] == 2.1
+    assert junction(scene)["state"] == "outside"
+    assert junction(scene)["reason"]["criterion"] == "meeting"
+    assert live.junction_frames(scene, uid)["meet"][12] == 2.
+    apply(h, "undo")
     row = live.live_sweep(scene, a.uid)
     row["profile"]["params"]["width"] = 90.
     apply(h, "live_set", row=row)
@@ -108,6 +111,9 @@ def test_failed_cut_is_local_to_its_junction():
     assert rows[uid]["state"] == "ok"
     assert rows[other]["state"] == "failed"
     assert rows[other]["reason"]["child"] == rows[other]["contents"][0]["row"]
+    child = rows[rows[other]["reason"]["child"]]
+    assert rows[other]["reason"]["criterion"] == child["state"]
+    assert child["key"] in rows[other]["reason"]["words"]
     assert a.mesh is last
 
 
@@ -128,7 +134,7 @@ def test_size_rule_limits_and_bound_field_edits():
     row["profile"]["params"]["width"] = 75
     apply(h, "live_set", row=row)
     assert junction(scene)["state"] == "outside"
-    assert junction(scene)["reason"]["value"] == 75
+    assert junction(scene)["reason"]["value"] == {"width": 75}
     assert junction(scene)["params"] == {"gap": 5}
 
 
@@ -201,8 +207,8 @@ def test_stock_face_and_repeat_station_bindings():
     apply(h, "live_set", row=row)
     roles["joining"] = dict(row=row["uid"], station="2", end="start")
     apply(h, "junction_set", row=dict(junction(scene), roles=roles))
-    assert junction(scene)["state"] == "ok"
-    assert live.junction_frames(scene, j["uid"])["joining.end"][12:15] == [3., 0., 0.]
+    assert junction(scene)["state"] == "outside"
+    assert live.junction_frames(scene, j["uid"])["joining.end"][12:15] == [2., 0., 0.]
     apply(h, "live_set", row=dict(row, skips=[{"from": "start", "at": 1000}]))
     assert junction(scene)["state"] == "lost"
 

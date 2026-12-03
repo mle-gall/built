@@ -258,6 +258,35 @@ fn load_rows(scene: &Obj<'_>, ext: &Bound<'_, PyDict>, rows: Vec<Row>) -> PyResu
             t.set_state(&id, "cycle");
         }
     }
+    for uid in t.junctions.iter().cloned().collect::<Vec<_>>() {
+        let old = &t.rows[&uid];
+        let mut row = (**old).clone();
+        for (role, binding) in row.joint.roles.as_object_mut().into_iter().flat_map(|roles| roles.iter_mut()) {
+            junction::bind_station_inputs(&t, binding, &mut row.inputs);
+            let Some((id, copy, _)) = junction::station_of(binding) else { continue };
+            let Some(repeat) = t.rows.get(&id) else { continue };
+            if binding.get("station_number").is_none() {
+                if let Some(number) = repeat::copies::ordinal(&t, repeat, &copy) {
+                    binding["station_number"] = serde_json::json!(number);
+                }
+            }
+            if row.joint.reason["criterion"] == "copy_gone" && row.joint.reason["role"] == role.as_str() {
+                if let Some(number) = binding["station_number"].as_u64() {
+                    let owner = group(scene.py(), &t, &repeat.owner)
+                        .and_then(|g| g.getattr("name").ok()?.extract::<String>().ok()).unwrap_or_else(|| "Repeat".into());
+                    row.joint.reason["words"] = serde_json::json!(format!("{owner} is missing station {number}"));
+                }
+            }
+        }
+        if row.state == "failed" && row.joint.reason["words"].is_null() {
+            if let Some(child) = row.joint.reason["child"].as_str().and_then(|id| t.rows.get(id)) {
+                row.joint.reason = child_failure(&t, child);
+            }
+        }
+        if row.inputs != old.inputs || row.joint.roles != old.joint.roles || row.joint.reason != old.joint.reason {
+            t.insert(row).map_err(PyValueError::new_err)?;
+        }
+    }
     t.verify = Arc::new(std::sync::Mutex::new(super::table::Verify { pending: unverified, stale: Vec::new() }));
     for uid in t.rows.keys().cloned().collect::<Vec<_>>() {
         if t.rows[&uid].kind == "cut" {
@@ -282,6 +311,8 @@ fn load_rows(scene: &Obj<'_>, ext: &Bound<'_, PyDict>, rows: Vec<Row>) -> PyResu
                         }
                     }
                     // Bare on/off contents become Show when conditions.
+                    presets::bind_face_keys(&t, &mut p);
+                    presets::version_faces(&mut p, true);
                     presets::migrate_when(&mut p);
                     Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p);
                 }

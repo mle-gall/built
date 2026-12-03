@@ -60,6 +60,48 @@ fn rule_terms(rule: &Value) -> i64 {
     let meeting = ["angle", "offset", "cover", "arrangement"].iter().filter(|k| !rule[**k].is_null()).count();
     (roles + meeting) as i64
 }
+/// A fitting detail used on this Repeat precedes one used on the same pair of profiles.
+fn neighbour_rank(item: &Value, suggestions: &[Value], sources: &std::collections::HashMap<&str, Vec<&str>>) -> u8 {
+    let repeat_ids = |roles: &Value| {
+        let mut ids = std::collections::BTreeSet::new();
+        for role in roles.as_object().into_iter().flat_map(|o| o.values()) {
+            if role.get("station").is_some() {
+                if let Some(id) = role["row"].as_str() {
+                    ids.insert(id.to_owned());
+                }
+            } else if let Some(repeats) = role["placement"].as_str().and_then(|owner| sources.get(owner)) {
+                ids.extend(repeats.iter().map(|id| id.to_string()));
+            }
+        }
+        ids
+    };
+    let local = repeat_ids(&item["roles"]);
+    let mut rank = 2;
+    for used in suggestions.iter().filter(|used| used["fit"] == "applied") {
+        if !local.is_empty() && !local.is_disjoint(&repeat_ids(&used["roles"])) {
+            return 0;
+        }
+        if item["signature"] == used["signature"] {
+            rank = 1;
+        }
+    }
+    rank
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn repeat_source_precedes_signature_then_other_uses() {
+        let sources = std::collections::HashMap::from([("joist", vec!["run"])]);
+        let target = json!({"roles":{"joining":{"row":"run","station":"3"}},"signature":"timber"});
+        let used = |owner: &str, sig: &str| json!({"fit":"applied","roles":{"joining":{"placement":owner}},"signature":sig});
+        assert_eq!(neighbour_rank(&target,&[used("joist","other")],&sources),0);
+        assert_eq!(neighbour_rank(&target,&[used("elsewhere","timber")],&sources),1);
+        assert_eq!(neighbour_rank(&target,&[used("elsewhere","other")],&sources),2);
+    }
+}
+
 fn details(scene: &Obj<'_>) -> PyResult<Vec<Value>> {
     Ok(catalog(scene)?.into_iter().filter(|p| p["primitive"] == "junction").collect())
 }
@@ -68,14 +110,30 @@ fn by_uid(scene: &Obj<'_>, uid: &str) -> PyResult<Value> {
 }
 
 /// The placement under the cursor, the source occurrence of a shown copy.
-fn picked<'p>(view: &Obj<'p>, px: (f64, f64)) -> PyResult<Option<(Obj<'p>, Obj<'p>)>> {
+fn picked<'p>(view: &Obj<'p>, px: (f64, f64)) -> PyResult<Option<(Obj<'p>, Obj<'p>, Obj<'p>)>> {
     let Some(pair) = hit(view, "pick_face_placement", px)? else { return Ok(None) };
     let (face, placed) = (pair.get_item(0)?, pair.get_item(1)?);
     if placed.is_none() {
         return Ok(None);
     }
+    let matrix = placed.getattr("xform")?;
     let group = placed.getattr_opt("source_occurrence")?.filter(|v| !v.is_none()).unwrap_or(placed);
-    Ok(Some((group, face)))
+    Ok(Some((group, face, matrix)))
+}
+
+fn ply_triangles(face: &Obj<'_>, matrix: &Obj<'_>) -> PyResult<Vec<[[f64; 3]; 3]>> {
+    let xf = if matrix.is_none() {
+        glam::DMat4::IDENTITY
+    } else {
+        glam::DMat4::from_cols_array(&matrix.call_method0("data")?.extract()?)
+    };
+    let mut surface = Vec::new();
+    for tri in face.call_method0("triangulate")?.try_iter()? {
+        let tri = tri?;
+        let [a, b, c] = [0, 1, 2].map(|i| xyz(&tri.get_item(i)?).map(|p| xf.transform_point3(p).to_array()));
+        surface.push([a?, b?, c?]);
+    }
+    Ok(surface)
 }
 
 impl ViewportToolHost {
@@ -104,6 +162,7 @@ impl ViewportToolHost {
             }
             "junction_picker" => {
                 let canvas = view.call_method0("window")?.getattr("_host")?.getattr("view")?;
+                canvas.setattr("_junction_picker_kind", arg.as_str().unwrap_or("").replace('_', " "))?;
                 canvas.getattr("renderer")?.call_method1("ui_open_commands", ("", "Junction details"))?;
                 canvas.call_method0("update")?;
                 Value::Null
@@ -119,12 +178,24 @@ impl ViewportToolHost {
                     None => Value::Null,
                 }
             }
+            "junction_selected_surface" => {
+                let g = scene.call_method0("groups_by_uid")?.get_item(arg.as_str().unwrap_or(""))?;
+                let matrix = py.import("built_core.outliner")?.call_method1("world_matrix",(scene.getattr("groups")?, &g))?;
+                let mut surface = Vec::new();
+                for face in g.getattr("mesh")?.getattr("faces")?.try_iter()? {
+                    surface.extend(ply_triangles(&face?,&matrix)?);
+                }
+                json!(surface)
+            }
             "junction_ply" => {
                 let px: (f64, f64) = serde_json::from_value(arg["px"].clone()).unwrap_or_default();
-                let Some((g, face)) = picked(view, px)? else { return Ok(Value::Null) };
+                let Some((g, face, matrix)) = picked(view, px)? else { return Ok(Value::Null) };
                 let uid: String = g.getattr("uid")?.extract()?;
                 let name: String = g.getattr("name")?.extract().unwrap_or_default();
                 let mut out = json!({"placement": uid, "label": name, "fit": "ply"});
+                if arg["contact"] == true && !face.is_none() {
+                    out["surface"] = json!(ply_triangles(&face,&matrix)?);
+                }
                 // A flange of an I-section member: bolts measure through it.
                 let row = api(py)?.call_method1("live_sweep", (&scene, &uid))?;
                 if !row.is_none() && !face.is_none() {
@@ -147,7 +218,7 @@ impl ViewportToolHost {
                 let px: (f64, f64) = serde_json::from_value(arg["px"].clone()).unwrap_or_default();
                 let meetings = to_json(&api(py)?.call_method1("meetings", (&scene,))?)?;
                 let path: Vec<String> = match picked(view, px)? {
-                    Some((g, _)) => scene.call_method1("occurrence_path", (&g,))?.extract().unwrap_or_default(),
+                    Some((g, _, _)) => scene.call_method1("occurrence_path", (&g,))?.extract().unwrap_or_default(),
                     None => Vec::new(),
                 };
                 let world = arg["world"].as_array().and_then(|w| Some(DVec3::new(w.first()?.as_f64()?, w.get(1)?.as_f64()?, w.get(2)?.as_f64()?)));
@@ -207,10 +278,9 @@ impl ViewportToolHost {
                 let key = arg["key"].as_str().unwrap_or_default();
                 let current = arg["detail"].as_str().unwrap_or_default();
                 let all: Vec<Value> = details(&scene)?.into_iter().filter(|p| p["values"]["meeting"] != "parts").collect();
-                let mut found = Value::Null;
-                if key.is_empty() {
+                let found = if key.is_empty() {
                     let start = all.iter().position(|p| p["uid"] == current).map_or(0, |i| i + 1);
-                    found = all.get(start % all.len().max(1)).filter(|p| p["uid"] != current).cloned().unwrap_or(Value::Null);
+                    all.get(start % all.len().max(1)).filter(|p| p["uid"] != current).cloned().unwrap_or(Value::Null)
                 } else {
                     // The details for this meeting: those whose rule names
                     // what meets that fit, then their near misses (which say
@@ -218,6 +288,13 @@ impl ViewportToolHost {
                     // of member), then rule-free generic details, which fit
                     // anything; the most specific rule first in each.
                     let mut ranked = Vec::new();
+                    let rows = to_json(&api(py)?.call_method1("live_rows", (&scene,))?)?;
+                    let mut sources = std::collections::HashMap::<&str, Vec<&str>>::new();
+                    for repeat in rows.as_array().into_iter().flatten().filter(|r| r["kind"] == "repeat") {
+                        if let (Some(owner), Some(id)) = (repeat["source"].as_str(), repeat["uid"].as_str()) {
+                            sources.entry(owner).or_default().push(id);
+                        }
+                    }
                     for (i, p) in all.iter().enumerate() {
                         let reply = to_json(&api(py)?.call_method1("junction_suggest", (&scene, to_py(py, p)?))?)?;
                         let Some(s) = reply["suggestions"].as_array().into_iter().flatten().find(|s| s["key"] == key) else { continue };
@@ -226,16 +303,17 @@ impl ViewportToolHost {
                         let generic = terms <= 1;
                         let bucket = 2 * u8::from(generic) + u8::from(near);
                         let kind = u8::from(matches!(s["near"]["criterion"].as_str(), Some("class" | "profile" | "types")));
-                        ranked.push(((bucket, kind, -terms, i), p.clone()));
+                        let rank = if near { 2 } else { neighbour_rank(s, reply["suggestions"].as_array().unwrap(), &sources) };
+                        ranked.push(((u8::from(near), rank, if near {bucket} else {0}, if near {kind} else {0}, if near {-terms} else {0}, p["name"].as_str().unwrap_or("").to_lowercase(), i), p.clone()));
                     }
-                    ranked.sort_by_key(|(rank, _)| *rank);
-                    let at = ranked.iter().position(|(_, p)| p["uid"] == current);
-                    found = match at {
+                    ranked.sort_by(|a,b| a.0.cmp(&b.0));
+                    let at = ranked.iter().position(|(_, p)| p["uid"] == current).filter(|_| arg["first"] != true);
+                    match at {
                         Some(i) => ranked.iter().cycle().skip(i + 1).take(ranked.len() - 1).next().map(|(_, p)| p.clone()),
                         None => ranked.first().map(|(_, p)| p.clone()),
                     }
-                    .unwrap_or(Value::Null);
-                }
+                    .unwrap_or(Value::Null)
+                };
                 if let Some(uid) = found["uid"].as_str() {
                     view.setattr("_junction_detail", uid)?;
                 }

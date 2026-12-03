@@ -79,6 +79,26 @@ fn current(py: Python<'_>, root: doc::Key) -> Option<LiveTable> {
     }
     Some(t)
 }
+pub(crate) fn detail_parts<'p>(scene: &Obj<'p>) -> PyResult<HashMap<usize, Obj<'p>>> {
+    let py = scene.py();
+    let mut parts = HashMap::new();
+    if let Some(t) = root(scene).ok().and_then(|k| current(py,k)) {
+        for j in t.junctions.iter().filter_map(|id| t.rows.get(id)).filter(|r| r.joint.parent.is_none()) {
+            let Some(owner) = group(py,&t,&j.owner) else { continue };
+            let mut queue = vec![owner.clone()];
+            while let Some(parent) = queue.pop() {
+                for child in parent.getattr("children")?.try_iter()? {
+                    let child = child?;
+                    if parts.insert(child.as_ptr() as usize, owner.clone()).is_none() {
+                        queue.push(child);
+                    }
+                }
+            }
+        }
+    }
+    Ok(parts)
+}
+
 fn put(scene: &Obj<'_>, table: LiveTable) -> PyResult<()> {
     let py = scene.py();
     let value = if table.rows.is_empty() && table.presets.is_empty() && table.prefs.is_empty() {
@@ -311,6 +331,29 @@ fn evaluate(
     }
     Ok("ok")
 }
+/// Keep the failing leaf's term when it passes through nested detail uses.
+fn child_failure(t: &LiveTable, child: &Row) -> serde_json::Value {
+    let mut leaf = child;
+    let mut visited = HashSet::new();
+    while let Some(next) = leaf.joint.reason["child"].as_str().and_then(|id| t.rows.get(id)) {
+        if !visited.insert(next.uid.as_str()) { break; }
+        leaf = next;
+    }
+    let mut reason = leaf.joint.reason.clone();
+    if !reason.is_object() { reason = serde_json::json!({}); }
+    if reason["criterion"].is_null() { reason["criterion"] = serde_json::json!(leaf.state); }
+    if reason["words"].is_null() {
+        let label = leaf.key.as_deref().unwrap_or(&leaf.kind).replace('_', " ");
+        let term = reason["message"].as_str().map(str::to_owned).unwrap_or_else(|| {
+            if leaf.state == "cut_misses" { "cut misses its target".into() } else { leaf.state.replace('_', " ") }
+        });
+        reason["words"] = serde_json::json!(format!("{label}: {term}"));
+    }
+    reason["child"] = serde_json::json!(child.uid);
+    reason["state"] = serde_json::json!(child.state);
+    reason
+}
+
 fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<()> {
     static TIMING: OnceLock<bool> = OnceLock::new();
     let timer = (!t.junctions.is_empty()
@@ -486,7 +529,7 @@ fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<(
                 .flatten()
                 .filter_map(|c| t.rows.get(c))
                 .find(|r| r.state != "ok")
-                .map(|r| serde_json::json!({"child":r.uid,"state":r.state}));
+                .map(|r| child_failure(t, r));
             let row = Arc::make_mut(t.rows.get_mut(&id).unwrap());
             row.state = if failure.is_some() { "failed" } else { "ok" }.into();
             row.joint.reason = failure.unwrap_or_default();
@@ -2375,6 +2418,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     types::register(m)?;
     roles::register(m)?;
     m.add_function(wrap_pyfunction!(live_verify, m)?)?;
+    m.add_function(wrap_pyfunction!(junction::junction_problem_owners, m)?)?;
     m.add_function(wrap_pyfunction!(junction::junction_markers, m)?)?;
     m.add_function(wrap_pyfunction!(junction_apply, m)?)?;
     m.add_function(wrap_pyfunction!(junction_skip, m)?)?;

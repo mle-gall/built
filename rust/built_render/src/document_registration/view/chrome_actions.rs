@@ -807,6 +807,26 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
     Ok(none(py))
 }
 
+fn detail_word_match(name: &str, query: &str) -> bool {
+    let needle = query.split_whitespace().collect::<String>().to_lowercase();
+    let mut starts = vec![0];
+    for word in name.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
+        let mut next = starts.clone();
+        for start in starts {
+            for ((i,c), w) in needle[start..].char_indices().zip(word.chars()) {
+                if c != w { break; }
+                let end = start+i+c.len_utf8();
+                if end == needle.len() { return true; }
+                next.push(end);
+            }
+        }
+        next.sort_unstable();
+        next.dedup();
+        starts = next;
+    }
+    needle.is_empty()
+}
+
 pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
     let py = a.py();
     let (view, win, query) = (a.get_item(0)?, a.get_item(1)?, a.get_item(2)?);
@@ -845,7 +865,7 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
             let class=record.call_method1("get",("class",""))?.str()?.to_string();
             let subtype=record.call_method1("get",("predefined_type",""))?.str()?.to_string();
             let detail=format!("{} · {} · {} {}",profile,record.call_method1("get",("material",""))?.str()?,class,subtype);
-            if format!("{name} {pack} {detail}").to_lowercase().contains(&needle){
+            if format!("{name} {pack} {detail}").to_lowercase().contains(&needle) || junction && detail_word_match(&name,&needle) {
                 let id:String=p.get_item("uid")?.extract()?;
                 let source:String=entry.get_item("source")?.extract()?;
                 let at=recent.iter().position(|r|r==&id);
@@ -854,6 +874,10 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                 // before Raft slab.
                 let lower=name.to_lowercase();
                 let rank=if needle.is_empty(){2}else if lower==needle{0}else if lower.starts_with(&needle){1}else{2};
+                let hovered = view.getattr_opt("_junction_picker_kind")?.and_then(|v| v.extract::<String>().ok()).unwrap_or_default();
+                let (rank,group) = if junction && !hovered.is_empty() {
+                    if profile == hovered { (rank, "At this meeting".into()) } else { (rank + 3, "Other details".into()) }
+                } else { (rank,group) };
                 matches.push((rank,at.unwrap_or(usize::MAX),group,name,detail,entry));
             }
         }

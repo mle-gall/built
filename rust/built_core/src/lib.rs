@@ -586,6 +586,7 @@ fn built_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<link_subset::LinkSubset>()?;
     m.add_function(wrap_pyfunction!(link_subset::link_subset_rows, m)?)?;
     m.add_function(wrap_pyfunction!(link_subset::link_selection_sources, m)?)?;
+    m.add_function(wrap_pyfunction!(readiness::filing_problem_count, m)?)?;
     m.add_function(wrap_pyfunction!(readiness::export_readiness, m)?)?;
     m.add_function(wrap_pyfunction!(sidebar::project_sidebar, m)?)?;
     m.add_function(wrap_pyfunction!(hatch_file::import_hatch_file, m)?)?;

@@ -132,6 +132,7 @@ fn load_packs(files: &[&str]) -> Pack {
         let file: PackFile = serde_json::from_str(text).expect("bundled presets");
         for row in file.rows {
             let mut p: Preset = serde_json::from_value(row.clone()).expect("bundled preset");
+            version_faces(&mut p, false);
             migrate_when(&mut p);
             // A format 2 pack names where its rows come from, with whom.
             if let Some(id) = file.pack["id"].as_str() {
@@ -146,6 +147,83 @@ fn load_packs(files: &[&str]) -> Pack {
     }
     Pack { rows }
 }
+/// Resolve a legacy drawn-face label when it identifies a single curve.
+pub fn bind_face_keys(t: &LiveTable, p: &mut Preset) {
+    let Some(roles) = p
+        .values
+        .get_mut("rule")
+        .and_then(|r| r.get_mut("roles")?.as_object_mut())
+    else {
+        return;
+    };
+    for role in roles.values_mut() {
+        for face in role.get_mut("face").and_then(Value::as_array_mut).into_iter().flatten() {
+            let Some(label) = face.as_str().filter(|s| !s.starts_with("curve/")) else {
+                continue;
+            };
+            // These names also designate catalogue flats. Only a drawn-face key
+            // can unambiguously restrict such a rule to a sketch.
+            if matches!(
+                label,
+                "side"
+                    | "top"
+                    | "bottom"
+                    | "web"
+                    | "toe"
+                    | "flange_inner"
+                    | "flange_outer"
+                    | "underside"
+                    | "inner_side"
+                    | "inner_top"
+                    | "inner_bottom"
+                    | "bore"
+                    | "end"
+            ) {
+                continue;
+            }
+            let mut keys = t
+                .rows
+                .values()
+                .filter(|r| r.kind == "sketch")
+                .filter_map(|r| {
+                    let outline = super::drawn_profile::outline(&json!(r), 24).ok()?;
+                    Some(super::profile_faces::drawn(&outline))
+                })
+                .flatten()
+                .filter(|f| f.label.as_deref() == Some(label))
+                .map(|f| f.name);
+            if let Some(key) = keys.next().filter(|_| keys.next().is_none()) {
+                *face = json!(key);
+            }
+        }
+    }
+}
+
+pub fn version_faces(p: &mut Preset, legacy: bool) {
+    let Some(rule) = p.values.get_mut("rule").filter(|r| r.is_object()) else {
+        return;
+    };
+    if rule.get("face_version").is_some() {
+        return;
+    }
+    if legacy {
+        for role in rule
+            .get_mut("roles")
+            .and_then(Value::as_object_mut)
+            .into_iter()
+            .flat_map(|r| r.values_mut())
+        {
+            if role["face"]
+                .as_array()
+                .is_some_and(|faces| faces.iter().any(|f| f == "top" || f == "side"))
+            {
+                role["legacy_channel_faces"] = json!(true);
+            }
+        }
+    }
+    rule["face_version"] = json!(2);
+}
+
 /// Junction and component contents switch with a Show when condition
 /// (docs/components.md: `expr::condition`). Details saved before wrote the
 /// bare on/off form, `"when": "<parameter>"`: read as `<parameter> != 0`,
@@ -397,6 +475,8 @@ pub fn embed(t: &mut LiveTable, presets: &[Preset]) -> PyResult<()> {
     for p in presets {
         if !t.presets.contains_key(&p.uid) {
             let mut p = p.clone();
+            bind_face_keys(t, &mut p);
+            version_faces(&mut p, false);
             migrate_when(&mut p);
             Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p);
         }
@@ -411,6 +491,8 @@ pub fn update(scene: &Obj<'_>, t: &mut LiveTable, presets: &[Preset]) -> PyResul
             return Err(error("Duplicate preset ID"));
         }
         let mut p = p.clone();
+        bind_face_keys(t, &mut p);
+        version_faces(&mut p, false);
         migrate_when(&mut p);
         p.rev = lookup(t, &p.uid).map_or(1, |v| v.rev.saturating_add(1));
         let followers: Vec<_> = t

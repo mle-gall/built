@@ -101,12 +101,12 @@ impl Component {
             return;
         }
         let details = h["details"].as_array().cloned().unwrap_or_default();
-        if details.is_empty() {
+        if details.is_empty() && h["problem"].is_null() {
             return;
         }
-        let now = details.iter().position(|d| d["uid"] == h["detail"]).unwrap_or(0);
+        let now = details.iter().position(|d| d["uid"] == h["detail"]);
         kit::property_control(ui, "Hosted detail", |ui| {
-            let resp = kit::dropdown(ui, "", label(&details[now]["name"]), self.detail_picker, ui.available_width());
+            let resp = kit::dropdown(ui, "", now.map(|i| label(&details[i]["name"])).or(h["detail_name"].as_str()).or(h["detail"].as_str()).unwrap_or("Choose detail"), self.detail_picker, ui.available_width());
             if resp.clicked() {
                 self.detail_picker = !self.detail_picker;
             }
@@ -121,10 +121,10 @@ impl Component {
                     kit::menu(ui, tokens::DOCK_W * 0.8, |ui| {
                         layers.push(ui.layer_id().id);
                         for (i, d) in details.iter().enumerate() {
-                            let item: crate::ui::Item = (label(&d["uid"]).to_owned(), label(&d["name"]).to_owned(), cuts_words(d["cuts"].as_str().unwrap_or("")).to_owned(), "check".into(), i8::from(i == now), true);
+                            let item: crate::ui::Item = (label(&d["uid"]).to_owned(), label(&d["name"]).to_owned(), cuts_words(d["cuts"].as_str().unwrap_or("")).to_owned(), "check".into(), i8::from(Some(i) == now), true);
                             if kit::menu_row(ui, &item) {
                                 self.detail_picker = false;
-                                if i != now {
+                                if Some(i) != now {
                                     send(out, "component.hosted_detail", json!({"owners": owners, "detail": d["uid"]}));
                                 }
                             }
@@ -136,7 +136,7 @@ impl Component {
             }
         });
         let host = label(&h["host"]);
-        let words = cuts_words(details[now]["cuts"].as_str().unwrap_or(""));
+        let words = h["problem"].as_str().unwrap_or_else(|| cuts_words(now.and_then(|i|details[i]["cuts"].as_str()).unwrap_or("")));
         let line = if host.is_empty() { words.to_owned() } else { format!("In {host} · {words}") };
         ui.label(egui::RichText::new(line).font(tokens::meta()).color(tokens::DIM));
     }

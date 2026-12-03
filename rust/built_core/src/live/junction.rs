@@ -425,7 +425,7 @@ fn role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Option<R
                 convert(origin + glam::DVec2::Y) - convert(origin),
             ];
             let centre = convert(glam::DVec2::new(o.width, o.height) * 0.5);
-            let faces = if o.family == "sketch" {
+            let faces = if matches!(o.family.as_str(), "sketch" | "rhs") {
                 profile_faces::drawn(&o)
             } else {
                 profile_faces::faces(&o.family, o.width, o.height, o.web, o.flange_ends, s.segments)
@@ -580,7 +580,7 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
                 .flats
                 .iter()
                 .filter(|(f, _)| {
-                    f.name == name
+                    (f.name == name || f.label.as_deref() == Some(name))
                         && binding["face_sign"]
                             .as_i64()
                             .is_none_or(|v| v == i64::from(f.sign))
@@ -988,7 +988,7 @@ fn outside_role(
         if !allowed
             .iter()
             .filter_map(Value::as_str)
-            .any(|wanted| profile_faces::matches(family, wanted, face))
+            .any(|wanted| binding["face_label"] == wanted || profile_faces::matches(rule["legacy_channel_faces"] == true, family, wanted, face))
         {
             return Ok(problem("face", binding["face"].clone()));
         }
@@ -1041,6 +1041,12 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
         return Ok(before.2 != "failed");
     };
     if let Some((frames, dims)) = geometry(scene, t, &row)? {
+        if let Some(reason) = meetings::applied_miss(scene, t, &row, &p)? {
+            let changed = row.state != "outside" || row.joint.reason != reason;
+            set_reason(&mut row, "outside", reason);
+            t.rows.insert(uid.into(), Arc::new(row));
+            return Ok(changed);
+        }
         row.frames = frames;
         // Alt-click applies a detail outside its rule (§11): no rule check.
         let rule = if row.joint.local["forced"] == true { &Value::Null } else { p.values.get("rule").unwrap_or(&Value::Null) };
@@ -1151,18 +1157,33 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
         for (name, binding) in row.joint.roles.as_object().into_iter().flatten() {
             if role(scene, t, &row, binding)?.is_none() {
                 reason["role"] = json!(name);
+                let label = p.values.get("roles").and_then(|r| r[name]["name"].as_str()).unwrap_or(name);
+                let member = binding["member_name"].as_str().unwrap_or(label);
+                reason["words"] = json!(format!("{label} · {member} is missing"));
                 // Its copy is gone (a Repeat made shorter): said so, never
                 // bound to another copy.
                 if let Some((repeat, copy, part)) = station_of(binding) {
                     if !t.groups.contains_key(&repeat::copies::part_uid(&copy, &part)) {
                         reason["criterion"] = json!("copy_gone");
+                        let owner = t.rows.get(&repeat).map(|r| capture::name_of(scene.py(), t, &r.owner)).unwrap_or_else(|| "Repeat".into());
+                        reason["words"] = json!(format!("{owner} is missing station {}", binding["station_number"].as_u64().or(binding["station"].as_u64()).map(|i| i.to_string()).unwrap_or_else(|| binding["station"].as_str().unwrap_or("?").to_owned())));
+                        reason["station"] = binding["station"].clone();
                         reason["repeat"] = json!(repeat);
                     }
                 }
                 break;
             }
         }
-        set_reason(&mut row, "lost", reason);
+        // The stocks can still exist when their old contact frame cannot be
+        // constructed. Report the failed meeting term before a generic loss.
+        let miss = if reason.get("role").is_none() {
+            meetings::applied_miss(scene, t, &row, &p)?
+        } else { None };
+        if let Some(term) = miss {
+            set_reason(&mut row, "outside", term);
+        } else {
+            set_reason(&mut row, "lost", reason);
+        }
     }
     let changed = fields_changed
         || before.1 != row.joint.params
@@ -1326,6 +1347,11 @@ pub(super) fn prepare(
         }
         // A member of a group's copy: its own placement in that copy.
         let station = station_of(binding);
+        if let Some((repeat,copy,_)) = &station {
+            if let Some(ordinal) = t.rows.get(repeat).and_then(|r| repeat::copies::ordinal(t,r,copy)) {
+                binding["station_number"] = json!(ordinal);
+            }
+        }
         if let Some((_, copy, part)) = station.as_ref().filter(|s| !s.2.is_empty()) {
             let uid = repeat::copies::part_uid(copy, part);
             if !t.groups.contains_key(&uid) {
@@ -1343,6 +1369,8 @@ pub(super) fn prepare(
         let member = binding["placement"]
             .as_str()
             .or_else(|| binding["placement"].as_array()?.last()?.as_str());
+        let saved_name = member.and_then(|uid| group(scene.py(),t,uid))
+            .and_then(|g| g.getattr("name").ok()?.extract::<String>().ok());
         let r = binding["row"]
             .as_str()
             .or_else(|| t.owners.get(member?).map(String::as_str))
@@ -1354,6 +1382,7 @@ pub(super) fn prepare(
             row.inputs.push(Reference::Placement {
                 placement: uid.into(),
             });
+            if let Some(name) = saved_name { binding["member_name"] = json!(name); }
             continue;
         };
         if !matches!(r.kind.as_str(), "sweep" | "repeat" | "cut_stack") {
@@ -1362,6 +1391,8 @@ pub(super) fn prepare(
         if station.is_none() && member.is_some_and(|s| s != r.owner) {
             return Err(err("Role owner mismatch"));
         }
+        bind_station_inputs(t, binding, &mut row.inputs);
+        if let Some(name) = saved_name { binding["member_name"] = json!(name); }
         binding["row"] = json!(r.uid);
         if binding["placement"].is_null() {
             binding["placement"] = json!(r.owner)
@@ -1661,6 +1692,34 @@ pub(super) fn prepare(
     row.joint.bindings = json!(bindings);
     Ok(())
 }
+/// A stored station binding reads the source member's stock and its profile
+/// sketch even when the Repeat's layout does not move.
+pub(super) fn bind_station_inputs(t: &LiveTable, binding: &Value, inputs: &mut Vec<Reference>) {
+    let Some((repeat, _, part)) = station_of(binding) else {
+        return;
+    };
+    let Some(source) = repeat::copies::source_member(t, &repeat, &part)
+        .and_then(|uid| t.owners.get(&uid))
+        .and_then(|id| t.rows.get(id))
+    else {
+        return;
+    };
+    let axis = Reference::Axis {
+        sweep: source.uid.clone(),
+        at: table::Station::End("end".into()),
+        point: None,
+    };
+    if !inputs.contains(&axis) {
+        inputs.push(axis);
+    }
+    if let Some(id) = source.sweep.as_ref().and_then(|s| s.profile.sketch.as_ref()) {
+        let sketch = Reference::Row { row: id.clone() };
+        if !inputs.contains(&sketch) {
+            inputs.push(sketch);
+        }
+    }
+}
+
 /// A loose part bound in a role and anchored to a face of another role's
 /// member (a plate drawn on a column flange, then bolted through it) would
 /// read that member's result while the junction cuts it: a cycle. Its
@@ -1904,6 +1963,38 @@ pub(super) fn along_repeat(scene: &Obj<'_>, t: &LiveTable, roles: &Value) -> Opt
     Some(out)
 }
 
+fn problem(t: &LiveTable, r: &Row, py: Python<'_>) -> Option<(String,String)> {
+    if r.state == "ok" { return None; }
+    for reference in r.references() {
+        let mut current = reference;
+        while let Reference::Copy { repeat, copy, part, of } = current {
+            if repeat::copies::member(t,repeat,*copy,part).is_err() {
+                let owner = t.rows.get(repeat).map(|row|capture::name_of(py,t,&row.owner)).unwrap_or_else(|| "Repeat".into());
+                return Some(("copy_gone".into(),format!("{owner} is missing station {copy}")));
+            }
+            current = of;
+        }
+    }
+    if r.kind != "junction" || r.joint.parent.is_some() { return None; }
+    let cause = r.joint.reason["criterion"].as_str().unwrap_or(&r.state);
+    let words = r.joint.reason["words"].as_str().or(r.joint.reason["message"].as_str())
+        .map(str::to_owned).unwrap_or_else(||format!("{} · {}",r.state,cause.replace('_'," ")));
+    Some((cause.into(),words))
+}
+
+#[pyfunction]
+pub(super) fn junction_problem_owners(scene: &Obj<'_>, cause: &str) -> PyResult<Vec<String>> {
+    let py = scene.py();
+    let Some(t) = current(py, root(scene)?) else {
+        return Ok(Vec::new());
+    };
+    Ok(t.rows
+        .values()
+        .filter(|r| problem(&t, r, py).is_some_and(|p| p.0 == cause))
+        .map(|r| r.owner.clone())
+        .collect())
+}
+
 /// The project Junctions view: by detail (default), by arrangement (the
 /// meeting signatures, with how many are detailed), or the problems.
 /// Rows: (key, name, label, kind, depth, count, expandable).
@@ -1917,12 +2008,12 @@ pub(crate) fn view_rows(scene: &Obj<'_>, expanded: &HashSet<String>) -> PyResult
     let Some(t) = root(scene).ok().and_then(|k| current(py, k)) else { return Ok(out) };
     let tops: Vec<&Arc<Row>> = t.junctions.iter().filter_map(|id| t.rows.get(id)).filter(|r| r.joint.parent.is_none()).collect();
     let details = t.presets.values().filter(|p| p.primitive == "junction").count();
-    if tops.is_empty() && details == 0 {
+    if tops.is_empty() && details == 0 && !t.rows.values().any(|r| problem(&t,r,py).is_some()) {
         return Ok(out);
     }
     let mode = scene.getattr_opt("_junction_view")?.and_then(|v| v.extract::<String>().ok()).unwrap_or_else(|| "detail".into());
     let words = match mode.as_str() { "arrangement" => "By arrangement", "problems" => "Problems", _ => "By detail" };
-    let problems = tops.iter().filter(|j| j.state != "ok").count();
+    let problems = if mode == "problems" { t.rows.values().filter(|r|problem(&t,r,py).is_some()).count() } else { tops.iter().filter(|j| j.state != "ok").count() };
     let head = if problems > 0 { format!("{words} · {problems} to fix") } else { words.to_string() };
     out.push(("jv:".to_string(), "Junctions".to_string(), head, "junctions", 0, tops.len(), true));
     if !expanded.contains("jv:") {
@@ -1935,8 +2026,22 @@ pub(crate) fn view_rows(scene: &Obj<'_>, expanded: &HashSet<String>) -> PyResult
         let name: String = g.getattr("name")?.extract()?;
         Ok(Some((format!("g:{path}"), name)))
     };
+    let member_names = |j: &Row, fallback: String| {
+        let mut roles: Vec<_> = j.joint.roles.as_object().into_iter().flat_map(|r| r.iter()).collect();
+        roles.sort_by_key(|(role,_)| matches!(role.as_str(), "main" | "host"));
+        let names: Vec<_> = roles.into_iter().filter_map(|(role,b)| {
+            let uid = meetings::bound_member(&t,b)?;
+            Some(group(py,&t,&uid).and_then(|g| g.getattr("name").ok()?.extract::<String>().ok())
+                .filter(|s| !s.is_empty()).or_else(|| b["member_name"].as_str().map(str::to_owned))
+                .or_else(|| station_of(b).and_then(|(id,_,part)| repeat::copies::source_member(&t,&id,&part))
+                    .map(|source| capture::name_of(py,&t,&source)))
+                .unwrap_or_else(|| format!("missing {role}")))
+        }).collect();
+        if names.is_empty() { fallback } else { names.join(" · ") }
+    };
     let state_words = |j: &Row| match j.state.as_str() {
         "ok" => "fits".to_string(),
+        _ if j.joint.reason["words"].is_string() => j.joint.reason["words"].as_str().unwrap().into(),
         s => format!("{s}{}", j.joint.reason["criterion"].as_str().map(|c| format!(": {c}")).unwrap_or_default()),
     };
     match mode.as_str() {
@@ -1954,9 +2059,20 @@ pub(crate) fn view_rows(scene: &Obj<'_>, expanded: &HashSet<String>) -> PyResult
             }
         }
         "problems" => {
-            for j in tops.iter().filter(|j| j.state != "ok") {
-                if let Some((key, name)) = link(j)? {
-                    out.push((key, name, state_words(j), "group", 1, 0, false));
+            let mut causes = BTreeMap::<String, Vec<(&Row,String)>>::new();
+            for j in t.rows.values() {
+                if let Some((cause,words)) = problem(&t,j,py) { causes.entry(cause).or_default().push((j,words)); }
+            }
+            for (cause, rows) in causes {
+                let key = format!("jp:{cause}");
+                let open = expanded.contains(&key);
+                out.push((key, cause.replace('_'," "), format!("{} to fix",rows.len()), "junction-problem",1,rows.len(),true));
+                if open {
+                    for (j,words) in rows {
+                        if let Some((key,name)) = link(j)? {
+                            out.push((key, member_names(j,name), words,"junction-failure",2,0,false));
+                        }
+                    }
                 }
             }
         }
@@ -1978,7 +2094,7 @@ pub(crate) fn view_rows(scene: &Obj<'_>, expanded: &HashSet<String>) -> PyResult
                 if open {
                     for j in uses {
                         if let Some((key, name)) = link(j)? {
-                            out.push((key, name, state_words(j), "group", 2, 0, false));
+                            out.push((key, member_names(j,name), state_words(j), "group", 2, 0, false));
                         }
                     }
                 }

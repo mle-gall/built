@@ -191,3 +191,27 @@ def test_scoped_status_fix_updates_readiness_and_undo(project, tmp_path):
     wgpu_ui._tree_action(win, view, "exportstatus" + wgpu_ui.SEP + json.dumps(args))
     assert len(history.undo_stack) == before + 1 and report()["ready"] == 2
     assert history.undo() and report()["ready"] == 0
+
+
+def test_readiness_counts_the_junction_with_its_generated_parts_once(project):
+    from built_core import command_protocol as live
+    from built_core.history import History
+    from tests.test_junction_meetings import cleat_detail
+    from tests.test_live_recipes import apply
+    from tests.test_sketch_rows import member
+
+    scene, win, view = project
+    history = History(scene)
+    profile = {"family": "rectangle", "params": {"width": 100, "height": 200}}
+    apply(history, "create_sweeps", sweeps=[
+        member(profile, [[0, 0, 0], [4, 0, 0]]),
+        member(profile, [[6, .1, 0], [2, .1, 0]])])
+    detail = cleat_detail(scene)
+    detail["values"].update(meeting="lap", rule={"meeting": "lap"})
+    apply(history, "preset_update", rows=[detail])
+    use, = live.junction_suggest(scene, detail["uid"])["suggestions"]
+    apply(history, "junction_apply", detail=detail["uid"], bindings=use["roles"])
+    wgpu_ui._tree(view, win)
+    _, payload = view.renderer.calls["ui_panel_set"]
+    assert json.loads(payload)["total"] == 3
+    assert view.renderer.calls["ui_set_delivery"][2] == 3

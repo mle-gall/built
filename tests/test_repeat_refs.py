@@ -158,6 +158,7 @@ def test_a_purlin_anchored_to_a_copy_follows_its_spacing_and_reports_a_gone_copy
     set_rule(h, count=2, step=1500)
     assert copy_of(scene, 3, part) is None
     assert row(scene, recipe(scene, purlin)["uid"])["state"] == "copy_gone"
+    assert purlin.uid in cp.junction_problem_owners(scene, "copy_gone")
     assert span() == pytest.approx((-0.1, 4.6), abs=1e-6)
     # Back to three: copy 3 is there again and the purlin binds it.
     set_rule(h, count=3, step=1500)
@@ -222,6 +223,9 @@ def test_cap_plates_on_the_copies_of_a_repeated_column_pair_size_trim_and_follow
     gone = [row(scene, c["uid"]) for c in caps if row(scene, c["uid"])["state"] != "ok"]
     assert len(gone) == 2
     assert all(g["state"] == "lost" and g["reason"]["criterion"] == "copy_gone" for g in gone)
+    assert all("station 2" in g["reason"]["words"] for g in gone)
+    assert set(cp.junction_problem_owners(scene, "copy_gone")) == {g["owner"] for g in gone}
+
     apply(h, "undo")
     assert not bad(scene), bad(scene)
     back = reopen(scene, tmp_path)
@@ -398,3 +402,41 @@ def test_axis_end_follows_the_adaptive_copys_own_span(run, tmp_path):
     target["path"]["ends"][1]["to"]["of"]["at"]["mm"] = 200
     apply(History(loaded), "live_set", row=target)
     assert world_extent(loaded, loaded.groups_by_uid()[probe.uid], 0)[1] == pytest.approx(3.8)
+
+
+def test_applied_copy_rereads_source_sketch_and_uses_review_words():
+    from tests.test_junction_meetings import cleat_detail
+    from tests.test_sketch_rows import sketch
+
+    scene = Scene()
+    history = History(scene)
+    points = [(0, 0), (100, 0), (100, 200), (0, 200)]
+    curves = [dict(kind="line", id=i + 1, a=p, b=points[(i + 1) % len(points)]) for i, p in enumerate(points)]
+    drawing = sketch(curves)
+    apply(history, "sketch_commit", row=drawing)
+    _, source = place(history, (rect(100, 200), [[0, 0, 0], [8, 0, 0]]),
+                         ({"sketch": drawing["uid"]}, [[3, .1, 0], [1, .1, 0]]))
+    repeat(history, source, (3, 0, 0), count=1, step=3000)
+    detail = cleat_detail(scene)
+    detail["values"].update(meeting="lap", contents=[], rule={"meeting": "lap", "roles": {
+        "joining": {"size": {"height": [180, 220]}}}})
+    apply(history, "preset_update", rows=[detail])
+    item = next(s for s in cp.junction_suggest(scene, detail["uid"])["suggestions"]
+                if "station" in s["roles"]["joining"])
+    use = apply(history, "junction_apply", detail=detail["uid"], bindings=item["roles"])["uid"]
+    before = row(scene, use)
+    assert before["state"] == "ok"
+    for curve in curves:
+        for key in ("a", "b"):
+            x, y = curve[key]
+            curve[key] = [x, y / 2]
+    apply(history, "sketch_commit", row=drawing)
+    after = row(scene, use)
+    assert after["state"] == "outside" and after["frames"] == before["frames"]
+    review = next(s for s in cp.junction_suggest(scene, detail["uid"])["suggestions"] if s["key"] == item["key"])
+    assert after["reason"]["criterion"] == "size"
+    assert after["reason"]["words"] == review["near"]["words"]
+    assert "100 mm" in after["reason"]["words"]
+    outside, = cp.junction_suggest(scene, detail["uid"])["outside"]
+    assert outside["key"] == use and outside["near"] == after["reason"]
+    assert cp.junction_counts(scene)["details"][detail["uid"]]["outside"] == 1

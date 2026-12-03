@@ -128,6 +128,23 @@ def test_a_door_without_a_named_detail_takes_the_one_whose_rule_takes_its_class(
     assert junction(scene)["detail"]["uid"] == "30e27bad196ea165"  # the bundled Door opening
 
 
+def test_explicit_hosted_detail_shows_its_failed_role_until_replaced():
+    scene = Scene()
+    history = History(scene)
+    wall = box(scene, "Service panel", "IfcWall", (3, .7, .7))
+    sensor = live.component_copy(scene, template("00000000000000a1", "Access sensor", "IfcSensor",
+                                                 ["IfcWall"], (300, 50, 300)), None)
+    door_detail = "30e27bad196ea165"
+    sensor.ext["junction"] = door_detail
+    apply(history, "place_group", template=sensor.uid, _pending=sensor,
+          basis=[[1, 0, 0], [0, 1, 0], [0, 0, 1]], offset=[1, 0, .2],
+          wall_host={"uid": wall.uid, "sill": .2, "offset": 0, "flipped": False})
+    record = live.hosted_details(scene, sensor.uid)
+    assert record["detail"] == door_detail and record["detail_name"] == "Door opening"
+    assert "IfcSensor" in record["problem"] and "IfcDoor" in record["problem"]
+    assert door_detail not in {d["uid"] for d in record["details"]}
+
+
 def test_a_drawn_component_declares_a_hosted_role_and_its_copies_follow():
     """The inspector's Hosted in: the template's role is edited in one
     step; every copy carries it (and loses it again with Free)."""
