@@ -61,6 +61,7 @@ Built (`core.protocol.commands.run(history, name, **args)`):
 | `add_text_label` | `anchor`, `offset`, `text`, optional serialized `attachment` | Add a leader and text. |
 | `add_image_plane` | `path`, `origin`, edge vectors `u` and `v`, optional `aspect` and `name` | Add a reference image. |
 | `place_section_plane` | `point`, `normal`, optional `name` and `symbol` | Place a section plane. Omit the symbol to use the next available letter. |
+| `component_stretch_plane` | `placement`, `point`, `normal`, optional `side` (`far`, `both`) and `param` | Add a stretch plane to a parametric copy's template, across the copy at `point` (docs/components.md): what lies on the `normal` side moves with the parameter (both sides by half). Every copy is re-evaluated in the same step. |
 | `set_group_scale` | `placement` uid or occurrence path, `factors` (three absolute local-axis scales) | Apply Scale Manager values. |
 | `set_north` | `degrees` | Set model north and wrap the angle to one turn. |
 | `solid_operation` | `operation` (outer_shell, union, subtract, trim, intersect, split), `placements` (sibling uids in pick order) | Runs the Solid Tools command. The step names consumed and result placements. |

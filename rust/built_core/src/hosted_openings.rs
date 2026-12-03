@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Rectangular prismatic walls. Cut dimensions are normalized to the host frame,
-//! so a cut on the reverse side shares the same overlap and regeneration rules.
+//! Openings in rectangular prismatic hosts: a wall, a slab, a roof panel —
+//! any element a hosted role names (docs/components.md, Hosting). Cut
+//! dimensions are normalized to the host frame, so a cut on the reverse side
+//! shares the same overlap and regeneration rules. The frame's x runs along
+//! the face, y through it and z "up" the face: the projection of world Z on
+//! a sloped or upright face, the host's own longest edge on a level one.
 use crate::math::{mat, xyz, Vec3};
 use glam::{DMat4, DVec3};
 use pyo3::{
@@ -12,12 +16,131 @@ type Obj<'p> = Bound<'p, PyAny>;
 type Rect = [f64; 4]; // left, sill, right, head
 type Face = (usize, Vec<DVec3>, Vec<Vec<DVec3>>);
 const EPS: f64 = 1e-7;
-pub(crate) const INVALID: &str = "Opening overlaps another opening or the wall edge.";
+pub(crate) const INVALID: &str = "Opening overlaps another opening or the host's edge.";
+
+/// "Up" on a face of normal `n`: world Z projected on the face, or `None`
+/// for a level face (a slab's top), whose up comes from the host's edges.
+pub(crate) fn face_up(n: DVec3) -> Option<DVec3> {
+    let n = n.normalize_or_zero();
+    (n.z.abs() < 0.999)
+        .then(|| (DVec3::Z - n * n.z).try_normalize())
+        .flatten()
+}
+
+/// A direction read the same whichever way it was found: its largest
+/// component positive.
+fn canonical(d: DVec3) -> DVec3 {
+    let a = d.abs();
+    let k = if a.x >= a.y && a.x >= a.z { d.x } else if a.y >= a.z { d.y } else { d.z };
+    if k < 0. { -d } else { d }
+}
+
+/// What a hosted copy declares (its `host_role`): the host classes it may
+/// sit in, the plan symbol drawn in its opening and its default sill. A
+/// copy without one is hosted the way older files were (by the legacy
+/// table below), or not at all.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct HostRole {
+    pub hosts: Vec<String>,
+    pub symbol: String,
+    /// Metres from the host face's lower edge.
+    pub sill: f64,
+}
+
+/// Walls: what a role naming no host class sits in (every hosted copy did
+/// before roles named their hosts).
+pub(crate) const DEFAULT_HOSTS: &[&str] = &["IfcWall", "IfcWallStandardCase"];
+
+/// Older files and copies placed before roles were declared: their hosted
+/// door or window took its symbol and sill from its class. Data for reading
+/// those files only; a new copy declares its role.
+const LEGACY_ROLES: &[(&str, &str, f64)] =
+    &[("IfcDoor", "swing", 0.), ("IfcWindow", "sash", 0.9), ("IfcOpeningElement", "", 0.)];
+
+/// An element drawn and classified before roles were declared (a box
+/// classed as a door standing in a wall): still found as hosted by the
+/// meeting index, from the same legacy table.
+pub(crate) fn legacy_hosted(class: &str) -> bool {
+    LEGACY_ROLES.iter().any(|(c, ..)| *c == class)
+}
+
+impl HostRole {
+    pub(crate) fn from_json(v: &serde_json::Value) -> Option<Self> {
+        let o = v.as_object()?;
+        let hosts: Vec<String> = o
+            .get("hosts")
+            .or_else(|| o.get("class"))
+            .and_then(|c| c.as_array())
+            .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect())
+            .filter(|h: &Vec<String>| !h.is_empty())
+            .unwrap_or_else(|| DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect());
+        Some(Self {
+            hosts,
+            symbol: o.get("symbol").and_then(|s| s.as_str()).unwrap_or("").to_owned(),
+            sill: o.get("sill").and_then(|s| s.as_f64()).unwrap_or(0.) / 1000.,
+        })
+    }
+    pub(crate) fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({"hosts": self.hosts, "symbol": self.symbol, "sill": self.sill * 1000.})
+    }
+    fn legacy(class: &str) -> Option<Self> {
+        LEGACY_ROLES.iter().find(|(c, ..)| *c == class).map(|&(_, symbol, sill)| Self {
+            hosts: DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect(),
+            symbol: symbol.to_owned(),
+            sill,
+        })
+    }
+    /// A placement's role: its declared `host_role`, else (older copies
+    /// marked `library_host: "wall"`, or already in a wall) the legacy one.
+    pub(crate) fn of(g: &Obj) -> PyResult<Option<Self>> {
+        let ext = g.getattr("ext")?;
+        if let Some(role) = optional(&ext, "host_role")? {
+            let v: serde_json::Value = serde_json::from_str(
+                &g.py().import("json")?.call_method1("dumps", (role,))?.extract::<String>()?,
+            )
+            .unwrap_or_default();
+            return Ok(Self::from_json(&v));
+        }
+        let marked = optional(&ext, "library_host")?.is_some_and(|v| v.eq("wall").unwrap_or(false))
+            || optional(&ext, "wall_host")?.is_some();
+        if !marked {
+            return Ok(None);
+        }
+        let ifc = g.getattr("ifc")?;
+        let class = optional(&ifc, "class")?
+            .and_then(|c| c.extract::<String>().ok())
+            .unwrap_or_default();
+        Ok(Some(Self::legacy(&class).unwrap_or(Self {
+            hosts: DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect(),
+            symbol: String::new(),
+            sill: 0.,
+        })))
+    }
+    pub(crate) fn takes(&self, class: &str) -> bool {
+        self.hosts.iter().any(|h| h == class)
+    }
+}
+
+/// The symbol a hosted fill draws in its opening: its link's (written when
+/// placed), else its role's.
+pub(crate) fn symbol_of(fill: &Obj) -> PyResult<String> {
+    if let Some(link) = optional(&fill.getattr("ext")?, "wall_host")? {
+        if let Some(s) = optional(&link, "symbol")? {
+            return s.extract();
+        }
+    }
+    Ok(HostRole::of(fill)?.map(|r| r.symbol).unwrap_or_default())
+}
 /// Conventional opening symbol in the same frame as the fitted family.
-pub(crate) fn symbol(corners: [DVec3; 4], front: DVec3, window: bool, flipped: bool) -> Vec<[DVec3; 2]> {
+/// `kind` is the role's symbol: `swing` (a leaf's arc), `sash` (a sash's
+/// hinge lines), anything else none.
+pub(crate) fn symbol(corners: [DVec3; 4], front: DVec3, kind: &str, flipped: bool) -> Vec<[DVec3; 2]> {
     let [a, b, c, d] = corners;
     let (hinge, tip, high) = if flipped { (b, a, c) } else { (a, b, d) };
-    if window {
+    if kind != "swing" && kind != "sash" {
+        return vec![];
+    }
+    if kind == "sash" {
         let latch = if flipped { (a + d) * 0.5 } else { (b + c) * 0.5 };
         return vec![[hinge, latch], [latch, high]];
     }
@@ -124,7 +247,42 @@ fn optional<'p>(dict: &Obj<'p>, key: &str) -> PyResult<Option<Obj<'p>>> {
     }
     Ok(Some(dict.call_method1("get", (key,))?).filter(|v| !v.is_none()))
 }
-// Measure the wall envelope in the selected face frame.
+/// "Up" on a host's face of normal `n` (world): world Z on the face, else
+/// along the longest edge of the host's face that has this normal, so a
+/// slab turned in plan gets a frame along its own sides.
+fn host_up(wall: &Obj, n: DVec3) -> PyResult<DVec3> {
+    if let Some(up) = face_up(n) {
+        return Ok(up);
+    }
+    let w = pose(wall)?;
+    let mut best: Option<(f64, DVec3)> = None;
+    for f in wall.getattr("mesh")?.getattr("faces")?.try_iter()? {
+        let ring = f?
+            .getattr("vertices")?
+            .try_iter()?
+            .map(|p| Ok(w.transform_point3(xyz(&p?)?)))
+            .collect::<PyResult<Vec<_>>>()?;
+        let mut newell = DVec3::ZERO;
+        for (i, a) in ring.iter().enumerate() {
+            newell += a.cross(ring[(i + 1) % ring.len()]);
+        }
+        if newell.normalize_or_zero().dot(n).abs() < 0.9999 {
+            continue;
+        }
+        for (i, a) in ring.iter().enumerate() {
+            let e = ring[(i + 1) % ring.len()] - *a;
+            if best.is_none_or(|(l, _)| e.length() > l + EPS) {
+                best = Some((e.length(), e));
+            }
+        }
+    }
+    let up = best
+        .map(|(_, e)| (e - n * e.dot(n)).normalize_or_zero())
+        .filter(|e| *e != DVec3::ZERO)
+        .unwrap_or(DVec3::Y);
+    Ok(canonical(up))
+}
+// Measure the host envelope in the selected face frame.
 fn initial_frame(wall: &Obj, n: DVec3) -> PyResult<DMat4> {
     let mesh = wall.getattr("mesh")?;
     let faces = mesh.getattr("faces")?;
@@ -132,12 +290,13 @@ fn initial_frame(wall: &Obj, n: DVec3) -> PyResult<DMat4> {
         return Err(err());
     }
     let w = pose(wall)?;
-    let u = DVec3::Z.cross(n).normalize_or_zero();
+    let up = host_up(wall, n)?;
+    let u = up.cross(n).normalize_or_zero();
     let v = -n;
     let axes = DMat4::from_cols(
         u.extend(0.),
         v.extend(0.),
-        DVec3::Z.extend(0.),
+        up.extend(0.),
         DVec3::ZERO.extend(1.),
     );
     let to_frame = axes.inverse() * w;
@@ -223,7 +382,7 @@ fn mesh_for<'p>(wall: &Obj<'p>, frame: DMat4, before: &[Rect], cuts: &[Rect]) ->
     }
     if matched != old.len() {
         return Err(PyValueError::new_err(
-            "Wall faces have changed since the opening was placed",
+            "The host's faces have changed since the opening was placed",
         ));
     }
     for f in drop_faces {
@@ -289,7 +448,7 @@ fn update(scene: &Obj, g: &Obj, remove: bool) -> PyResult<()> {
         (vec![host.get_item("uid")?.extract::<String>()?],),
     )?;
     if wall.is_none() {
-        return Err(PyValueError::new_err("Host wall is unavailable"));
+        return Err(PyValueError::new_err("The host is unavailable"));
     }
     let py = g.py();
     let f = frame(
@@ -429,7 +588,7 @@ pub(crate) fn pick(wall: &Obj, point: DVec3, normal: DVec3) -> PyResult<Option<s
         }
     }
     Ok(Some(
-        serde_json::json!({"uid":wall.getattr("uid")?.extract::<String>()?,"point":point.to_array(),"normal":normal.to_array(),"corners":world_ring([0.,0.,1.,1.]),"occupied":occupied}),
+        serde_json::json!({"uid":wall.getattr("uid")?.extract::<String>()?,"point":point.to_array(),"normal":normal.to_array(),"up":world.z_axis.truncate().normalize_or_zero().to_array(),"corners":world_ring([0.,0.,1.,1.]),"occupied":occupied}),
     ))
 }
 

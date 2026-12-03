@@ -348,7 +348,10 @@ def test_hosted_opening_on_a_pitched_wall_follows_its_placement(tmp_path):
     cut = outline["row"]
     assert joint["meeting"] == "hosted" and joint["state"] == "ok"
     assert joint["roles"]["hosted"]["placement"] == window.uid and joint["roles"]["hosted"]["attached"]
-    assert joint["contents"] == [{"key": "opening", "row": cut["uid"]}]
+    # No detail was named: the one whose rule takes IfcWindow (library
+    # audit M3), the bundled Window opening with its linings and frame.
+    assert joint["detail"]["uid"] == "5c9f9bb202d14a8c"
+    assert joint["contents"][0] == {"key": "opening", "row": cut["uid"]}
     assert cut["junction"] == joint["uid"]
     assert len(outline["lines"]) == 14  # aperture prism and sash
     assert [d[1] for d in outline["dimensions"]] == pytest.approx([1., 1.])

@@ -3,7 +3,7 @@
   "name": "Window",
   "pack": "Doors and windows · generic",
   "primitive": "component",
-  "rev": 1,
+  "rev": 2,
   "record": {
     "class": "IfcWindow",
     "predefined_type": "WINDOW"
@@ -15,7 +15,13 @@
     "roles": {
       "host": {
         "optional": true,
-        "prompt": "The wall it fills"
+        "prompt": "The wall it fills",
+        "class": [
+          "IfcWall",
+          "IfcWallStandardCase"
+        ],
+        "symbol": "sash",
+        "sill": 900
       }
     },
     "params": [
@@ -345,5 +351,5 @@
     "created_with": "Built"
   },
   "depends": [],
-  "hash": "sha256:75fb22c83222d22111b1a65c026e0ed38a3713b65e1fc281fb04a2474f4210bf"
+  "hash": "sha256:28fcd653f82b34f1a74e1edafb4f3d67487713b499c5be28d3f2e3c69ccac30c"
 }

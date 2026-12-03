@@ -111,12 +111,29 @@ impl Component {
                     }
                 });
             }
+            // Hosting is a role the component declares (docs/components.md
+            // §2a): free, or placed into a face of a wall, a slab or a roof.
+            if !family && d["kind"] == "component" {
+                let hosts: Vec<&str> = d["hosts"].as_array().into_iter().flatten().filter_map(|h| h.as_str()).collect();
+                let options = [("Free", ""), ("Wall", "IfcWall"), ("Slab", "IfcSlab"), ("Roof", "IfcRoof")];
+                let at = options.iter().position(|(_, c)| !c.is_empty() && hosts.contains(c)).unwrap_or(0);
+                kit::property_control(ui, "Hosted in", |ui| {
+                    let names: Vec<&str> = options.iter().map(|o| o.0).collect();
+                    let w = ui.available_width().min(220.);
+                    if let Some(i) = kit::segmented(ui, &names, at, w) {
+                        if i != at {
+                            send(out, "component.host", json!({"owners": owners, "host": options[i].1}));
+                        }
+                    }
+                });
+            }
             let type_values = d["type_values"].as_array().cloned().unwrap_or_default();
             if !type_values.is_empty() {
                 let sub = if family { "from the .rfa · data".to_owned() } else if n == 1 && custom > 0 { "edited here".into() } else { format!("from {}", label(&d["shown"])) };
                 kit::disclosure(ui, "component type values", &format!("Type values · {sub}"), true, |ui| {
                     for v in &type_values {
-                        self.value_row(ui, out, &owners, v, !family && n >= 1);
+                        // A family's stretched values are editable (decision 4).
+                        self.value_row(ui, out, &owners, v, (!family && n >= 1) || v["editable"] == true);
                     }
                     if family {
                         ui.label(egui::RichText::new(label(&d["readonly"])).font(tokens::meta()).color(tokens::FAINT));
@@ -135,11 +152,12 @@ impl Component {
                 ui.label(egui::RichText::new(label(f)).font(tokens::meta()).color(tokens::WARN));
             }
             ui.horizontal_wrapped(|ui| {
-                if n == 1 && custom > 0 && !family {
-                    if kit::quiet(ui, &format!("Revert to {}", label(&d["type_label"]))).clicked() {
+                if n == 1 && custom > 0 {
+                    let to = if family { label(&d["shown"]).to_owned() } else { label(&d["type_label"]).to_owned() };
+                    if kit::quiet(ui, &format!("Revert to {to}")).clicked() {
                         send(out, "component.revert", json!({"owners": owners}));
                     }
-                    if kit::quiet(ui, "Save as type…").clicked() {
+                    if !family && kit::quiet(ui, "Save as type…").clicked() {
                         send(out, "component.save_type", json!({"owners": owners}));
                     }
                 }
@@ -152,7 +170,36 @@ impl Component {
                 if !family && kit::quiet(ui, "Try values").clicked() {
                     send(out, "component.try", json!({"owners": owners}));
                 }
+                // Board B2: a plane bound to a parameter, drawn on the copy.
+                if !family && n == 1 && d["drawn"] == true && kit::quiet(ui, "Add stretch plane")
+                    .on_hover_text("Click a face of the copy, then click or type how far in the plane goes · Tab: which side moves · S: symmetric").clicked() {
+                    send(out, "component.stretch_tool", json!({"owners": owners}));
+                }
             });
+            // Swap component… (board C3): each other item with what carries
+            // and what is lost, before anything changes.
+            if let Some(choices) = d["swap"].as_array() {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.label(egui::RichText::new("Swap to another component").font(tokens::meta()).color(tokens::DIM));
+                    if choices.is_empty() {
+                        ui.label(egui::RichText::new("No other component in the Library or this model").font(tokens::meta()).color(tokens::FAINT));
+                    }
+                    for c in choices {
+                        let carry: Vec<&str> = c["carry"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
+                        let lose: Vec<&str> = c["lose"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
+                        let mut sub = if carry.is_empty() { "Nothing carries".to_owned() } else { format!("Keeps {}", carry.join(", ")) };
+                        if !lose.is_empty() {
+                            sub.push_str(&format!(" · loses {}", lose.join(", ")));
+                        }
+                        let title = if label(&c["type_label"]).is_empty() { label(&c["name"]).to_owned() } else { format!("{} · {}", label(&c["name"]), label(&c["type_label"])) };
+                        let (state, tone) = if lose.is_empty() { ("all carry".to_owned(), "ok") } else { (format!("loses {}", lose.len()), "warn") };
+                        let r = kit::task_row(ui, &title, &sub, &state, tone, false).on_hover_text(&sub);
+                        if r.clicked() {
+                            send(out, "component.swap_to", json!({"owners": owners, "key": c["key"]}));
+                        }
+                    }
+                });
+            }
             if let Some(cases) = d["tried"].as_array().filter(|c| !c.is_empty()) {
                 let failed: Vec<&Value> = cases.iter().filter(|c| !label(&c[1]).is_empty()).collect();
                 let words = if failed.is_empty() { format!("{} cases ok", cases.len()) } else { format!("{} ok · {} to check", cases.len() - failed.len(), failed.len()) };

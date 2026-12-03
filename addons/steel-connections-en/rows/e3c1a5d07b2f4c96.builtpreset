@@ -3,7 +3,7 @@
   "name": "Cap plate, 4 bolts",
   "pack": "Steel connections · EN",
   "primitive": "junction",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "meeting": "end_face",
     "roles": {
@@ -223,7 +223,7 @@
       },
       {
         "key": "stiffener_1",
-        "when": "stiffeners",
+        "when": "stiffeners != 0",
         "part": {
           "preset": "9090f8e107a037c2",
           "fields": {
@@ -244,7 +244,7 @@
       },
       {
         "key": "stiffener_2",
-        "when": "stiffeners",
+        "when": "stiffeners != 0",
         "part": {
           "preset": "9090f8e107a037c2",
           "fields": {
@@ -346,5 +346,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:032c203c457d62b279095bf88aa7a2a1adefa5791e445628fa03207d1c17fd46"
+  "hash": "sha256:66aed16c443394bff13dd50f61b5da5b0a8fe7dc55bc733c542df57e1eca2124"
 }

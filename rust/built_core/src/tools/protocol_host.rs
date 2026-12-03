@@ -73,6 +73,7 @@ impl ViewportToolHost {
                 | "move_geo_path_node"
                 | "add_image_plane"
                 | "place_section_plane"
+                | "component_stretch_plane"
                 | "set_north"
                 | "solid_operation"
                 | "erase_stroke"

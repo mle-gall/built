@@ -34,7 +34,7 @@ fn file_picker<'py>(
         Some(py.import("pathlib")?.call_method1("Path", (filename,))?)
     })
 }
-fn activate(
+pub(crate) fn activate(
     win: &Bound<'_, PyAny>,
     tool: &Bound<'_, PyAny>,
     label: &str,
@@ -69,15 +69,18 @@ fn start_placement(
     kw.set_item("align_to_face", align_to_face)?;
     kw.set_item("anchor", anchor)?;
     let tool = transient_tool_class(py, "place_group")?.call((group,), Some(&kw))?;
-    let wall = group.getattr_opt("ext")?.and_then(|ext| ext.get_item("library_host").ok())
-        .is_some_and(|host| host.eq("wall").unwrap_or(false));
-    if wall {
+    // A copy with a hosted role (or an older copy marked for a wall).
+    let hosted = group.getattr_opt("ext")?.filter(|e| !e.is_none()).is_some_and(|ext| {
+        ext.get_item("host_role").is_ok()
+            || ext.get_item("library_host").is_ok_and(|h| h.eq("wall").unwrap_or(false))
+    });
+    if hosted {
         tool.setattr("vcb_label", "Opening")?;
     }
     activate(
         win,
         &tool,
-        if wall { "Place hosted family" } else { "Place component" },
+        if hosted { "Place hosted component" } else { "Place component" },
     )
 }
 #[pyfunction]

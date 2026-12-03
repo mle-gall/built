@@ -14,6 +14,15 @@ fn basis(n: Option<P3>) -> [P3; 3] {
     let r = hint.cross(n).try_normalize().unwrap_or(DVec3::X);
     [r.into(), (-n).into(), n.cross(r).normalize_or_zero().into()]
 }
+/// A hosted copy's basis on its host face: x along the face, y into it,
+/// z "up" the face (the host frame's), so the copy and its opening agree
+/// on a level face too. Upright faces give `basis(n)`.
+fn host_basis(n: P3, up: P3) -> [P3; 3] {
+    let n = DVec3::from(n).normalize_or_zero();
+    let up = DVec3::from(up).normalize_or_zero();
+    let r = up.cross(n).try_normalize().unwrap_or(DVec3::X);
+    [r.into(), (-n).into(), up.into()]
+}
 fn rotate(b: [P3; 3], p: P3) -> P3 {
     add(add(scale(b[0], p[0]), scale(b[1], p[1])), scale(b[2], p[2]))
 }
@@ -25,6 +34,19 @@ struct WallFace {
     corners: Vec<P3>,
     #[serde(default)]
     occupied: Vec<[P3; 4]>,
+    /// "Up" on the face (the host frame's z): world Z on an upright face,
+    /// the host's own side on a level one.
+    #[serde(default)]
+    up: Option<P3>,
+}
+impl WallFace {
+    fn up(&self) -> DVec3 {
+        self.up
+            .map(DVec3::from)
+            .and_then(|u| u.try_normalize())
+            .or_else(|| crate::hosted_openings::face_up(self.normal.into()))
+            .unwrap_or(DVec3::Y)
+    }
 }
 
 #[derive(Default)]
@@ -36,7 +58,10 @@ pub struct PlaceGroup {
     normal: Option<P3>,
     segments: Vec<[P3; 2]>,
     hosted: bool,
-    window: bool,
+    /// The hosted role's plan symbol (`swing`, `sash` or none) and the
+    /// host classes it may sit in.
+    symbol: String,
+    hosts: Vec<String>,
     dimensions: Option<[f64; 2]>,
     invalid: bool,
     wall: Option<WallFace>,
@@ -44,6 +69,8 @@ pub struct PlaceGroup {
     reveal: f64,
     flipped: bool,
     opening: Option<[P3; 4]>,
+    /// "Up" on the host face while hosted (the copy's z).
+    up: Option<P3>,
 }
 impl PlaceGroup {
     fn fit_opening(&mut self) {
@@ -54,7 +81,8 @@ impl PlaceGroup {
             return;
         }
         let n = DVec3::from(wall.normal);
-        let right = DVec3::Z.cross(n).normalize_or_zero();
+        let up = wall.up();
+        let right = up.cross(n).normalize_or_zero();
         let at = DVec3::from(wall.point);
         let mut left = f64::INFINITY;
         let mut right_bound = f64::NEG_INFINITY;
@@ -65,14 +93,15 @@ impl PlaceGroup {
             let u = (p - at).dot(right);
             left = left.min(u);
             right_bound = right_bound.max(u);
-            base = base.min(p.z);
-            top = top.max(p.z);
+            base = base.min(p.dot(up));
+            top = top.max(p.dot(up));
         }
         // Restrict hosting to rectangular faces until arbitrary loops support cuts.
         if wall.corners.iter().any(|p| {
             let u = (DVec3::from(*p) - at).dot(right);
+            let z = DVec3::from(*p).dot(up);
             (u - left).abs().min((u - right_bound).abs()) > 1e-5
-                || (p[2] - base).abs().min((p[2] - top).abs()) > 1e-5
+                || (z - base).abs().min((z - top).abs()) > 1e-5
         }) {
             return;
         }
@@ -92,6 +121,12 @@ impl PlaceGroup {
             .dimensions
             .map(|[w, h]| [w * 0.5, h])
             .unwrap_or([width, height]);
+        // On a level face (a slab's top) nothing is "below": the opening
+        // follows the cursor, centred on it, and the sill is where it lands.
+        let level = crate::hosted_openings::face_up(n).is_none();
+        if level {
+            self.sill = (at.dot(up) - height * 0.5 - base).max(0.);
+        }
         let bottom = base + self.sill;
         self.invalid = left >= -width - 1e-6
             || right_bound <= width + 1e-6
@@ -105,28 +140,38 @@ impl PlaceGroup {
                     let u = (DVec3::from(*p) - at).dot(right);
                     lo = lo.min(u);
                     hi = hi.max(u);
-                    z = z.min(p[2]);
-                    t = t.max(p[2]);
+                    z = z.min(DVec3::from(*p).dot(up));
+                    t = t.max(DVec3::from(*p).dot(up));
                 }
                 lo <= width + 1e-6
                     && hi >= -width - 1e-6
                     && z <= bottom + height + 1e-6
                     && t >= bottom - 1e-6
             });
-        let point = DVec3::new(at.x, at.y, base + self.sill);
+        let point = at + up * (base + self.sill - at.dot(up));
         let a = point - right * width;
         let b = point + right * width;
         self.opening = Some([
             a.into(),
             b.into(),
-            (b + DVec3::Z * height).into(),
-            (a + DVec3::Z * height).into(),
+            (b + up * height).into(),
+            (a + up * height).into(),
         ]);
         self.normal = Some(if self.flipped { (-n).into() } else { n.into() });
+        self.up = Some(up.into());
         self.offset = sub(
             (point - n * self.reveal).into(),
-            rotate(basis(self.normal), self.anchor),
+            rotate(self.basis(), self.anchor),
         );
+    }
+}
+
+impl PlaceGroup {
+    fn basis(&self) -> [P3; 3] {
+        match (self.hosted, self.normal, self.up) {
+            (true, Some(n), Some(up)) => host_basis(n, up),
+            _ => basis(self.normal),
+        }
     }
 }
 
@@ -149,10 +194,15 @@ impl Tool for PlaceGroup {
                 self.segments = lines;
             }
             "dimensions" => self.dimensions = serde_json::from_value(v.clone()).ok(),
-            "wall_family" => {
+            // The copy's hosted role: {hosts, symbol, sill (mm)}.
+            "host_role" => {
+                let Some(role) = crate::hosted_openings::HostRole::from_json(v) else {
+                    return false;
+                };
                 self.hosted = true;
-                self.window = v == "window";
-                self.sill = if self.window { 0.9 } else { 0. };
+                self.sill = role.sill;
+                self.symbol = role.symbol;
+                self.hosts = role.hosts;
             }
             "normal" => self.normal = json_p3(v),
             _ => return false,
@@ -193,7 +243,10 @@ impl Tool for PlaceGroup {
         if self.hosted {
             match ev {
                 ToolEvent::Hover(p) | ToolEvent::Click(p) => {
-                    self.wall = serde_json::from_value(h.call("family_wall", json!(p.px))).ok();
+                    self.wall = serde_json::from_value(
+                        h.call("family_wall", json!({"px": p.px, "hosts": self.hosts})),
+                    )
+                    .ok();
                 }
                 ToolEvent::Key { key, .. } if key == "Tab" => self.flipped = !self.flipped,
                 ToolEvent::Value(super::Value::Pair(sill, reveal))
@@ -215,8 +268,8 @@ impl Tool for PlaceGroup {
             );
             if click && self.opening.is_some() && !self.invalid {
                 let wall = self.wall.as_ref().unwrap();
-                let args = json!({"template":uid,"offset":self.offset,"basis":basis(self.normal),
-                    "wall_host":{"uid":wall.uid,"outline":self.opening,"normal":wall.normal,"initial_offset":self.reveal,"sill":self.sill,"offset":self.reveal,"flipped":self.flipped}});
+                let args = json!({"template":uid,"offset":self.offset,"basis":self.basis(),
+                    "wall_host":{"uid":wall.uid,"outline":self.opening,"normal":wall.normal,"up":wall.up().to_array(),"symbol":self.symbol,"initial_offset":self.reveal,"sill":self.sill,"offset":self.reveal,"flipped":self.flipped}});
                 if h.run(&Command {
                     name: "place_group",
                     args,
@@ -273,7 +326,7 @@ impl Tool for PlaceGroup {
                 for [a, b] in crate::hosted_openings::symbol(
                     outline.map(DVec3::from),
                     n.into(),
-                    self.window,
+                    &self.symbol,
                     self.flipped,
                 ) {
                     p.lines.push(Preview::rubber(a.into(), b.into()));
@@ -285,7 +338,7 @@ impl Tool for PlaceGroup {
             });
         }
         if self.template.is_some() {
-            let b = basis(self.normal);
+            let b = self.basis();
             let map = |v: P3| add(rotate(b, add(self.anchor, v)), self.offset);
             p.lines.extend(
                 self.segments
@@ -314,6 +367,7 @@ mod tests {
                 normal: [0., -1., 0.],
                 occupied: vec![],
                 corners: vec![[0., 0., 3.], [4., 0., 3.], [4., 0., 6.], [0., 0., 6.]],
+                up: None,
             }),
             ..Default::default()
         };
@@ -329,5 +383,40 @@ mod tests {
         t.sill = 2.5;
         t.fit_opening();
         assert!(t.invalid && !t.preview().lines.is_empty());
+    }
+    #[test]
+    fn a_hosted_role_fits_a_level_face_under_the_cursor() {
+        // A sleeve in a slab's top (4 × 3 m at z 0.25), "up" along the
+        // slab's y side: on a level face the opening is centred on the
+        // cursor (nothing is below), and the copy turns with the face.
+        let face = |y: f64| WallFace {
+            uid: "slab".into(),
+            point: [2., y, 0.25],
+            normal: [0., 0., 1.],
+            occupied: vec![],
+            corners: vec![[0., 0., 0.25], [4., 0., 0.25], [4., 3., 0.25], [0., 3., 0.25]],
+            up: Some([0., 1., 0.]),
+        };
+        let mut t = PlaceGroup {
+            hosted: true,
+            template: Some("sleeve".into()),
+            segments: vec![[[-0.1, 0., 0.], [0.1, 0., 0.2]]],
+            wall: Some(face(1.5)),
+            ..Default::default()
+        };
+        t.fit_opening();
+        assert!(!t.invalid);
+        let o = t.opening.unwrap();
+        assert!((DVec3::from(o[0]) - DVec3::new(1.9, 1.4, 0.25)).length() < 1e-9, "{o:?}");
+        assert!((DVec3::from(o[2]) - DVec3::new(2.1, 1.6, 0.25)).length() < 1e-9, "{o:?}");
+        assert!((t.sill - 1.4).abs() < 1e-9);
+        // The copy's z runs up the face, its y into the slab.
+        let b = t.basis();
+        assert_eq!(b[1], [0., 0., -1.]);
+        assert_eq!(b[2], [0., 1., 0.]);
+        assert!(t.preview().lines.len() >= 4, "no symbol: the outline only");
+        t.wall = Some(face(2.95));
+        t.fit_opening();
+        assert!(t.invalid, "past the slab's far side");
     }
 }

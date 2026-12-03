@@ -132,6 +132,7 @@ fn load_packs(files: &[&str]) -> Pack {
         let file: PackFile = serde_json::from_str(text).expect("bundled presets");
         for row in file.rows {
             let mut p: Preset = serde_json::from_value(row.clone()).expect("bundled preset");
+            migrate_when(&mut p);
             // A format 2 pack names where its rows come from, with whom.
             if let Some(id) = file.pack["id"].as_str() {
                 p.source = Some(json!({"pack": id, "name": file.pack["name"], "version": file.pack["version"],
@@ -145,9 +146,36 @@ fn load_packs(files: &[&str]) -> Pack {
     }
     Pack { rows }
 }
+/// Junction and component contents switch with a Show when condition
+/// (docs/components.md: `expr::condition`). Details saved before wrote the
+/// bare on/off form, `"when": "<parameter>"`: read as `<parameter> != 0`,
+/// and written so from then on. Returns whether anything changed.
+pub fn migrate_when(p: &mut Preset) -> bool {
+    let mut changed = false;
+    if let Some(items) = p.values.get_mut("contents").and_then(Value::as_array_mut) {
+        for item in items {
+            let Some(key) = item.get("when").and_then(Value::as_str) else { continue };
+            let key = key.trim();
+            let bare = !key.is_empty()
+                && key.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+                && !matches!(key, "and" | "or" | "not");
+            if bare {
+                item["when"] = json!(format!("{key} != 0"));
+                changed = true;
+            }
+        }
+    }
+    changed
+}
 /// A bundled preset or detail by uid.
 pub fn builtin(uid: &str) -> Option<Preset> {
     BUILTINS.rows.iter().find(|p| p.uid == uid).cloned()
+}
+
+/// Every bundled preset, in the bundle's order.
+pub fn builtins() -> impl Iterator<Item = &'static Preset> {
+    BUILTINS.rows.iter()
 }
 
 fn error(msg: impl ToString) -> PyErr {
@@ -266,10 +294,13 @@ impl Preset {
                     | "roles"
                     // How the tool draws the path (`vertical`: a column).
                     | "direction"
+                    // A hosted role (docs/components.md, Hosting): the
+                    // member cuts its opening in a host it crosses.
+                    | "host"
             ) {
                 return Err(error("Unknown sweep preset field"));
             }
-            if key == "roles" || key == "direction" {
+            if key == "roles" || key == "direction" || key == "host" {
                 continue;
             }
             if !fixed_only || self.locks.get(key).is_some_and(|lock| lock == "fixed") {
@@ -365,7 +396,9 @@ pub fn embed(t: &mut LiveTable, presets: &[Preset]) -> PyResult<()> {
     }
     for p in presets {
         if !t.presets.contains_key(&p.uid) {
-            Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p.clone());
+            let mut p = p.clone();
+            migrate_when(&mut p);
+            Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p);
         }
     }
     Ok(())
@@ -378,6 +411,7 @@ pub fn update(scene: &Obj<'_>, t: &mut LiveTable, presets: &[Preset]) -> PyResul
             return Err(error("Duplicate preset ID"));
         }
         let mut p = p.clone();
+        migrate_when(&mut p);
         p.rev = lookup(t, &p.uid).map_or(1, |v| v.rev.saturating_add(1));
         let followers: Vec<_> = t
             .rows

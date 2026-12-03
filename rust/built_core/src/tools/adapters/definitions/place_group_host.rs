@@ -36,12 +36,18 @@ fn place_group_host_init<'py>(a: &Args<'py>) -> Reply<'py> {
         ),
     )?;
     tool.setattr("_wall_family", false)?;
-    if group.getattr_opt("ext")?.and_then(|v| v.get_item("library_host").ok()).is_some_and(|v| v.eq("wall").unwrap_or(false)) {
+    // A copy with a hosted role is placed into a face of its host.
+    let role = if group.getattr_opt("ext")?.is_some_and(|e| !e.is_none()) {
+        crate::hosted_openings::HostRole::of(&group)?
+    } else {
+        None
+    };
+    if let Some(role) = role {
         tool.setattr("_wall_family", true)?;
         let dimensions=crate::tools::host_geometry::ToolBounds::opening_size(&group)?;
         tool.getattr("_machine")?.call_method1("set",("dimensions",dimensions))?;
-        let window = group.getattr("ifc")?.get_item("class")?.eq("IfcWindow")?;
-        tool.getattr("_machine")?.call_method1("set", ("wall_family", if window { "window" } else { "door" }))?;
+        let role = py.import("json")?.call_method1("loads", (role.to_json().to_string(),))?;
+        tool.getattr("_machine")?.call_method1("set", ("host_role", role))?;
     }
     Ok(none(py))
 }

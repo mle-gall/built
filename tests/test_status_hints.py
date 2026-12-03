@@ -102,7 +102,7 @@ def test_bar_uses_menu_modifier_names_and_omits_chipped_options(native_window):
 def test_hosted_placement_hint_on_transient_tool():
     from types import SimpleNamespace
     tool = SimpleNamespace(_wall_family=True)
-    assert hint_for(None, tool) == "Hover a wall · Tab flips side · enter sill;offset · click to place"
+    assert hint_for(None, tool) == "Hover its host · Tab flips side · enter sill;offset · click to place"
 
 
 def test_sampling_material_uses_the_hint_and_keeps_notifications_quiet(native_window, monkeypatch):

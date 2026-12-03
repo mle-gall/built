@@ -253,22 +253,14 @@ fn import_file(
         // Filed by its own IFC parameter, else by its category; a door or
         // a window fills an opening in its host (IfcRelFillsElement).
         let class = family_class(export_as, category);
-        let hosted = class.as_deref().is_some_and(is_filling);
+        let role = family_host_role(category, class.as_deref());
         let mut defaults = vec![
             json!(["Family", family, ""]),
             json!(["Category", category, ""]),
-            json!(["Host", if hosted { "Wall" } else { "Free placement" }, ""]),
+            json!(["Host", host_label(role.as_ref()), ""]),
         ];
-        if hosted {
-            defaults.push(json!([
-                "Default sill",
-                if class.as_deref() == Some("IfcWindow") {
-                    "900 mm"
-                } else {
-                    "0 mm"
-                },
-                ""
-            ]));
+        if let Some(role) = &role {
+            defaults.push(json!(["Default sill", format!("{} mm", role["sill"].as_f64().unwrap_or(0.)), ""]));
         }
         for p in ty["parameters"].as_array().into_iter().flatten() {
             defaults.push(json!([
@@ -375,6 +367,7 @@ pub(crate) fn import_collection(folder: PathBuf, name: Option<String>) -> PyResu
 const CATEGORY_CLASSES: &[(&str, &str)] = &[
     ("door", "IfcDoor"),
     ("window", "IfcWindow"),
+    ("electrical fixture", "IfcOutlet"),
     ("furniture", "IfcFurniture"),
     ("casework", "IfcFurniture"),
     ("column", "IfcColumn"),
@@ -397,9 +390,40 @@ pub(crate) fn family_class(export_as: Option<&str>, category: &str) -> Option<St
     CATEGORY_CLASSES.iter().find(|(k, _)| *k == words || *k == one).map(|(_, c)| (*c).to_owned())
 }
 
-/// Classes that fill an opening in a host (IFC's IfcRelFillsElement).
-pub(crate) fn is_filling(class: &str) -> bool {
-    matches!(class, "IfcDoor" | "IfcWindow")
+/// The hosted role an imported family's types declare, by category (data:
+/// .rfa files say where a family is hosted only through its category). A
+/// role names the host classes, the plan symbol and the default sill (mm),
+/// as a component template's `values.roles.host` does (docs/components.md).
+const CATEGORY_HOSTS: &[(&str, &[&str], &str, f64)] = &[
+    ("door", &["IfcWall", "IfcWallStandardCase"], "swing", 0.),
+    ("window", &["IfcWall", "IfcWallStandardCase"], "sash", 900.),
+    ("electrical fixture", &["IfcWall", "IfcWallStandardCase"], "", 300.),
+];
+
+/// A hosted role's hosts in words ("Wall", "Slab or Roof"); "Free
+/// placement" without a role.
+pub(crate) fn host_label(role: Option<&serde_json::Value>) -> String {
+    let Some(role) = role else { return "Free placement".into() };
+    let mut names: Vec<String> = Vec::new();
+    for c in role["class"].as_array().or(role["hosts"].as_array()).into_iter().flatten().filter_map(|c| c.as_str()) {
+        let n = c.trim_start_matches("Ifc").trim_end_matches("StandardCase").to_owned();
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    if names.is_empty() { "Wall".into() } else { names.join(" or ") }
+}
+
+/// The hosted role of an imported family type: its category's, else the
+/// role of the category its class files (a Generic Model exported as a
+/// door is hosted as a door). `None`: placed freely.
+pub(crate) fn family_host_role(category: &str, class: Option<&str>) -> Option<serde_json::Value> {
+    let words = category.trim().to_lowercase();
+    let one = words.strip_suffix('s').unwrap_or(&words).to_owned();
+    let by_class = class.and_then(|c| CATEGORY_CLASSES.iter().find(|(_, k)| *k == c).map(|(n, _)| (*n).to_owned()));
+    let keys = [Some(words.clone()), Some(one), by_class];
+    let row = keys.iter().flatten().find_map(|k| CATEGORY_HOSTS.iter().find(|(n, ..)| *n == k.as_str()));
+    row.map(|(_, hosts, symbol, sill)| serde_json::json!({"class": hosts, "symbol": symbol, "sill": sill}))
 }
 
 #[cfg(test)]
@@ -413,7 +437,10 @@ mod class_tests {
         assert_eq!(family_class(None, "door").as_deref(), Some("IfcDoor"));
         assert_eq!(family_class(None, "Plumbing Fixtures").as_deref(), Some("IfcSanitaryTerminal"));
         assert_eq!(family_class(Some(""), "Entourage"), None);
-        assert!(is_filling("IfcDoor") && !is_filling("IfcFurniture"));
+        assert_eq!(family_host_role("Doors", Some("IfcDoor")).unwrap()["symbol"], "swing");
+        assert_eq!(family_host_role("Generic Models", Some("IfcWindow")).unwrap()["sill"], 900.);
+        assert!(family_host_role("Furniture", Some("IfcFurniture")).is_none());
+        assert!(family_host_role("Electrical Fixtures", None).is_some(), "a socket box is hosted too");
     }
 }
 
@@ -606,8 +633,9 @@ pub(crate) fn family_items(manifests: &[Value]) -> Vec<Value> {
                 sub.push_str(&format!(" · {catalog_only} catalog-only"));
             }
             let class = first["class"].clone();
-            let hosted = class.as_str().is_some_and(is_filling);
             let category = first["family_category"].as_str().unwrap_or("").to_owned();
+            let role = family_host_role(&category, class.as_str());
+            let hosted = role.is_some();
             let middle = &rows[n / 2];
             out.push(json!({
                 "key": item_key, "name": family, "category": format!("Imported .rfa · {collection}"),
@@ -615,7 +643,7 @@ pub(crate) fn family_items(manifests: &[Value]) -> Vec<Value> {
                 "classes": class.as_str().map(|c| vec![c.to_owned()]).unwrap_or_default(),
                 "explicit_class": class.as_str().unwrap_or(""),
                 "thumb": middle["thumb"], "types": table.to_value(), "geometry": facet,
-                "defaults": [["Category", category, ""], ["Host", if hosted { "Wall" } else { "Free placement" }, ""], ["Geometry", geometry_label(facet), ""]],
+                "defaults": [["Category", category, ""], ["Host", host_label(role.as_ref()), ""], ["Geometry", geometry_label(facet), ""]],
                 "verbs": ["typeplace"], "family_rows": placements, "family_file": file, "hosted": hosted,
                 "uses": 0, "hex": "",
             }));

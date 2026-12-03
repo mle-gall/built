@@ -678,23 +678,34 @@ impl ViewportToolHost {
                 if warn { view.call_method0("window")?.call_method1("notify",("warning",py.import("built_core.i18n")?.call_method1("tr",(crate::hosted_openings::INVALID,))?))?; }
                 Value::Null
             }
+            // The host face under the cursor for a hosted copy: any planar
+            // face of an element whose class the copy's role names (walls
+            // when it names none), upright, sloped or level.
             "family_wall" => {
-                let ray = view.call_method1("_pixel_to_ray", args::<(f64,f64)>(arg)?)?;
+                let (px, hosts): ((f64, f64), Vec<String>) = match arg {
+                    Value::Object(o) => (args(&o["px"])?, args(&o["hosts"]).unwrap_or_default()),
+                    _ => (args(arg)?, vec![]),
+                };
+                let hosts = if hosts.is_empty() {
+                    crate::hosted_openings::DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect()
+                } else {
+                    hosts
+                };
+                let ray = view.call_method1("_pixel_to_ray", px)?;
                 let origin = xyz(&ray.get_item(0)?)?;
                 let dir = xyz(&ray.get_item(1)?)?;
-                let Some(pair) = hit(view, "pick_face_placement", args(arg)?)? else { return Ok(Some(Value::Null)); };
+                let Some(pair) = hit(view, "pick_face_placement", px)? else { return Ok(Some(Value::Null)); };
                 let face = pair.get_item(0)?;
                 let placement = pair.get_item(1)?;
                 let owner = placement.getattr_opt("source_occurrence")?.unwrap_or_else(|| placement.clone());
                 let record = owner.getattr_opt("ifc")?.filter(|r| !r.is_none());
-                let wall = record.and_then(|r| r.get_item("class").ok()).and_then(|v| v.extract::<String>().ok());
-                if face.is_none() || !matches!(wall.as_deref(), Some("IfcWall" | "IfcWallStandardCase"))
+                let class = record.and_then(|r| r.get_item("class").ok()).and_then(|v| v.extract::<String>().ok());
+                if face.is_none() || !class.as_ref().is_some_and(|c| hosts.contains(c))
                     || owner.getattr_opt("locked")?.is_some_and(|v| v.is_truthy().unwrap_or(true)) {
                     return Ok(Some(crate::hosted_openings::aperture_at(&view.getattr("scene")?,origin,dir)?.unwrap_or(Value::Null)));
                 }
                 let matrix = placement.getattr_opt("xform")?.filter(|m| !m.is_none());
                 let (center, normal) = local_plane(&face, matrix.as_ref())?;
-                if normal.z.abs() > 0.001 { return Ok(Some(Value::Null)); }
                 let dot = dir.dot(normal);
                 if dot.abs() < 1e-8 { return Ok(Some(Value::Null)); }
                 let point = origin + dir * (center-origin).dot(normal)/dot;

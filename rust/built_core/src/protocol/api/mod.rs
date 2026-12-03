@@ -264,6 +264,7 @@ const VERBS: &[&str] = &[
     "add_text_label",
     "add_dimension",
     "place_section_plane",
+    "component_stretch_plane",
     "set_north",
     "add_image_plane",
     "set_group_scale",

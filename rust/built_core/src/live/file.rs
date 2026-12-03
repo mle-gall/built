@@ -281,6 +281,8 @@ fn load_rows(scene: &Obj<'_>, ext: &Bound<'_, PyDict>, rows: Vec<Row>) -> PyResu
                             }
                         }
                     }
+                    // Bare on/off contents become Show when conditions.
+                    presets::migrate_when(&mut p);
                     Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p);
                 }
                 ext.del_item("built.presets")?;

@@ -220,22 +220,37 @@ fn place_group<'py>(
     let link = if let Some(host) = wall_host {
         let link = py.get_type::<PyDict>().call1((host,))?;
         let wall = one(history, &host.get_item("uid")?)?;
-        if wall.getattr("locked")?.is_truthy()?
-            || !matches!(
-                wall.getattr("ifc")?
-                    .get_item("class")?
-                    .extract::<String>()?
-                    .as_str(),
-                "IfcWall" | "IfcWallStandardCase"
-            )
-        {
-            return Err(PyValueError::new_err("Select an unlocked wall"));
+        // The copy's hosted role names the classes it may sit in (walls
+        // when it names none, as every older copy did).
+        let role = crate::hosted_openings::HostRole::of(&g)?.unwrap_or_else(|| {
+            crate::hosted_openings::HostRole::from_json(&serde_json::json!({})).unwrap()
+        });
+        let class: String = wall
+            .getattr("ifc")?
+            .call_method1("get", ("class", ""))?
+            .extract()
+            .unwrap_or_default();
+        if wall.getattr("locked")?.is_truthy()? || !role.takes(&class) {
+            return Err(PyValueError::new_err(if role.hosts.iter().all(|h| h.starts_with("IfcWall")) {
+                "Select an unlocked wall".to_owned()
+            } else {
+                format!("Select an unlocked host ({})", role.hosts.iter().map(|h| h.trim_start_matches("Ifc")).collect::<Vec<_>>().join(", "))
+            }));
         }
         let flipped = host.get_item("flipped")?.is_truthy()?;
         let n = match host.get_item("normal") {
             Ok(n) => glam::DVec3::from_array(n.extract()?),
             Err(_) => glam::DVec3::from_array(axes[1]) * if flipped { 1. } else { -1. },
         };
+        // "Up" on the host face: the tool's (from the host's frame), else
+        // world Z on an upright face, else the placement's own z.
+        let up = match host.get_item("up") {
+            Ok(u) if !u.is_none() => glam::DVec3::from_array(u.extract()?),
+            _ => crate::hosted_openings::face_up(n).unwrap_or_else(|| glam::DVec3::from_array(axes[2])),
+        };
+        if link.get_item("symbol").is_err() {
+            link.set_item("symbol", &role.symbol)?;
+        }
         let reveal = host.get_item("offset")?.extract::<f64>()?;
         let matrix = crate::math::mat(&m)?;
         let profile = match host.get_item("outline") {
@@ -247,12 +262,12 @@ fn place_group<'py>(
                 let anchor = ToolBounds::placement_bounds(&g)?.anchor(true);
                 let [w, h] = ToolBounds::opening_size(&g)?;
                 let a = matrix.transform_point3(anchor) + n * reveal;
-                let right = glam::DVec3::Z.cross(n) * w * 0.5;
+                let right = up.cross(n) * w * 0.5;
                 [
                     a - right,
                     a + right,
-                    a + right + glam::DVec3::Z * h,
-                    a - right + glam::DVec3::Z * h,
+                    a + right + up * h,
+                    a - right + up * h,
                 ]
             }
         };
@@ -263,6 +278,7 @@ fn place_group<'py>(
         };
         let inv = placed.inverse();
         link.set_item("normal", n.to_array())?;
+        link.set_item("up", up.to_array())?;
         link.set_item(
             "profile",
             profile.map(|p| inv.transform_point3(p).to_array()),
@@ -364,7 +380,7 @@ fn place_group<'py>(
     run?;
     answer(history, &before, true)
 }
-/// Adjust the fill along the wall normal and vertical in one history step.
+/// Adjust the fill along the host normal and up the host face in one history step.
 #[pyfunction]
 fn set_opening_position<'py>(
     history: &Obj<'py>,
@@ -378,7 +394,12 @@ fn set_opening_position<'py>(
     let g = one(history, placement)?;
     let link = g.getattr("ext")?.get_item("wall_host")?;
     let normal = glam::DVec3::from_array(link.get_item("normal")?.extract()?);
-    let delta = glam::DVec3::Z * (sill - link.get_item("sill")?.extract::<f64>()?)
+    // The sill runs "up" the host face (world Z on a wall).
+    let up = match link.call_method1("get", ("up",))? {
+        u if !u.is_none() => glam::DVec3::from_array(u.extract()?),
+        _ => crate::hosted_openings::face_up(normal).unwrap_or(glam::DVec3::Z),
+    };
+    let delta = up * (sill - link.get_item("sill")?.extract::<f64>()?)
         - normal * (offset - link.get_item("offset")?.extract::<f64>()?);
     if delta.length_squared() < 1e-16 {
         return answer(history, &history.getattr("revision")?, false);

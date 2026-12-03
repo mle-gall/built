@@ -311,3 +311,52 @@ def test_a_beam_well_off_the_column_line_is_a_near_miss_on_offset():
     found = live.junction_suggest(scene, CAP)["suggestions"]
     assert [(s["fit"], s["near"]["criterion"], s["near"]["value"]) for s in found] == [("near", "offset", 100.0)] * 2
     assert all(m["roles"]["main"]["face"] == "flange_outer" for m in live.meetings(scene))
+
+
+def test_stiffeners_switch_by_a_show_when_condition_and_bare_switches_migrate(tmp_path):
+    """Junction contents use the components' Show when (a condition in the
+    expression grammar) instead of the bare on/off form. A model saved with
+    `"when": "stiffeners"` opens the same and is saved as `stiffeners != 0`;
+    a condition beyond on/off (`stiffeners >= 2`) switches its items."""
+    from copy import deepcopy
+    from tests.test_live_recipes import rewrite
+    cap = DETAILS[CAP]
+    assert {c.get("when") for c in cap["values"]["contents"]} - {None} == {"stiffeners != 0"}
+    scene, h = frame()
+    _, rows = apply_all(scene, h)
+    one = caps(rows)[0]
+    apply(h, "junction_set", row=dict(one, overrides={**one.get("overrides", {}), "stiffeners": 1}))
+    path = tmp_path / "cap.built"
+    igz.save_scene(scene, path)
+
+    def bare(document):
+        for p in document["ext"]["built.presets"]["rows"]:
+            for c in p["values"].get("contents", []):
+                if c.get("when") == "stiffeners != 0":
+                    c["when"] = "stiffeners"
+    old = tmp_path / "old.built"
+    rewrite(path, old, bare)
+    back = Scene()
+    igz.load_into(back, old)
+    stiffeners = lambda s: sorted(r["key"] for r in live.live_rows(s) if r.get("key", "").startswith("stiffener"))
+    assert stiffeners(back) == ["stiffener_1", "stiffener_2"], "the old switch reads the same"
+    saved = {}
+    again = tmp_path / "again.built"
+    igz.save_scene(back, again)
+    rewrite(again, tmp_path / "copy.built", lambda d: saved.update(d["ext"]["built.presets"]))
+    whens = {c.get("when") for p in saved["rows"] for c in p["values"].get("contents", [])} - {None}
+    assert "stiffeners" not in whens and "stiffeners != 0" in whens, whens
+    # A condition, not a switch: two stiffeners need a value of 2 or more.
+    rows = deepcopy(ROWS)
+    for c in next(r for r in rows if r["uid"] == CAP)["values"]["contents"]:
+        if c.get("when"):
+            c["when"] = "stiffeners >= 2"
+    scene, h = frame()
+    apply(h, "preset_update", rows=rows)
+    _, rows = apply_all(scene, h)
+    one = caps(rows)[0]
+    apply(h, "junction_set", row=dict(one, overrides={**one.get("overrides", {}), "stiffeners": 1}))
+    assert stiffeners(scene) == []
+    one = caps(live.live_rows(scene))[0]
+    apply(h, "junction_set", row=dict(one, overrides={**one.get("overrides", {}), "stiffeners": 2}))
+    assert stiffeners(scene) == ["stiffener_1", "stiffener_2"]
