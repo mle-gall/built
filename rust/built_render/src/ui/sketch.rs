@@ -1621,7 +1621,7 @@ fn sketch_paint(painter: &egui::Painter, s: &mut SketchWs, rect: Rect, cursor: O
         painter.galley(box_r.min + vec2(4.0, 2.0), g, ink);
     }
     // Attachment points.
-    if s.tool == "attach" || s.doc.usage == Use::Profile {
+    {
         let show_all = s.tool == "attach";
         for (name, p) in s.attach_points() {
             let sp = s.w2s(p);
@@ -1832,21 +1832,16 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| add(ui));
         });
     };
-    // Use: the tool that takes the drawing (a profile either way; one
-    // drawn for Cut also has an extent).
-    let mut usage = None;
-    row(ui, "Use in", &mut |ui| {
-        let at = usize::from(s.doc.usage == Use::Section);
-        if let Some(i) = kit::segmented(ui, &[&tr("Sweep"), &tr("Cut")], at, 150.0) {
-            usage = Some(if i == 1 { Use::Section } else { Use::Profile });
-        }
+    let mut usage = s.doc.usage;
+    row(ui, "Use tag", &mut |ui| {
+        let tags = [Use::Any, Use::Profile, Use::Section];
+        let mut at = tags.iter().position(|u| *u == usage).unwrap_or(0);
+        kit::choice(ui, "profile-use", &mut at, &[&tr("None"), &tr("Sweep"), &tr("Cut")]);
+        usage = tags[at];
     });
-    if let Some(u) = usage.filter(|u| *u != s.doc.usage) {
+    if usage != s.doc.usage {
         s.step();
-        s.doc.usage = u;
-        if u == Use::Section && s.doc.extrude.is_none() {
-            s.doc.extrude = Some(Extrude::default());
-        }
+        s.doc.usage = usage;
     }
     // Name.
     let mut name_commit = None;
@@ -1870,7 +1865,7 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
             ui.label(egui::RichText::new(&label).font(body()).color(INK));
         });
     }
-    if s.doc.usage == Use::Section {
+    {
         let ex = s.doc.extrude.clone().unwrap_or_default();
         let extents = ["through", "depth", "both", "to_face"];
         let names = [tr("Through all"), tr("To depth"), tr("Both sides"), tr("Up to face")];
@@ -1905,13 +1900,8 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
         row(ui, "Operation", &mut |ui| {
             ui.label(egui::RichText::new(tr(&capitalise(&op))).font(body()).color(INK));
         });
-        if !s.users.is_empty() {
-            let users = s.users.clone();
-            row(ui, "Cuts", &mut |ui| {
-                ui.label(egui::RichText::new(&users).font(body()).color(INK));
-            });
-        }
-    } else {
+    }
+    {
         let p = s.profile().clone();
         let area_cm2 = p.area / 100.0;
         let kg_m = p.area * 1e-6 * s.density;
@@ -1921,7 +1911,7 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
         });
     }
     ui.add_space(SPACE_S);
-    if s.doc.usage == Use::Profile {
+    {
         kit::caption(ui, &tr("Attachment points"));
         let default = s.doc.attach.replace('_', " ");
         row(ui, "Default", &mut |ui| {
@@ -1969,7 +1959,7 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
     row(ui, "Saves to", &mut |ui| {
         ui.label(egui::RichText::new(format!("{} › {}", tr("Library"), tr("Profiles"))).font(body()).color(INK));
     });
-    if s.users.is_empty() || s.doc.usage == Use::Profile {
+    {
         let users = if s.users.is_empty() { tr("nothing yet") } else { s.users.clone() };
         row(ui, "Used by", &mut |ui| {
             ui.label(egui::RichText::new(&users).font(body()).color(INK));

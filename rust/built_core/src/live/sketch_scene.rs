@@ -24,6 +24,14 @@ fn newell(p: &[DVec3]) -> DVec3 {
     n.normalize_or_zero()
 }
 
+/// World axes shared by sketching on a face and the profile placement preview.
+pub(crate) fn face_axes(points: &[DVec3]) -> Option<(DVec3, DVec3, DVec3)> {
+    let n = newell(points);
+    if n == DVec3::ZERO { return None; }
+    let x = if n.z.abs() < 0.99 { DVec3::Z.cross(n).normalize() } else { (DVec3::X - n * n.x).normalize() };
+    Some((x, n.cross(x), n))
+}
+
 /// The uids from the root down to the group being edited.
 fn edit_path(scene: &Obj<'_>) -> PyResult<(Vec<String>, Option<doc::Key>)> {
     let g = scene.getattr("edit_group")?;
@@ -85,12 +93,9 @@ pub(crate) fn sketch_plane<'p>(scene: &Obj<'p>, face: &str, path: Option<Vec<Str
     let Some(outer) = rings.first().filter(|r| r.len() >= 3) else {
         return Ok(py.None().into_bound(py));
     };
-    let n = newell(outer);
-    if n == DVec3::ZERO {
+    let Some((x, y, n)) = face_axes(outer) else {
         return Ok(py.None().into_bound(py));
-    }
-    let x = if n.z.abs() < 0.99 { DVec3::Z.cross(n).normalize() } else { (DVec3::X - n * n.x).normalize() };
-    let y = n.cross(x);
+    };
     let o = outer[0];
     let local = |p: DVec3| [((p - o).dot(x)) * MM, ((p - o).dot(y)) * MM];
     // Put the origin at the outline's lower-left corner.

@@ -9,10 +9,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Use {
-    /// A section to sweep along a path (the Sweep picker's list).
+    /// Optional preference for sorting tool pickers.
     #[default]
+    Any,
+    #[serde(alias = "sweep")]
     Profile,
-    /// A cutter section (the Cut picker's list).
+    #[serde(alias = "cut")]
     Section,
 }
 

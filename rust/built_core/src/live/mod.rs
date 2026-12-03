@@ -27,6 +27,7 @@ mod repeat;
 pub(crate) mod roles;
 pub mod sketch;
 mod sketch_scene;
+pub(crate) use sketch_scene::face_axes;
 mod sweep;
 pub(crate) use file::{load, save, FileLive};
 mod table;
@@ -2301,23 +2302,8 @@ fn live_release<'p>(history: &Obj<'p>, uid: String) -> PyResult<Bound<'p, PyDict
 fn live_reevaluate<'p>(history: &Obj<'p>, uid: String) -> PyResult<Bound<'p, PyDict>> {
     edit(history, Edit::Reevaluate(uid))
 }
-pub(crate) fn cut_shortcut(scene: &Obj<'_>, key: &str) -> PyResult<serde_json::Value> {
-    let uid = match key {
-        "c" => "78d69d1a1cd30f54", "m" => "81f3c1507efa12f3",
-        "p" => "95f3d998bf6c7707", "b" => "f21af74966307f91", _ => return Ok(serde_json::Value::Null),
-    };
-    let t = current(scene.py(), root(scene)?).unwrap_or_default();
-    if let Some(preset) = presets::lookup(&t, uid) {
-        return Ok(serde_json::json!(preset));
-    }
-    let library = scene.py().import("built_render.wgpu_library")?;
-    for item in library.call_method1("library_items", ("presets", scene))?.try_iter()? {
-        let preset = item?.get_item("preset")?;
-        if preset.get_item("uid")?.eq(uid)? && !preset.contains("needs")? {
-            return json(&preset);
-        }
-    }
-    Ok(serde_json::Value::Null)
+pub(crate) fn has_sketch(scene: &Obj<'_>, uid: &str) -> PyResult<bool> {
+    Ok(current(scene.py(), root(scene)?).is_some_and(|t| t.rows.get(uid).is_some_and(|r| r.kind == "sketch")))
 }
 pub(crate) fn cut_feedback(scene: &Obj<'_>, ids: &[String]) -> PyResult<Option<&'static str>> {
     let Some(table) = current(scene.py(), root(scene)?) else { return Ok(None); };

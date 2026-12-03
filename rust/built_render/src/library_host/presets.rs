@@ -46,6 +46,41 @@ fn rows(ctx: &Bound<'_, PyAny>) -> PyResult<Vec<(Value, String)>> {
     }
     Ok(items)
 }
+// A model may carry a copy of the same preset as a Library destination.
+// Count distinct presets, with the model's revision taking precedence.
+fn shortcut_index<'a>(presets: impl Iterator<Item = &'a Value>) -> (Value, std::collections::BTreeMap<String, String>) {
+    let mut keys = json!({});
+    let mut conflicts = std::collections::BTreeMap::new();
+    let mut owners = std::collections::BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut flush = Value::Null;
+    for p in presets.filter(|p| p["primitive"] == "cut" && p.get("needs").is_none()) {
+        if !seen.insert(p["uid"].as_str().unwrap_or("")) { continue; }
+        if p["values"]["flush_fit"] == true { flush = p["values"]["clearance"].clone(); }
+        let Some(key) = p["values"]["key"].as_str().map(|k| k.trim().to_ascii_lowercase()).filter(|k| !k.is_empty()) else { continue };
+        owners.entry(key).or_insert_with(std::collections::BTreeMap::new)
+            .entry(p["uid"].as_str().unwrap_or("")).or_insert(p);
+    }
+    for (key, presets) in owners {
+        if presets.len() == 1 && key.len() == 1 && key.as_bytes()[0].is_ascii_alphabetic() && !matches!(key.as_str(), "a" | "d" | "l") {
+            keys[&key] = (*presets.values().next().unwrap()).clone();
+        } else {
+            let names: Vec<_> = presets.values().filter_map(|p| p["name"].as_str()).collect();
+            conflicts.insert(key.clone(), format!("{} · {}", key.to_uppercase(), names.join(", ")));
+        }
+    }
+    (json!({"keys":keys,"flush_clearance":flush}), conflicts)
+}
+
+#[pyfunction]
+pub(super) fn cut_shortcuts<'p>(py: Python<'p>, scene: &Bound<'p, PyAny>) -> PyResult<Bound<'p, PyAny>> {
+    let ctx = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
+    ctx.setattr("scene", scene)?;
+    let catalog = rows(&ctx)?;
+    let saved = super::destinations::items(py, Some(scene), &["presets"])?;
+    let (bindings, _) = shortcut_index(catalog.iter().map(|(p, _)| p).chain(saved.iter().map(|r| &r["preset"])));
+    json(py)?.call_method1("loads", (bindings.to_string(),))
+}
 fn saved_presets() -> PyResult<Vec<(PathBuf, Value)>> {
     let mut saved = Vec::new();
     if let Ok(files) = std::fs::read_dir(local_dir()?) {
@@ -103,7 +138,7 @@ fn shown(value: &Value) -> String {
         .map(str::to_owned)
         .unwrap_or_else(|| value.to_string())
 }
-fn edit(ctx: &Bound<'_, PyAny>, preset: Value, title: &str, lib: Option<String>) -> PyResult<()> {
+fn edit(ctx: &Bound<'_, PyAny>, mut preset: Value, title: &str, lib: Option<String>) -> PyResult<()> {
     let py = ctx.py();
     let forms = py.import("built_render.chrome_forms")?;
     let field = forms.getattr("Field")?;
@@ -116,6 +151,9 @@ fn edit(ctx: &Bound<'_, PyAny>, preset: Value, title: &str, lib: Option<String>)
         ("node", "Filing node"),
     ] {
         fields.append(field.call1((key, "edit", label, shown(&preset[key])))?)?;
+    }
+    if preset["primitive"] == "cut" && preset["values"]["key"].is_null() {
+        preset["values"]["key"] = json!("");
     }
     for section in ["values", "record"] {
         for (key, v) in preset[section].as_object().into_iter().flatten() {
@@ -411,6 +449,15 @@ impl PresetsProvider {
             row["thumb"] = json!(profile_thumb(&row["preset"]["values"]["profile"]));
             items.push(row);
         }
+        let (_, conflicts) = shortcut_index(items.iter().map(|r| &r["preset"]));
+        for row in &mut items {
+            let key = row["preset"]["values"]["key"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+            if let Some(message) = conflicts.get(&key) {
+                if let Some(details) = row["defaults"].as_array_mut() {
+                    details.insert(0, json!(["Shortcut conflict", message, ""]));
+                }
+            }
+        }
         json(py)?.call_method1("loads", (json!(items).to_string(),))
     }
     fn type_action(&self, ctx: &Bound<'_, PyAny>, action: &str) -> PyResult<()> {
@@ -642,4 +689,21 @@ pub(crate) fn capture_preset(win: &Bound<'_, PyAny>, group: &Bound<'_, PyAny>) -
     let locks = if values["depth"].is_number() { json!({"profile":"free","depth":"free","edge":"free"}) } else { json!({"profile":"fixed"}) };
     let preset = json!({"uid":id,"name":name,"pack":"My presets","node":"","primitive":"sweep","values":values,"record":record,"locks":locks,"naming":"","rev":1});
     super::destinations::save_preset(win, &name, preset)
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+    #[test]
+    fn addon_keys_are_case_insensitive_and_conflicts_do_not_bind() {
+        let catalog = [
+            json!({"uid":"one","name":"First","primitive":"cut","values":{"key":"X"}}),
+            json!({"uid":"two","name":"Second","primitive":"cut","values":{"key":"x"}}),
+            json!({"uid":"three","name":"Third","primitive":"cut","values":{"key":"Q"}}),
+        ];
+        let (bindings, conflicts) = shortcut_index(catalog.iter().chain(catalog.iter()));
+        assert!(bindings["keys"]["x"].is_null());
+        assert_eq!(bindings["keys"]["q"]["uid"], "three");
+        assert_eq!(conflicts["x"], "X · First, Second");
+    }
 }

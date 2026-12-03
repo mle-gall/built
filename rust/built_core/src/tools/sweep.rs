@@ -143,6 +143,7 @@ pub struct SweepTool {
     /// An extrusion preset's thickness in millimetres: the pointer then
     /// draws the outline, or picks the face or the host that gives it.
     depth: Option<f64>,
+    picked_outline: bool,
     /// The preset's edge profile and its sized-from expressions.
     edge: Json,
     fit: Json,
@@ -185,6 +186,7 @@ impl Default for SweepTool {
             rotation: 0.,
             mirror: false,
             depth: None,
+            picked_outline: false,
             edge: Json::Null,
             fit: Json::Null,
             target: Json::Null,
@@ -523,6 +525,9 @@ impl SweepTool {
     /// What a click would make, here and now, in the extrusion and
     /// sized-from modes (None: the path mode's own points).
     fn pending(&self) -> Option<Json> {
+        if self.picked_outline && self.depth.is_some() {
+            return self.point_spec(self.hover?.into(), vec3(&self.target["face"]["normal"]).unwrap_or(DVec3::Z));
+        }
         match self.along() {
             Some(Ok(run)) => return self.along_spec(run),
             Some(Err(_)) => return None,
@@ -786,7 +791,9 @@ impl Tool for SweepTool {
             let walls = self.target["run"]["members"].as_array().map_or(0, Vec::len);
             // The run's members by their kind: walls, beams, members.
             let noun = self.target["run"]["noun"].as_str().unwrap_or("walls");
-            let what = if let Some(Err(why)) = self.along() {
+            let what = if self.picked_outline {
+                self.profile_name().into_owned()
+            } else if let Some(Err(why)) = self.along() {
                 why.to_owned()
             } else if self.along().is_some() && self.depth.is_some() && self.target["run"]["picked"] == true {
                 let one = noun.strip_suffix('s').unwrap_or(noun);
@@ -835,6 +842,23 @@ impl Tool for SweepTool {
             "type":self.profile.type_ref.as_ref().map(|r| json!({"item":r.item,"id":r.id,"item_name":r.item_name,"label":r.shown(&self.profile.params),"custom":r.custom(&self.profile.params),"steps":self.type_item.is_some()})),"extruding":extruding,"sized":self.fit.is_object() && self.edit.is_none(),"target":if self.target["host"].is_object() && self.fit.is_object() { "host" } else if self.target["face"].is_object() { "face" } else { "" }})
     }
     fn set(&mut self, key: &str, value: &Json) -> bool {
+        // Choosing an outline in the extrusion picker keeps the thickness,
+        // edge treatment and record supplied by its preset.
+        if let Some(field) = key.strip_prefix("picker:") {
+            if !matches!(field, "dimensions" | "type" | "profile" | "sketch") { return false; }
+            let extrusion = self.depth.map(|depth| (depth, self.edge.clone(), self.chosen.clone()));
+            if !self.set(field, value) { return false; }
+            if let Some((depth, edge, preset)) = extrusion {
+                self.depth = Some(depth);
+                self.edge = edge;
+                self.chosen = preset;
+                self.fit = Json::Null;
+                self.picked_outline = true;
+                self.start = None;
+                self.over.clear();
+            }
+            return true;
+        }
         match key {
             "preset" => {
                 let fields = &value["values"];
@@ -868,6 +892,7 @@ impl Tool for SweepTool {
                 }
                 self.chosen = Some(value.clone());
                 self.over.clear();
+                self.picked_outline = false;
                 self.depth = fields["depth"].as_f64().filter(|d| *d > 0.);
                 self.edge = if fields["edge"].is_object() { fields["edge"].clone() } else { Json::Null };
                 self.fit = if fields["fit"]["values"].is_object() { fields["fit"].clone() } else { Json::Null };
@@ -1071,7 +1096,7 @@ impl Tool for SweepTool {
                         self.target = host.call("sweep_target", json!({"px":p.px}));
                         self.room(p.world, host);
                         // Shift on a member picks it for a plate over several.
-                        if p.mods.shift && self.depth.is_some() && !self.fit.is_object() {
+                        if p.mods.shift && self.depth.is_some() && !self.picked_outline && !self.fit.is_object() {
                             if let Some(m) = self.overable() {
                                 match self.over.iter().position(|o| *o == m) {
                                     Some(i) => { self.over.remove(i); }
@@ -1097,7 +1122,7 @@ impl Tool for SweepTool {
                     }
                     let hosted = walled || (self.fit.is_object() && self.target["host"].is_object());
                     let from_face = self.depth.is_some() && !self.fit.is_object() && self.target["face"].is_object() && self.target["face"]["live"] != true;
-                    let drawn = self.depth.is_some() && self.rectangular() && !self.fit.is_object();
+                    let drawn = self.depth.is_some() && !self.picked_outline && self.rectangular() && !self.fit.is_object();
                     if self.start.is_some() || hosted || from_face || (self.depth.is_some() && !drawn) {
                         if let Some(spec) = self.pending() {
                             if self.run_specs(vec![spec], host) {
@@ -1397,6 +1422,17 @@ mod tests {
     }
     fn path(spec: &Json) -> Vec<P3> {
         serde_json::from_value(spec["path"]["points"].clone()).unwrap()
+    }
+
+    #[test]
+    fn picking_an_extrusion_outline_keeps_its_thickness() {
+        let mut tool = SweepTool::default();
+        assert!(tool.set("preset", &json!({"primitive":"sweep", "name":"Plate", "values":{"depth":35}})));
+        assert!(tool.set("picker:profile", &json!("basic/round")));
+        let mut host = Host::default();
+        tool.event(&ToolEvent::Click(at([1., 2., 0.])), &mut host);
+        assert_eq!(host.made[0]["path"]["depth"], 35.);
+        assert_eq!(host.made[0]["profile"]["library"], "basic/round");
     }
 
     #[test]

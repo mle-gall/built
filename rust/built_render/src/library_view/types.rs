@@ -233,6 +233,11 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
         None if t.rows.is_empty() => buttons.push(verb("apply", &format!("Place custom {}…", e.shown()), "↩", PRIMARY)),
         None => {}
     }
+    if let Some(r) = cursor_row {
+        buttons.push(verb(&format!("typecut|{}", r.id), "Use in Cut", "", 0));
+    } else if t.rows.is_empty() {
+        buttons.push(verb("typecut", "Use in Cut", "", 0));
+    }
     out.push(block("buttons", json!({"buttons": buttons, "align": "fill"})));
     // One secondary here; Export CSV…, Hide types in pickers… are in the item's … menu.
     let mut second = Vec::new();

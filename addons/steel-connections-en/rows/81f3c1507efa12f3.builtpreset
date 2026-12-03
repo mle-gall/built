@@ -3,12 +3,13 @@
   "name": "Mitre",
   "pack": "Steel EN 10365",
   "primitive": "cut",
-  "rev": 1,
+  "rev": 2,
   "values": {
     "operation": "trim",
     "role": "end",
     "cutter_kind": "bisector",
-    "on": true
+    "on": true,
+    "key": "M"
   },
   "record": {},
   "locks": {
@@ -24,5 +25,5 @@
     "created": "2026-11-28"
   },
   "depends": [],
-  "hash": "sha256:a0ea7428f887f2c7c88fef4aa03dca35b3ae8800c39528b4508de73de073a365"
+  "hash": "sha256:87f6693fab7f252ab8d04fc306bcce258372b8a0a3e1597d287aefc769d34aea"
 }

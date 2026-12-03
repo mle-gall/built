@@ -347,13 +347,14 @@
       "name": "Penetration",
       "pack": "Construction",
       "primitive": "cut",
-      "rev": 1,
+      "rev": 2,
       "values": {
         "operation": "subtract",
         "role": "body",
         "cutter_kind": "body",
         "on": true,
-        "clearance": 0
+        "clearance": 0,
+        "key": "B"
       },
       "record": {},
       "locks": {

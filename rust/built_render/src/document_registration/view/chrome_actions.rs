@@ -770,7 +770,7 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
                             }
                         }else if let Ok(t)=action.get_item("type_pick"){
                             // A type of the armed item, or another item (its last used type).
-                            if !machine.call_method1("set",("type",&t))?.is_truthy()? {
+                            if !machine.call_method1("set",(if cut {"type"} else {"picker:type"},&t))?.is_truthy()? {
                                 win.call_method1("notify",("info",crate::settings_rows::tr(py,"This type cannot be drawn")?))?;
                             }
                         }else if let Ok(on)=action.get_item("upright"){
@@ -782,11 +782,13 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
                             machine.call_method1("set",("preset",preset))?;
                             py.import("built_render.wgpu_library")?.call_method1("_remember",(&view,action.get_item("key")?))?;
                         }else if let Ok(size)=action.get_item("profile_preset"){
-                            machine.call_method1("set",("preset",size))?;
+                            machine.call_method1("set",(if cut {"dimensions"} else {"picker:dimensions"},size.get_item("values")?.get_item("profile")?))?;
                         }else if let Ok(sketch)=action.get_item("sketch"){
-                            machine.call_method1("set",("sketch",sketch))?;
+                            if !machine.call_method1("set",(if cut {"sketch"} else {"picker:sketch"},sketch))?.is_truthy()? {
+                                win.call_method1("notify", ("info",crate::settings_rows::tr(py,"Close the drawing before placing it")?))?;
+                            }
                         }else{
-                            machine.call_method1("set",("profile",action.get_item("key")?))?;
+                            machine.call_method1("set",(if cut {"profile"} else {"picker:profile"},action.get_item("key")?))?;
                         }
                         view.call_method0("update")?;
                     }
@@ -862,8 +864,11 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
             results.append((name,group,detail,true))?;
             actions.append(entry)?;
         }
-        if !cut && !junction { for profile in provider.call_method1("items",(&ctx,))?.try_iter()?{
-            let profile=profile?;
+        if !junction {
+        let mut profiles = provider.call_method1("items", (&ctx,))?.try_iter()?.collect::<PyResult<Vec<_>>>()?;
+        let preferred = if cut { "cut" } else { "sweep" };
+        profiles.sort_by_key(|row| !row.get_item("base").is_ok_and(|tag| tag.eq(preferred).unwrap_or(false)));
+        for profile in profiles {
             // A typed item: picked as its last used type (L then lists its types).
             if let Ok(item)=profile.get_item("type_item"){
                 let name:String=profile.get_item("name")?.extract()?;
@@ -875,7 +880,10 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                     typed_sizes(py, &profile, &item, &table, &needle, results.as_any(), actions.as_any())?;
                     continue;
                 }
-                if item_hit {
+                if item_hit && table.rows.is_empty() {
+                    results.append((name,pack,sub,true))?;
+                    actions.append(fields!(py;"profile_preset"=>item))?;
+                } else if item_hit {
                     let uid:String=item.get_item("uid")?.extract()?;
                     let item=py.import("builtins")?.getattr("dict")?.call1((&item,))?;
                     item.set_item("types",profile.get_item("types")?)?;
@@ -891,7 +899,6 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                 }
                 continue;
             }
-            // A drawing this model cuts with is edited in the Library, not swept.
             let verbs:Vec<String>=profile.get_item("verbs").ok().and_then(|v|v.extract().ok()).unwrap_or_default();
             if !verbs.iter().any(|v|v=="apply") {continue;}
             let name:String=profile.get_item("name")?.extract()?;
@@ -913,10 +920,12 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
             let armed=chip.split(" · ").next().unwrap_or("").to_owned();
             upright_row(py,&tool,&needle,&armed,results.as_any(),actions.as_any())?;
         }
+        if !cut {
         // The bottom rows: where else a profile comes from (pass-5 picker).
         for (id,label,key) in [("face","Pick a face in the model","Alt-click"),("draw","Draw a profile…","D"),("import","Import DXF, DWG, SVG…","")]{
             results.append((label,"Other sources",key,true))?;
             actions.append(fields!(py;"source_command"=>id))?;
+        }
         }
         }
         view.setattr("_ui_cmd_hits",actions)?;

@@ -216,14 +216,21 @@ pub(super) fn attach(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row) -> PyRes
                 .filter(|s| s.kind == "sketch")
                 .ok_or_else(|| PyValueError::new_err("Select a sketch section"))?;
             row.inputs.push(Reference::Row { row: uid.clone() });
-            if let Some(v) = source.sketch_fields.plane.get("ref") {
+            if let Some(v) = row.sketch_fields.plane.get("ref").or_else(|| source.sketch_fields.plane.get("ref")).cloned() {
+                if let Some(point) = row.sketch_fields.plane.as_object_mut().and_then(|p| p.remove("world")) {
+                    let pose = section_pose(scene, t, &row.owner, &v)?
+                        .ok_or_else(|| PyValueError::new_err("Sketch plane is unavailable"))?;
+                    let world: DVec3 = serde_json::from_value(point).map_err(|e| PyValueError::new_err(e.to_string()))?;
+                    let at = (reference::frame(t.groups[&row.owner]) * pose).inverse().transform_point3(world);
+                    row.sketch_fields.plane["xy"] = serde_json::json!([at.x, at.y]);
+                }
                 let plane: Reference = serde_json::from_value(v.clone())
                     .map_err(|e| PyValueError::new_err(e.to_string()))?;
                 if matches!(&plane, Reference::Element{path,..} if path.last()==Some(&row.owner)) {
                     if row.sketch_fields.plane.get("local").is_none() {
-                        let pose = section_pose(scene, t, &row.owner, v)?
+                        let pose = section_pose(scene, t, &row.owner, &v)?
                             .ok_or_else(|| PyValueError::new_err("Sketch plane is unavailable"))?;
-                        row.sketch_fields.plane = serde_json::json!({"local":pose.to_cols_array()});
+                        row.sketch_fields.plane["local"] = serde_json::json!(pose.to_cols_array());
                     }
                 } else {
                     row.inputs.push(plane);
@@ -517,7 +524,7 @@ pub(super) fn section_frame(
     section: &Row,
 ) -> PyResult<Option<DMat4>> {
     let mut pose = DMat4::IDENTITY;
-    if let Some(plane) = section.sketch_fields.plane.get("ref") {
+    if let Some(plane) = cut.sketch_fields.plane.get("ref").or_else(|| section.sketch_fields.plane.get("ref")) {
         if let Some(local) = cut.sketch_fields.plane.get("local") {
             pose = DMat4::from_cols_array(
                 &serde_json::from_value(local.clone())
@@ -528,6 +535,10 @@ pub(super) fn section_frame(
         } else {
             return Ok(None);
         }
+    }
+    if let Some(xy) = cut.sketch_fields.plane.get("xy") {
+        let [x, y]: [f64; 2] = serde_json::from_value(xy.clone()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        pose *= DMat4::from_translation(DVec3::new(x, y, 0.));
     }
     pose *= DMat4::from_translation(DVec3::Z * cut.offset.unwrap_or(0.) / 1000.);
     if let Some(anchor) = &cut.anchor {

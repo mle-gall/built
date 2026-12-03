@@ -111,6 +111,7 @@ tree can show a failure without evaluating on open.
 | `role` | `end` (a fitting: sets where a sweep ends, changes its length) or `body` (removes material, length unchanged), Tekla's split |
 | `end` | for `end` cuts on a sweep: `start` or `end` |
 | `anchor` | `{"ref": <reference>, "frame": "face" \| "axis_end" \| "point", "offset": [dx, dy, dz] or mm, "rotation": deg}`: where the cutter sits. The anchor reference need not be the target or the thing it trims (owner remark 1) |
+| `plane` | A placed Library profile keeps its face reference and position on the cut. Each placement can reuse the same sketch row at a different point. |
 | `on` | boolean (the eye in the Cuts list) |
 | `preset` | the cut preset it came from (Mitre, Cope, Notch, End plate, Opening, Penetration, saved ones) |
 
@@ -131,7 +132,7 @@ tree can show a failure without evaluating on open.
 
 | Field | Value |
 |---|---|
-| `use` | `profile` or `section` (the Library usage tag: the sweep picker and the cutter picker show different lists) |
+| `use` | `any`, `profile` (Sweep), or `section` (Cut). The Library can filter by this tag. Both tool pickers offer every profile and list matching tags first. |
 | `plane` | an anchor (`{"ref", "frame", "offset"}`): a face, a plane, a member end ⟂ its axis; profiles in the Library have no plane |
 | `curves` | 2D entities in sketch units (mm): `line {a, b}`, `arc {c, r, a0, a1}`, `circle {c, r}`, each with a persistent sketch element id and an optional `segments` |
 | `points` | named points: `origin`, attachment points (nine are implicit), extras such as a shear centre |

@@ -230,7 +230,8 @@ pub fn enter(win: &Obj<'_>, how: &str, arg: &str) -> PyResult<bool> {
             let file = built_draft2d::file::ProfileFile::parse(&item["data"].to_string()).map_err(PyValueError::new_err)?;
             let Some(sketch) = file.sketch else { return Ok(false) };
             let crumbs = vec![tr(py, "Library"), tr(py, "Profiles")];
-            let entered = enter_with(win, serde_json::json!({"sketch": sketch.to_json(), "crumbs": crumbs}))?;
+            let uid = item["id"].as_str().map(crate::library_store::sketch_uid);
+            let entered = enter_with(win, serde_json::json!({"sketch": sketch.to_json(), "uid": uid, "crumbs": crumbs}))?;
             if entered {
                 win.setattr("_library_sketch", (item["id"].as_str().unwrap_or_default(), item["rev"].as_u64().unwrap_or(1)))?;
             }
@@ -380,7 +381,7 @@ pub fn enter(win: &Obj<'_>, how: &str, arg: &str) -> PyResult<bool> {
                 return Ok(false);
             };
             let crumbs = vec![tr(py, "Library"), tr(py, "Profiles")];
-            enter_with(win, serde_json::json!({"sketch": sketch.to_json(), "crumbs": crumbs, "library_path": arg}))
+            enter_with(win, serde_json::json!({"sketch": sketch.to_json(), "crumbs": crumbs, "uid":crate::library_store::sketch_uid(&crate::library_store::legacy_profile_id(std::path::Path::new(arg))), "library_path": arg}))
         }
         "edit" => {
             let rows = to_value(&protocol(py)?.call_method1("live_rows", (&scene,))?)?;
