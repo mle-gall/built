@@ -182,7 +182,8 @@ def test_open_and_save_preserve_indexed_vertices(tmp_path, dtype, extension, mat
         for name, expected in (("pos", points), ("edges", edges)):
             width, shape, start = meta["arrays"][name]
             assert shape == list(expected.shape)
-            assert blob[start:start + np.dtype(width).itemsize * expected.size] == expected.astype(width).tobytes()
+            assert np.dtype(width) == expected.dtype
+            assert blob[start:start + expected.nbytes] == expected.tobytes()
 
 
 def test_nonfinite_and_invalid_edges_report_repairs(tmp_path):
