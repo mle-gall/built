@@ -78,7 +78,7 @@ pub(super) fn describe(py: Python<'_>, p: &Value, used: usize, offer: Option<(u6
         rows.push(json!(["Needs", list.join(", "), "warn"]));
     }
     if let Some((old, new)) = offer {
-        rows.push(json!(["Update available", format!("rev {old} → {new} · {used} use{}", if used == 1 { "" } else { "s" }), "warn"]));
+        rows.push(json!(["Update available", format!("rev {old} → {new} · {}", built_types::words::counted(used as usize, "use")), "warn"]));
     }
     for d in p["values"]["params"].as_array().into_iter().flatten() {
         if d["hidden"] == true {
@@ -484,9 +484,9 @@ pub(super) fn ask_import(ctx: &Bound<'_, PyAny>) -> PyResult<()> {
         let field = forms.getattr("Field")?;
         let fields = PyList::empty(py);
         let summary = if needs > 0 {
-            format!("{count} item{} · {needs} need something this Library lacks and will be listed, not applied", if count == 1 { "" } else { "s" })
+            format!("{} · {needs} need something this Library lacks and will be listed, not applied", built_types::words::counted(count as usize, "item"))
         } else {
-            format!("{count} item{}, all ready", if count == 1 { "" } else { "s" })
+            format!("{}, all ready", built_types::words::counted(count as usize, "item"))
         };
         fields.append(field.call1(("summary", "text", if name.is_empty() { "Pack".to_owned() } else { name }, summary))?)?;
         let options: Vec<(String, String)> = dests.clone();

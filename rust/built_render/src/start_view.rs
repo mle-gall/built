@@ -238,7 +238,8 @@ fn problem_label(count: i64) -> String {
         if i > 0 && (digits.len() - i) % 3 == 0 { label.push(','); }
         label.push(digit);
     }
-    label.push_str(if count == 1 { " problem" } else { " problems" });
+    label.push(' ');
+    label.push_str(built_types::words::noun(count.unsigned_abs() as usize, "problem", "problems"));
     label
 }
 

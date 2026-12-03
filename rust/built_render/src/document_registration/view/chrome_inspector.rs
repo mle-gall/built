@@ -96,6 +96,18 @@ fn sweep_subtitle(py: Python<'_>, row: &Obj<'_>, copies: usize) -> PyResult<Stri
     }
     Ok(out)
 }
+/// A Repeat's assembly: "Repeat of Rafter · 4 copies". None for any other
+/// placement, a copy inside a Repeat included.
+fn repeat_subtitle(py: Python<'_>, scene: &Obj<'_>, group: &Obj<'_>) -> PyResult<Option<String>> {
+    let row = py.import("built_core.command_protocol")?.call_method1("live_repeat", (scene, group.getattr("uid")?))?;
+    if row.is_none() || row.get_item("selected_copy").is_ok() {
+        return Ok(None);
+    }
+    let source = row.get_item("source_name").ok().and_then(|n| n.extract::<String>().ok()).filter(|n| !n.trim().is_empty());
+    let copies = row.get_item("copies").ok().and_then(|n| n.extract::<usize>().ok()).unwrap_or(0);
+    let what = match source { Some(name) => format!("{} {name}", tr(py, "Repeat of")?), None => tr(py, "Repeat")? };
+    Ok(Some(format!("{what} · {}", built_types::words::count(copies, "copy", "copies"))))
+}
 fn show<'py>(view: &Obj<'py>, title: impl IntoPyObject<'py>, sections: impl IntoPyObject<'py>) -> PyResult<()> {
     view.getattr("renderer")?.call_method1("ui_set_inspector", (title, sections)).map(drop)
 }
@@ -521,7 +533,12 @@ fn inspector<'py>(a: &Args<'py>) -> Reply<'py> {
                     format!("Part of {name}")
                 }
                 _ if sweep.is_some() => sweep_subtitle(py, sweep.as_ref().unwrap(), n)?,
-                _ => format!("Component · {n} {}", if n == 1 { "copy" } else { "copies" }),
+                // A Repeat's assembly is a component placed once: it says
+                // what it repeats and how many copies it makes.
+                _ => match repeat_subtitle(py, &scene, &group)? {
+                    Some(text) => text,
+                    None => format!("Component · {}", built_types::words::count(n, "copy", "copies")),
+                },
             };
             renderer.call_method1("ui_set_inspector", (definition.get_item(0)?, sections, subtitle))?;
         } else {
@@ -703,13 +720,13 @@ fn linked_inspector<'py>(a: &Args<'py>) -> Reply<'py> {
         let visibility = format!(
             "{}{}",
             if visible { "Shown" } else { "Hidden" },
-            if overrides != 0 { format!(" · {overrides} tag override{}", if overrides != 1 { "s" } else { "" }) } else { String::new() }
+            if overrides != 0 { format!(" · {}", built_types::words::counted(overrides as usize, "tag override")) } else { String::new() }
         );
         rows.append(("What", "Linked file (read-only)"))?;
         rows.append(("File", &file_name))?;
         rows.append(("Folder", place))?;
         rows.append(("Status", module.getattr("LINK_STATES")?.call_method1("get", (&state, &state))?))?;
-        rows.append(("Placed", format!("{placed} {}", if placed == 1 { "copy" } else { "copies" })))?;
+        rows.append(("Placed", built_types::words::count(placed as usize, "copy", "copies")))?;
         rows.append(("Items", &count))?;
         rows.append(("Visibility", visibility))?;
         if !top {

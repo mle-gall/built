@@ -230,7 +230,7 @@ fn summary(v: &Value) -> String {
         .filter(|k| v.get(**k).is_some_and(Value::is_object))
         .count();
     if maps > 0 {
-        parts.push(format!("{maps} map{}", if maps == 1 { "" } else { "s" }));
+        parts.push(built_types::words::counted(maps as usize, "map"));
     }
     if v.get("emission_strength").and_then(Value::as_f64).unwrap_or(0.) > 0. {
         parts.push("emissive".into());

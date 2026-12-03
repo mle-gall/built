@@ -259,9 +259,11 @@ impl Records {
                         ui.label(name);
                     });
                 }
+                let n = |key: &str| row[key].as_u64().unwrap_or(0) as usize;
                 ui.label(format!(
-                    "{} copies · {} distinct parts",
-                    row["copies"], row["distinct"]
+                    "{} · {}",
+                    built_types::words::count(n("copies"), "copy", "copies"),
+                    built_types::words::counted(n("distinct"), "distinct part")
                 ));
                 ui.add_enabled_ui(self.sweep_editable, |ui| {
                     let rules = ["count", "spacing", "divide", "fit_max"];
@@ -580,7 +582,7 @@ impl Records {
                 if let Some(state)=row.get("state").and_then(Value::as_str){property(ui,"State",&choice_label(state));}
                 if let Some(path) = self.sweep["resolved_points"].as_array() {
                     let count = path.len().saturating_sub(1) + usize::from(self.sweep["path"]["closed"] == true);
-                    property(ui, "Path", &format!("{count} {}", if count == 1 { "span" } else { "spans" }));
+                    property(ui, "Path", &built_types::words::counted(count as usize, "span"));
                     if path.len()>2{
                         let current=usize::from(self.sweep["corner"]=="butt");
                         let mut selected=current;

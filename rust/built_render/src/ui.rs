@@ -2599,7 +2599,7 @@ impl Ui {
                     } else { &col.ordered };
                     let nodes_len = if self.fix_rows { order.len() } else { col.nodes.len() };
                     if nodes_len > 0 && !col.filter.trim().is_empty() {
-                        kit::caption_plain(ui, &format!("{nodes_len} {} shown", if nodes_len == 1 { "row" } else { "rows" }));
+                        kit::caption_plain(ui, &format!("{} shown", built_types::words::counted(nodes_len, "row")));
                     }
                     if nodes_len == 0 {
                         empty_state(ui, if self.fix_rows { "No rows to fix" } else { "No matching rows" });

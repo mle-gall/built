@@ -282,7 +282,7 @@ impl Types {
             ui.set_max_width(ui.available_width() - 2.0 * tokens::SPACE_S);
             let n = d["custom"].as_u64().unwrap_or(0);
             let total = owners.as_array().map_or(0, Vec::len);
-            ui.label(egui::RichText::new(if total > 1 { format!("{n} of {total} have edits") } else { format!("This member has {} edited value{} ({})", edits.len(), if edits.len() == 1 { "" } else { "s" }, edits.join(", ")) }).font(tokens::body()));
+            ui.label(egui::RichText::new(if total > 1 { format!("{n} of {total} have edits") } else { format!("This member has {} ({})", built_types::words::counted(edits.len(), "edited value"), edits.join(", ")) }).font(tokens::body()));
             ui.label(egui::RichText::new(format!("You picked {to}. Keep the edit on top of it?")).font(tokens::meta()).color(tokens::DIM));
             if kit::panel_button(ui, &format!("Use {to} as listed"), "↩", 1, None).clicked() || (keys && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                 send(out, "types.swap", json!({"owners": owners, "item": d["item_key"], "id": id, "keep": false}));

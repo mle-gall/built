@@ -22,6 +22,7 @@
 //! "columns": [...], "rows": [...]}` (docs/general-base.md, Types).
 pub mod hosting;
 pub mod problems;
+pub mod words;
 
 pub mod completion;
 use serde::{Deserialize, Serialize};
@@ -966,7 +967,7 @@ impl CsvImport {
     /// "8 rows · 5 ready · 3 to fix".
     pub fn summary(&self) -> String {
         let bad = self.rows.iter().filter(|(n, _)| self.bad.contains(n)).count();
-        let mut s = format!("{} row{} · {} ready", self.rows.len(), if self.rows.len() == 1 { "" } else { "s" }, self.ready);
+        let mut s = format!("{} · {} ready", words::counted(self.rows.len(), "row"), self.ready);
         if bad > 0 {
             s.push_str(&format!(" · {bad} to fix"));
         }
