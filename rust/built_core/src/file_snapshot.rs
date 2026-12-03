@@ -236,7 +236,7 @@ async fn capture_geometry(mesh: Owned) -> PyResult<Owned> {
     }
     let empty = Python::attach(|py| -> PyResult<_> {
         let m = mesh.bind(py);
-        if m.getattr("edges")?.len()? != 0 || m.getattr("faces")?.len()? != 0 {
+        if m.getattr("edges")?.len()? != 0 || m.getattr("faces")?.len()? != 0 || m.getattr("vertices")?.len()? != 0 {
             return Ok(None);
         }
         let d = PyDict::new(py);
@@ -557,6 +557,7 @@ fn encoded_geometry<'p>(
                 src.get_item("sizes")?,
                 src.get_item("counts")?,
                 src.call_method1("get", ("sequential", false))?,
+                src.call_method1("get", ("indexed", false))?,
             ),
         )?;
         let mesh = py.import("types")?.call_method0("SimpleNamespace")?;

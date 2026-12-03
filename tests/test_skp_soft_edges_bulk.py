@@ -155,3 +155,15 @@ def test_noisy_segments_match_final_lookup_without_changing_other_flags(monkeypa
             soften(mesh, vertices, edges, segments, lambda: None)
             meshes.append([(e.soft, e.hidden, e.curve, e.layer) for e in mesh.edges])
         assert meshes[0] == meshes[1]
+
+
+def test_stored_near_endpoints_remain_distinct():
+    import built_core
+    from built_core.store_mesh import StoreMesh
+    mesh = StoreMesh()
+    a, b = (0., 0., 0.), (0.00002, 0., 0.)
+    c, d = (1., 1., 0.), (0., 1., 0.)
+    built_core.skp_definition(mesh, [([a, c, d], [], {})], [], [(a, b)], [[(a, b)]])
+    assert len(mesh.vertices) == 4 and len(mesh.edges) == 4
+    (curve,) = [edge for edge in mesh.edges if edge.curve is not None]
+    assert {curve.v0.position.toTuple(), curve.v1.position.toTuple()} == {a, b}

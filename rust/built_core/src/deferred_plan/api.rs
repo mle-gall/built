@@ -8,7 +8,7 @@ use pyo3::{
     types::{PyDict, PyInt, PyList},
 };
 #[pyfunction]
-#[pyo3(signature=(pos,edges,flags,curves,layers,layer_names,rings,sizes,counts,sequential=false))]
+#[pyo3(signature=(pos,edges,flags,curves,layers,layer_names,rings,sizes,counts,sequential=false,indexed=false))]
 pub(super) fn deferred_plan<'py>(
     pos: &Obj<'py>,
     edges: &Obj<'py>,
@@ -20,6 +20,7 @@ pub(super) fn deferred_plan<'py>(
     sizes: &Obj<'py>,
     counts: &Obj<'py>,
     sequential: bool,
+    indexed: bool,
 ) -> PyResult<Obj<'py>> {
     let py = pos.py();
     let np = crate::model::module(py, "numpy")?;
@@ -32,7 +33,13 @@ pub(super) fn deferred_plan<'py>(
     };
     let sizes = col(sizes)?;
     let counts = col(counts)?;
-    let (pos, ids) = deferred_weld(pos, sequential, None)?;
+    let (pos, ids) = if indexed {
+        let coords = np.call_method1("ascontiguousarray", (pos, "float64"))?.cast_into()?;
+        let ids = (0..pos.len()? as i64).collect::<Vec<_>>().into_pyarray(py);
+        (coords, ids)
+    } else {
+        deferred_weld(pos, sequential, None)?
+    };
     let edges = col(edges)?.call_method1("reshape", (-1, 2))?;
     let rings = col(rings)?;
     let data = deferred_incidence(
@@ -113,6 +120,7 @@ pub(super) fn plan_of<'py>(mesh: &Obj<'py>) -> PyResult<Option<Obj<'py>>> {
         &get("sizes")?,
         &get("counts")?,
         s.call_method1("get", ("sequential", false))?.is_truthy()?,
+        s.call_method1("get", ("indexed", false))?.is_truthy()?,
     )?;
     d.set_item("_deferred_plan", &p)?;
     Ok(Some(p))

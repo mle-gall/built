@@ -172,7 +172,7 @@ impl Store {
                 result.bumps += 1;
             }
         }
-        let connected = self.stitch_connect(&seed_positions, true, 1e-4, h, ch)?;
+        let connected = self.stitch_connect(&seed_positions, true, crate::store::WELD_TOLERANCE_M, h, ch)?;
         result.bumps += connected.bumps;
         for (drop, keep) in connected.deduped {
             let class = paint.class(self, drop);

@@ -77,8 +77,7 @@ fn _weld_args(py: Python<'_>) -> PyResult<D<'_>> {
     let cfg = api(py)?;
     let out = PyDict::new(py);
     out.set_item("scale", cfg.getattr("_KEY_SCALE")?)?;
-    let d = cfg.getattr("_KEY_DECIMALS")?.extract::<i32>()?;
-    out.set_item("tol2", 10f64.powi(-d).powi(2))?;
+    out.set_item("tol2", cfg.getattr("_WELD_TOL2")?)?;
     out.set_item("fused", false)?;
     Ok(out)
 }

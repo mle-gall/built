@@ -353,7 +353,7 @@ pub(crate) fn intersection(
     h: Hypot,
     compensated: bool,
 ) -> Option<Point> {
-    intersection_at([a,b],[c,d],h,compensated,1e-4)
+    intersection_at([a,b],[c,d],h,compensated,crate::store::WELD_TOLERANCE_M)
 }
 
 pub(crate) fn intersection_at(
@@ -397,7 +397,7 @@ pub(crate) fn split_plan(
 ) -> (Vec<Point>, Vec<(usize, Point)>) {
     let mut hits = Vec::new();
     let mut cuts = Vec::new();
-    let close = |p, q| length(vector(p).sub(vector(q)), h) <= 1e-4;
+    let close = |p, q| length(vector(p).sub(vector(q)), h) <= crate::store::WELD_TOLERANCE_M;
     for (i, [x, y]) in edges.enumerate() {
         let Some(hit) = intersection([a, b], [x, y], h, compensated) else {
             continue;
@@ -406,12 +406,10 @@ pub(crate) fn split_plan(
             .into_iter()
             .find(|&q| close(q, hit))
             .unwrap_or(hit);
-        if key(p) != key(x) && key(p) != key(y) {
+        if !close(p, x) && !close(p, y) {
             cuts.push((i, p))
         }
-        if key(p) != key(a)
-            && key(p) != key(b)
-            && !close(p, a)
+        if !close(p, a)
             && !close(p, b)
             && !hits.iter().any(|&q| close(p, q))
         {

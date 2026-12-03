@@ -3,15 +3,14 @@
 use crate::math::xyz;
 use crate::store::{
     build::{Block, Points},
-    edit::Change,
     fillet::maximal_holes,
     geometry::{Hypot, V3},
     py::PyMeshStore,
     Store, SOFT,
 };
+use crate::weld::CoordinateIndex;
 use numpy::{PyReadonlyArray2, PyReadonlyArray3};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
-use std::collections::HashMap;
 
 type Point = [f64; 3];
 type Segment = [Point; 2];
@@ -21,7 +20,7 @@ struct Face {
     attribute: i64,
 }
 
-fn read_ring(ring: &Bound<'_, PyAny>, single: &mut bool) -> PyResult<Vec<Point>> {
+fn read_ring(ring: &Bound<'_, PyAny>) -> PyResult<Vec<Point>> {
     if ring.hasattr("_coordinate_span")? {
         let (array, indices) = ring
             .call_method0("_coordinate_span")?
@@ -51,12 +50,10 @@ fn read_ring(ring: &Bound<'_, PyAny>, single: &mut bool) -> PyResult<Vec<Point>>
         if let Ok(a) = array.extract::<PyReadonlyArray2<f32>>() {
             rows!(a);
         }
-        *single = false;
         if let Ok(a) = array.extract::<PyReadonlyArray2<f64>>() {
             rows!(a);
         }
     }
-    *single = false;
     ring.try_iter()?.map(|p| Ok(xyz(&p?)?.to_array())).collect()
 }
 
@@ -102,103 +99,69 @@ fn segments(source: &Bound<'_, PyAny>) -> PyResult<Vec<Segment>> {
 fn build(
     mut store: Store,
     faces: &[Face],
-    single: bool,
     soft: Vec<Segment>,
     loose: Vec<Segment>,
     curves: Vec<(i64, Vec<Segment>)>,
 ) -> Result<Store, String> {
-    let total = faces
-        .iter()
-        .flat_map(|f| &f.rings)
-        .map(Vec::len)
-        .sum::<usize>();
-    let bulk = total >= 1024 && faces.iter().all(|f| f.rings.iter().all(|r| !r.is_empty()));
-    if bulk {
-        let values = faces.iter().flat_map(|f| &f.rings).flatten();
-        let narrow: Vec<_>;
-        let wide: Vec<_>;
-        let pos = if single {
-            narrow = values.map(|p| p.map(|v| v as f32)).collect();
-            Points::Single(&narrow)
-        } else {
-            wide = values.copied().collect();
-            Points::Double(&wide)
-        };
-        let indices = (0..total as i64).collect::<Vec<_>>();
-        let sizes = faces
-            .iter()
-            .flat_map(|f| &f.rings)
-            .map(|r| r.len() as i64)
-            .collect::<Vec<_>>();
-        let counts = faces
-            .iter()
-            .map(|f| f.rings.len() as i64)
-            .collect::<Vec<_>>();
-        let attrs = faces.iter().map(|f| f.attribute).collect::<Vec<_>>();
-        let block = Block {
-            pos,
-            edges: &[],
-            flags: None,
-            curves: None,
-            layers: None,
-            layer_names: Vec::new(),
-            rings: &indices,
-            sizes: &sizes,
-            counts: &counts,
-            face_attr: Some(&attrs),
-            sequential: false,
-            ids: Default::default(),
-        };
-        store = Store::from_block(store.state.ns, &block, store.weld)?;
-    } else {
-        for face in faces {
-            let mut change = Change::default();
-            use crate::store::topo::OpError;
-            let slot = match store.add_face(&face.rings, &mut change) {
-                Ok(slot) => slot,
-                Err(OpError::Full) => return Err("definition exceeds the store capacity".into()),
-                Err(_) => {
-                    store.finish(change);
-                    continue;
-                }
-            };
-            if face.attribute >= 0 {
-                store.set_face_attr(slot, (face.attribute + 1) as u32);
-            }
-            store.finish(change);
+    let mut vertices = CoordinateIndex::default();
+    let mut rings = Vec::new();
+    let mut sizes = Vec::new();
+    let mut counts = Vec::new();
+    let mut attrs = Vec::new();
+    for face in faces {
+        counts.push(face.rings.len() as i64);
+        attrs.push(face.attribute);
+        for ring in &face.rings {
+            sizes.push(ring.len() as i64);
+            rings.extend(ring.iter().map(|&p| vertices.insert(p)));
         }
     }
-    // Bulk welding may leave a later point registered in the same probe
-    // neighbourhood. The stored coordinate wins for an exact endpoint.
-    let key = |p: Point| p.map(|x| if x == 0. { 0 } else { x.to_bits() });
-    let mut exact = HashMap::new();
-    if bulk && !soft.is_empty() {
-        for i in 0..store.state.vpos.len() {
-            exact.insert(key(*store.state.vpos.get(i)), i as u32);
-        }
-    }
-    for [a, b] in soft {
-        let vertex = |p| exact.get(&key(p)).copied().or_else(|| store.lookup(p));
-        if let (Some(a), Some(b)) = (vertex(a), vertex(b)) {
-            if let Some(edge) = (a != b).then(|| store.find_edge(a, b)).flatten() {
-                store.set_edge_flags(edge, SOFT);
-            }
-        }
-    }
+    let block = Block {
+        pos: Points::Double(&vertices.points),
+        rings: &rings,
+        sizes: &sizes,
+        counts: &counts,
+        face_attr: Some(&attrs),
+        ..Default::default()
+    };
+    store = Store::from_indexed_block(store.state.ns, &block, store.weld)?;
     for [a, b] in loose {
-        let mut change = Change::default();
-        match store.add_edge(a, b, &mut change) {
-            Ok(_) | Err(crate::store::topo::OpError::Degenerate) => (),
-            Err(e) => return Err(format!("edge: {e:?}")),
+        let mut change = crate::store::edit::Change::default();
+        let mut slot = |p| -> Result<u32, String> {
+            if let Some(i) = vertices.get(p) {
+                return Ok(i);
+            }
+            let v = store
+                .shell_vertex(p, &mut change)
+                .map_err(|e| format!("vertex: {e:?}"))?;
+            vertices.insert(p);
+            Ok(v)
+        };
+        let (a, b) = (slot(a)?, slot(b)?);
+        if a != b {
+            store
+                .link_edge(a, b, &mut change)
+                .map_err(|e| format!("edge: {e:?}"))?;
         }
         store.finish(change);
     }
+    for [a, b] in soft {
+        if let Some(e) = vertices
+            .get(a)
+            .zip(vertices.get(b))
+            .and_then(|(a, b)| store.find_edge(a, b))
+        {
+            store.set_edge_flags(e, SOFT);
+        }
+    }
     for (id, segments) in curves {
         for [a, b] in segments {
-            if let (Some(a), Some(b)) = (store.lookup(a), store.lookup(b)) {
-                if let Some(edge) = store.find_edge(a, b) {
-                    store.set_edge_curve(edge, id.into());
-                }
+            if let Some(e) = vertices
+                .get(a)
+                .zip(vertices.get(b))
+                .and_then(|(a, b)| store.find_edge(a, b))
+            {
+                store.set_edge_curve(e, id.into());
             }
         }
     }
@@ -225,16 +188,15 @@ pub fn skp_definition<'py>(
     let table = mesh.getattr("_attr_table")?;
     let index = PyDict::new(py);
     let mut rows = Vec::new();
-    let mut single = true;
     for (i, face) in faces.try_iter()?.enumerate() {
         if i % 1024 == 0 && i != 0 {
             py.detach(std::thread::yield_now);
         }
         let (outer, holes, attr) = face?.extract::<(Bound<PyAny>, Bound<PyAny>, Bound<PyAny>)>()?;
-        let mut rings = vec![read_ring(&outer, &mut single)?];
+        let mut rings = vec![read_ring(&outer)?];
         if !holes.is_none() {
             for hole in holes.try_iter()? {
-                rings.push(read_ring(&hole?, &mut single)?);
+                rings.push(read_ring(&hole?)?);
             }
         }
         if rings.len() > 2 {
@@ -248,7 +210,6 @@ pub fn skp_definition<'py>(
             let mask = py.detach(|| maximal_holes(&polygons, Hypot::LibStdCxx));
             let mut keep = std::iter::once(true).chain(mask);
             rings.retain(|_| keep.next().unwrap_or(false));
-            single = false;
         }
         let attribute = if attr.is_truthy()? {
             crate::kernel::store_views::bulk::table_index(table.as_any(), index.as_any(), &attr)?
@@ -270,7 +231,7 @@ pub fn skp_definition<'py>(
         }
     }
     let result = py
-        .detach(move || build(initial, &rows, single, soft, loose, strokes))
+        .detach(move || build(initial, &rows, soft, loose, strokes))
         .map_err(PyValueError::new_err)?;
     store.try_borrow_mut()?.inner = result;
     mesh.call_method0("_bump")?;

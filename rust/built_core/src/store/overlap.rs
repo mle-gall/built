@@ -69,7 +69,7 @@ impl Store {
             self.resplit_curves(next_curve, h);
             result.bumps += 1;
         }
-        result.bumps += 3 * self.split_junctions(None, 1e-4, ch)?;
+        result.bumps += 3 * self.split_junctions(None, crate::store::WELD_TOLERANCE_M, ch)?;
         for key in self.winding_flips(None, h, compensated) {
             let face = self.slot(Kind::Face, key).unwrap();
             let mut rings = self.position_rings(face);

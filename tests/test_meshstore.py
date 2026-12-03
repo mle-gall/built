@@ -35,7 +35,7 @@ pytestmark = pytest.mark.skipif(
     reason="native module without MeshStore")
 
 SCALE = M._KEY_SCALE
-TOL2 = (10.0 ** -M._KEY_DECIMALS) ** 2
+TOL2 = M._WELD_TOL2
 
 
 @pytest.fixture

@@ -252,7 +252,8 @@ fn igz_pack_plan<'p>(mesh: &Obj<'p>, plan: &Obj<'p>, sink: &Obj<'p>) -> PyResult
             "invalid deferred ring layout",
         ));
     }
-    let keep = if counts.iter().any(|n| *n > 2) {
+    let indexed = src.call_method1("get", ("indexed", false))?.is_truthy()?;
+    let keep = if !indexed && counts.iter().any(|n| *n > 2) {
         Some(kept_loops(plan, &points, corners, sizes, counts)?)
     } else {
         None
@@ -262,9 +263,12 @@ fn igz_pack_plan<'p>(mesh: &Obj<'p>, plan: &Obj<'p>, sink: &Obj<'p>) -> PyResult
             "invalid deferred ring mask",
         ));
     }
-    let mut order = vec![];
+    let mut order: Vec<i64> = if indexed { (0..points.len()? as i64).collect() } else { Vec::new() };
     let mut lookup = HashMap::new();
     let mut index = |id: i64| -> PyResult<i32> {
+        if indexed {
+            return i32::try_from(id).map_err(|_| pyo3::exceptions::PyValueError::new_err("invalid vertex index"));
+        }
         if let Some(i) = lookup.get(&id) {
             return Ok(*i);
         }

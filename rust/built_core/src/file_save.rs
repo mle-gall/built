@@ -51,7 +51,7 @@ impl Pulse {
     }
 }
 #[pyfunction]
-#[pyo3(signature=(scene,path,*,backup,confirm_loss=None,compatibility=false,progress=None))]
+#[pyo3(signature=(scene,path,*,backup,confirm_loss=None,compatibility=false,progress=None,register_member=false))]
 fn igz_save_scene_inner<'p>(
     py: Python<'p>,
     scene: &Obj<'p>,
@@ -60,6 +60,7 @@ fn igz_save_scene_inner<'p>(
     confirm_loss: Option<&Obj<'p>>,
     compatibility: bool,
     progress: Option<&Obj<'p>>,
+    register_member: bool,
 ) -> PyResult<Obj<'p>> {
     let api = api(py)?;
     if !compatibility {
@@ -68,7 +69,6 @@ fn igz_save_scene_inner<'p>(
     if scene.hasattr("plugin_data")? && !compatibility {
         let project = py.import("built_core.project")?;
         project.call_method1("refresh_reference", (scene, path))?;
-        project.call_method1("sync_files", (scene, path))?;
         crate::model::link_io::refresh_paths(scene, path)?;
     }
     let native = api
@@ -79,7 +79,7 @@ fn igz_save_scene_inner<'p>(
     let prepare = |stream: Option<&Obj<'p>>| {
         igz_prepare_and_write(py, scene, path, backup, stream, confirm_loss, progress)
     };
-    if native || compatibility || api.call_method1("_large_document", (scene,))?.is_truthy()? {
+    let result = if native || compatibility || api.call_method1("_large_document", (scene,))?.is_truthy()? {
         let kwargs = PyDict::new(py);
         kwargs.set_item("built", native)?;
         kwargs.set_item("compatibility", compatibility)?;
@@ -89,7 +89,11 @@ fn igz_save_scene_inner<'p>(
         })
     } else {
         prepare(None)
+    }?;
+    if register_member && !compatibility && scene.hasattr("plugin_data")? {
+        py.import("built_core.project")?.call_method1("sync_files", (scene, path))?;
     }
+    Ok(result)
 }
 #[pyfunction]
 #[pyo3(signature=(scene,path,backup,stream=None,confirm_loss=None,progress=None))]

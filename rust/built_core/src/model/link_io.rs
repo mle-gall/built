@@ -251,7 +251,7 @@ pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nest
         let mut groups = Vec::new();
         for g in src.getattr("groups")?.try_iter()? {
             let g = g?;
-            if !figure.call1((&g,))?.is_truthy()? {
+            if (include_nested || !links::is_linked(&g)?) && !figure.call1((&g,))?.is_truthy()? {
                 groups.push(g);
             }
         }

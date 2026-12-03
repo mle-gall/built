@@ -1041,7 +1041,10 @@ fn do_save<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, copy: bool) ->
         let activity = dialogs.getattr("busy")?.call((win, trf(py, "Saving {name}…", &[("name", path.getattr("name")?)])?), Some(&kw(py, &[("output_path", path.clone()), ("exclusive", b(py, true))])?))?;
         with_busy(py, &activity, |job| {
             let save = py.import("built_core.formats.igz")?.getattr("save_scene")?;
-            let stats = if job.is_none() { save.call1((&scene, &path))? } else { save.call((&scene, &path), Some(&kw(py, &[("progress", save_progress(py, job)?)])?))? };
+            let options = PyDict::new(py);
+            if !copy { options.set_item("register_member", true)?; }
+            if !job.is_none() { options.set_item("progress", save_progress(py, job)?)?; }
+            let stats = save.call((&scene, &path), Some(&options))?;
             Ok(if truthy(&stats) { stats } else { PyDict::new(py).into_any() })
         })
     };

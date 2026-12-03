@@ -696,7 +696,7 @@ fn igz_mesh_json<'py>(mesh: &Obj<'py>, geom_sink: Option<&Obj<'py>>) -> PyResult
     } else {
         plan.getattr("nfaces")?.extract()?
     };
-    if let Some(sink) = geom_sink.filter(|_| !plan.is_none() || ne > 0 || nf > 0) {
+    if let Some(sink) = geom_sink.filter(|_| !plan.is_none() || ne > 0 || nf > 0 || mesh.getattr("vertices").and_then(|v| v.len()).unwrap_or(0) > 0) {
         let meta = if plan.is_none() {
             codec.call_method1("_pack_geometry", (mesh, sink))?
         } else {

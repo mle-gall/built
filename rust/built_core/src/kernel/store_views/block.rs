@@ -92,6 +92,7 @@ pub(crate) fn store_from_source<'py>(
         .import("built_core.store_mesh")?
         .call_method0("_weld_args")?
         .cast_into::<PyDict>()?;
+    kw.set_item("indexed", src.call_method1("get", ("indexed", false))?)?;
     kw.set_item(
         "sequential",
         src.call_method1("get", ("sequential", false))?

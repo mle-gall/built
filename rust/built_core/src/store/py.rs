@@ -810,7 +810,7 @@ fn rows3<'py, T: numpy::Element + Copy>(py: Python<'py>, rows: &[[T; 3]]) -> Bou
 impl PyMeshStore {
     /// An empty store in key namespace `namespace` (`next(_KEY_NAMESPACES)`).
     #[new]
-    #[pyo3(signature = (namespace, scale = 10_000.0, tol2 = 1e-8, fused = false))]
+    #[pyo3(signature = (namespace, scale = crate::store::WELD_SCALE, tol2 = crate::store::WELD_TOL2, fused = false))]
     fn new(namespace: u64, scale: f64, tol2: f64, fused: bool) -> Self {
         Self::wrap(Store::empty(namespace, Weld { scale, tol2, fused }))
     }
@@ -823,8 +823,8 @@ impl PyMeshStore {
     /// `face_attr` int64 with −1 for none).
     #[staticmethod]
     #[pyo3(signature = (namespace, pos, edges, flags, curves, layers, layer_names, rings, sizes,
-                        counts, face_attr = None, sequential = false, scale = 10_000.0,
-                        tol2 = 1e-8, fused = false, ids = None))]
+                        counts, face_attr = None, sequential = false, scale = crate::store::WELD_SCALE,
+                        tol2 = crate::store::WELD_TOL2, fused = false, ids = None, indexed = false))]
     #[allow(clippy::too_many_arguments)]
     fn from_block(
         py: Python<'_>,
@@ -844,6 +844,7 @@ impl PyMeshStore {
         tol2: f64,
         fused: bool,
         ids: Option<Bound<'_, PyAny>>,
+        indexed: bool,
     ) -> PyResult<Self> {
         let owned = super::ids_py::sources(ids.as_ref())?;
         let pos3 = match &pos {
@@ -876,7 +877,7 @@ impl PyMeshStore {
             ids: super::ids_py::borrow(&owned),
         };
         let w = Weld { scale, tol2, fused };
-        let store = py.detach(|| Store::from_block(namespace, &block, w)).map_err(PyValueError::new_err)?;
+        let store = py.detach(|| if indexed { Store::from_indexed_block(namespace, &block, w) } else { Store::from_block(namespace, &block, w) }).map_err(PyValueError::new_err)?;
         Ok(Self::wrap(store))
     }
 
@@ -4052,7 +4053,7 @@ impl PyMeshStore {
     }
 
     #[staticmethod]
-    #[pyo3(signature=(namespace, pos, scale=10_000., tol2=1e-8, fused=false))]
+    #[pyo3(signature=(namespace, pos, scale=crate::store::WELD_SCALE, tol2=crate::store::WELD_TOL2, fused=false))]
     fn _bulk_points<'py>(
         py: Python<'py>,
         namespace: u64,
@@ -4835,7 +4836,7 @@ impl PyStoreSnapshot {
     /// `built_core.pieces.copy_part` (Split into Pieces): a new store in
     /// `namespace` holding the faces and edges named (keys of this
     /// snapshot, in order), `face_attr` their rows in the new table (-1 none).
-    #[pyo3(signature = (namespace, faces, edges, face_attr, hole_filter, scale = 10_000.0, tol2 = 1e-8, fused = false))]
+    #[pyo3(signature = (namespace, faces, edges, face_attr, hole_filter, scale = crate::store::WELD_SCALE, tol2 = crate::store::WELD_TOL2, fused = false))]
     #[allow(clippy::too_many_arguments)]
     fn extract(&self, namespace: u64, faces: Vec<u128>, edges: Vec<u128>, face_attr: Vec<i64>,
                hole_filter: &Bound<'_, PyAny>, scale: f64, tol2: f64, fused: bool) -> PyResult<PyMeshStore> {

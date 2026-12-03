@@ -278,9 +278,9 @@ pub(super) fn install(m: &M<'_>, core: &M<'_>, k: &O<'_>) -> PyResult<()> {
     m.add("_CURVE_COUNTER", 1)?;
     m.add("_KEY_NAMESPACES", count.call1((1,))?)?;
     m.add("_STANDALONE_KEYS", count.call1((-1, -1))?)?;
-    m.add("_STITCH_TOL", 1e-4)?;
-    m.add("_KEY_SCALE", 1e4)?;
-    m.add("_WELD_TOL2", 1e-8)?;
+    m.add("_STITCH_TOL", crate::store::WELD_TOLERANCE_M)?;
+    m.add("_KEY_SCALE", crate::store::WELD_SCALE)?;
+    m.add("_WELD_TOL2", crate::store::WELD_TOL2)?;
     m.add("PAINT_KEYS", ("color", "mat", "texture", "opacity", "pbr"))?;
     m.add("QVector3D", core.getattr("Vec3")?)?;
     for n in ["object_drawing", "object_replay", "store_views"] {

@@ -443,9 +443,9 @@ fn a_cross_weld_hands_the_cell_over_and_takes_it_back_on_death() {
     let mut st = Store::empty(9, Weld::default());
     let mut ch = Change::default();
     // Two vertices a hair apart across a cell border, each with an edge.
-    let a = st.vertex([0.000_049, 0.0, 0.0], &mut ch).unwrap();
+    let a = st.vertex([super::WELD_TOLERANCE_M * 0.49, 0.0, 0.0], &mut ch).unwrap();
     let b = st.vertex([5.0, 0.0, 0.0], &mut ch).unwrap();
-    st.place_vertex(b, [0.000_051, 0.0, 0.0]); // a move never welds
+    st.place_vertex(b, [super::WELD_TOLERANCE_M * 0.51, 0.0, 0.0]); // a move never welds
     assert_ne!(st.cell(st.state.vpos.get(a as usize)), st.cell(st.state.vpos.get(b as usize)));
     let c = st.vertex([1.0, 0.0, 0.0], &mut ch).unwrap();
     st.link_edge(a, c, &mut ch).unwrap();

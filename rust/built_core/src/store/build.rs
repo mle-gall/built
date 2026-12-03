@@ -24,8 +24,7 @@ use super::{FaceRings, Inc, State, Store, Weld};
 use crate::weld;
 use std::sync::Arc;
 
-/// Probe neighbouring cells in the source precision. At the tolerance
-/// boundary a binary32 squared distance can select a different vertex.
+/// Position rows in their original storage precision.
 pub enum Points<'a> {
     Single(&'a [[f32; 3]]),
     Double(&'a [[f64; 3]]),
@@ -183,16 +182,29 @@ impl Store {
         Ok((store, ids))
     }
 
+    /// Indexed document geometry already has vertex identity, including separate
+    /// shells with the same coordinates. Preserve the source slot order and ids.
+    pub fn from_indexed_block(ns: u64, b: &Block, w: Weld) -> Result<Store, String> {
+        check(b, b.pos.len())?;
+        let pos = match &b.pos {
+            Points::Single(p) => p.iter().map(|p| p.map(f64::from)).collect(),
+            Points::Double(p) => p.to_vec(),
+        };
+        let source = (0..b.pos.len()).map(Some).collect::<Vec<_>>();
+        let ids = build_column(0, b.ids[0], &source, source.len());
+        Self::assemble(ns, b, w, CowVec::from_vec(pos), None, ids, |i| i as u32)
+    }
+
     /// A staged import already knows the vertex slots. Snapshots share the
     /// position chunks and registry while the next topology columns are built.
     pub(super) fn staged_block(&self, b: &Block) -> Result<Store, String> {
         check(b, self.state.vpos.len())?;
         Self::assemble(self.state.ns, b, self.weld, self.state.vpos.clone(),
-                       Some(self.state.registry.clone()), self.state.ids[0].clone(), |i| i as u32)
+                       Some((self.state.registry.clone(), self.state.displaced.clone())), self.state.ids[0].clone(), |i| i as u32)
     }
 
     fn assemble(ns: u64, b: &Block, weld_c: Weld, vpos: CowVec<[f64;3]>,
-                registry: Option<CellMap>, vids: IdColumn, slot: impl Fn(i64) -> u32) -> Result<Store, String> {
+                registry: Option<(CellMap, Arc<FxHashMap<super::cow::Cell, Vec<u32>>>)>, vids: IdColumn, slot: impl Fn(i64) -> u32) -> Result<Store, String> {
         let nv = vpos.len();
         let mut emap: FxHashMap<u64, u32> =
             FxHashMap::with_capacity_and_hasher(b.edges.len() + b.rings.len() / 2, FxBuild::default());
@@ -288,13 +300,18 @@ impl Store {
         let mut store = Store::empty(ns, weld_c);
         // One vertex per cell, at the cell of its own position: bulk_weld
         // registers exactly that (a probe-welded point never claims a cell).
-        let registry = registry.unwrap_or_else(|| {
+        let (registry, displaced) = registry.unwrap_or_else(|| {
+            let mut displaced = FxHashMap::<_, Vec<u32>>::default();
             let mut registry = CellMap::with_expected(nv);
             for (v, p) in vpos.iter().enumerate() {
-                let prev = registry.insert(store.cell(p), v as u32);
-                debug_assert!(prev.is_none(), "two vertices in one weld cell");
+                let cell = store.cell(p);
+                if registry.get(&cell).is_some() {
+                    displaced.entry(cell).or_default().push(v as u32);
+                } else {
+                    registry.insert(cell, v as u32);
+                }
             }
-            registry
+            (registry, Arc::new(displaced))
         });
         let (sv, hv) = Slots::fresh(nv);
         let (se, he) = Slots::fresh(ne);
@@ -322,7 +339,7 @@ impl Store {
             pool_garbage: 0,
             split_runs: Default::default(),
             registry,
-            displaced: Arc::new(FxHashMap::default()),
+            displaced,
             extra: Arc::new(FxHashMap::default()),
             layers: Arc::new(b.layer_names.clone()),
             ids: [vids, eids, fids],

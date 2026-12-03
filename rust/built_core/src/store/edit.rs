@@ -65,6 +65,21 @@ impl Store {
         }
     }
 
+    fn match_cell(&self, cell: Cell, point: &[f64; 3]) -> Option<u32> {
+        let holder = self.state.registry.get(&cell)?;
+        let other = self.state.displaced.get(&cell);
+        let matches = |v: u32| self.alive(Kind::Vertex, v) && self.within(self.state.vpos.get(v as usize), point);
+        if let Some(waiting) = other {
+            // Several stored vertices can share a cell. An exact endpoint
+            // reference addresses its own vertex when editing after open.
+            for &v in waiting {
+                if self.alive(Kind::Vertex, v) && self.state.vpos.get(v as usize) == point { return Some(v); }
+            }
+        }
+        if matches(holder) { return Some(holder); }
+        other?.iter().copied().find(|&v| matches(v))
+    }
+
     /// `Mesh._probe_neighbours`: the 26 cells around `k`, in Python's
     /// dx, dy, dz order, the first registered vertex within weld distance.
     pub fn probe(&self, k: Cell, p: &[f64; 3]) -> Option<u32> {
@@ -74,10 +89,8 @@ impl Store {
                     if dx == 0 && dy == 0 && dz == 0 {
                         continue;
                     }
-                    if let Some(n) = self.state.registry.get(&(k.0 + dx, k.1 + dy, k.2 + dz)) {
-                        if self.within(self.state.vpos.get(n as usize), p) {
-                            return Some(n);
-                        }
+                    if let Some(n) = self.match_cell((k.0.saturating_add(dx), k.1.saturating_add(dy), k.2.saturating_add(dz)), p) {
+                        return Some(n);
                     }
                 }
             }
@@ -89,7 +102,7 @@ impl Store {
     pub fn lookup(&self, p: [f64; 3]) -> Option<u32> {
         let p = self.quantize(p);
         let k = self.cell(&p);
-        self.state.registry.get(&k).or_else(|| self.probe(k, &p))
+        self.match_cell(k, &p).or_else(|| self.probe(k, &p))
     }
 
     /// `Mesh.registers`: whether this store files `v` itself — holder of

@@ -254,19 +254,21 @@ fn igz_backup_previous(py: Python<'_>, path: PathBuf) -> PyResult<bool> {
         Err(e) => Err(e),
     }
 }
-#[pyfunction(signature=(scene,path,*,backup=true,progress=None))]
+#[pyfunction(signature=(scene,path,*,backup=true,progress=None,register_member=false))]
 fn igz_save_scene<'p>(
     py: Python<'p>,
     scene: &Obj<'p>,
     path: &Obj<'p>,
     backup: bool,
     progress: Option<&Obj<'p>>,
+    register_member: bool,
 ) -> PyResult<Obj<'p>> {
     let gc = py.import("gc")?;
     let enabled = gc.call_method0("isenabled")?.is_truthy()?;
     let kw = PyDict::new(py);
     kw.set_item("backup", backup)?;
     kw.set_item("progress", progress)?;
+    if register_member { kw.set_item("register_member", true)?; }
     let save = codec(py)?.getattr("_save_scene")?;
     gc.call_method0("disable")?;
     let result = save.call((scene, path), Some(&kw));

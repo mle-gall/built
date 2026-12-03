@@ -272,3 +272,20 @@ def test_reload_prunes_obsolete_mirror_folders(tmp_path, legacy):
         assert removed not in host.layer_folders
         assert removed not in host.folder_parents
         assert removed not in host.layer_folder_uids
+
+
+def test_unresolved_link_survives_scratch_save(tmp_path):
+    source = _source(tmp_path / "source.igz")
+    scene, placed = _host_with_link(tmp_path, source)
+    path = tmp_path / "host.igz"
+    igz.save_scene(scene, path)
+    scratch = Scene()
+    igz.load_into(scratch, path, include_links=False)
+    reference, = links.linked_groups(scratch)
+    assert reference.uid == placed.uid and _faces(reference) == 0
+    copy = tmp_path / "copy.built"
+    igz.save_scene(scratch, copy)
+    restored = Scene()
+    igz.load_into(restored, copy)
+    resolved, = links.linked_groups(restored)
+    assert resolved.uid == placed.uid and _faces(resolved) == 1

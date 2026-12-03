@@ -42,7 +42,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// `built_core.mesh._STITCH_TOL`.
-pub const STITCH_TOL: f64 = 1e-4;
+pub const STITCH_TOL: f64 = super::WELD_TOLERANCE_M;
 
 /// In lexicographic order a step to the next x slab, y row or z cell
 /// crosses at least this gap on the first coordinate that differs.
@@ -714,10 +714,15 @@ impl Store {
             if vs.len() < 2 {
                 continue;
             }
+            let mut kept = vec![vs[0]];
             for &dup in &vs[1..] {
-                bumps += self.weld_into(vs[0], dup, &mut occ, ch)?;
+                if let Some(&v) = kept.iter().find(|&&v| self.within(self.state.vpos.get(v as usize), self.state.vpos.get(dup as usize))) {
+                    bumps += self.weld_into(v, dup, &mut occ, ch)?;
+                    changed = true;
+                } else {
+                    kept.push(dup);
+                }
             }
-            changed = true;
         }
         // Cross-cell pass.
         let (live, at) = self.order_index(Kind::Vertex);

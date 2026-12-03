@@ -475,6 +475,42 @@ impl Builder {
         Ok(())
     }
 }
+/// The store coalesces repeated edge records by their unordered vertex ids
+/// and skips explicit self-edges. Count these repairs while the document's
+/// repair counter is active, even for a mesh materialized much later.
+fn count_edge_repairs(source: &Obj<'_>) -> PyResult<()> {
+    let py = source.py();
+    let array = py.import("numpy")?.call_method1("ascontiguousarray", (source.get_item("edges")?, "int64"))?;
+    let view = array.extract::<numpy::PyReadonlyArray2<i64>>()?;
+    let edges = view.as_slice()?.as_chunks::<2>().0;
+    let count = py.detach(|| {
+        let mut seen = std::collections::HashSet::with_capacity(edges.len());
+        edges.iter().filter(|&&[a,b]| a == b || !seen.insert((a.min(b), a.max(b)))).count()
+    });
+    if count > 0 { repair(py, count)?; }
+    Ok(())
+}
+
+/// JSON repeats endpoint coordinates for each edge and ring occurrence.
+fn index_coordinates(source: &Obj<'_>) -> PyResult<()> {
+    use numpy::{IntoPyArray, PyReadonlyArray2};
+    let py = source.py();
+    let array = py.import("numpy")?.call_method1("ascontiguousarray", (source.get_item("pos")?, "float64"))?;
+    let view = array.extract::<PyReadonlyArray2<f64>>()?;
+    let points = view.as_slice()?.as_chunks::<3>().0;
+    let (unique, indices) = py.detach(|| {
+        let mut index = crate::weld::CoordinateIndex::default();
+        let indices = points.iter().map(|&p| index.insert(p)).collect::<Vec<_>>();
+        (index.points, indices)
+    });
+    let ids = indices.into_pyarray(py);
+    for column in ["edges", "rings"] {
+        source.set_item(column, ids.get_item(source.get_item(column)?)?)?;
+    }
+    source.set_item("pos", crate::flat3(py, unique.into_iter().flatten().collect())?)?;
+    source.set_item("indexed", true)
+}
+
 #[pyfunction]
 #[pyo3(signature=(mesh,payload,geom=None))]
 fn igz_load_mesh(mesh: &Obj<'_>, payload: &Obj<'_>, geom: Option<&Obj<'_>>) -> PyResult<()> {
@@ -494,16 +530,8 @@ fn igz_load_mesh(mesh: &Obj<'_>, payload: &Obj<'_>, geom: Option<&Obj<'_>>) -> P
         p = codec.call_method1("_without_nonfinite", (payload,))?
     }
     let module = py.import("built_core.mesh")?;
-    if arrays
-        || (py
-            .import("core._native")?
-            .call_method0("wanted")?
-            .is_truthy()?
-            && (mesh.get_type().is(&module.getattr("Mesh")?)
-                || mesh
-                    .get_type()
-                    .is(&py.import("built_core.store_mesh")?.getattr("StoreMesh")?)))
-    {
+    if arrays || mesh.get_type().is(&module.getattr("Mesh")?)
+        || mesh.get_type().is(&py.import("built_core.store_mesh")?.getattr("StoreMesh")?) {
         if !arrays {
             src = codec.call_method1("_json_arrays", (&p,))?
         }
@@ -512,6 +540,10 @@ fn igz_load_mesh(mesh: &Obj<'_>, payload: &Obj<'_>, geom: Option<&Obj<'_>>) -> P
             src.set_item("ids", "legacy")?;
         }
         if !src.is_none() {
+            if !src.call_method1("get", ("indexed", false))?.is_truthy()? {
+                index_coordinates(&src)?;
+            }
+            count_edge_repairs(&src)?;
             update_curves(&module, &src.get_item("curves")?)?;
             let builder = Py::new(
                 py,
@@ -565,6 +597,7 @@ fn igz_load_geometry<'p>(mesh: &Obj<'p>, meta: &Obj<'p>, geom: &Obj<'p>) -> PyRe
     let a = codec.call_method1("_document_geometry_arrays", (meta, geom))?;
     let s = PyDict::new(py);
     s.set_item("meta", meta)?;
+    s.set_item("indexed", true)?;
     for (k, v) in [
         ("pos", "pos"),
         ("edges", "edges"),
@@ -654,7 +687,7 @@ fn igz_load_geometry<'p>(mesh: &Obj<'p>, meta: &Obj<'p>, geom: &Obj<'p>) -> PyRe
         .call_method1("all", (1,))?
         .call_method0("__invert__")?;
     if bad.call_method0("any")?.is_truthy()? {
-        if bindings.is_some() {
+        if bindings.is_some() || native || curved.is_some() || !arcs.is_empty() {
             return Err(PyValueError::new_err("nonfinite exact block"));
         }
         let edges = item("edges")?;
@@ -682,8 +715,7 @@ fn igz_load_geometry<'p>(mesh: &Obj<'p>, meta: &Obj<'p>, geom: &Obj<'p>) -> PyRe
         let n = py.import("builtins")?.getattr("int")?;
         repair(
             py,
-            n.call1((edge_bad
-                .call_method0("sum")?
+            n.call1((bad.call_method0("sum")?.add(edge_bad.call_method0("sum")?)?
                 .add(face_bad.call_method0("sum")?)?,))?
                 .extract()?,
         )?;
@@ -706,27 +738,36 @@ fn igz_load_geometry<'p>(mesh: &Obj<'p>, meta: &Obj<'p>, geom: &Obj<'p>) -> PyRe
         s.set_item("sizes", sizes.get_item(keep_r)?)?;
         s.set_item("counts", counts.get_item(&keep_f)?)?;
         s.set_item("face_attr", item("face_attr")?.get_item(&keep_f)?)?;
-        // Edge and face ids follow the elements dropped with bad points.
+        let keep_v = bad.call_method0("__invert__")?;
+        let remap = np.call_method1("cumsum", (&keep_v,))?.sub(1)?;
+        for k in ["edges", "rings"] {
+            s.set_item(k, remap.get_item(item(k)?)?)?;
+        }
+        s.set_item("pos", pos.get_item(&keep_v)?)?;
+        // All three id columns follow the retained source rows.
         let ids = item("ids")?;
         if let Ok(t) = ids.cast::<PyTuple>() {
             let mut parts = Vec::new();
-            for (k, keep) in [(0, None), (1, Some(&keep_e)), (2, Some(&keep_f))] {
+            for (k, keep) in [(0, &keep_v), (1, &keep_e), (2, &keep_f)] {
                 let v = t.get_item(k)?;
-                let numeric = v.hasattr("shape")?;
-                parts.push(match keep {
-                    Some(mask) if numeric => v.get_item(mask)?,
-                    _ => v,
-                });
+                parts.push(if v.hasattr("shape")? {
+                    v.get_item(keep)?
+                } else if v.is_instance_of::<PyInt>() {
+                    let opts = PyDict::new(py);
+                    opts.set_item("dtype", "uint64")?;
+                    np.call_method("arange", (keep.len()?,), Some(&opts))?.add(v)?.get_item(keep)?
+                } else { v });
             }
             s.set_item("ids", PyTuple::new(py, parts)?)?;
         }
     }
-    if pos.len()? == 0 || item("edges")?.len()? + item("counts")?.len()? == 0 {
+    if item("pos")?.len()? == 0 {
         if bindings.is_some() {
             return Err(PyValueError::new_err("exact bindings on empty geometry"));
         }
         return Ok(());
     }
+    count_edge_repairs(s.as_any())?;
     update_curves(&module, &item("curves")?)?;
     if get(meta, "sequential")?.is(&true.into_pyobject(py)?) {
         s.set_item("sequential", true)?

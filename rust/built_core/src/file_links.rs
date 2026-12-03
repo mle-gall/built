@@ -138,17 +138,13 @@ fn igz_load_links<'p>(
     scene.setattr("link_errors", PyDict::new(py))?;
     let linked = links.call_method1("linked_groups", (scene,))?;
     if !include_links {
-        for g in linked.try_iter()? {
-            g?.call_method0("_detach")?;
-        }
-        let keep = PyList::empty(py);
-        for g in scene.getattr("groups")?.try_iter()? {
-            let g = g?;
-            if !links.call_method1("is_linked", (&g,))?.is_truthy()? {
-                keep.append(g)?
+        // A moved project can still be saved elsewhere without opening sources.
+        for group in linked.try_iter()? {
+            let link = links.call_method1("link_of", (group?,))?;
+            if let Some(found) = crate::model::link_io::locate(&link, Some(&path))? {
+                link.set_item("path", found.str()?)?;
             }
         }
-        scene.setattr("groups", keep)?;
     } else if linked.is_truthy()? {
         let kw = PyDict::new(py);
         // Only the link load that wrapped the caller's exception can unwrap

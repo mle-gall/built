@@ -1075,7 +1075,7 @@ impl Store {
                 break;
             }
         }
-        let stitched = self.stitch_connect(seeds, true, 1e-4, h, ch)?;
+        let stitched = self.stitch_connect(seeds, true, crate::store::WELD_TOLERANCE_M, h, ch)?;
         bumps += stitched.bumps;
         let painted = ctx.paint.order.iter().map(|k| (*k, ctx.paint.made[k])).collect();
         let deduped = stitched.deduped.iter().map(|&(d, k)| (self.key(Kind::Face, d), self.key(Kind::Face, k))).collect();

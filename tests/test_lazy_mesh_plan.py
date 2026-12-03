@@ -155,24 +155,24 @@ def test_near_coincident_cloud_keeps_the_plan_vertex_order(seed):
     assert [mesh.vertices.index(vertices[i]) for i in ids] == planned_ids.tolist()
 
 
-@pytest.mark.parametrize("dtype, vertex_count", [(np.float32, 1), (np.float64, 2)])
-def test_deferred_weld_at_the_radius(monkeypatch, dtype, vertex_count):
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_deferred_points_outside_drawing_radius(monkeypatch, dtype):
     from built_core.group import _local_points
     from built_core.store_mesh import StoreMesh
 
     mod = pytest.importorskip("built_core")
     monkeypatch.setattr(_native, "native", mod)
-    # The squared distance rounds below the threshold in f32 and above it in f64.
+    # This pair straddled the historical threshold depending on arithmetic width.
     points = np.array([[0, 0, 0], [3.0003e-8, 1e-4, 0]], dtype=np.float32)
     src = igz._json_arrays({"edges": [{"a": points[0], "b": points[1]}]})
     src["pos"] = points.astype(dtype)
     mesh = M.Mesh()
     assert M.DeferredMesh.defer(mesh, lambda _: pytest.fail("object build"), 0, src)
     # Bounds can read only the points, before the full plan exists.
-    np.testing.assert_array_equal(_local_points(mesh), points[:vertex_count])
+    np.testing.assert_array_equal(_local_points(mesh), points)
     plan = lazy_mesh.plan_of(mesh)
     assert type(mesh) is M.DeferredMesh
-    np.testing.assert_array_equal(plan.pos, points[:vertex_count])
-    assert plan.edges.tolist() == ([[0, 1]] if vertex_count == 2 else [])
+    np.testing.assert_array_equal(plan.pos, points)
+    assert plan.edges.tolist() == [[0, 1]]
     _compare(plan, mesh)
     assert type(mesh) is StoreMesh

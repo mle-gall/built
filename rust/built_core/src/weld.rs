@@ -13,6 +13,32 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 type Cell = (i64, i64, i64);
 
+/// Coordinate-only records name a shared endpoint by its exact value. Indexed
+/// formats already supply identity and must bypass this map entirely.
+#[derive(Default)]
+pub(crate) struct CoordinateIndex {
+    slots: std::collections::HashMap<[u64; 3], i64>,
+    pub points: Vec<[f64; 3]>,
+}
+
+impl CoordinateIndex {
+    fn key(p: [f64; 3]) -> [u64; 3] {
+        p.map(|x| if x == 0.0 { 0 } else { x.to_bits() })
+    }
+
+    pub fn insert(&mut self, p: [f64; 3]) -> i64 {
+        *self.slots.entry(Self::key(p)).or_insert_with(|| {
+            let slot = self.points.len() as i64;
+            self.points.push(p);
+            slot
+        })
+    }
+
+    pub fn get(&self, p: [f64; 3]) -> Option<u32> {
+        self.slots.get(&Self::key(p)).map(|&i| i as u32)
+    }
+}
+
 /// Multiply-and-rotate over the cell's three integers: these maps hold a few
 /// million small keys and are never walked, so their order cannot reach the
 /// result. The standard hasher was half the weld (#1092). A file crafted to
@@ -41,7 +67,7 @@ type CellMap<V> = HashMap<Cell, V, BuildHasherDefault<CellHasher>>;
 /// them.
 pub fn weld<T>(pos: &[[T; 3]], scale: f64, tol2: f64) -> (Vec<[T; 3]>, Vec<i64>, Vec<i64>)
 where
-    T: Copy + Into<f64> + std::ops::Sub<Output=T> + std::ops::Add<Output=T> + std::ops::Mul<Output=T>,
+    T: Copy + Into<f64>,
 {
     let n = pos.len();
     let mut cell_of: Vec<Cell> = Vec::with_capacity(n);
@@ -72,12 +98,29 @@ where
                     if dx == 0 && dy == 0 && dz == 0 {
                         continue;
                     }
-                    if index.contains_key(&(c.0 + dx, c.1 + dy, c.2 + dz)) {
+                    if index.contains_key(&(
+                        c.0.saturating_add(dx),
+                        c.1.saturating_add(dy),
+                        c.2.saturating_add(dz),
+                    )) {
                         candidate[u] = true;
                         break 'probe;
                     }
                 }
             }
+        }
+    }
+    let near = |a: [T; 3], b: [T; 3]| {
+        let d = [
+            a[0].into() - b[0].into(),
+            a[1].into() - b[1].into(),
+            a[2].into() - b[2].into(),
+        ];
+        d.iter().map(|x| x * x).sum::<f64>() < tol2
+    };
+    for (i, &u) in point_cell.iter().enumerate() {
+        if i != first[u] && !candidate[u] && !near(pos[first[u]], pos[i]) {
+            candidate[u] = true;
         }
     }
     // Lone cells first, in creation order: one vertex each.
@@ -100,6 +143,7 @@ where
             ids[i] = cell_vid[u];
         }
     }
+    let mut overflow = CellMap::<Vec<usize>>::default();
     // Candidate points, replayed in input order.
     for i in 0..n {
         let u = point_cell[i];
@@ -107,41 +151,49 @@ where
             continue;
         }
         let k = cell_of[i];
-        let vid = match registry.get(&k) {
-            Some(&v) => v,
-            None => {
-                let p = pos[i];
-                let mut hit: Option<usize> = None;
-                'near: for dx in -1..=1i64 {
-                    for dy in -1..=1i64 {
-                        for dz in -1..=1i64 {
-                            if dx == 0 && dy == 0 && dz == 0 {
-                                continue;
-                            }
-                            if let Some(&nb) = registry.get(&(k.0 + dx, k.1 + dy, k.2 + dz)) {
-                                let q = vpos[nb];
-                                let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
-                                let l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-                                if (l2.into()) < tol2 {
-                                    hit = Some(nb);
-                                    break 'near;
-                                }
-                            }
+        let p = pos[i];
+        let in_cell = |cell: Cell| {
+            let &first = registry.get(&cell)?;
+            if near(vpos[first], p) {
+                return Some(first);
+            }
+            overflow
+                .get(&cell)?
+                .iter()
+                .copied()
+                .find(|&v| near(vpos[v], p))
+        };
+        let mut hit = in_cell(k);
+        if hit.is_none() {
+            'probe: for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        if (dx, dy, dz) == (0, 0, 0) {
+                            continue;
+                        }
+                        hit = in_cell((
+                            k.0.saturating_add(dx),
+                            k.1.saturating_add(dy),
+                            k.2.saturating_add(dz),
+                        ));
+                        if hit.is_some() {
+                            break 'probe;
                         }
                     }
                 }
-                match hit {
-                    Some(v) => v,
-                    None => {
-                        let v = vpos.len();
-                        vpos.push(p);
-                        origin.push(i as i64);
-                        registry.insert(k, v);
-                        v
-                    }
-                }
             }
-        };
+        }
+        let vid = hit.unwrap_or_else(|| {
+            let v = vpos.len();
+            vpos.push(p);
+            origin.push(i as i64);
+            if registry.contains_key(&k) {
+                overflow.entry(k).or_default().push(v);
+            } else {
+                registry.insert(k, v);
+            }
+            v
+        });
         ids[i] = vid as i64;
     }
     (vpos, ids, origin)
