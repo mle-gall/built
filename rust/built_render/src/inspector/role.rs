@@ -359,6 +359,17 @@ pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, vocabulary: &Value, schema:
         kit::prop_row(ui, "Roles inside", label(&a["label"]));
         let source = if d["builtin"] == true { "built-in rule" } else { "this model's rule" };
         hint_line(ui, &format!("{} ({source})", roles_line(&a["rule"])));
+        for winner in d["roles"].as_array().into_iter().flatten() {
+            let others = &d["also_taken_by"][label(&winner["key"])];
+            if others.is_object() {
+                for other in d["roles"].as_array().into_iter().flatten() {
+                    if let Some(members) = others[label(&other["key"])].as_array() {
+                        hint_line(ui, &format!("{} · {} also taken by {}", label(&winner["label"]),
+                            members.len(), label(&other["label"])));
+                    }
+                }
+            }
+        }
         if let Some(uids) = d["unassigned"].as_array().filter(|v| !v.is_empty()) {
             kit::disclosure(ui, (id, "unassigned"), &format!("No role · {}", uids.len()), false, |ui| {
                 for uid in uids {

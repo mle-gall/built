@@ -319,6 +319,7 @@ def test_ordered_stud_wall_roles_and_no_role_round_trip(tmp_path):
         result = cp.template_roles(model, group)
         assert [r["count"] for r in result["roles"]] == [1, 2, 1]
         assert [set(r["members"]) for r in result["roles"]] == [{stud}, {top, bottom}, {nogging}]
+        assert set(result["also_taken_by"]["plate"]["nogging"]) == {top, bottom}
         assert result["rule"]["roles"][0]["takes"] == "band == 'vertical'"
         assert result["unassigned"] == [sloped]
         assert cp.member_roles(model, [sloped])["current"] is None

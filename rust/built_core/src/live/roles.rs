@@ -82,6 +82,13 @@ impl TryFrom<ConditionFields> for RoleCondition {
     }
 }
 
+impl RoleCondition {
+    fn takes(&self, facts: &MemberFacts<'_>) -> bool {
+        !self.takes.is_empty() && expr::compiled_condition(&self.takes)
+            .is_ok_and(|condition| condition.eval(facts) == expr::Verdict::Pass)
+    }
+}
+
 fn default_tolerance() -> f64 {
     5.0
 }
@@ -251,8 +258,7 @@ impl Rule {
 
     fn matching(&self, m: &Member) -> Option<&Role> {
         let facts = MemberFacts { member: m, rule: self };
-        self.roles.iter().find(|r| !r.condition.takes.is_empty() &&
-            expr::compiled_condition(&r.condition.takes).is_ok_and(|c| c.eval(&facts) == expr::Verdict::Pass))
+        self.roles.iter().find(|r| r.condition.takes(&facts))
     }
     #[cfg(test)]
     fn derive(&self, axis: DVec3) -> Option<&Role> {
@@ -973,13 +979,26 @@ pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj
         None => model_rule(scene)?,
     };
     let mut role_members: BTreeMap<&str, Vec<String>> = rule.roles.iter().map(|r| (r.key.as_str(), Vec::new())).collect();
+    let mut overlaps = BTreeMap::<&str, BTreeMap<&str, Vec<String>>>::new();
     let mut unassigned = Vec::new();
     if let Some(a) = matched {
         for m in facts::candidates(&t, &inside, &assemblies, false) {
             if !m.assembly(&assemblies).is_some_and(|(_, uid)| uid == group) { continue; }
             let row = &t.rows[&t.owners[&m.owner]];
             if rule_in(&t, row, m.class.as_deref(), &rule, Some(a)).is_none() { continue; }
-            let role = match &m.manual { Some(key) => rule.by_key(key), None => rule.matching(&m) };
+            let role = if let Some(key) = &m.manual {
+                rule.by_key(key)
+            } else {
+                let facts = MemberFacts { member: &m, rule: &rule };
+                let mut matches = rule.roles.iter().filter(|r| r.condition.takes(&facts));
+                let first = matches.next();
+                if let Some(winner) = first {
+                    for other in matches {
+                        overlaps.entry(&winner.key).or_default().entry(&other.key).or_default().push(m.owner.clone());
+                    }
+                }
+                first
+            };
             if let Some(list) = role.and_then(|r| role_members.get_mut(r.key.as_str())) {
                 list.push(m.owner);
             } else {
@@ -1000,7 +1019,8 @@ pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj
         &serde_json::json!({
             "group": group, "name": name, "tag": tag, "tag_label": label, "class": class,
             "members": inside.len(),
-            "assembly": matched, "builtin": builtin, "rule": rule, "roles": counts, "unassigned": unassigned, "member_names": names,
+            "assembly": matched, "builtin": builtin, "rule": rule, "roles": counts,
+            "also_taken_by": overlaps, "unassigned": unassigned, "member_names": names,
             // Where its roles file, and the nodes a rule may name (G4).
             "filing": crate::structure::assembly_filing(scene, matched.map_or("IfcElementAssembly", |a| a.class.as_str()), matched.and_then(|a| a.node.as_deref()))?,
         }),
