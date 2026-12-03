@@ -459,15 +459,12 @@ fn outline(
                     ("Height", [corners[1], corners[2]]),
                 ]);
                 if let Some(fill) = group(scene.py(), t, uid) {
-                    let window = fill
-                        .getattr("ifc")?
-                        .get_item("class")
-                        .is_ok_and(|v| v.eq("IfcWindow").unwrap_or(false));
+                    let kind = crate::hosted_openings::symbol_of(&fill)?;
                     let facing = reference::frame(t.groups[uid]).transform_vector3(-DVec3::Y);
                     let front = world.inverse().transform_vector3(facing);
                     let flipped = front.dot(frame.y_axis.truncate()) > 0.;
                     lines.extend(crate::hosted_openings::symbol(
-                        corners, front, window, flipped,
+                        corners, front, &kind, flipped,
                     ));
                 }
                 for corner in 0..8 {

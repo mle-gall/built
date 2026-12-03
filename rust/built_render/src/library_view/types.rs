@@ -406,11 +406,14 @@ pub(crate) fn honesty_text(geometry: &str) -> &'static str {
 /// Geometry, and what a type changes (boards A2, A3, D).
 pub(crate) fn component_detail(inp: &Input, e: &Item, out: Vec<Value>) -> Vec<Value> {
     let get = |k: &str| e.defaults.iter().find(|r| r.0 == k).map(|r| r.1.clone()).unwrap_or_default();
-    let hosted = get("Host") == "Wall";
+    // The hosted role's hosts in words ("Wall", "Slab"), else free.
+    let host = get("Host");
+    let hosted = !host.is_empty() && host != "Free placement";
+    let host_word = host.to_lowercase();
     let class = if e.explicit_class.is_empty() { e.classes.first().cloned().unwrap_or_default() } else { e.explicit_class.clone() };
     let mut about = vec![get("Category"), class];
     if hosted {
-        about.push("hosted in a wall".into());
+        about.push(format!("hosted in a {host_word}"));
     }
     let mut head = out;
     head.push(block("text", json!({"text": about.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "), "tone": "faint"})));
@@ -433,7 +436,7 @@ pub(crate) fn component_detail(inp: &Input, e: &Item, out: Vec<Value>) -> Vec<Va
                 // name again (it is the heading).
                 if let Some((_, r)) = e.types.as_ref().and_then(|t| t.find(tid)) {
                     let key = e.types.as_ref().map(|t| t.key_label(r)).unwrap_or_default();
-                    v["label"] = json!(format!("Place {key}{}", if hosted { " in a wall" } else { "" }));
+                    v["label"] = json!(format!("Place {key}{}", if hosted { format!(" in a {host_word}") } else { String::new() }));
                 }
             }
         }

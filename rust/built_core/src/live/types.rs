@@ -212,25 +212,32 @@ fn section_corners(t: &LiveTable, row: &Row) -> Option<([DVec3; 4], DVec3)> {
     Some(([place(0., 0.), place(outline.width, 0.), place(outline.width, outline.height), place(0., outline.height)], dir))
 }
 
-/// A door or window member (a sweep classed IfcDoor or IfcWindow) cuts its
-/// opening in the wall its path crosses, as a placed door does
-/// (hosted_openings.rs): the hosted junction then sizes the frame, lintel
-/// and linings from it.
+/// A member whose preset declares a hosted role (`values.host`, the Door
+/// leaf example's) cuts its opening in the host its path crosses, as a
+/// placed copy does (hosted_openings.rs): the hosted junction then sizes
+/// the frame, lintel and linings from it.
 pub(crate) fn host(scene: &Obj<'_>, owner: &str) -> PyResult<()> {
     let py = scene.py();
     let t = current(py, root(scene)?).ok_or_else(|| PyValueError::new_err("No live members"))?;
     let row = t.owners.get(owner).and_then(|u| t.rows.get(u)).ok_or_else(|| PyValueError::new_err("Not a swept member"))?;
+    let role = row
+        .sweep
+        .as_ref()
+        .and_then(|s| s.preset_uid.as_deref())
+        .and_then(|uid| presets::lookup(&t, uid))
+        .and_then(|p| p.values.get("host").and_then(crate::hosted_openings::HostRole::from_json))
+        .unwrap_or_else(|| crate::hosted_openings::HostRole::from_json(&serde_json::json!({})).unwrap());
     let g = group(py, &t, owner).ok_or_else(|| PyValueError::new_err("Missing member"))?;
     let (corners, dir) = section_corners(&t, row).ok_or_else(|| PyValueError::new_err("The member has no section to host"))?;
     let pose = reference::frame(t.groups[owner]);
     let world: Vec<DVec3> = corners.iter().map(|c| pose.transform_point3(*c)).collect();
     let centre = world.iter().copied().sum::<DVec3>() / 4.;
-    // The wall whose box holds the section's middle.
+    // The host (of a class the role names) whose box holds the section's middle.
     let mut wall = None;
     for w in scene.getattr("groups")?.try_iter()? {
         let w = w?;
         let class = w.getattr("ifc")?.call_method1("get", ("class", ""))?.extract::<String>().unwrap_or_default();
-        if !matches!(class.as_str(), "IfcWall" | "IfcWallStandardCase") {
+        if !role.takes(&class) {
             continue;
         }
         let Ok(bounds) = crate::tools::host_geometry::ToolBounds::placement_bounds(&w) else { continue };
@@ -242,7 +249,7 @@ pub(crate) fn host(scene: &Obj<'_>, owner: &str) -> PyResult<()> {
             break;
         }
     }
-    let wall = wall.ok_or_else(|| PyValueError::new_err("The member does not cross a wall"))?;
+    let wall = wall.ok_or_else(|| PyValueError::new_err("The member does not cross its host"))?;
     let n = -pose.transform_vector3(dir).normalize_or_zero();
     let link = pyo3::types::PyDict::new(py);
     link.set_item("uid", wall.getattr("uid")?)?;
@@ -253,6 +260,7 @@ pub(crate) fn host(scene: &Obj<'_>, owner: &str) -> PyResult<()> {
     link.set_item("offset", 0.0)?;
     link.set_item("sill", 0.0)?;
     link.set_item("flipped", false)?;
+    link.set_item("symbol", &role.symbol)?;
     let ext = g.getattr("ext")?;
     let ext = if ext.is_none() { pyo3::types::PyDict::new(py).into_any() } else { ext.call_method0("copy")? };
     ext.set_item("wall_host", link)?;

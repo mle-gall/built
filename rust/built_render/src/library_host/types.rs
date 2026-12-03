@@ -862,12 +862,11 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
         let Some((item, id)) = hit else { return none };
         members.push(Member { owner: owner.clone(), item, id, params, type_ref: r });
     }
-    // A door or window member not yet in its wall: one click hosts it.
-    let hostable = groups.len() == 1 && {
-        let g = &groups[0];
-        let class: String = g.getattr("ifc")?.call_method1("get", ("class", ""))?.extract().unwrap_or_default();
-        let ext = g.getattr("ext")?;
-        matches!(class.as_str(), "IfcDoor" | "IfcWindow") && (ext.is_none() || ext.call_method1("get", ("wall_host",))?.is_none())
+    // A member whose item declares a hosted role (`values.host`), not yet
+    // in its host: one click cuts its opening where its path crosses one.
+    let hostable = groups.len() == 1 && items[members[0].item].row["values"]["host"].is_object() && {
+        let ext = groups[0].getattr("ext")?;
+        ext.is_none() || ext.call_method1("get", ("wall_host",))?.is_none()
     };
     // Right-click › Type › More… opens the list in the inspector.
     let open_list = scene.getattr_opt("_types_open_list")?.is_some_and(|v| v.is_truthy().unwrap_or(false));

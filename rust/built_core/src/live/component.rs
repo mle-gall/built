@@ -787,9 +787,20 @@ fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, set_type: 
         let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
         let name = (current.as_deref() == Some(type_label(t, old_type).as_str()) && old_type != type_id.as_deref())
             .then(|| type_label(t, type_id.as_deref()));
-        out.push(Change { group: g.clone(), source, ext: with_state(py, g, &state)?, record, name });
+        let ext = with_state(py, g, &state)?;
+        set_host_role(py, ext.bind(py), t)?;
+        out.push(Change { group: g.clone(), source, ext, record, name });
     }
     Ok(out)
+}
+
+/// A copy's `host_role` follows its template's `values.roles.host` (set,
+/// changed or removed with the template).
+fn set_host_role(py: Python<'_>, ext: &Obj<'_>, t: &presets::Preset) -> PyResult<()> {
+    match t.values.get("roles").and_then(|r| r.get("host")).and_then(crate::hosted_openings::HostRole::from_json) {
+        Some(role) => ext.set_item("host_role", super::to_py(py, &role.to_json())?),
+        None => ext.call_method1("pop", ("host_role", py.None())).map(|_| ()),
+    }
 }
 
 /// Apply planned changes inside a History step.
@@ -908,9 +919,11 @@ fn component_set<'p>(history: &Obj<'p>, placements: &Obj<'p>, values: Option<&Ob
 
 /// Replace (or add) a template in the model and re-evaluate its copies in
 /// the same step (Make parametric…, an edited table or parameter, a
-/// Library update).
+/// Library update). With `placements` and `type_id`, those copies move onto
+/// that type (their Custom edits cleared) in the same step: Save as type….
 #[pyfunction]
-fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
+#[pyo3(signature = (history, template, placements=None, type_id=None))]
+fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>, placements: Option<&Obj<'p>>, type_id: Option<String>) -> PyResult<Bound<'p, PyDict>> {
     let py = history.py();
     let scene = history.getattr("scene")?;
     let mut t = checked(&super::json(template)?)?;
@@ -918,14 +931,23 @@ fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>) -> PyResult
     t.rev = old.map_or(t.rev.max(1), |o| o.rev + 1);
     let registry = py.import("core.bim_registry")?.call_method1("get", (&scene,))?;
     registry.call_method1("setdefault", ("components", PyDict::new(py)))?.set_item(&t.uid, super::to_py(py, &t)?)?;
+    let moved: Vec<Obj<'p>> = match placements.filter(|p| !p.is_none()) {
+        Some(p) => groups_of(history, p)?,
+        None => Vec::new(),
+    };
     let mut copies = Vec::new();
     for g in py.import("built_core")?.call_method1("purge_iter_groups", (scene.getattr("groups")?,))?.try_iter()? {
         let g = g?;
-        if copy_state(&g)?.is_some_and(|s| s.get("preset").and_then(Value::as_str) == Some(t.uid.as_str())) {
+        if copy_state(&g)?.is_some_and(|s| s.get("preset").and_then(Value::as_str) == Some(t.uid.as_str()))
+            && !moved.iter().any(|m| m.is(&g))
+        {
             copies.push(g);
         }
     }
-    let changes = plan(&scene, &copies, &t, None, &Map::new(), false, &registry)?;
+    let mut changes = plan(&scene, &copies, &t, None, &Map::new(), false, &registry)?;
+    if !moved.is_empty() {
+        changes.extend(plan(&scene, &moved, &t, Some(type_id), &Map::new(), false, &registry)?);
+    }
     run_step(history, changes, &registry)
 }
 
@@ -952,6 +974,12 @@ fn component_copy<'p>(scene: &Obj<'p>, template: &Obj<'p>, type_id: Option<Strin
     let state = super::to_py(py, &json!({"preset": t.uid, "rev": t.rev, "type": type_id, "values": values, "key": key, "template": t}))?;
     state.set_item("registry_types", reg.get_item("types")?)?;
     ext.set_item(EXT_COMPONENT, state)?;
+    // A component that declares a hosted role (`values.roles.host`: the
+    // host classes it sits in, its plan symbol, its default sill) is placed
+    // into a face of its host; nothing here knows what it is.
+    if let Some(role) = t.values.get("roles").and_then(|r| r.get("host")).and_then(crate::hosted_openings::HostRole::from_json) {
+        ext.set_item("host_role", super::to_py(py, &role.to_json())?)?;
+    }
     def.setattr("ext", ext)?;
     let name = match (&type_id, t.table()) {
         (Some(id), Some(tb)) => tb.find(id).map(|(_, row)| tb.type_name(&t.name, row)).unwrap_or_else(|| t.name.clone()),
@@ -1087,7 +1115,9 @@ fn component_info<'p>(scene: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Obj<'p>
         "owners": states.iter().map(|s| &s.0).collect::<Vec<_>>(),
         "template": t.uid, "name": t.name, "shown": shown, "custom": custom_n,
         "ids": distinct_ids, "type_values": type_values, "copy_values": copy_values,
-        "table": table.map(|tb| tb.to_value()), "failures": failures,
+        "table": table.map(|tb| tb.to_value()), "failures": failures, "drawn": t.values.get("master").is_some(),
+        "hosts": t.values.get("roles").and_then(|r| r.get("host")).and_then(crate::hosted_openings::HostRole::from_json).map(|r| r.hosts),
+        "planes": t.values.get("stretch").and_then(Value::as_array).map_or(0, Vec::len),
         "geometry": if t.values.get("master").is_some() && t.values.get("stretch").is_some_and(|s| s.as_array().is_some_and(|a| !a.is_empty())) { "stretched" } else { "follows" },
     }))
 }
@@ -1256,6 +1286,15 @@ fn family_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, source: &Obj<'p>) ->
         for k in ["rfa", "library_family_type"] {
             ext.set_item(k, deepcopy.call1((src_ext.get_item(k)?,))?)?;
         }
+        // Stretched by planes, with Custom values or not: as the source says.
+        for k in ["rfa_stretched", "rfa_custom"] {
+            match src_ext.call_method1("get", (k,))? {
+                v if v.is_none() => {
+                    ext.call_method1("pop", (k, py.None()))?;
+                }
+                v => ext.set_item(k, deepcopy.call1((v,))?)?,
+            }
+        }
         let old = g.getattr("ifc")?;
         let record = if old.is_none() { PyDict::new(py) } else { old.cast::<PyDict>()?.copy()? };
         record.set_item("type", &key)?;
@@ -1343,6 +1382,239 @@ fn component_template<'p>(scene: &Obj<'p>, uid: &str) -> PyResult<Obj<'p>> {
 }
 
 /// Every template this model holds.
+/// A parameter whose value is a formula of others (not carried by a swap).
+fn formula(d: &Value) -> bool {
+    numeric(kind_of(d)) && d["expr"].as_str().is_some_and(|e| e.chars().any(|c| c.is_ascii_alphabetic())) && !numeric_literal(&d["expr"])
+}
+
+/// What a copy becomes on another item (Swap component…, board C3): the
+/// values of the parameters both items have, by key, carried; the type
+/// whose columns match them all, else the named one, else the one of the
+/// same id, else the middle one; the carried columns that differ from that
+/// type are Custom. Returns (type, own values, carried names, lost names).
+pub(crate) fn swap_values(old: &presets::Preset, state: &Map<String, Value>, new: &presets::Preset, want: Option<&str>) -> Result<(Option<String>, Map<String, Value>, Vec<String>, Vec<String>), String> {
+    let own: Map<String, Value> = state.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+    let old_type = state.get("type").and_then(Value::as_str);
+    let r = resolve(old, old_type, &own)?;
+    let new_defs: BTreeMap<String, Value> = params(new).into_iter().filter_map(|d| Some((d["key"].as_str()?.to_owned(), d))).collect();
+    let (mut carried, mut lost) = (Map::new(), Vec::new());
+    let (mut carried_names, mut lost_names) = (Vec::new(), Vec::new());
+    for d in params(old) {
+        let key = d["key"].as_str().unwrap_or("").to_owned();
+        let name = d["name"].as_str().unwrap_or(&key).to_owned();
+        if formula(&d) {
+            continue;
+        }
+        match new_defs.get(&key).filter(|n| !formula(n)) {
+            Some(_) => {
+                let v = r.numbers.get(&key).map(|n| json!(n)).or_else(|| r.texts.get(&key).map(|t| json!(t)));
+                if let Some(v) = v {
+                    carried.insert(key, v);
+                    carried_names.push(name);
+                }
+            }
+            None => {
+                lost.push(key);
+                lost_names.push(name);
+            }
+        }
+    }
+    let _ = lost;
+    let cols = columns(new);
+    let table = new.table();
+    let same = |a: &Value, b: &Value| match (built_types::number_of(a), built_types::number_of(b)) {
+        (Some(x), Some(y)) => (x - y).abs() < 1e-6,
+        _ => text_of(a) == text_of(b),
+    };
+    let type_id = match (&table, want) {
+        (Some(tb), Some(id)) => Some(tb.find(id).map(|(_, r)| r.id.clone()).ok_or_else(|| format!("{} has no type {id}", new.name))?),
+        (Some(tb), None) => {
+            let matching = tb.rows.iter().find(|row| {
+                cols.iter().filter(|(p, _)| carried.contains_key(*p)).all(|(p, c)| row.values.get(c).is_some_and(|v| same(v, &carried[p])))
+                    && cols.keys().any(|p| carried.contains_key(p))
+            });
+            matching
+                .or_else(|| old_type.and_then(|id| tb.find(id).map(|(_, r)| r)))
+                .or_else(|| tb.sorted().get(tb.rows.len() / 2).map(|&i| &tb.rows[i]))
+                .map(|r| r.id.clone())
+        }
+        _ => None,
+    };
+    let row = type_id.as_deref().and_then(|id| table.as_ref()?.find(id).map(|(_, r)| r.clone()));
+    let mut out = Map::new();
+    for (k, v) in carried {
+        match cols.get(&k) {
+            Some(c) => {
+                if !row.as_ref().and_then(|r| r.values.get(c)).is_some_and(|l| same(l, &v)) {
+                    out.insert(k, v);
+                }
+            }
+            None => {
+                out.insert(k, v);
+            }
+        }
+    }
+    Ok((type_id, out, carried_names, lost_names))
+}
+
+/// Swap copies to another component item in one History step: values
+/// carried by key (swap_values); the copy keeps its placement, host and
+/// record identity. `type_id` names the new item's type, else one is
+/// chosen from the carried values.
+#[pyfunction]
+#[pyo3(signature = (history, placements, item, type_id=None))]
+fn component_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, item: &Obj<'p>, type_id: Option<String>) -> PyResult<Bound<'p, PyDict>> {
+    let py = history.py();
+    let scene = history.getattr("scene")?;
+    let t = checked(&super::json(item)?)?;
+    let registry = py.import("core.bim_registry")?.call_method1("get", (&scene,))?;
+    let all = registry.call_method1("setdefault", ("components", PyDict::new(py)))?;
+    let have = all.call_method1("get", (&t.uid,))?;
+    if have.is_none() || super::json::<Value>(&have)?["rev"].as_u64().unwrap_or(0) < t.rev {
+        all.set_item(&t.uid, super::to_py(py, &t)?)?;
+    }
+    let mut built: HashMap<String, Obj<'p>> = HashMap::new();
+    let mut changes = Vec::new();
+    for g in groups_of(history, placements)? {
+        let state = copy_state(&g)?.ok_or_else(|| err("Not a parametric component"))?;
+        let old_uid = state.get("preset").and_then(Value::as_str).unwrap_or("");
+        let old = template(&scene, old_uid)?.ok_or_else(|| err("The component's template is missing from this model"))?;
+        let (ty, own, _, _) = swap_values(&old, &state, &t, type_id.as_deref()).map_err(err)?;
+        let r = resolve(&t, ty.as_deref(), &own).map_err(err)?;
+        let key = value_key(&t, &r);
+        let source = match built.get(&key) {
+            Some(s) => s.clone(),
+            None => {
+                let d = build(&scene, &t, &r)?;
+                built.insert(key.clone(), d.clone());
+                d
+            }
+        };
+        let new_state = json!({"preset": t.uid, "rev": t.rev, "type": ty, "values": own, "key": key});
+        let record = write_record(py, &t, ty.as_deref(), &r, &g.getattr("ifc")?, &registry)?;
+        let old_type = state.get("type").and_then(Value::as_str);
+        let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
+        let name = (current.as_deref() == Some(type_label(&old, old_type).as_str()) || current.as_deref() == Some(old.name.as_str()))
+            .then(|| type_label(&t, ty.as_deref()));
+        let ext = with_state(py, &g, &new_state)?;
+        // The new item's hosted role (or none) replaces the old one's.
+        set_host_role(py, ext.bind(py), &t)?;
+        changes.push(Change { group: g.clone(), source, ext, record, name });
+    }
+    run_step(history, changes, &registry)
+}
+
+/// A stretch plane drawn in the viewport on a parametric copy (the
+/// stretch-plane tool, board B2), in one History step: `point` and
+/// `normal` in world space; the plane is filed in the copy's template in
+/// its master's frame (the copy's own stretch undone), bound to `param`;
+/// without one, the plane already on that axis is moved there (dragging a
+/// plane), else a new plane is bound to the axis's size parameter (Width,
+/// Depth, Height), made if missing. What lies on the normal's side moves
+/// (`side` "both": each half by half).
+#[pyfunction]
+#[pyo3(signature = (history, placement, point, normal, side="far", param=None))]
+fn component_stretch_plane<'p>(history: &Obj<'p>, placement: &Obj<'p>, point: [f64; 3], normal: [f64; 3], side: &str, param: Option<String>) -> PyResult<Bound<'p, PyDict>> {
+    let scene = history.getattr("scene")?;
+    let g = groups_of(history, &pyo3::types::PyList::new(history.py(), [placement])?.into_any())?.remove(0);
+    let state = copy_state(&g)?.ok_or_else(|| err("Not a parametric component"))?;
+    let mut t = template(&scene, state.get("preset").and_then(Value::as_str).unwrap_or(""))?
+        .ok_or_else(|| err("The component's template is missing from this model"))?;
+    let master_uid = t.values.get("master").and_then(Value::as_str).map(String::from)
+        .ok_or_else(|| err("Stretch planes move drawn geometry: this component has none (its parts follow their values)"))?;
+    let master = scene.getattr("kept_components")?.try_iter()?.flatten()
+        .find(|k| k.getattr("uid").is_ok_and(|u| u.eq(&master_uid).unwrap_or(false)))
+        .ok_or_else(|| err("Its drawn geometry is missing"))?;
+    let (lo, hi) = extent(&master, DMat4::IDENTITY)?.ok_or_else(|| err("The component is empty"))?;
+    let key: crate::doc::Key = g.getattr("_doc_key")?.extract()?;
+    let world = super::reference::frame(key);
+    let inv = world.inverse();
+    let local = inv.transform_point3(DVec3::from(point)) * 1000.;
+    let n = inv.transform_vector3(DVec3::from(normal)).try_normalize().ok_or_else(|| err("Pick a face"))?;
+    // The copy's own axis nearest the picked normal, signed like it.
+    let axis = (0..3).max_by(|&a, &b| n[a].abs().total_cmp(&n[b].abs())).unwrap_or(2);
+    let mut unit = DVec3::ZERO;
+    unit[axis] = n[axis].signum();
+    // Back to the master's frame: undo this copy's stretch (a few rounds of
+    // the forward map settle it; planes on other axes do not interact).
+    let own = state.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+    let r = resolve(&t, state.get("type").and_then(Value::as_str), &own).map_err(err)?;
+    let planes = stretches(t.values.get("stretch").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]), &r).map_err(err)?;
+    let mut at = local;
+    for _ in 0..4 {
+        at = local - (stretched(at, &planes) - at);
+    }
+    let existing: Vec<Value> = t.values.get("stretch").and_then(Value::as_array).cloned().unwrap_or_default();
+    let normal_of = |p: &Value| p["normal"].as_array().and_then(|a| Some(DVec3::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?)));
+    let names = ["Width", "Depth", "Height"];
+    let size = (hi - lo)[axis] * 1000.;
+    let mut defs = params(&t);
+    // Without a named parameter, a plane already on this axis is moved
+    // (dragging a plane); else a new one is bound to the axis's size.
+    let moved = if param.is_none() { existing.iter().position(|p| normal_of(p).is_some_and(|m| m.dot(unit).abs() > 0.99)) } else { None };
+    let (param, saved) = match param {
+        Some(k) => {
+            let saved = existing.iter().find(|p| p["param"] == k.as_str()).and_then(|p| p["saved"].as_f64()).unwrap_or(size);
+            (k, saved)
+        }
+        None => match moved.map(|i| &existing[i]) {
+            Some(p) => (p["param"].as_str().unwrap_or("").to_owned(), p["saved"].as_f64().unwrap_or(size)),
+            None => match defs.iter().find(|d| d["name"] == names[axis] && numeric(kind_of(d)) && !formula(d)) {
+                Some(d) => (d["key"].as_str().unwrap_or("").to_owned(), size),
+                None => {
+                    let mut k = ["W", "D", "H"][axis].to_owned();
+                    while defs.iter().any(|d| d["key"] == k.as_str()) {
+                        k.push('2');
+                    }
+                    let round = (size * 10.).round() / 10.;
+                    defs.push(json!({"key": k, "name": names[axis], "kind": "length", "unit": "mm", "expr": round,
+                                     "limits": {"range": [(round * 0.5).max(1.), round * 2.]}}));
+                    (k, round)
+                }
+            },
+        },
+    };
+    if !defs.iter().any(|d| d["key"] == param.as_str()) {
+        return Err(err(format!("{} has no parameter {param}", t.name)));
+    }
+    let before: Vec<(String, String)> = try_values(&t, None, &Map::new()).into_iter().filter(|(_, e)| !e.is_empty()).collect();
+    let round = |v: f64| (v * 10.).round() / 10.;
+    let mut list = existing;
+    let plane = json!({"param": param, "at": [round(at.x), round(at.y), round(at.z)], "normal": [unit.x, unit.y, unit.z],
+                       "saved": saved, "side": if side == "both" { "both" } else { "far" }});
+    match moved {
+        Some(i) => list[i] = plane,
+        None => list.push(plane),
+    }
+    t.values.insert("params".into(), json!(defs));
+    t.values.insert("stretch".into(), json!(list));
+    // Refused like any template whose stretch inverts a type (Try values).
+    if let Some(bad) = try_values(&t, None, &Map::new()).into_iter().find(|f| !f.1.is_empty() && !before.contains(f)) {
+        return Err(err(format!("{}: {}", bad.0, bad.1)));
+    }
+    let py = history.py();
+    let reply = component_template_set(history, &super::to_py(py, &t)?, None, None)?;
+    reply.set_item("param", &param)?;
+    Ok(reply)
+}
+
+/// What Swap component… would carry and lose for the first copy, before
+/// the swap: `{type, carry: [names], lose: [names]}`.
+#[pyfunction]
+fn component_swap_preview<'p>(scene: &Obj<'p>, placement: &Obj<'p>, item: &Obj<'p>) -> PyResult<Obj<'p>> {
+    let py = scene.py();
+    let t = checked(&super::json(item)?)?;
+    let g = if placement.hasattr("uid")? { placement.clone() } else { scene.call_method1("resolve_occurrence", (vec![placement.extract::<String>()?],))? };
+    let Some(state) = (!g.is_none()).then(|| copy_state(&g)).transpose()?.flatten() else { return Ok(py.None().into_bound(py)) };
+    let Some(old) = template(scene, state.get("preset").and_then(Value::as_str).unwrap_or(""))? else { return Ok(py.None().into_bound(py)) };
+    let (ty, _, carry, lose) = swap_values(&old, &state, &t, None).map_err(err)?;
+    let shown = match (&ty, t.table()) {
+        (Some(id), Some(tb)) => tb.find(id).map(|(_, r)| tb.key_label(r)).unwrap_or_else(|| id.clone()),
+        _ => String::new(),
+    };
+    to_py_value(py, &json!({"type": ty, "type_label": shown, "carry": carry, "lose": lose}))
+}
+
 #[pyfunction]
 fn component_templates<'p>(scene: &Obj<'p>) -> PyResult<Obj<'p>> {
     let py = scene.py();
@@ -1366,6 +1638,9 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(component_try, m)?)?;
     m.add_function(wrap_pyfunction!(component_make_parametric, m)?)?;
     m.add_function(wrap_pyfunction!(component_template, m)?)?;
+    m.add_function(wrap_pyfunction!(component_swap, m)?)?;
+    m.add_function(wrap_pyfunction!(component_stretch_plane, m)?)?;
+    m.add_function(wrap_pyfunction!(component_swap_preview, m)?)?;
     m.add_function(wrap_pyfunction!(component_templates, m)?)
 }
 

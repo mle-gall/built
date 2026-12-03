@@ -3,7 +3,7 @@
   "name": "Door single leaf",
   "pack": "Doors and windows · generic",
   "primitive": "component",
-  "rev": 1,
+  "rev": 2,
   "record": {
     "class": "IfcDoor",
     "predefined_type": "DOOR"
@@ -15,7 +15,13 @@
     "roles": {
       "host": {
         "optional": true,
-        "prompt": "The wall it fills"
+        "prompt": "The wall it fills",
+        "class": [
+          "IfcWall",
+          "IfcWallStandardCase"
+        ],
+        "symbol": "swing",
+        "sill": 0
       }
     },
     "params": [
@@ -369,5 +375,5 @@
     "created_with": "Built"
   },
   "depends": [],
-  "hash": "sha256:e00562b490305b9c913da57b496180f376879a87947a2d694fee36299158f6c3"
+  "hash": "sha256:20b1212631168a936f5015c2cfb4543bcfb78ce634dd149cf5d236bb6d94c712"
 }

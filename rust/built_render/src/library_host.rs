@@ -1120,10 +1120,28 @@ impl ComponentsProvider {
         let structure = py.import("built_core.structure")?;
         let nodes = structure.call_method1("_nodes", (&registry,))?;
         let mut node_metadata = std::collections::HashMap::<String,(String,Option<String>)>::new();
+        // A parametric component is listed once, as its template's item
+        // (components::library_items): not its kept master, nor the
+        // definitions its copies are generated into.
+        let mut masters = std::collections::HashSet::new();
+        if let Ok(all) = registry.get_item("components") {
+            for t in all.call_method0("values")?.try_iter()? {
+                if let Ok(m) = t?.get_item("values").and_then(|v| v.get_item("master")).and_then(|m| m.extract::<String>()) {
+                    masters.insert(m);
+                }
+            }
+        }
+        let generated = |g: &Bound<'_, PyAny>| -> bool {
+            g.getattr("ext").ok().filter(|e| !e.is_none()).is_some_and(|e| e.get_item("built.component").is_ok())
+        };
         for (i, row) in slf.call_method1("_model", (ctx,))?.try_iter()?.enumerate() {
             let row = row?;
             let (name, groups, kept) = (row.get_item(0)?, row.get_item(2)?, row.get_item(3)?);
             let gs: Vec<Bound<'_, PyAny>> = groups.try_iter()?.collect::<PyResult<_>>()?;
+            let master = !kept.is_none() && kept.getattr("uid").ok().and_then(|u| u.extract::<String>().ok()).is_some_and(|u| masters.contains(&u));
+            if master || (!gs.is_empty() && gs.iter().all(|g| generated(g))) {
+                continue;
+            }
             let mut paths = std::collections::BTreeSet::new();
             let mut classes = std::collections::BTreeSet::new();
             let mut locations = std::collections::BTreeMap::new();
@@ -1520,28 +1538,38 @@ pub(crate) fn place_family(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> P
     let category: String = item.get_item("family_category")?.extract()?;
     let class: Option<String> = item.get_item("class").ok().and_then(|c| c.extract().ok()).flatten()
         .or_else(|| crate::library_collections::family_class(None, &category));
-    // A filling (door, window) is hosted by the detail whose rule takes
-    // its class, never by a fixed preset.
-    let detail = match class.as_deref() {
-        Some(c) if crate::library_collections::is_filling(c) => hosted_detail(ctx, c)?,
-        _ => None,
+    // A family whose category declares a hosted role (data) is placed into
+    // a face of its host, by the detail whose rule takes its class and
+    // host, never by a fixed preset.
+    let role = crate::library_collections::family_host_role(&category, class.as_deref());
+    let detail = match &role {
+        Some(r) => hosted_detail(ctx, class.as_deref().unwrap_or(""), r)?,
+        None => None,
     };
-    let template = family_template(&ctx.getattr("scene")?, item, class.as_deref(), detail.as_deref())?;
+    let template = family_template(&ctx.getattr("scene")?, item, class.as_deref(), role.as_ref(), detail.as_deref())?;
     let group = py.import("built_core.kept_components")?.call_method1("place_copy", (template,))?;
-    ctx.getattr("win")?.call_method1("_start_place", (group, detail.is_some()))?;
+    ctx.getattr("win")?.call_method1("_start_place", (group, role.is_some()))?;
     Ok(())
 }
 
 /// One family type's definition (a manifest row: its snapshot file and
 /// type index), cached per file and type for the session; stamped with its
 /// type key, its class and, for a filling, its hosted detail.
-pub(crate) fn family_template<'py>(scene: &Bound<'py, PyAny>, item: &Bound<'py, PyAny>, class: Option<&str>, detail: Option<&str>) -> PyResult<Bound<'py, PyAny>> {
+pub(crate) fn family_template<'py>(scene: &Bound<'py, PyAny>, item: &Bound<'py, PyAny>, class: Option<&str>, role: Option<&serde_json::Value>, detail: Option<&str>) -> PyResult<Bound<'py, PyAny>> {
+    family_template_with(scene, item, class, role, detail, None)
+}
+
+/// As `family_template`, with Custom values (decision 4) for the
+/// parameters its stretch planes follow: `{name: mm}`. Ignored for a
+/// family without stretch planes (nothing would follow them).
+pub(crate) fn family_template_with<'py>(scene: &Bound<'py, PyAny>, item: &Bound<'py, PyAny>, class: Option<&str>, role: Option<&serde_json::Value>, detail: Option<&str>, custom: Option<&serde_json::Value>) -> PyResult<Bound<'py, PyAny>> {
     let py = scene.py();
     let file: std::path::PathBuf = item.get_item("file")?.extract()?;
     let cache = scene.getattr("__dict__")?.call_method1("setdefault", ("_library_family_templates", PyDict::new(py)))?;
     let index: usize = item.get_item("index")?.extract()?;
-    let key = (&file, index);
-    let template = cache.call_method1("get", (key,))?;
+    let custom = custom.filter(|c| c.as_object().is_some_and(|o| !o.is_empty()));
+    let key = (&file, index, custom.map(|c| c.to_string()).unwrap_or_default());
+    let template = cache.call_method1("get", (key.clone(),))?;
     if !template.is_none() {
         return Ok(template);
     }
@@ -1557,7 +1585,16 @@ pub(crate) fn family_template<'py>(scene: &Bound<'py, PyAny>, item: &Bound<'py, 
     let source: String = item.get_item("source").and_then(|v| v.extract()).unwrap_or_default();
     let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     if let Some(stretch) = collections::stretch_of(&source, &stem)? {
-        let values = components::family_values(&template)?;
+        let mut values = components::family_values(&template)?;
+        // Custom values only for the parameters a plane follows.
+        let followed: Vec<&str> = stretch["planes"].as_array().into_iter().flatten().filter_map(|p| p["param"].as_str()).collect();
+        let mut kept = serde_json::Map::new();
+        for (k, v) in custom.and_then(|c| c.as_object()).into_iter().flatten() {
+            if followed.contains(&k.as_str()) && v.as_f64().is_some_and(|n| n.is_finite() && n > 0.) {
+                values[k] = v.clone();
+                kept.insert(k.clone(), v.clone());
+            }
+        }
         if template.getattr("ext")?.get_item("rfa")?.get_item("geometry_source")?.eq("none")? {
             // The saved mesh's parts, taken out of the (throwaway) master
             // first: a placement has one parent.
@@ -1569,13 +1606,26 @@ pub(crate) fn family_template<'py>(scene: &Bound<'py, PyAny>, item: &Bound<'py, 
         }
         py.import("built_core.command_protocol")?.call_method1("stretch_definition", (&template, json(py)?.call_method1("loads", (stretch["planes"].to_string(),))?, json(py)?.call_method1("loads", (values.to_string(),))?))?;
         template.getattr("ext")?.set_item("rfa_stretched", true)?;
+        if !kept.is_empty() {
+            template.getattr("ext")?.set_item("rfa_custom", json(py)?.call_method1("loads", (serde_json::Value::Object(kept.clone()).to_string(),))?)?;
+            // The record says the copy's size, not its type's.
+            if let Ok(params) = template.getattr("ifc")?.get_item("psets").and_then(|p| p.get_item(".rfa parameters")) {
+                for (k, v) in &kept {
+                    if let Ok(entry) = params.get_item(k) {
+                        entry.set_item("value", v.as_f64().unwrap_or(0.))?;
+                    }
+                }
+            }
+        }
     }
     template.getattr("ext")?.set_item("library_family_type", item.get_item("key")?)?;
     if let Some(class) = class {
         template.getattr("ifc")?.set_item("class", class)?;
     }
+    if let Some(role) = role {
+        template.getattr("ext")?.set_item("host_role", json(py)?.call_method1("loads", (role.to_string(),))?)?;
+    }
     if let Some(detail) = detail {
-        template.getattr("ext")?.set_item("library_host", "wall")?;
         template.getattr("ext")?.set_item("junction", detail)?;
     }
     cache.set_item(key, &template)?;
@@ -1583,16 +1633,25 @@ pub(crate) fn family_template<'py>(scene: &Bound<'py, PyAny>, item: &Bound<'py, 
 }
 
 /// The hosted detail (a junction meeting `hosted`) whose rule takes
-/// `class` for its hosted role, from the details this model can use; a
-/// detail without a class for that role is the fallback.
-fn hosted_detail(ctx: &Bound<'_, PyAny>, class: &str) -> PyResult<Option<String>> {
-    Ok(hosted_detail_in(&presets::listed(ctx)?.into_iter().map(|(p, _)| p).collect::<Vec<_>>(), class))
+/// `class` for its hosted role and one of the role's hosts, from the
+/// details this model can use (installed packs too); a detail naming no
+/// hosted class that takes those hosts is the fallback (library audit M3;
+/// the core does the same when a copy meets its host without one).
+fn hosted_detail(ctx: &Bound<'_, PyAny>, class: &str, role: &serde_json::Value) -> PyResult<Option<String>> {
+    let hosts: Vec<&str> = role["class"].as_array().or(role["hosts"].as_array()).into_iter().flatten().filter_map(|c| c.as_str()).collect();
+    Ok(hosted_detail_in(&presets::listed(ctx)?.into_iter().map(|(p, _)| p).collect::<Vec<_>>(), class, &hosts))
 }
 
-pub(crate) fn hosted_detail_in(rows: &[serde_json::Value], class: &str) -> Option<String> {
+pub(crate) fn hosted_detail_in(rows: &[serde_json::Value], class: &str, hosts: &[&str]) -> Option<String> {
     let hosted = |p: &&serde_json::Value| p["primitive"] == "junction" && p["values"]["meeting"] == "hosted";
-    let takes = |p: &&serde_json::Value| p["values"]["rule"]["roles"]["hosted"]["class"].as_array().is_some_and(|c| c.iter().any(|c| c == class));
-    let open = |p: &&serde_json::Value| p["values"]["rule"]["roles"]["hosted"]["class"].as_array().is_none_or(|c| c.is_empty());
+    let list = |p: &serde_json::Value, role: &str| -> Option<Vec<String>> {
+        p["values"]["rule"]["roles"][role]["class"].as_array()
+            .map(|c| c.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect::<Vec<_>>())
+            .filter(|c| !c.is_empty())
+    };
+    let on_host = |p: &serde_json::Value| hosts.is_empty() || list(p, "host").is_none_or(|c| c.iter().any(|c| hosts.contains(&c.as_str())));
+    let takes = |p: &&serde_json::Value| list(p, "hosted").is_some_and(|c| c.iter().any(|c| c == class)) && on_host(p);
+    let open = |p: &&serde_json::Value| list(p, "hosted").is_none() && on_host(p);
     let pick = |f: &dyn Fn(&&serde_json::Value) -> bool| rows.iter().filter(hosted).find(|p| f(p)).and_then(|p| p["uid"].as_str().map(str::to_owned));
     pick(&takes).or_else(|| pick(&open))
 }
@@ -2215,6 +2274,13 @@ fn thumb(view: &Bound<'_, PyAny>, path: &Bound<'_, PyAny>) -> PyResult<String> {
             }
         }else if name.to_str()?.starts_with("junction:"){
             py.import("built_core.command_protocol")?.call_method1("junction_thumbnail",(name.to_str()?,px))?
+        }else if name.to_str()?.starts_with("template:"){
+            // A parametric component from a pack or the Library (pass 8).
+            let scene=view.getattr("scene").ok();
+            match components::template_thumbnail(py,scene.as_ref(),name.to_str()?,px)?{
+                Some(rgba)=>pyo3::types::PyBytes::new(py,&rgba).into_any(),
+                None=>py.None().into_bound(py),
+            }
         }else{render(py)?.call_method1("swatch_pixels", (path, px, true))?};
         if !rgba.is_none() {
             view.getattr("renderer")?.call_method1("ui_set_icons", (vec![(&key, px, px, rgba)],))?;
@@ -2580,6 +2646,16 @@ impl LibrarySheet {
             } else if let Some(key) = out.get_item("cursor")?.extract::<Option<String>>()? {
                 let focused = st.get_item("items")?.get_item(key)?;
                 thumb(&view, &focused.get_item("thumb")?)?;
+            }
+        }
+        if native_components {
+            // Parametric components' thumbnails (`template:…`): drawn once
+            // per template revision, then cached with the view's icons.
+            for e in items.try_iter()? {
+                let t = e?.call_method1("get", ("thumb",))?;
+                if t.extract::<String>().is_ok_and(|t| t.starts_with("template:")) {
+                    thumb(&view, &t)?;
+                }
             }
         }
         if let Some(rows) = &native_rows { sheet.setattr("_library_rows", rows)?; }
@@ -3677,9 +3753,15 @@ mod hosted_detail_tests {
         let pack: serde_json::Value = serde_json::from_str(include_str!("../../../resources/presets/starter.builtpreset")).unwrap();
         let rows = pack["rows"].as_array().unwrap();
         let name = |uid: Option<String>| rows.iter().find(|r| Some(r["uid"].as_str().unwrap().to_owned()) == uid).map(|r| r["name"].as_str().unwrap().to_owned());
-        assert_eq!(name(super::hosted_detail_in(rows, "IfcDoor")).as_deref(), Some("Door opening"));
-        assert_eq!(name(super::hosted_detail_in(rows, "IfcWindow")).as_deref(), Some("Window opening"));
-        assert_eq!(name(super::hosted_detail_in(rows, "IfcDoorStandardCase")).as_deref(), Some("Hosted opening"));
-        assert_eq!(super::hosted_detail_in(&[], "IfcDoor"), None);
+        let walls = ["IfcWall"];
+        assert_eq!(name(super::hosted_detail_in(rows, "IfcDoor", &walls)).as_deref(), Some("Door opening"));
+        assert_eq!(name(super::hosted_detail_in(rows, "IfcWindow", &walls)).as_deref(), Some("Window opening"));
+        assert_eq!(name(super::hosted_detail_in(rows, "IfcDoorStandardCase", &walls)).as_deref(), Some("Hosted opening"));
+        assert_eq!(super::hosted_detail_in(&[], "IfcDoor", &walls), None);
+        // Hosted is a role: a socket box in a wall, a sleeve in a slab take
+        // the generic opening; a door's detail never takes a slab.
+        assert_eq!(name(super::hosted_detail_in(rows, "IfcOutlet", &walls)).as_deref(), Some("Hosted opening"));
+        assert_eq!(name(super::hosted_detail_in(rows, "IfcDoor", &["IfcSlab"])).as_deref(), Some("Hosted opening"));
+        assert_eq!(name(super::hosted_detail_in(rows, "IfcBuildingElementProxy", &["IfcSlab"])).as_deref(), Some("Hosted opening"));
     }
 }

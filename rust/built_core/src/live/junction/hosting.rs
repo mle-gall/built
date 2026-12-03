@@ -1,7 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 
-const OPENING_DETAIL: &str = "8ccdd727386a50c6";
+/// The hosted detail for a copy of class `fill` in a host of class `host`
+/// (library audit M3): the first hosted detail whose rule takes the copy's
+/// class and the host's, then the generic one (a rule naming no hosted
+/// class) that takes the host, then any generic one. The model's own
+/// details come first, then the bundled ones; `generic_only` skips the
+/// first step (opening an older file keeps the generic opening it had).
+pub(in crate::live) fn detail_for(t: &LiveTable, fill: &str, host: &str, generic_only: bool) -> Option<presets::Preset> {
+    let mut model: Vec<presets::Preset> = t.presets.values().cloned().collect();
+    model.sort_by(|a, b| a.uid.cmp(&b.uid));
+    let all: Vec<presets::Preset> = model
+        .into_iter()
+        .chain(presets::builtins().filter(|b| !t.presets.contains_key(&b.uid)).cloned())
+        .filter(|p| p.primitive == "junction" && p.values.get("meeting") == Some(&json!("hosted")))
+        .collect();
+    // A rule's class list for a role: `None` names none (takes any).
+    let classes = |p: &presets::Preset, role: &str| -> Option<Vec<String>> {
+        p.values.get("rule")?["roles"][role]["class"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect::<Vec<_>>())
+            .filter(|a| !a.is_empty())
+    };
+    let takes = |p: &presets::Preset, role: &str, class: &str| classes(p, role).is_none_or(|c| c.iter().any(|c| c == class));
+    let named = |p: &presets::Preset| classes(p, "hosted").is_some_and(|c| c.iter().any(|c| c == fill));
+    let generic = |p: &presets::Preset| classes(p, "hosted").is_none();
+    let first = |f: &dyn Fn(&presets::Preset) -> bool| all.iter().find(|p| f(p)).cloned();
+    (!generic_only)
+        .then(|| first(&|p| named(p) && takes(p, "host", host)))
+        .flatten()
+        .or_else(|| first(&|p| generic(p) && takes(p, "host", host)))
+        .or_else(|| first(&generic))
+}
 
 pub(in crate::live) fn adopt(
     scene: &Obj<'_>,
@@ -38,9 +68,20 @@ pub(in crate::live) fn adopt(
             .get_item("junction")?
             .and_then(|v| v.extract::<String>().ok())
     };
-    let p = presets::lookup(t, selected.as_deref().unwrap_or(OPENING_DETAIL))
-        .filter(|p| p.values.get("meeting") == Some(&json!("hosted")))
-        .ok_or_else(|| err("Missing hosted detail"))?;
+    let class_of = |g: &Obj<'_>| -> PyResult<String> {
+        let ifc = g.getattr("ifc")?;
+        Ok(if ifc.is_none() { String::new() } else { ifc.call_method1("get", ("class", ""))?.extract().unwrap_or_default() })
+    };
+    let host_class = match group(scene.py(), t, &cut.owner) {
+        Some(h) => class_of(&h)?,
+        None => String::new(),
+    };
+    let p = match &selected {
+        Some(uid) => presets::lookup(t, uid),
+        None => detail_for(t, &class_of(&hosted)?, &host_class, migration),
+    }
+    .filter(|p| p.values.get("meeting") == Some(&json!("hosted")))
+    .ok_or_else(|| err("Missing hosted detail"))?;
     let mut j: Row =
         serde_json::from_value(json!({"kind":"junction","uid":uid,"detail":{"uid":p.uid},
         "roles":{"host":{"placement":cut.owner},"hosted":{"placement":fill,"attached":true,"relative":relative}}}))

@@ -499,6 +499,63 @@ def test_family_collection_import_reopen_and_partial_report(win, tmp_path, monke
     assert "Placeholder" not in [c.name for c in placed.children] and placed.ext["rfa_stretched"]
 
 
+def test_a_stretched_family_takes_custom_values_for_what_its_planes_follow(win, tmp_path, monkeypatch):
+    """Decision 4: no Custom on .rfa values while nothing follows them;
+    once the family has stretch planes, Width (the parameter its plane
+    follows) is editable per copy, in one step, and Revert returns it."""
+    import json
+    import sys
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+    import built_render
+    from built_core import command_protocol as live
+    from tests.test_rfa_import import payload
+
+    monkeypatch.setenv("BUILT_SETTINGS_DIR", str(tmp_path / "prefs"))
+    folder = tmp_path / "Set"
+    folder.mkdir()
+    (folder / "cabinet.rfa").touch()
+    monkeypatch.setitem(sys.modules, "built_rfa", SimpleNamespace(read_family=lambda path: json.dumps(payload())))
+    (folder / "cabinet.txt").write_text(",Width##LENGTH##MILLIMETERS\nWide,1600\n")
+    L.import_collection(folder)
+    deadline = time.monotonic() + 15
+    paths = []
+    while time.monotonic() < deadline and not paths:
+        paths = list(tmp_path.glob("prefs/data/Built/collections/*/collection.json"))
+        time.sleep(.025)
+    manifest = json.loads(paths[0].read_text())
+    stem = Path(manifest["items"][0]["file"]).stem
+    manifest["stretch"] = {stem: {"master": 0, "planes": [{"param": "Width", "at": [0, 0, 0], "normal": [1, 0, 0], "saved": 1000, "side": "far"}]}}
+    paths[0].write_text(json.dumps(manifest))
+    assert L.open_library(win, "families")
+    sh = frame(win)
+    item = tiles(sh)[0]
+    act(win, "focus", item["id"])
+    types = next(b for b in detail(frame(win)) if b["kind"] == "types")["types"]
+    armed = []
+    monkeypatch.setattr(win, "_start_place", lambda g, align=False: armed.append(g))
+    act(win, "typeplace", next(r["id"] for r in types["rows"] if r["cells"][0] == "Wide"))
+    g = armed[-1]
+    h = win.viewport.history
+    live.place_group(h, g.uid, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0], _pending=g)
+
+    def width():
+        from tests.test_parametric_components import size
+        return size(g)[0]
+
+    wide = width()
+    depth = len(h.undo_stack)
+    built_render.inspector_action(win, win.view, json.dumps(["component.set", {"owners": [g.uid], "values": {"Width": 1800}}]))
+    assert len(h.undo_stack) == depth + 1
+    assert g.ext["rfa_custom"] == {"Width": 1800}
+    assert width() == pytest.approx(wide + .2), "the plane follows the Custom width"
+    built_render.inspector_action(win, win.view, json.dumps(["component.revert", {"owners": [g.uid]}]))
+    assert "rfa_custom" not in g.ext and width() == pytest.approx(wide)
+    h.undo()
+    assert g.ext["rfa_custom"] == {"Width": 1800}
+
+
 def test_a_family_type_places_from_its_item(win, tmp_path, monkeypatch):
     from tests.test_rfa_import import payload
 
@@ -676,7 +733,7 @@ def test_invalid_hosted_preview_stays_red_and_click_warns(occupied):
     assert len(machine.preview_lines()) >= 4 and not notices
     assert tool.wireframe_color[0] > tool.wireframe_color[1] * 3
     assert not machine.event(dict(event, type="click"), host)["committed"]
-    assert notices == [("warning", "Opening overlaps another opening or the wall edge.")]
+    assert notices == [("warning", "Opening overlaps another opening or the host's edge.")]
 
 
 def test_component_navigation_reuses_native_rows_until_document_edits(native_host):

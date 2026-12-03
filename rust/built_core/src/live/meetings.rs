@@ -59,7 +59,6 @@ const BAR_CLASSES: &[&str] = &[
 ];
 const SLAB_CLASSES: &[&str] = &["IfcSlab", "IfcFooting", "IfcRoof", "IfcPlate", "IfcCovering"];
 use super::kind::WALL_CLASSES;
-const HOSTED_CLASSES: &[&str] = &["IfcDoor", "IfcWindow", "IfcOpeningElement"];
 
 /// A sweep's stock in its owner's coordinates.
 #[derive(Clone)]
@@ -322,6 +321,11 @@ impl Walk<'_> {
                 self.names.insert(uid.clone(), name.clone());
             }
             let class = text(n.attr(self.ifc).and_then(|r| field(r, "class"))).unwrap_or("");
+            // Hosted is a role, not a class: a copy that declares one or
+            // already sits in a host (docs/components.md §2a); an element
+            // classed before roles existed reads as older files did.
+            let hostable = ext.is_some_and(|e| field(e, "host_role").is_some() || field(e, "wall_host").is_some())
+                || crate::hosted_openings::legacy_hosted(class);
             let base = Member {
                 uid: uid.clone(),
                 path: path.clone(),
@@ -407,10 +411,9 @@ impl Walk<'_> {
                         .push((chain.clone(), Pending::Ready(tpl.members(world, &base)))),
                 }
             } else if let Some(def) = def.filter(|_| {
-                [BAR_CLASSES, SLAB_CLASSES, WALL_CLASSES, HOSTED_CLASSES]
-                    .iter()
-                    .any(|l| l.contains(&class))
+                hostable || [BAR_CLASSES, SLAB_CLASSES, WALL_CLASSES].iter().any(|l| l.contains(&class))
             }) {
+                let base = Member { shape: if hostable { Shape::Hostable } else { base.shape }, ..base };
                 if !self.t.owners.contains_key(uid) || n.children.is_empty() {
                     self.out.push((
                         chain.clone(),
@@ -468,7 +471,7 @@ fn box_member(base: Member, (lo, hi): (DVec3, DVec3), world: DMat4) -> Option<Me
     axes.sort_by(|a, b| b.0.total_cmp(&a.0));
     let [(l, long), (w, wide), (h, thin)] = [axes[0], axes[1], axes[2]];
     let class = base.class.as_str();
-    let (shape, (length, axis), across, up, half) = if HOSTED_CLASSES.contains(&class) {
+    let (shape, (length, axis), across, up, half) = if base.shape == Shape::Hostable {
         (Shape::Hostable, (l, long), wide, thin, [w / 2., h / 2.])
     } else if WALL_CLASSES.contains(&class) {
         // Run along the more horizontal of the two large extents.

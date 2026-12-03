@@ -120,7 +120,7 @@ Rebased on origin/main `435a877af` (refactor/audit-library merged). Its
 | M7 Chequer plate deck | M3 | done (plate over members) |
 | M8 "Pick the cutting section" | — | done ("Pick the cutting profile") |
 | M1 Cut takes no Library profile | — | left: Cut › L listing Library profiles is a picker change (M) |
-| M3 hosted fallback uid | — | left (S): first hosted detail whose rule takes the fill's class |
+| M3 hosted fallback uid | — | done (feat/components-2): `hosting.rs` `detail_for`, the first hosted detail whose rule takes the copy's class and its host's, then the generic one; hosting is a declared role (docs/components.md §2a) |
 | M4 Cut shortcut uids | — | left (S): presets carry `values.key`; touches the starter pack's rows |
 
 **L10 (timber and duct series as type tables), the matching check.** Every

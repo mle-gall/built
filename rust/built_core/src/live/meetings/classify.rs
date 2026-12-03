@@ -19,7 +19,8 @@ pub enum Shape {
     Wall,
     /// A slab, footing or plate box: members stand on its top face.
     Slab,
-    /// A door, window or sleeve box: hosted by a wall or slab.
+    /// A copy with a hosted role (a door, a socket box, a sleeve): hosted
+    /// by a wall or a slab.
     Hostable,
 }
 
@@ -523,11 +524,10 @@ pub fn classify(x: &Member, y: &Member) -> Option<Found> {
         main_end,
     };
     match (x.shape, y.shape) {
-        (Hostable, Hostable) | (Slab, Slab) | (Slab, Hostable) | (Hostable, Slab) => {
-            return None
-        }
-        (Wall, Hostable) | (Hostable, Wall) => {
-            let (host, fill, main) = if x.shape == Wall { (x, y, 0) } else { (y, x, 1) };
+        (Hostable, Hostable) | (Slab, Slab) => return None,
+        // A hosted copy in its host: a wall or a slab (a sleeve, a vent).
+        (Wall | Slab, Hostable) | (Hostable, Wall | Slab) => {
+            let (host, fill, main) = if y.shape == Hostable { (x, y, 0) } else { (y, x, 1) };
             let at = hosted(host, fill)?;
             let mut f = found("hosted", main, ["host", "hosted"], at, "side", 0, "start");
             f.main_end = nearest_end(host, at);

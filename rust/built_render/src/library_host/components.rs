@@ -23,10 +23,10 @@ pub(crate) fn is_template(p: &Value) -> bool {
     p["primitive"] == "component"
 }
 
-/// Where a template is hosted: a filling class is placed into a wall.
-fn hosted(t: &Value) -> bool {
-    t["record"]["class"].as_str().is_some_and(crate::library_collections::is_filling)
-        || t["values"]["roles"]["host"].is_object()
+/// A template's hosted role (`values.roles.host`): it is placed into a
+/// face of the hosts it names. Hosted is a role, never a class.
+fn host_role(t: &Value) -> Option<&Value> {
+    Some(&t["values"]["roles"]["host"]).filter(|r| r.is_object())
 }
 
 /// Every component template the Library and the model hold, one item each
@@ -56,6 +56,29 @@ pub(crate) fn library_items(ctx: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
     Ok(out)
 }
 
+/// Templates by their thumbnail key (`template:<uid>:<rev>`), filled as
+/// the Library lists them, read when a thumbnail is drawn.
+static THUMB_TEMPLATES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Value>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// A pack or Library component's thumbnail (`template:<uid>:<rev>`): its
+/// middle type built in a scratch scene (nothing reaches the model) and
+/// drawn as a placed component's is. Straight-alpha RGBA, `px` square.
+pub(crate) fn template_thumbnail(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, key: &str, px: u32) -> PyResult<Option<Vec<u8>>> {
+    let Some(t) = THUMB_TEMPLATES.lock().unwrap().get(key).cloned() else { return Ok(None) };
+    let table = built_types::Table::from_value(&t["types"]).ok();
+    let id = table.as_ref().and_then(|tb| tb.sorted().get(tb.rows.len() / 2).map(|&i| tb.rows[i].id.clone()));
+    // A drawn component's master lives in its model: built there (a
+    // detached copy, nothing filed); pack templates in a scratch scene.
+    let scratch = match scene.filter(|_| t["values"]["master"].is_string()) {
+        Some(s) => s.clone(),
+        None => py.import("built_core.scene")?.getattr("Scene")?.call0()?,
+    };
+    let Ok(def) = proto(py)?.call_method1("component_copy", (&scratch, obj(py, &t)?, id)) else { return Ok(None) };
+    let raster = crate::model_panels::component_preview::component_raster(&def, px)?;
+    Ok(Some(raster.pixels.into_raw()))
+}
+
 fn item(t: &Value, source: &str, label: &str) -> Value {
     let table = built_types::Table::from_value(&t["types"]).unwrap_or_default();
     let n = table.rows.len();
@@ -82,13 +105,15 @@ fn item(t: &Value, source: &str, label: &str) -> Value {
         };
         json!([p["name"].as_str().unwrap_or(key), if columns.iter().any(|c| c == key) { "Type" } else { "Each copy" }, range])
     }).collect();
+    let thumb = format!("template:{}:{}", t["uid"].as_str().unwrap_or(""), t["rev"]);
+    THUMB_TEMPLATES.lock().unwrap().entry(thumb.clone()).or_insert_with(|| t.clone());
     json!({
-        "key": format!("component:{source}:{}", t["uid"].as_str().unwrap_or("")), "name": t["name"],
+        "key": format!("component:{source}:{}", t["uid"].as_str().unwrap_or("")), "name": t["name"], "thumb": thumb,
         "category": if pack.is_empty() { label.to_owned() } else { pack.to_owned() },
         "source": source, "source_label": if matches!(source, "model" | "mine" | "bundled" | "project") { String::new() } else { label.to_owned() },
         "collection": pack, "sub": sub, "types": table.to_value(), "geometry": if stretched { "stretched" } else { "follows" },
         "classes": if class.is_empty() { vec![] } else { vec![class] }, "explicit_class": class,
-        "defaults": [["Category", class.trim_start_matches("Ifc"), ""], ["Host", if hosted(t) { "Wall" } else { "Free placement" }, ""],
+        "defaults": [["Category", class.trim_start_matches("Ifc"), ""], ["Host", crate::library_collections::host_label(host_role(t)), ""],
                      ["Parameters", params.join(", "), ""]],
         "verbs": ["typeplace"], "template": t, "uses": 0, "hex": "", "params": param_rows,
     })
@@ -116,15 +141,19 @@ pub(crate) fn place(ctx: &Bound<'_, PyAny>, verb: &str, item: &Bound<'_, PyAny>)
     let scene = ctx.getattr("scene")?;
     let group = proto(py)?.call_method1("component_copy", (&scene, obj(py, &t)?, id.clone()))?;
     let class = t["record"]["class"].as_str().unwrap_or("");
-    let detail = if hosted(&t) { hosted_detail(ctx, class)? } else { None };
-    if let Some(d) = &detail {
-        group.getattr("ext")?.set_item("library_host", "wall")?;
-        group.getattr("ext")?.set_item("junction", d)?;
+    // The copy carries its role (`ext.host_role`, from component_copy); the
+    // detail whose rule takes it and its hosts is chosen here when the
+    // Library holds one, else when it meets its host.
+    let role = host_role(&t);
+    if let Some(role) = role {
+        if let Some(d) = hosted_detail(ctx, class, role)? {
+            group.getattr("ext")?.set_item("junction", d)?;
+        }
     }
     if let Some(id) = &id {
         super::types::remember(py, None, &key, id)?;
     }
-    ctx.getattr("win")?.call_method1("_start_place", (group, detail.is_some()))?;
+    ctx.getattr("win")?.call_method1("_start_place", (group, role.is_some()))?;
     if verb.starts_with("typeplace") {
         cs(py)?.call_method1("close", (ctx.getattr("win")?,))?;
     }
@@ -167,6 +196,13 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
         });
         d["geometry_label"] = json!(crate::library_collections::geometry_label(d["geometry"].as_str().unwrap_or("follows")));
         d["kind"] = json!("component");
+        d["can_swap"] = json!(true);
+        if let Some(swap) = scene.getattr_opt("_component_swap")?.filter(|v| !v.is_none()) {
+            let swap = val(py, &swap)?;
+            if swap["owners"] == json!(uids) {
+                d["swap"] = swap["choices"].clone();
+            }
+        }
         if let Some(tried) = scene.getattr_opt("_component_tried")?.filter(|v| !v.is_none()) {
             let tried = val(py, &tried)?;
             if tried["owners"] == json!(uids) {
@@ -283,15 +319,62 @@ fn family_info(scene: &Bound<'_, PyAny>, groups: &[Bound<'_, PyAny>]) -> PyResul
     d["table"] = table.to_value();
     d["list_sub"] = json!(if found.is_some() { format!("Imported .rfa · {} types", table.rows.len()) } else { format!("{} types in this model", table.rows.len()) });
     if keys.len() == 1 {
+        // Decision 4: Custom only for what the family's stretch planes
+        // follow; every other value stays read-only data.
+        let followed: Vec<String> = match (&found, stretched) {
+            (Some((it, id)), true) => {
+                let row = &it["family_rows"][id];
+                let stem = std::path::Path::new(row["file"].as_str().unwrap_or("")).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                crate::library_collections::stretch_of(it["source"].as_str().unwrap_or(""), &stem)?
+                    .map(|s| s["planes"].as_array().into_iter().flatten().filter_map(|p| p["param"].as_str().map(String::from)).collect())
+                    .unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
+        let custom = ext_of(&groups[0], "rfa_custom")?.unwrap_or_default();
+        let mut n_custom = 0;
         let values: Vec<Value> = rfa["parameters"].as_array().into_iter().flatten().take(8).map(|p| {
             let length = p["kind"].as_str().is_some_and(|k| k.eq_ignore_ascii_case("length"));
+            let name = p["name"].as_str().unwrap_or("");
+            let edited = custom.get(name).and_then(Value::as_f64);
+            if edited.is_some() {
+                n_custom += 1;
+            }
+            let value = edited.map(built_types::show_number).unwrap_or_else(|| p["value"].as_str().map(String::from).unwrap_or_else(|| p["value"].to_string()));
             json!({"key": p["name"], "label": p["name"], "kind": if length { "length" } else { "text" }, "unit": if length { "mm" } else { "" },
-                   "value": p["value"].as_str().map(String::from).unwrap_or_else(|| p["value"].to_string())})
+                   "value": value, "editable": length && followed.iter().any(|f| f == name), "custom": edited.is_some()})
         }).collect();
         d["type_values"] = json!(values);
+        d["custom"] = json!(n_custom);
+        if !followed.is_empty() {
+            d["readonly"] = json!(format!("{} follow{} its stretch planes and can be edited here; the other values from the .rfa are read-only data.",
+                followed.join(" and "), if followed.len() == 1 { "s" } else { "" }));
+        }
     }
     let _ = py;
     Ok(d)
+}
+
+/// A placement's box in its own frame: its mesh and its children's.
+fn local_box(g: &Bound<'_, PyAny>, m: glam::DMat4, lo: &mut glam::DVec3, hi: &mut glam::DVec3) -> PyResult<()> {
+    let xyz = |v: &Bound<'_, PyAny>| -> PyResult<glam::DVec3> {
+        Ok(glam::DVec3::new(v.call_method0("x")?.extract()?, v.call_method0("y")?.extract()?, v.call_method0("z")?.extract()?))
+    };
+    for v in g.getattr("mesh")?.getattr("vertices")?.try_iter()? {
+        let p = m.transform_point3(xyz(&v?.getattr("position")?)?);
+        *lo = lo.min(p);
+        *hi = hi.max(p);
+    }
+    for c in g.getattr("children")?.try_iter()? {
+        let c = c?;
+        if c.getattr("hidden")?.is_truthy()? {
+            continue;
+        }
+        let x = c.getattr("xform")?;
+        let cm = if x.is_none() { glam::DMat4::IDENTITY } else { glam::DMat4::from_cols_array(&x.call_method0("data")?.extract()?) };
+        local_box(&c, m * cm, lo, hi)?;
+    }
+    Ok(())
 }
 
 /// The inspector's answers (`component.<verb>`).
@@ -309,6 +392,25 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
     let family = groups.iter().all(|g| ext_of(g, "library_family_type").ok().flatten().is_some()) && !groups.iter().any(|g| ext_of(g, "built.component").ok().flatten().is_some());
     let p = proto(py)?;
     match verb {
+        "set" | "revert" if family => {
+            // A stretched family's Custom values (decision 4): the copies
+            // move onto a definition stretched to them, in one step.
+            let mut custom = if verb == "revert" { serde_json::Map::new() } else { ext_of(&groups[0], "rfa_custom")?.and_then(|c| c.as_object().cloned()).unwrap_or_default() };
+            for (k, val) in v["values"].as_object().into_iter().flatten() {
+                if val.is_null() { custom.remove(k); } else { custom.insert(k.clone(), val.clone()); }
+            }
+            let key = ext_of(&groups[0], "library_family_type")?.and_then(|k| k.as_str().map(String::from)).unwrap_or_default();
+            let rfa = ext_of(&groups[0], "rfa")?.unwrap_or_default();
+            let type_name: String = groups[0].getattr("name")?.extract::<Option<String>>()?.unwrap_or_default();
+            let Some((it, id)) = library_family(&key, rfa["source"]["file_name"].as_str().unwrap_or(""), &type_name)? else {
+                win.call_method1("notify", ("The family's folder is needed to change its stretched values",)).ok();
+                return Ok(());
+            };
+            let row = obj(py, &it["family_rows"][&id])?;
+            let class = it["family_rows"][&id]["class"].as_str().map(String::from);
+            let source = super::family_template_with(&scene, &row, class.as_deref(), None, None, Some(&Value::Object(custom)))?;
+            p.call_method1("family_swap", (&history, owners.clone(), source))?;
+        }
         "set" => {
             p.call_method1("component_set", (&history, owners.clone(), obj(py, &v["values"])?))?;
         }
@@ -333,7 +435,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
                         return Ok(());
                     };
                     let class = row["class"].as_str().map(String::from);
-                    super::family_template(&scene, &obj(py, &row)?, class.as_deref(), None)?
+                    super::family_template(&scene, &obj(py, &row)?, class.as_deref(), None, None)?
                 }
             };
             p.call_method1("family_swap", (&history, owners.clone(), source))?;
@@ -374,6 +476,94 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
                 win.getattr("view")?.setattr("_panel_selection_sig", py.None())?;
             }
         }
+        "swap_item" => {
+            // Swap component… (board C3): every other component item, with
+            // what its parameters carry and lose, listed before the swap.
+            let c = ext_of(&groups[0], "built.component")?.unwrap_or_default();
+            let ctx = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
+            ctx.setattr("scene", &scene)?;
+            let mut choices = Vec::new();
+            for it in library_items(&ctx)? {
+                if it["template"]["uid"] == c["preset"] {
+                    continue;
+                }
+                let pre = p.call_method1("component_swap_preview", (&scene, owners[0].clone(), obj(py, &it["template"])?))?;
+                if pre.is_none() {
+                    continue;
+                }
+                let pre = val(py, &pre)?;
+                choices.push(json!({"key": it["key"], "name": it["name"], "category": it["category"], "type_label": pre["type_label"],
+                    "carry": pre["carry"], "lose": pre["lose"]}));
+            }
+            let open = scene.getattr_opt("_component_swap")?.filter(|v| !v.is_none()).map(|v| val(py, &v)).transpose()?
+                .is_some_and(|v| v["owners"] == json!(owners));
+            // A second click closes the list.
+            let next = if open { py.None().into_bound(py) } else { obj(py, &json!({"owners": owners, "choices": choices}))? };
+            scene.setattr("_component_swap", next)?;
+            win.getattr("view")?.setattr("_panel_selection_sig", py.None())?;
+        }
+        "swap_to" => {
+            let ctx = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
+            ctx.setattr("scene", &scene)?;
+            let Some(it) = library_items(&ctx)?.into_iter().find(|it| it["key"] == v["key"]) else { return Ok(()) };
+            scene.setattr("_component_swap", py.None())?;
+            let reply = p.call_method1("component_swap", (&history, owners.clone(), obj(py, &it["template"])?))?;
+            if reply.get_item("ok")?.is_truthy()? {
+                win.call_method1("notify", (format!("Swapped to {}", it["name"].as_str().unwrap_or("")),)).ok();
+            }
+        }
+        "host" => {
+            // The template's hosted role: the host classes (a wall takes
+            // its standard-case class too), its default sill kept; none is
+            // free placement. One step, every copy follows.
+            let c = ext_of(&groups[0], "built.component")?.unwrap_or_default();
+            let raw = p.call_method1("component_template", (&scene, c["preset"].as_str().unwrap_or("")))?;
+            if raw.is_none() {
+                return Ok(());
+            }
+            let mut t = val(py, &raw)?;
+            let host = v["host"].as_str().unwrap_or("");
+            if !t["values"]["roles"].is_object() {
+                t["values"]["roles"] = json!({});
+            }
+            if host.is_empty() {
+                if let Some(r) = t["values"]["roles"].as_object_mut() {
+                    r.remove("host");
+                }
+            } else {
+                let mut role = t["values"]["roles"]["host"].as_object().cloned().unwrap_or_default();
+                let classes = if host == "IfcWall" { json!(["IfcWall", "IfcWallStandardCase"]) } else { json!([host]) };
+                role.insert("class".into(), classes);
+                role.entry("optional").or_insert(json!(true));
+                t["values"]["roles"]["host"] = Value::Object(role);
+            }
+            p.call_method1("component_template_set", (&history, obj(py, &t)?))?;
+            let word = if host.is_empty() { "placed freely".to_owned() } else { format!("hosted in a {}", host.trim_start_matches("Ifc").to_lowercase()) };
+            win.call_method1("notify", (format!("{} is {word} · place it from Library › Components", t["name"].as_str().unwrap_or("The component")),)).ok();
+        }
+        "stretch_tool" => {
+            // The stretch-plane tool (board B2): the Section Plane gesture on
+            // this copy, its axes and box so the plane is drawn across it.
+            let g = &groups[0];
+            let world = py.import("built_core.outliner")?.call_method1("world_matrix", (scene.getattr("groups")?, g))?;
+            let m = if world.is_none() { glam::DMat4::IDENTITY } else { glam::DMat4::from_cols_array(&world.call_method0("data")?.extract()?) };
+            let mut lo = glam::DVec3::splat(f64::INFINITY);
+            let mut hi = -lo;
+            local_box(g, glam::DMat4::IDENTITY, &mut lo, &mut hi)?;
+            if !lo.is_finite() {
+                return Ok(());
+            }
+            let corners: Vec<[f64; 3]> = (0..8).map(|i| m.transform_point3(glam::DVec3::new(
+                if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z })).to_array()).collect();
+            let axes: Vec<[f64; 3]> = [m.x_axis, m.y_axis, m.z_axis].iter().map(|a| a.truncate().normalize_or_zero().to_array()).collect();
+            let tool = py.import("tools.section")?.getattr("SectionPlaneTool")?.call0()?;
+            tool.setattr("_stretch", true)?;
+            tool.setattr("vcb_label", "Offset")?;
+            tool.getattr("_machine")?.call_method1("set", ("stretch", obj(py, &json!({"placement": owners[0], "axes": axes, "corners": corners}))?))?;
+            crate::file_placement::activate(win, &tool, "Stretch plane")?;
+            win.call_method1("notify", ("Click a face of the copy, then click or type how far in the plane goes · Tab: which side moves · S: symmetric",)).ok();
+            return Ok(());
+        }
         "save_type" => {
             // The copy's current column values as a new row of its table.
             let c = ext_of(&groups[0], "built.component")?.unwrap_or_default();
@@ -397,8 +587,8 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             row.id = id.clone();
             table.rows.push(row);
             t["types"] = table.to_value();
-            p.call_method1("component_template_set", (&history, obj(py, &t)?))?;
-            p.call_method1("component_set", (&history, owners.clone(), py.None(), id.clone(), true, false))?;
+            // One History step: the new row and the copy moved onto it.
+            p.call_method1("component_template_set", (&history, obj(py, &t)?, owners.clone(), id.clone()))?;
             win.call_method1("notify", (format!("Saved as type {id}"),)).ok();
         }
         "make" => {

@@ -170,7 +170,7 @@ impl Types {
                         send(out, "types.revert", json!({"owners": owners}));
                     }
                 }
-                if d["hostable"] == true && kit::quiet(ui, "Cut its opening in the wall").clicked() {
+                if d["hostable"] == true && kit::quiet(ui, "Cut its opening in its host").clicked() {
                     send(out, "types.host", json!({"owners": owners}));
                 }
                 if kit::quiet(ui, "Select same type").clicked() {

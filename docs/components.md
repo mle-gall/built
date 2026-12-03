@@ -16,7 +16,8 @@ with a `kind`: `length`, `count`, `number`, `choice` (with `choices`),
 (`live/expr.rs`: `min`, `max`, `floor`, `round`, `clamp`, `pick`…); cycles
 are refused when the template is checked (`Preset::check`). The component's
 own placement is the frame; a host (anything placed into or onto another
-object) is an optional role, `values.roles.host`, never a door feature.
+object) is an optional role, `values.roles.host`, never a door feature
+(§2a).
 
 | Template field | Meaning |
 |---|---|
@@ -59,10 +60,69 @@ by the place step, so a file opens anywhere with its components.
 | `component_info(scene, placements)` | the inspector's data |
 | `component_try(template, type_id, values)` | Try values: range ends of every parameter, every choice, every type; each failure names the part and the limit ("Rail: width -100 mm") |
 | `family_swap(history, placements, source)` | another type of an imported family |
+| `component_template_set(history, template, placements, type_id)` | Save as type…: the new row and the copy moved onto it, one step |
+| `component_swap(history, placements, item, type_id=None)` | Swap component…: another item, values carried by key (below) |
+| `component_swap_preview(scene, placement, item)` | what a swap would carry and lose, shown before it |
+| `component_stretch_plane(history, placement, point, normal, side, param=None)` | the stretch-plane tool's click (below) |
 
 A hosted copy's opening follows its new size in the same step (the link's
 outline is re-read and the wall re-cut, as `refresh_hosted` does for typed
 members).
+
+**Swap component…** (board C3) lists every other component item with what
+carries and what is lost, before anything changes. The values of the
+parameters both items have (by key; formulas excepted) carry; the new
+item's type is the one whose columns match them, else the type of the same
+id, else the middle one; carried columns that differ from it are Custom.
+The copy keeps its placement, host and record identity; a copy still named
+after its old item or type takes the new type's name.
+
+**The stretch-plane tool** (board B2): *Add stretch plane* on a parametric
+copy with drawn geometry arms the Section Plane gesture on that copy. Click
+a face: the plane takes the copy's axis nearest the face and starts on it,
+across the copy, in its own violet; it slides along that axis with the
+cursor; a second click places it, or type its distance in from the face.
+What lies between the plane and the picked face moves; Tab moves the other
+side, S makes it symmetric.
+An axis that has a plane already gets it moved there (dragging a plane,
+its parameter and saved size kept); another axis gets a new plane bound to
+its size parameter (Width, Depth, Height), made if missing. The position is
+filed in the master's frame (the copy's own stretch undone), every copy
+follows in the same step, and a plane that would invert a type is refused.
+
+## 2a. Hosting is a role
+
+A component is hosted when it **declares** a hosted role, never because of
+its class. `values.roles.host` names the host classes it sits in (`class`,
+walls when it names none, as every older copy did), the plan symbol drawn in
+its opening (`symbol`: `swing`, `sash` or none) and its default sill (`sill`,
+mm from the host face's lower edge). A copy carries it as `ext.host_role`
+(`component_copy` writes it); a socket box in a wall, a vent in a roof or a
+sleeve in a slab are hosted the same way as a door. The member presets of a
+type table declare theirs as `values.host` (the Door leaf example), so
+*Cut its opening in its host* hosts a member its path crosses.
+
+Placing a hosted copy picks any planar face of an element whose class the
+role names: upright, sloped or level. The host frame's x runs along the
+face, y through it and z "up" the face: world Z projected on the face, or,
+on a level face (a slab's top), the host's own longest side. Openings are
+cut in that frame (`hosted_openings.rs`), so a sleeve's hole goes through a
+slab as a door's goes through a wall.
+
+The opening or fitting comes from the **hosted detail whose rule takes
+it** (library audit M3): the first detail of meeting `hosted` whose rule
+names the copy's class for `hosted` and takes the host's class, then the
+generic one (a rule naming no hosted class) that takes the host, then any
+generic one. The Library chooses among every detail it lists (installed
+packs too) when it arms the placement; the core does the same among the
+model's and the bundled details when a copy meets its host without one.
+Opening an older file keeps the generic opening it had.
+
+Imported families declare their role through their category (data,
+`library_collections.rs` `CATEGORY_HOSTS`, beside the category → IFC class
+table): Doors and Windows in walls, Electrical Fixtures in walls with a
+300 mm sill. Older files whose copies were marked `library_host: "wall"`
+read their symbol and sill from a small legacy table, for those files only.
 
 ## 3. Imported families (boards A, D, E)
 
@@ -81,6 +141,10 @@ Follows values, Parts swap per type, Same for every type, Box placeholder):
 | `as_saved` | Same geometry: one mesh for every type; Width is data |
 | `none` | Box placeholder: a catalog row with no geometry |
 
+Pack and Library components show a thumbnail of their middle type, built
+in a scratch scene (nothing reaches the model) and drawn as a placed
+component's is.
+
 Revit's parametric forms are not re-solved. Per-type geometry exists only
 where the file has it (nested swaps) or where stretch planes are on.
 **Stretch planes** on a family are opt-in (decision 3): Add stretch
@@ -90,7 +154,11 @@ plane is refused) and saves them beside the Library item
 (`collection.json` › `stretch` › file stem); the `.rfa` is never rewritten.
 Catalog-only types then get the stretched saved mesh instead of a box.
 Values from an `.rfa` stay read-only data (decision 4: no Custom while
-nothing follows them).
+nothing follows them). Once the family has stretch planes, the parameters a
+plane follows are editable per copy: the copy moves onto a definition
+stretched to its Custom values (`ext.rfa_custom`, the record's `.rfa
+parameters` saying the copy's size), in one step; Revert returns it to its
+type's.
 
 **Keys (decision 9).** New imports key a type `family:rel:<digest(path
 inside the folder, type name)>`, so the same folder on another machine or
@@ -124,13 +192,16 @@ lights, glass), with their mappings to `Pset_DoorCommon`,
 Door leaf (types-examples) stays as the Types example. Packs requiring
 `component.v1` need this build.
 
-## 6. Not in this lane
+## 6. Not yet
 
 - Type-valued parameters (swap a nested component's type): later
   (decision 8); imported nested swaps keep working from the file.
 - Drive from… on the numeric fields of recipe parts inside a drawn
-  component (a Sweep's length, a Repeat's count): parts sized from
-  parameters are written in the template's `contents` today.
-- The stretch plane tool in the viewport (drag a plane, Tab: which side
-  moves): planes are proposed by Make parametric… and Add stretch planes….
-- Swap component… (another item, values carried by key).
+  component (a Sweep's length, a Repeat's count): a parametric copy's
+  parts are regenerated from its master, and live rows bind to placement
+  uids, so a recipe inside the master has no per-copy instance to drive.
+  It needs rows instanced per definition (one per value set). Parts sized
+  from parameters are written in the template's `contents` today.
+- A hosted role without an opening (a hanger on a beam, a fitting on a
+  face): the hosted machinery is opening-based; such a detail would need a
+  host link that cuts nothing.

@@ -4,7 +4,7 @@
   "pack": {
     "id": "5c2e8a91d7f346b0a18e6c4f2d9b7e13",
     "name": "Doors and windows · generic",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "author": {
       "name": "Built"
     },
@@ -21,8 +21,8 @@
       ]
     },
     "files": {
-      "rows/d0a1c6e2f4b83057.builtpreset": "sha256:527e9fd910476ae3355457f6bc7e2c494fc2867faededb4e8a7d73fdde7323e1",
-      "rows/a7e3b9c2d1f04e68.builtpreset": "sha256:b945f156d7072ef0c64eb89dce2280f45d80b9acd214d6d0b49425f659aeb622"
+      "rows/d0a1c6e2f4b83057.builtpreset": "sha256:3302323f037ee046909473d72df485f872253bcd1ecdff37e4d5ed4555dd4434",
+      "rows/a7e3b9c2d1f04e68.builtpreset": "sha256:34faad12201a96f4b99815c32d60f9699e525e71bcdfbaf9ddc02358a38df41c"
     }
   },
   "rows": [

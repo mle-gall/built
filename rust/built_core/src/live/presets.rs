@@ -150,6 +150,11 @@ pub fn builtin(uid: &str) -> Option<Preset> {
     BUILTINS.rows.iter().find(|p| p.uid == uid).cloned()
 }
 
+/// Every bundled preset, in the bundle's order.
+pub fn builtins() -> impl Iterator<Item = &'static Preset> {
+    BUILTINS.rows.iter()
+}
+
 fn error(msg: impl ToString) -> PyErr {
     PyValueError::new_err(msg.to_string())
 }
@@ -266,10 +271,13 @@ impl Preset {
                     | "roles"
                     // How the tool draws the path (`vertical`: a column).
                     | "direction"
+                    // A hosted role (docs/components.md, Hosting): the
+                    // member cuts its opening in a host it crosses.
+                    | "host"
             ) {
                 return Err(error("Unknown sweep preset field"));
             }
-            if key == "roles" || key == "direction" {
+            if key == "roles" || key == "direction" || key == "host" {
                 continue;
             }
             if !fixed_only || self.locks.get(key).is_some_and(|lock| lock == "fixed") {
