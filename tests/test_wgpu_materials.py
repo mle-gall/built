@@ -232,3 +232,18 @@ def test_repack_reuses_atlas_until_the_texture_changes(tmp_path):
     assert back_slot() == 1
     third = pack_scene(scene, previous_pack=second)
     assert third.textures[0] == 3 and third.textures[3][0][-4:] == bytes(green)
+
+
+def test_material_columns_reuse_equal_inline_paints_and_notice_an_edited_back():
+    cache = {}
+    back = {"color": [.2, .4, .6], "opacity": .75}
+    first = source_arrays(mesh_with({"back": back}), material_cache=cache)[10].copy()
+    entries = dict(cache)
+    equal = source_arrays(mesh_with({"back": dict(back)}), material_cache=cache)[10]
+    np.testing.assert_array_equal(equal, first)
+    assert entries and entries.keys() == cache.keys()
+    assert all(cache[key] is record for key, record in entries.items())
+
+    changed = source_arrays(mesh_with({"back": {**back, "opacity": .25}}), material_cache=cache)[10]
+    assert changed[0, 0] != first[0, 0]
+    assert len(cache) > len(entries)

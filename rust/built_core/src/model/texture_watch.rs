@@ -58,10 +58,17 @@ impl Watches {
         })
     }
 
-    fn watch(&self, path: &Path, flags: u32) -> io::Result<File> {
+    fn watch(&self, path: &Path, flags: u32, symlink: bool) -> io::Result<File> {
         let file = OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_EVTONLY | libc::O_NOFOLLOW)
+            .custom_flags(
+                libc::O_EVTONLY
+                    | if symlink {
+                        libc::O_SYMLINK
+                    } else {
+                        libc::O_NOFOLLOW
+                    },
+            )
             .open(path)?;
         let change = libc::kevent {
             ident: file.as_raw_fd() as _,
@@ -131,26 +138,59 @@ impl Watches {
         }
         let meta = path.metadata().ok()?;
         let stamp = metadata_stamp(&meta)?;
-        // Aliases and files beyond the descriptor budget use normal metadata
-        // checks. A failed watch also leaves the ordinary file path usable.
-        if self.files.len() + self.directories.len() + path.ancestors().count() > self.budget
+        // A lexical parent can be a symlink, including the system temporary
+        // directory. Watch the link and its resolved parents before caching.
+        if !path.is_absolute()
             || !meta.is_file()
-            || path.canonicalize().ok().as_deref() != Some(path)
+            || self.files.len() + self.directories.len() >= self.budget
         {
             return Some(stamp);
         }
         let moved = libc::NOTE_RENAME | libc::NOTE_DELETE | libc::NOTE_REVOKE;
-        for parent in path.ancestors().skip(1) {
-            if !self.directories.contains_key(parent) {
-                let Ok(dir) = self.watch(parent, moved) else {
+        let mut pending = vec![path.to_owned()];
+        let mut links = 0;
+        while let Some(route) = pending.pop() {
+            for ancestor in route.ancestors() {
+                let Ok(kind) = ancestor.symlink_metadata() else {
                     return Some(stamp);
                 };
-                self.directories.insert(parent.to_owned(), dir);
+                let link = kind.is_symlink();
+                if !(kind.is_dir() || link) {
+                    continue;
+                }
+                if !self.directories.contains_key(ancestor) {
+                    if self.directories.len() + self.files.len() >= self.budget {
+                        return Some(stamp);
+                    }
+                    let Ok(watch) = self.watch(ancestor, moved, link) else {
+                        return Some(stamp);
+                    };
+                    self.directories.insert(ancestor.to_owned(), watch);
+                }
+                if link {
+                    links += 1;
+                    if links > 40 {
+                        return Some(stamp);
+                    }
+                    let Ok(target) = ancestor.read_link() else {
+                        return Some(stamp);
+                    };
+                    let Some(parent) = ancestor.parent() else {
+                        return Some(stamp);
+                    };
+                    pending.push(parent.join(target));
+                }
             }
         }
+        let Ok(resolved) = path.canonicalize() else {
+            return Some(stamp);
+        };
+        // Parents below a symlink also have canonical names. Their lexical
+        // directory descriptors above already follow the same inodes.
         if let Ok(file) = self.watch(
-            path,
+            &resolved,
             moved | libc::NOTE_WRITE | libc::NOTE_EXTEND | libc::NOTE_ATTRIB | libc::NOTE_LINK,
+            false,
         ) {
             if let Ok(actual) = file.metadata() {
                 if actual.dev() == meta.dev() && actual.ino() == meta.ino() {
@@ -169,5 +209,32 @@ pub(super) fn stamp(path: &Path) -> Option<Stamp> {
     match WATCHES.lock().ok()?.as_mut() {
         Some(watches) => watches.stamp(path),
         None => metadata_stamp(&path.metadata().ok()?),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn cached_aliases_follow_file_writes_and_link_replacements() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        for (dir, data) in [("a", "red"), ("b", "green")] {
+            fs::create_dir(base.join(dir)).unwrap();
+            fs::write(base.join(dir).join("image"), data).unwrap();
+        }
+        let alias = base.join("alias");
+        symlink("a", &alias).unwrap();
+        let image = alias.join("image");
+        let mut watch = Watches::new().unwrap();
+        assert_eq!(watch.stamp(&image).unwrap().0, 3);
+        assert!(watch.files.contains_key(&image));
+        fs::write(base.join("a/image"), "blue").unwrap();
+        assert_eq!(watch.stamp(&image).unwrap().0, 4);
+        symlink("b", base.join("next")).unwrap();
+        fs::rename(base.join("next"), alias).unwrap();
+        assert_eq!(watch.stamp(&image).unwrap().0, 5);
     }
 }

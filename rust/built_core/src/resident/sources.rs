@@ -26,10 +26,7 @@ type Obj<'py> = Bound<'py, PyAny>;
 /// `max(1, min(255, round(opacity * 255)))`: the opacity byte, never zero
 /// (zero marks an unpainted face).
 fn alpha(attrs: &Obj<'_>) -> PyResult<u8> {
-    let opacity: f64 = match attrs.call_method1("get", ("opacity",))? {
-        value if value.is_none() => 1.0,
-        value => value.call_method0("__float__")?.extract()?,
-    };
+    let opacity = value(attrs, "opacity")?.map(|v| v.extract::<f64>()).transpose()?.unwrap_or(1.0);
     Ok((opacity * 255.).round_ties_even().clamp(1., 255.) as u8)
 }
 
@@ -47,7 +44,7 @@ fn present(attrs: &Obj<'_>, key: &str) -> PyResult<bool> {
     attrs.contains(key)
 }
 fn value<'py>(attrs: &Obj<'py>, key: &str) -> PyResult<Option<Obj<'py>>> {
-    Ok(Some(attrs.call_method1("get", (key,))?).filter(|v| !v.is_none()))
+    Ok(attrs.cast::<PyDict>()?.get_item(key)?.filter(|v| !v.is_none()))
 }
 
 /// A copy of `view`. Nothing is read off an empty one: the strides NumPy
@@ -190,55 +187,57 @@ fn integers(array: &Obj<'_>) -> PyResult<Vec<i64>> {
     Ok(wide.as_array().iter().copied().collect())
 }
 
-/// Independent of atlas slot order and per-face mapping. Attribute contents
-/// are the material version for legacy files with inline, unnamed paints.
-fn resolve_material<'p>(own: &Obj<'p>, front_path: Option<&Obj<'p>>, stamp: Option<(u64, u128)>) -> PyResult<Obj<'p>> {
+/// Keep the resolved columns in their native types. Atlas slots belong to a
+/// pack, so only the image descriptor is shared with the next pack.
+#[pyclass(frozen)]
+struct MaterialRow {
+    color: Option<(f64, f64, f64, u8)>,
+    paths: [Option<Py<PyAny>>; 2],
+    mappings: [Option<Mapping>; 2],
+}
+
+fn resolve_material<'p>(own: &Obj<'p>, front_path: Option<&Obj<'p>>, stamp: Option<(u64, u128)>) -> PyResult<MaterialRow> {
     let py = own.py();
-    let mut back = own.call_method1("get", ("back",))?;
+    let mut back = value(own, "back")?.unwrap_or_else(|| py.None().into_bound(py));
     if !back.is_instance_of::<PyDict>() {
-        let mirror = back.is_truthy()? || value(own, "opacity")?.map_or(Ok(false), |v| -> PyResult<bool> {
-            Ok(v.call_method0("__float__")?.extract::<f64>()? < 0.999)
-        })? || match front_path {
+        let opacity = value(own, "opacity")?.map(|v| v.extract::<f64>()).transpose()?.unwrap_or(1.);
+        let mirror = back.is_truthy()? || opacity < 0.999 || match front_path {
             Some(path) => crate::model::texture_api::stamped_cutout(path, stamp)?,
             None => false,
         };
-        back = if !mirror {
-            PyDict::new(py).into_any()
-        } else {
-            own.clone()
-        };
+        back = if mirror { own.clone() } else { PyDict::new(py).into_any() };
     }
-    let mut color = value(&back, "color")?;
-    if color.is_none() && present(&back, "pbr")? {
-        color = Some((1., 1., 1.).into_bound_py_any(py)?);
-    }
-    if color.is_none() && (back.call_method1("get", ("texture",))?.is_truthy()? || present(&back, "opacity")?) {
-        color = Some((210. / 255., 210. / 255., 210. / 255.).into_bound_py_any(py)?);
-    }
-    let color = match color {
-        Some(color) => (color.get_item(0)?, color.get_item(1)?, color.get_item(2)?, alpha(&back)?).into_bound_py_any(py)?,
-        None => py.None().into_bound(py),
+    let rgb = if let Some(color) = value(&back, "color")? {
+        Some([color.get_item(0)?.extract()?, color.get_item(1)?.extract()?, color.get_item(2)?.extract()?])
+    } else if present(&back, "pbr")? {
+        Some([1.; 3])
+    } else if value(&back, "texture")?.map_or(Ok(false), |t| t.is_truthy())? || present(&back, "opacity")? {
+        Some([210. / 255.; 3])
+    } else { None };
+    let mut row = MaterialRow {
+        color: match rgb { Some([r, g, b]) => Some((r, g, b, alpha(&back)?)), None => None },
+        paths: [None, None],
+        mappings: [None, None],
     };
-    let sides = PyList::empty(py);
-    for attrs in [own, &back] {
-        let mut texture = attrs.call_method1("get", ("texture",))?;
-        let mut path = if texture.is_truthy()? { texture.call_method1("get", ("path",))? } else { py.None().into_bound(py) };
-        if let Some(recipe) = value(attrs, "pbr")? {
-            path = super::pack::pbr_entry(py, &path, &recipe)?;
-            if !texture.is_truthy()? {
-                let unit = PyDict::new(py);
-                unit.set_item("sw", 1.)?;
-                unit.set_item("sh", 1.)?;
-                texture = unit.into_any();
-            }
+    for (side, attrs) in [own, &back].into_iter().enumerate() {
+        let texture = match value(attrs, "texture")? {
+            Some(texture) if texture.is_truthy()? => Some(texture),
+            _ => None,
+        };
+        let path = match texture.as_ref() {
+            Some(tex) => { row.mappings[side] = Some(Mapping::read(tex)?); value(tex, "path")? }
+            None => None,
+        };
+        let path = if let Some(recipe) = value(attrs, "pbr")? {
+            let path = path.unwrap_or_else(|| py.None().into_bound(py));
+            row.mappings[side].get_or_insert(Mapping { fixed: None, rot: 0., sw: 1., sh: 1. });
+            Some(super::pack::pbr_entry(py, &path, &recipe)?)
+        } else { path };
+        if let Some(path) = path {
+            if path.is_truthy()? { row.paths[side] = Some(path.unbind()); }
         }
-        let mapping = if texture.is_truthy()? {
-            let m = Mapping::read(&texture)?;
-            Some((m.fixed, m.rot, m.sw, m.sh))
-        } else { None };
-        sides.append((path, mapping))?;
     }
-    (color, sides).into_bound_py_any(py)
+    Ok(row)
 }
 
 /// Immutable keys for inline materials can contain nested PBR map dictionaries
@@ -247,7 +246,11 @@ fn frozen<'p>(v: &Obj<'p>, depth: usize) -> PyResult<Option<Obj<'p>>> {
     if depth > 16 { return Ok(None); }
     let py = v.py();
     if !(v.is_instance_of::<PyDict>() || v.is_instance_of::<PyList>() || v.is_instance_of::<PyTuple>()) {
-        return Ok(v.hash().is_ok().then(|| v.clone()));
+        return Ok(Some(if v.hash().is_ok() { v.clone() } else {
+            // Legacy plugin scalars have no immutable value protocol. Keep
+            // their spelling local to the scalar, outside the document map.
+            (v.get_type(), v.repr()?).into_bound_py_any(py)?
+        }));
     }
     let parts = PyList::empty(py);
     if let Ok(dict) = v.cast::<PyDict>() {
@@ -266,8 +269,8 @@ fn frozen<'p>(v: &Obj<'p>, depth: usize) -> PyResult<Option<Obj<'p>>> {
 
 pub(super) fn paint_key<'p>(paint: &Obj<'p>) -> PyResult<Obj<'p>> {
     // Material dictionaries loaded from documents use scalar, mapping and
-    // sequence values. Legacy plugin objects keep their original spelling.
-    match frozen(paint, 0)? { Some(key) => Ok(key), None => Ok(paint.repr()?.into_any()) }
+    // sequence values. Opaque plugin values bypass prototype sharing.
+    match frozen(paint, 0)? { Some(key) => Ok(key), None => paint.py().import("builtins")?.getattr("object")?.call0() }
 }
 
 fn material_key<'p>(attrs: &Obj<'p>, stamp: Option<(u64, u128)>) -> PyResult<Option<Obj<'p>>> {
@@ -326,10 +329,10 @@ pub(super) fn material_columns<'py>(
             None => None,
         };
         let stamp = match &front { Some(path) => texture_stamp(path, stamps)?, None => None };
-        let resolve = || resolve_material(own, front.as_ref(), stamp);
+        let resolve = || Bound::new(py, resolve_material(own, front.as_ref(), stamp)?);
         let key = match cache { Some(_) => material_key(own, stamp)?, None => None };
         let row = if let (Some(cache), Some(key)) = (cache, key) {
-            match cache.get_item(&key)? {
+            match cache.get_item(&key)?.and_then(|item| item.cast_into::<MaterialRow>().ok()) {
                 Some(row) => row,
                 None => {
                     let row = resolve()?;
@@ -339,26 +342,23 @@ pub(super) fn material_columns<'py>(
                 }
             }
         } else { resolve()? };
-        colors.push(row.get_item(0)?.extract()?);
+        let row = row.get();
+        colors.push(row.color);
+        textures.push(row.mappings);
         let mut ids = [0u32; 2];
-        let mut sides = [None, None];
-        for (side, pair) in row.get_item(1)?.try_iter()?.enumerate() {
-            let pair = pair?;
-            let path = pair.get_item(0)?;
-            let texture = pair.get_item(1)?;
-            if path.is_truthy()? {
-                if !texture_ids.contains(&path)? {
-                    texture_ids.set_item(&path, texture_ids.len() + 1)?;
-                }
-                ids[side] = texture_ids.get_item(&path)?.expect("just set").extract()?;
-            }
-            if !texture.is_none() {
-                let (fixed, rot, sw, sh) = texture.extract()?;
-                sides[side] = Some(Mapping { fixed, rot, sw, sh });
+        for (side, path) in row.paths.iter().enumerate() {
+            if let Some(path) = path {
+                let key = path.bind(py);
+                ids[side] = if let Some(id) = texture_ids.get_item(key)? {
+                    id.extract()?
+                } else {
+                    let id = (texture_ids.len() + 1) as u32;
+                    texture_ids.set_item(key, id)?;
+                    id
+                };
             }
         }
         slots.push(ids);
-        textures.push(sides);
     }
     let paints = crate::pack_materials::expand(py, colors, slots, attributes)?.into_any();
     let textured: Vec<usize> = {
