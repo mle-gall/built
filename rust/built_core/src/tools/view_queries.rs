@@ -303,6 +303,8 @@ impl ViewportToolHost {
             } else {
                 view.call_method1("begin_group_edit", (source,))?;
             }
+        } else if picked.call_method0("is_component")?.is_truthy()? && view.hasattr("begin_template_edit")? {
+            view.call_method1("begin_template_edit",(picked,))?;
         } else {
             view.call_method1("begin_group_edit", (picked,))?;
         }

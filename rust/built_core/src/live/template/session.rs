@@ -14,6 +14,8 @@ struct EditSession {
     placement: Py<PyAny>,
     preview_copy: Py<PyAny>,
     pack_copy: bool,
+    plain_copy: bool,
+    type_chosen: bool,
     working: Preset,
     original: String,
     base_rev: u64,
@@ -45,13 +47,69 @@ impl EditSession {
         to_py(py, &Template(&self.working).inspect())
     }
     #[getter]
+    fn type_values<'p>(&self, py: Python<'p>) -> PyResult<Obj<'p>> {
+        self.open()?;
+        let results: Vec<_> = self
+            .working
+            .table()
+            .into_iter()
+            .flat_map(|t| t.rows)
+            .map(|row| {
+                match self.compiled.evaluate_at(
+                    &self.working,
+                    Some(&row.id),
+                    &Map::new(),
+                    &self.dims,
+                ) {
+                    Ok(r) => json!({"type":row.id,"values":r.numbers}),
+                    Err(reason) => json!({"type":row.id,"reason":reason}),
+                }
+            })
+            .collect();
+        to_py(py, &results)
+    }
+    /// Keep a type choice private until Done files this placement with the revision.
+    fn choose_type(&mut self, py: Python<'_>, id: &str) -> PyResult<()> {
+        self.open()?;
+        let table = self
+            .working
+            .table()
+            .ok_or_else(|| invalid("Expected a type table"))?;
+        let (_, row) = table.find(id).ok_or_else(|| invalid("Unknown type"))?;
+        if let Some(draft) = &row.draft {
+            return Err(invalid(&draft.reason));
+        }
+        let mut values = self.values.clone();
+        for key in component::columns(&self.working).keys() {
+            values.remove(key);
+        }
+        let r = self
+            .compiled
+            .evaluate_at(&self.working, Some(id), &values, &self.dims)
+            .map_err(invalid)?;
+        let definition =
+            self.preview(&self.history.bind(py).getattr("scene")?, &self.working, &r)?;
+        let copy = self.preview_copy.bind(py);
+        copy.setattr("definition", definition.getattr("definition")?)?;
+        copy.call_method1("adopt", (definition.getattr("children")?,))?;
+        self.values = values;
+        self.type_id = Some(id.to_owned());
+        self.type_chosen = true;
+        Ok(())
+    }
+    #[getter]
     fn master<'p>(&mut self, py: Python<'p>) -> PyResult<Obj<'p>> {
         self.open()?;
         if let Some(master) = &self.master {
             return Ok(master.bind(py).clone());
         }
         let scene = self.history.bind(py).getattr("scene")?;
-        let master = if let Some(source) = component::master_of(&scene, &self.working)? {
+        let source = if self.plain_copy {
+            Some(self.placement.bind(py).clone())
+        } else {
+            component::master_of(&scene, &self.working)?
+        };
+        let master = if let Some(source) = source {
             let master = py
                 .import("built_core.group")?
                 .getattr("copy_group")?
@@ -77,6 +135,13 @@ impl EditSession {
             py.import("built_core.group")?.getattr("Group")?.call0()?
         };
         master.setattr("uid", eid::new_uid())?;
+        if self.plain_copy {
+            master.setattr("xform", crate::math::Matrix4::from(DMat4::IDENTITY))?;
+            self.working.values.insert(
+                "master".into(),
+                json!(master.getattr("uid")?.extract::<String>()?),
+            );
+        }
         self.master_stamp = repeat::stamp(&master)?;
         self.master = Some(master.clone().unbind());
         Ok(master)
@@ -203,6 +268,7 @@ fn template_edit_begin<'p>(
     let scene = history.getattr("scene")?;
     let g = component::groups_of(history, &PyList::new(py, [placement])?.into_any())?.remove(0);
     let table = current(py, root(&scene)?).unwrap_or_default();
+    let mut plain_copy = false;
     let (state, working, junction, dims) = if let Some(state) = component::copy_state(&g)? {
         let uid = state
             .get("preset")
@@ -230,14 +296,24 @@ fn template_edit_begin<'p>(
             (state, p, Some(row.uid.clone()), dims)
         } else {
             let info = roles::assembly_roles(&scene, owner)?;
-            let assembly = info
-                .get_item("assembly")
-                .ok()
-                .filter(|v| !v.is_none())
-                .ok_or_else(|| invalid("Pick a template copy, junction use or assembly group"))?;
-            let p = from_assembly(&super::super::json(&assembly)?);
-            let working = table.presets.get(&p.uid).cloned().unwrap_or(p);
-            (Map::new(), working, None, expr::Values::new())
+            if let Some(assembly) = info.get_item("assembly").ok().filter(|v| !v.is_none()) {
+                let p = from_assembly(&super::super::json(&assembly)?);
+                let working = table.presets.get(&p.uid).cloned().unwrap_or(p);
+                (Map::new(), working, None, expr::Values::new())
+            } else if g.call_method0("is_component")?.is_truthy()? {
+                plain_copy = true;
+                let p: Preset = serde_json::from_value(json!({"uid":eid::new_uid(),
+                    "name":g.getattr("name")?.extract::<Option<String>>()?.unwrap_or_else(||"Component".into()),
+                    "primitive":"component","values":{"params":[],"contents":[]},"rev":1,
+                    "record":g.getattr("ifc")?.call_method1("get",("class",)).ok().and_then(|c|c.extract::<String>().ok()).map_or(json!({}),|c|json!({"class":c})),
+                    "pack":"","locks":{}}))
+                    .map_err(invalid)?;
+                (Map::new(), p, None, expr::Values::new())
+            } else {
+                return Err(invalid(
+                    "Pick a template copy, junction use or assembly group",
+                ));
+            }
         }
     };
     let compiled = if table.presets.contains_key(&working.uid) {
@@ -271,6 +347,8 @@ fn template_edit_begin<'p>(
             placement: g.unbind(),
             preview_copy: preview_copy.unbind(),
             pack_copy,
+            plain_copy,
+            type_chosen: false,
             base_rev: working.rev,
             junction,
             dims,
@@ -785,6 +863,7 @@ fn template_edit_done<'p>(
     let scene = history.getattr("scene")?;
     let table = current(py, root(&scene)?).unwrap_or_default();
     let old = presets::lookup(&table, &session.original)
+        .or_else(|| session.plain_copy.then(|| session.working.clone()))
         .or_else(|| {
             roles::builtin_assemblies()
                 .iter()
@@ -798,7 +877,7 @@ fn template_edit_done<'p>(
     let mut p = session.working.clone();
     let master = session.master.as_ref().map(|m| m.bind(py));
     let master = match master {
-        Some(m) if repeat::stamp(m)? != session.master_stamp => {
+        Some(m) if session.plain_copy || repeat::stamp(m)? != session.master_stamp => {
             session.use_master(&mut p, m)?;
             Some(m)
         }
@@ -822,13 +901,21 @@ fn template_edit_done<'p>(
         }
         p.types = Some(t.to_value());
     }
-    let placements = if duplicate {
+    let placements = if session.plain_copy {
+        let placed = session.placement.bind(py);
+        Some(
+            py.import("built_core.kept_components")?
+                .call_method1("copies_of", (&scene, placed.getattr("mesh")?))?,
+        )
+    } else if duplicate {
         if p.uid == session.original {
             p.uid = eid::new_uid();
         }
         p.pack.clear();
         p.source = None;
         p.rev = 1;
+        Some(PyList::new(py, [session.placement.bind(py)])?.into_any())
+    } else if session.type_chosen {
         Some(PyList::new(py, [session.placement.bind(py)])?.into_any())
     } else {
         None

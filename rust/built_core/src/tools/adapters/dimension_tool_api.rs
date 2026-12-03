@@ -191,8 +191,60 @@ fn pointer<'py>(a: &Args<'py>) -> Reply<'py> {
     }
     Ok(event)
 }
+// A template measures the planes of the picked faces in master millimetres.
+fn on_click<'py>(a: &Args<'py>) -> Reply<'py> {
+    let py = a.py();
+    let tool = a.get_item(0)?;
+    let ctx = a.get_item(1)?;
+    let vp = ctx.getattr("viewport")?;
+    let session = optional(&vp, "_template_session")?;
+    if session.is_none() {
+        let cls = imported(py, "tools.annotation_host")?.getattr("DimensionTool")?;
+        return imported(py, "builtins")?
+            .call_method1("super", (cls, &tool))?
+            .call_method1("on_click", (ctx,));
+    }
+    let screen = ctx.getattr("screen")?;
+    let x = screen.call_method0("x")?.extract::<f64>()?;
+    let y = screen.call_method0("y")?.extract::<f64>()?;
+    let hit = vp.call_method1("pick_face_placement", (x, y))?;
+    let face = hit.get_item(0)?;
+    if face.is_none() {
+        return Ok(none(py));
+    }
+    let placement = vp.getattr("_template_placement")?;
+    let matrix = |obj: &Obj<'_>| -> PyResult<glam::DMat4> {
+        match obj.getattr_opt("xform")?.filter(|m| !m.is_none()) {
+            Some(m) => crate::math::mat(&m),
+            None => Ok(glam::DMat4::IDENTITY),
+        }
+    };
+    let frame = matrix(&placement)?.inverse() * matrix(&hit.get_item(1)?)?;
+    let normal = frame
+        .inverse()
+        .transpose()
+        .transform_vector3(crate::math::xyz(&face.call_method0("normal")?)?);
+    let point = frame.transform_point3(crate::math::xyz(&face.call_method0("centroid")?)?) * 1000.;
+    let spec = fields!(py;"point"=>point.to_array(),"normal"=>normal.to_array());
+    if !optional(&tool, "_template_pick_session")?.is(&session)
+        || optional(&tool, "_template_face_a")?.is_none()
+    {
+        tool.setattr("_template_pick_session", &session)?;
+        tool.setattr("_template_face_a", spec)?;
+        vp.call_method1("flash_status", ("Pick the second parallel face",))?;
+    } else {
+        tool.setattr("_template_face_b", spec)?;
+        let view = vp.getattr("view")?;
+        let json = imported(py, "json")?.call_method1("dumps", ([x, y],))?;
+        view.getattr("renderer")?
+            .call_method1("ui_panel_set", ("templateDimension", json))?;
+    }
+    vp.call_method0("update")?;
+    Ok(none(py))
+}
 #[rustfmt::skip]
 pub(super) const METHODS: &[Method] = &[
+    ("on_click", Mode::Method, on_click, &["self","ctx"], "", ""),
     ("magnet_on", Mode::Method, magnet_on, &["self"], "", ""),
     ("owns_shift_lock", Mode::Method, owns_shift_lock, &["self"], "", ""),
     ("_shift_held", Mode::Method, shift_held, &["self"], "", ""),
