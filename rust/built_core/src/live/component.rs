@@ -63,14 +63,26 @@ pub(crate) fn columns(t: &presets::Preset) -> BTreeMap<String, String> {
 }
 
 /// What a copy resolves to.
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Resolved {
+    pub(super) program: Option<Arc<super::template::Fields>>,
     pub numbers: expr::Values,
     pub texts: BTreeMap<String, String>,
     /// Parameters whose value was clamped to its limits or choices.
     pub limited: Vec<String>,
     /// Columns this copy edits away from its type (Custom).
     pub custom: Vec<String>,
+}
+
+impl Resolved {
+    fn field(&self, v: &Value) -> Result<f64, String> {
+        if let Some(value) = v.as_f64() { return Ok(value); }
+        let cached = self.program.as_ref().and_then(|p| p.expressions.get(v.as_str()?));
+        match cached {
+            Some(e) => expr::field_value(e, &self.numbers, &expr::Values::new()),
+            None => expr::field(v, &self.numbers, &expr::Values::new()),
+        }
+    }
 }
 
 fn text_of(v: &Value) -> Option<String> {
@@ -89,9 +101,17 @@ pub(crate) fn resolve(t: &presets::Preset, type_id: Option<&str>, values: &Map<S
     resolve_with(t,type_id,values,&params(t),&columns(t),t.table().as_ref(),&expr::Values::new(),&BTreeMap::new())
 }
 
-pub(super) fn resolve_with(t:&presets::Preset,type_id:Option<&str>,values:&Map<String,Value>,
-    defs:&[Value],cols:&BTreeMap<String,String>,table:Option<&built_types::Table>,dims:&expr::Values,expressions:&BTreeMap<String,Arc<expr::Expr>>) -> Result<Resolved,String>{
-    let row = type_id.and_then(|id| table?.find(id).map(|(_,r)|r));
+pub(super) fn resolve_with(
+    t: &presets::Preset,
+    type_id: Option<&str>,
+    values: &Map<String, Value>,
+    defs: &[Value],
+    cols: &BTreeMap<String, String>,
+    table: Option<&built_types::Table>,
+    dims: &expr::Values,
+    expressions: &BTreeMap<String, Arc<expr::Expr>>,
+) -> Result<Resolved, String> {
+    let row = type_id.and_then(|id| table?.find(id).map(|(_, r)| r));
     if type_id.is_some() && row.is_none() && table.is_some() {
         return Err(format!("{} has no type {}", t.name, type_id.unwrap_or("")));
     }
@@ -99,7 +119,9 @@ pub(super) fn resolve_with(t:&presets::Preset,type_id:Option<&str>,values:&Map<S
     let mut out = Resolved::default();
     for d in defs {
         let key = d["key"].as_str().ok_or("Expected parameter key")?;
-        let listed = cols.get(key).and_then(|c| row.as_ref()?.values.get(c).cloned());
+        let listed = cols
+            .get(key)
+            .and_then(|c| row.as_ref()?.values.get(c).cloned());
         let own = values.get(key).cloned();
         if let (Some(a), Some(b)) = (&listed, &own) {
             let differs = match (built_types::number_of(a), built_types::number_of(b)) {
@@ -121,8 +143,17 @@ pub(super) fn resolve_with(t:&presets::Preset,type_id:Option<&str>,values:&Map<S
             }
             numeric_defs.push(d);
         } else {
-            let choices: Vec<String> = d["choices"].as_array().into_iter().flatten().filter_map(text_of).collect();
-            let default = d["expr"].as_str().map(String::from).or_else(|| choices.first().cloned()).unwrap_or_default();
+            let choices: Vec<String> = d["choices"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(text_of)
+                .collect();
+            let default = d["expr"]
+                .as_str()
+                .map(String::from)
+                .or_else(|| choices.first().cloned())
+                .unwrap_or_default();
             let mut value = chosen.as_ref().and_then(text_of).unwrap_or(default);
             if kind_of(&d) == "choice" && !choices.is_empty() {
                 if let Some(c) = choices.iter().find(|c| c.eq_ignore_ascii_case(&value)) {
@@ -135,18 +166,9 @@ pub(super) fn resolve_with(t:&presets::Preset,type_id:Option<&str>,values:&Map<S
             out.texts.insert(key.to_owned(), value);
         }
     }
-    let (numbers, limited) = expr::resolve_compiled(&numeric_defs, &Value::Null, dims,expressions)?;
-    if limited {
-        // Which ones: those whose resolved value differs from their input.
-        for d in &numeric_defs {
-            let k = d["key"].as_str().unwrap_or("");
-            if let (Some(n), Some(input)) = (numbers.get(k), d["expr"].as_f64()) {
-                if (n - input).abs() > 1e-9 {
-                    out.limited.push(k.to_owned());
-                }
-            }
-        }
-    }
+    let (numbers, limited) =
+        expr::resolve_compiled(&numeric_defs, &Value::Null, dims, expressions)?;
+    out.limited.extend(limited);
     out.numbers = numbers;
     out.numbers.extend(dims.clone());
     Ok(out)
@@ -167,7 +189,7 @@ fn vec3(v: &Value, r: &Resolved, what: &str) -> Result<[f64; 3], String> {
     let a = v.as_array().filter(|a| a.len() == 3).ok_or_else(|| format!("{what}: expected three values"))?;
     let mut out = [0.; 3];
     for (i, e) in a.iter().enumerate() {
-        out[i] = expr::field(e, &r.numbers, &expr::Values::new()).map_err(|e| format!("{what}: {e}"))?;
+        out[i] = r.field(e).map_err(|e| format!("{what}: {e}"))?;
     }
     Ok(out)
 }
@@ -178,7 +200,10 @@ pub(crate) fn shown(when: &Value, r: &Resolved) -> Result<bool, String> {
         Value::Null => Ok(true),
         Value::Bool(b) => Ok(*b),
         Value::String(s) if s.trim().is_empty() => Ok(true),
-        Value::String(s) => expr::condition(s, &r.numbers, &r.texts),
+        Value::String(s) => match r.program.as_ref().and_then(|p| p.conditions.get(s)) {
+            Some(c) => c.matches(&expr::MapFacts(&r.numbers, &r.texts)),
+            None => expr::condition(s, &r.numbers, &r.texts),
+        },
         _ => Err("Show when: expected a condition".into()),
     }
 }
@@ -186,19 +211,45 @@ pub(crate) fn shown(when: &Value, r: &Resolved) -> Result<bool, String> {
 /// The parts the template's contents give for these values. A failure
 /// names the part and what is wrong ("Leaf: width −20 mm").
 pub(crate) fn parts(t: &presets::Preset, r: &Resolved) -> Result<Vec<Part>, String> {
+    checked_parts(t, r, false)
+}
+
+pub(super) fn checked_parts(
+    t: &presets::Preset,
+    r: &Resolved,
+    explain: bool,
+) -> Result<Vec<Part>, String> {
     let mut out = Vec::new();
-    for c in t.values.get("contents").and_then(Value::as_array).into_iter().flatten() {
+    for c in t
+        .values
+        .get("contents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let key = c["key"].as_str().unwrap_or("part").to_owned();
-        let name = c["name"].as_str().map(String::from).unwrap_or_else(|| key.clone());
+        let name = c["name"]
+            .as_str()
+            .map(String::from)
+            .unwrap_or_else(|| key.clone());
         if !shown(&c["when"], r).map_err(|e| format!("{name}: {e}"))? {
             continue;
         }
         let Some(b) = c.get("box") else { continue };
         let size = vec3(&b["size"], r, &name)?;
-        let at = if b["at"].is_null() { [0.; 3] } else { vec3(&b["at"], r, &name)? };
-        for (axis, v) in ["width", "depth", "height"].iter().zip(size) {
+        let at = if b["at"].is_null() {
+            [0.; 3]
+        } else {
+            vec3(&b["at"], r, &name)?
+        };
+        for (i, (axis, v)) in ["width", "depth", "height"].iter().zip(size).enumerate() {
             if v <= 0. {
-                return Err(format!("{name}: {axis} {} mm", built_types::show_number(v)));
+                let reason = format!("{name}: {axis} {} mm", built_types::show_number(v));
+                return Err(if explain {
+                    format!("{reason} ({} must be greater than 0 mm)", b["size"][i])
+                } else {
+                    reason
+                });
             }
         }
         let material = match c["material"].as_str() {
@@ -207,20 +258,40 @@ pub(crate) fn parts(t: &presets::Preset, r: &Resolved) -> Result<Vec<Part>, Stri
         };
         let (count, step) = match c.get("repeat") {
             Some(rep) => {
-                let n = expr::field(&rep["count"], &r.numbers, &expr::Values::new()).map_err(|e| format!("{name}: {e}"))?;
+                let n = r.field(&rep["count"]).map_err(|e| format!("{name}: {e}"))?;
                 if !(0. ..=500.).contains(&n) {
-                    return Err(format!("{name}: count {}", built_types::show_number(n.round())));
+                    let reason = format!("{name}: count {}", built_types::show_number(n.round()));
+                    return Err(if explain {
+                        format!("{reason} ({} must be in 0..500)", rep["count"])
+                    } else {
+                        reason
+                    });
                 }
-                (n.round() as usize, if rep["step"].is_null() { [0.; 3] } else { vec3(&rep["step"], r, &name)? })
+                (
+                    n.round() as usize,
+                    if rep["step"].is_null() {
+                        [0.; 3]
+                    } else {
+                        vec3(&rep["step"], r, &name)?
+                    },
+                )
             }
             None => (1, [0.; 3]),
         };
         for i in 0..count {
             let f = i as f64;
             out.push(Part {
-                key: if count > 1 { format!("{key}:{i}") } else { key.clone() },
+                key: if count > 1 {
+                    format!("{key}:{i}")
+                } else {
+                    key.clone()
+                },
                 name: name.clone(),
-                min: [at[0] + step[0] * f, at[1] + step[1] * f, at[2] + step[2] * f],
+                min: [
+                    at[0] + step[0] * f,
+                    at[1] + step[1] * f,
+                    at[2] + step[2] * f,
+                ],
                 size,
                 material: material.clone(),
             });
@@ -412,7 +483,7 @@ pub(crate) fn recipe_parts(t: &presets::Preset, r: &Resolved) -> Result<Vec<Reci
         }
         let mut item = c.clone();
         for (field, e) in c["fields"].as_object().into_iter().flatten() {
-            let v = expr::field(e, &r.numbers, &expr::Values::new()).map_err(|e| format!("{name}: {e}"))?;
+            let v = r.field(e).map_err(|e| format!("{name}: {e}"))?;
             set_recipe_field(&mut item, field, v).map_err(|e| format!("{name}: {e}"))?;
         }
         let (sweep, points, planes) = recipe_sweep(&item, &name)?;
@@ -508,8 +579,8 @@ pub(crate) fn value_key(t: &presets::Preset, r: &Resolved) -> String {
 }
 
 pub(super) fn keyed(geometry: &str, r: &Resolved) -> String {
-    let numbers: Vec<_> = r.numbers.iter().map(|(k,n)| (k,(n * 1000.).round() as i64)).collect();
-    eid::derived_uid(&json!(["built:component:v2",geometry,numbers,r.texts]).to_string())
+    let numbers: Vec<_> = r.numbers.iter().map(|(k, n)| (k, (n * 1000.).round() as i64)).collect();
+    eid::derived_uid(&json!(["built:component:v2", geometry, numbers, r.texts]).to_string())
 }
 
 /// Try values (board B5): the range ends of every numeric parameter, every
@@ -602,6 +673,7 @@ fn new_group<'p>(py: Python<'p>, name: &str) -> PyResult<Obj<'p>> {
 fn box_group<'p>(scene: &Obj<'p>, part: &Part) -> PyResult<Obj<'p>> {
     let py = scene.py();
     let g = new_group(py, &part.name)?;
+    g.setattr("xform",crate::math::Matrix4::from(DMat4::IDENTITY))?;
     let mesh = g.getattr("mesh")?;
     let lo = DVec3::from_array(part.min) / 1000.;
     let s = DVec3::from_array(part.size) / 1000.;
@@ -622,16 +694,22 @@ fn box_group<'p>(scene: &Obj<'p>, part: &Part) -> PyResult<Obj<'p>> {
 /// component frame (m) into the mesh's own.
 fn stretch_mesh(mesh: &Obj<'_>, planes: &[Stretch], to_local: DMat4) -> PyResult<()> {
     let from_local = to_local.inverse();
-    let verts: Vec<Obj<'_>> = mesh.getattr("vertices")?.try_iter()?.collect::<PyResult<_>>()?;
-    for v in verts {
-        let p = v.getattr("position")?;
-        let local = DVec3::new(p.call_method0("x")?.extract()?, p.call_method0("y")?.extract()?, p.call_method0("z")?.extract()?);
+    let store = mesh.getattr("_store")?.cast_into::<crate::store::py::PyMeshStore>()?;
+    let mut store = store.try_borrow_mut()?;
+    let mut moved_any = false;
+    for slot in store.inner.live_slots(crate::store::keys::Kind::Vertex) {
+        let local = DVec3::from(*store.inner.state.vpos.get(slot as usize));
         let world = from_local.transform_point3(local) * 1000.;
         let moved = stretched(world, planes);
         if moved.distance(world) > 1e-6 {
-            let d = to_local.transform_vector3((moved - world) / 1000.);
-            mesh.call_method1("move_vertex", (&v, crate::math::Vec3::from(d)))?;
+            let delta = to_local.transform_vector3((moved - world) / 1000.);
+            store.inner.move_vertex(slot, delta.to_array());
+            moved_any = true;
         }
+    }
+    drop(store);
+    if moved_any {
+        mesh.call_method0("_bump")?;
     }
     Ok(())
 }
@@ -656,9 +734,10 @@ pub(crate) fn extent(g: &Obj<'_>, to: DMat4) -> PyResult<Option<(DVec3, DVec3)>>
     };
     let mesh = g.getattr("mesh")?;
     if !mesh.is_none() {
-        for v in mesh.getattr("vertices")?.try_iter()? {
-            let p = v?.getattr("position")?;
-            add(to.transform_point3(DVec3::new(p.call_method0("x")?.extract()?, p.call_method0("y")?.extract()?, p.call_method0("z")?.extract()?)));
+        let store = mesh.getattr("_store")?.cast_into::<crate::store::py::PyMeshStore>()?;
+        let store = store.try_borrow()?;
+        for slot in store.inner.live_slots(crate::store::keys::Kind::Vertex) {
+            add(to.transform_point3(DVec3::from(*store.inner.state.vpos.get(slot as usize))));
         }
     }
     let kids = g.getattr("children")?;
@@ -750,11 +829,13 @@ pub(super) fn build_with_master<'p>(scene:&Obj<'p>,t:&presets::Preset,r:&Resolve
         };
         let copy = py.import("built_core.group")?.getattr("copy_group")?.call1((&source, py.None(), true, py.None(), true))?;
         copy.setattr("xform", crate::math::Matrix4::from(DMat4::IDENTITY))?;
-        copy.call_method0("make_unique")?;
         copy.setattr("component", false)?;
         // Parts lifted into recipe parts are remade below, in place.
         find_replaced(&copy, &source, &replaced(t), &mut in_place)?;
-        stretch_tree(&copy, &planes, DMat4::IDENTITY)?;
+        if planes.iter().any(|plane| plane.delta.abs() > 1e-6) {
+            copy.call_method0("make_unique")?;
+            stretch_tree(&copy, &planes, DMat4::IDENTITY)?;
+        }
         // Its own top-level children come up one level: the copy is the body.
         children.append(copy)?;
     }
@@ -1042,27 +1123,58 @@ fn with_state(py: Python<'_>, g: &Obj<'_>, state: &Value) -> PyResult<Py<PyAny>>
 }
 
 /// The copies to change and what they become.
-fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Option<&presets::Preset>, set_type: Option<Option<String>>, values: &Map<String, Value>, keep: bool, registry: &Obj<'p>, master: Option<&Obj<'p>>) -> PyResult<Vec<Change<'p>>> {
+fn plan<'p>(
+    scene: &Obj<'p>,
+    groups: &[Obj<'p>],
+    t: &presets::Preset,
+    prev: Option<&presets::Preset>,
+    set_type: Option<Option<String>>,
+    values: &Map<String, Value>,
+    keep: bool,
+    registry: &Obj<'p>,
+    master: Option<&Obj<'p>>,
+) -> PyResult<Vec<Change<'p>>> {
     let py = scene.py();
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut built: HashMap<String, Obj<'p>> = HashMap::new();
-    // Copies already showing a value set share it.
-    for g in py.import("built_core")?.call_method1("purge_iter_groups", (scene.getattr("groups")?,))?.try_iter()? {
+    for g in py
+        .import("built_core")?
+        .call_method1("purge_iter_groups", (scene.getattr("groups")?,))?
+        .try_iter()?
+    {
         let g = g?;
-        if let Some(s) = copy_state(&g)? {
-            if let Some(k) = s.get("key").and_then(Value::as_str) {
-                built.entry(k.to_owned()).or_insert(g);
+        if let Some(state) = g.getattr("ext")?.get_item(EXT_COMPONENT).ok() {
+            if let Some(k) = state
+                .get_item("key")
+                .ok()
+                .and_then(|v| v.extract::<String>().ok())
+            {
+                built.entry(k).or_insert(g);
             }
         }
     }
     let cols = columns(t);
     let compiled = super::template::Compiled::new(t).map_err(err)?;
     let table = t.table();
-    let mut resolved=HashMap::new();
-    let mut records:HashMap<(Option<String>,String), (Obj<'p>,Py<PyAny>)>=HashMap::new();
+    let mut resolved = HashMap::new();
+    let mut records: HashMap<(Option<String>, String), (Obj<'p>, Py<PyAny>)> = HashMap::new();
     let mut out = Vec::with_capacity(groups.len());
     for g in groups {
-        let old = copy_state(g)?.unwrap_or_default();
-        let mut own: Map<String, Value> = old.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+        let old_ext = g.getattr("ext")?;
+        let old_state = old_ext.get_item(EXT_COMPONENT).ok();
+        let old_type = old_state
+            .as_ref()
+            .and_then(|s| s.get_item("type").ok())
+            .filter(|id| !id.is_none())
+            .map(|id| id.extract::<String>())
+            .transpose()?;
+        let mut own: Map<String, Value> =
+            match old_state.as_ref().and_then(|s| s.get_item("values").ok()) {
+                Some(values) if values.is_truthy()? => super::json(&values)?,
+                _ => Map::new(),
+            };
         let type_id = match &set_type {
             Some(id) => {
                 // Another type: the columns come from it unless the copy
@@ -1074,7 +1186,7 @@ fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Opti
                 }
                 id.clone()
             }
-            None => old.get("type").and_then(Value::as_str).map(String::from),
+            None => old_type.clone(),
         };
         for (k, v) in values {
             if v.is_null() {
@@ -1083,35 +1195,54 @@ fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Opti
                 own.insert(k.clone(), v.clone());
             }
         }
-        let listed = type_id.as_deref().and_then(|id| table.as_ref()?.find(id).map(|(_, row)| row));
-        let inputs=(type_id.clone(),serde_json::to_string(&own).map_err(err)?);
-        if !resolved.contains_key(&inputs){
-        let evaluated = if let Some(draft) = listed.and_then(|row| row.draft.as_ref()) {
-            Err(draft.reason.clone())
-        } else {
-            compiled.resolve(t,type_id.as_deref(),&own).and_then(|r| {
-                compiled.checks(&r)?;
-                Ok(r)
-            })
-        };
-            resolved.insert(inputs.clone(),evaluated);
+        let listed = type_id
+            .as_deref()
+            .and_then(|id| table.as_ref()?.find(id).map(|(_, row)| row));
+        let inputs = (type_id.clone(), serde_json::to_string(&own).map_err(err)?);
+        if !resolved.contains_key(&inputs) {
+            let evaluated = if let Some(draft) = listed.and_then(|row| row.draft.as_ref()) {
+                Err(draft.reason.clone())
+            } else if prev.is_some() && set_type.is_none() {
+                compiled.evaluate(t, type_id.as_deref(), &own)
+            } else {
+                compiled.resolve(t, type_id.as_deref(), &own).and_then(|r| {
+                    compiled.checks(&r)?;
+                    Ok(r)
+                })
+            };
+            resolved.insert(inputs.clone(), evaluated);
         }
-        let result=resolved[&inputs].as_ref();
+        let result = resolved[&inputs].as_ref();
         let r = match result {
             Ok(r) => r,
             Err(reason) if prev.is_some() && set_type.is_none() => {
-                let mut state = old.clone();
-                state.insert("rev".into(),json!(t.rev));
-                state.insert("outside".into(),json!(reason));
-                let ext = with_state(py,g,&Value::Object(state))?;
-                out.push(Change {group:g.clone(),source:g.clone(),ext,record:g.getattr("ifc")?.unbind(),name:None,host:Rehost::Follow});
+                let mut state: Map<String, Value> = old_state
+                    .as_ref()
+                    .map(super::json)
+                    .transpose()?
+                    .unwrap_or_default();
+                state.insert("rev".into(), json!(t.rev));
+                state.insert("outside".into(), json!(reason));
+                let ext = with_state(py, g, &Value::Object(state))?;
+                out.push(Change {
+                    group: g.clone(),
+                    source: g.clone(),
+                    ext,
+                    record: g.getattr("ifc")?.unbind(),
+                    name: None,
+                    host: Rehost::Follow,
+                });
                 continue;
             }
             Err(reason) => return Err(err(reason)),
         };
         for (p, c) in &cols {
             if let (Some(row), Some(v)) = (&listed, own.get(p)) {
-                if row.values.get(c).is_some_and(|l| built_types::number_of(l).zip(built_types::number_of(v)).map_or(text_of(l) == text_of(v), |(a, b)| (a - b).abs() < 1e-9)) {
+                if row.values.get(c).is_some_and(|l| {
+                    built_types::number_of(l)
+                        .zip(built_types::number_of(v))
+                        .map_or(text_of(l) == text_of(v), |(a, b)| (a - b).abs() < 1e-9)
+                }) {
                     own.remove(p);
                 }
             }
@@ -1120,31 +1251,62 @@ fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Opti
         let source = match built.get(&key) {
             Some(s) => s.clone(),
             None => {
-                let d = build_with_master(scene, t, &r,master)?;
+                let d = build_with_master(scene, t, &r, master)?;
                 built.insert(key.clone(), d.clone());
                 d
             }
         };
-        let state = json!({"preset": t.uid, "rev": t.rev, "type": type_id, "values": own, "key": key});
-        let previous_record=g.getattr("ifc")?;
-        let cache_key=(type_id.clone(),key.clone());
-        let record=match records.get(&cache_key){
-            Some((previous,updated)) if previous.eq(&previous_record)?=>{
-                py.import("copy")?.call_method1("deepcopy",(updated.bind(py),))?.unbind()
+        let state = PyDict::new(py);
+        state.set_item("preset", &t.uid)?;
+        state.set_item("rev", t.rev)?;
+        state.set_item("type", &type_id)?;
+        state.set_item("key", &key)?;
+        if own.is_empty() {
+            state.set_item("values", PyDict::new(py))?;
+        } else {
+            state.set_item("values", super::to_py(py, &own)?)?;
+        }
+        let previous_record = g.getattr("ifc")?;
+        let cache_key = (type_id.clone(), key.clone());
+        let record = match records.get(&cache_key) {
+            Some((previous, updated)) if previous.eq(&previous_record)? => {
+                // DocAttr snapshots assigned records into each placement.
+                updated.clone_ref(py)
             }
-            _=>{
-                let updated=write_record(py,t,prev,type_id.as_deref(),r,&previous_record,registry)?;
-                records.insert(cache_key,(previous_record,updated.clone_ref(py)));
+            _ => {
+                let updated = write_record(
+                    py,
+                    t,
+                    prev,
+                    type_id.as_deref(),
+                    r,
+                    &previous_record,
+                    registry,
+                )?;
+                records.insert(cache_key, (previous_record, updated.clone_ref(py)));
                 updated
             }
         };
-        let old_type = old.get("type").and_then(Value::as_str);
+        let old_type = old_type.as_deref();
         let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
-        let name = (old_type != type_id.as_deref() && current.as_deref() == Some(type_label(t, old_type).as_str()))
-            .then(|| type_label(t, type_id.as_deref()));
-        let ext = with_state(py, g, &state)?;
-        set_host_role(py, ext.bind(py), t)?;
-        out.push(Change { group: g.clone(), source, ext, record, name, host: Rehost::Follow });
+        let name = (old_type != type_id.as_deref()
+            && current.as_deref() == Some(type_label(t, old_type).as_str()))
+        .then(|| type_label(t, type_id.as_deref()));
+        let ext = if old_ext.is_none() {
+            PyDict::new(py).into_any()
+        } else {
+            old_ext.call_method0("copy")?
+        };
+        ext.set_item(EXT_COMPONENT, state)?;
+        set_host_role(py, &ext, t)?;
+        out.push(Change {
+            group: g.clone(),
+            source,
+            ext: ext.unbind(),
+            record,
+            name,
+            host: Rehost::Follow,
+        });
     }
     Ok(out)
 }
@@ -1156,6 +1318,46 @@ fn set_host_role(py: Python<'_>, ext: &Obj<'_>, t: &presets::Preset) -> PyResult
         Some(role) => ext.set_item("host_role", super::to_py(py, &role.to_json())?),
         None => ext.call_method1("pop", ("host_role", py.None())).map(|_| ()),
     }
+}
+
+fn replace_flat_parts(group: &Obj<'_>, source: &Obj<'_>) -> PyResult<bool> {
+    let kids = group.getattr("children")?;
+    let defs = source.getattr("children")?;
+    if kids.len()? != defs.len()? {
+        return Ok(false);
+    }
+    let pairs = kids
+        .try_iter()?
+        .zip(defs.try_iter()?)
+        .map(|(a, b)| Ok((a?, b?)))
+        .collect::<PyResult<Vec<_>>>()?;
+    for (kid, def) in &pairs {
+        if kid.getattr("children")?.is_truthy()?
+            || def.getattr("children")?.is_truthy()?
+            || !kid.getattr("name")?.eq(def.getattr("name")?)?
+            || kid.getattr("ifc")?.is_truthy()?
+            || kid.getattr("ext")?.is_truthy()?
+            || def.getattr("ifc")?.is_truthy()?
+            || def.getattr("ext")?.is_truthy()?
+        {
+            return Ok(false);
+        }
+    }
+    for (kid, def) in pairs {
+        kid.setattr("definition", def.getattr("definition")?)?;
+        let xf = def.getattr("xform")?;
+        let old = kid.getattr("xform")?;
+        if old.is_none() != xf.is_none()
+            || (!xf.is_none() && crate::math::mat(&old)? != crate::math::mat(&xf)?)
+        {
+            kid.setattr("xform", xf)?;
+        }
+        let material = def.getattr("material")?;
+        if !kid.getattr("material")?.eq(&material)? {
+            kid.setattr("material", material)?;
+        }
+    }
+    Ok(true)
 }
 
 /// Apply planned changes inside a History step.
@@ -1187,25 +1389,34 @@ impl ComponentStep {
         let exts = me.getattr("_exts")?;
         let names = me.getattr("_names")?;
         let records = me.getattr("_records")?;
-        let hosts: Vec<u8> = me.getattr("_hosts").and_then(|h| h.extract()).unwrap_or_default();
+        let hosts: Vec<u8> = me
+            .getattr("_hosts")
+            .and_then(|h| h.extract())
+            .unwrap_or_default();
         let copy = py.import("built_core.group")?.getattr("copy_group")?;
         let kw = PyDict::new(py);
         kw.set_item("_in_definition", true)?;
+        let flat = me
+            .getattr_opt("_flat")?
+            .is_some_and(|v| v.is_truthy().unwrap_or(false));
         for i in 0..groups.len()? {
             let g = groups.get_item(i)?;
             let src = sources.get_item(i)?;
             if !g.getattr("mesh")?.is(&src.getattr("mesh")?) {
                 g.setattr("definition", src.getattr("definition")?)?;
-                let kids = pyo3::types::PyList::empty(py);
-                let original = src.getattr("children")?;
-                if original.is_truthy()? {
-                    for c in original.try_iter()? {
-                        kids.append(copy.call((c?,), Some(&kw))?)?;
+                if !flat || !replace_flat_parts(&g, &src)? {
+                    let kids = pyo3::types::PyList::empty(py);
+                    let original = src.getattr("children")?;
+                    if original.is_truthy()? {
+                        for c in original.try_iter()? {
+                            kids.append(copy.call((c?,), Some(&kw))?)?;
+                        }
                     }
+                    g.setattr("children", kids)?;
                 }
-                g.setattr("children", kids)?;
             }
-            g.setattr("ext", exts.get_item(i)?)?;
+            let ext = exts.get_item(i)?;
+            g.setattr("ext", &ext)?;
             let name = names.get_item(i)?;
             if !name.is_none() {
                 g.setattr("name", name)?;
@@ -1222,7 +1433,8 @@ impl ComponentStep {
                     ext.call_method1("pop", ("junction_picked", py.None()))?;
                     g.setattr("ext", ext)?;
                 }
-                _ => rehost(scene, &g, false)?,
+                _ if ext.contains("wall_host")? => rehost(scene, &g, false)?,
+                _ => {}
             }
         }
         Ok(())
@@ -1245,22 +1457,66 @@ pub(super) fn groups_of<'p>(history: &Obj<'p>, placements: &Obj<'p>) -> PyResult
     Ok(out)
 }
 
-fn run_step<'p>(history: &Obj<'p>, changes: Vec<Change<'p>>, registry: &Obj<'p>, template: Option<&presets::Preset>, master:Option<&Obj<'p>>) -> PyResult<Bound<'p, PyDict>> {
+fn run_step<'p>(
+    history: &Obj<'p>,
+    changes: Vec<Change<'p>>,
+    registry: &Obj<'p>,
+    template: Option<&presets::Preset>,
+    master: Option<&Obj<'p>>,
+) -> PyResult<Bound<'p, PyDict>> {
     let py = history.py();
     let step = Bound::new(py, ComponentStep)?;
     let s = step.as_any();
-    if let Some(t) = template { s.setattr("_template", super::to_py(py, t)?)?; }
-    s.setattr("_groups", pyo3::types::PyList::new(py, changes.iter().map(|c| c.group.clone()))?)?;
-    s.setattr("_sources", pyo3::types::PyList::new(py, changes.iter().map(|c| c.source.clone()))?)?;
-    s.setattr("_exts", pyo3::types::PyList::new(py, changes.iter().map(|c| c.ext.bind(py).clone()))?)?;
-    s.setattr("_names", pyo3::types::PyList::new(py, changes.iter().map(|c| c.name.clone()))?)?;
-    s.setattr("_records", pyo3::types::PyList::new(py, changes.iter().map(|c| c.record.bind(py).clone()))?)?;
-    s.setattr("_hosts", changes.iter().map(|c| match c.host { Rehost::Follow => 0u8, Rehost::Replace => 1, Rehost::Detach => 2 }).collect::<Vec<u8>>())?;
+    if let Some(t) = template {
+        s.setattr("_template", super::to_py(py, t)?)?;
+        let flat = !t.values.contains_key("master")
+            && t.values
+                .get("contents")
+                .and_then(Value::as_array)
+                .is_some_and(|parts| parts.iter().all(|p| p["box"].is_object()));
+        s.setattr("_flat", flat)?;
+    }
+    s.setattr(
+        "_groups",
+        pyo3::types::PyList::new(py, changes.iter().map(|c| c.group.clone()))?,
+    )?;
+    s.setattr(
+        "_sources",
+        pyo3::types::PyList::new(py, changes.iter().map(|c| c.source.clone()))?,
+    )?;
+    s.setattr(
+        "_exts",
+        pyo3::types::PyList::new(py, changes.iter().map(|c| c.ext.bind(py).clone()))?,
+    )?;
+    s.setattr(
+        "_names",
+        pyo3::types::PyList::new(py, changes.iter().map(|c| c.name.clone()))?,
+    )?;
+    s.setattr(
+        "_records",
+        pyo3::types::PyList::new(py, changes.iter().map(|c| c.record.bind(py).clone()))?,
+    )?;
+    s.setattr(
+        "_hosts",
+        changes
+            .iter()
+            .map(|c| match c.host {
+                Rehost::Follow => 0u8,
+                Rehost::Replace => 1,
+                Rehost::Detach => 2,
+            })
+            .collect::<Vec<u8>>(),
+    )?;
     let api = py.import("built_core.history")?;
     let mut steps = Vec::new();
-    if let Some(m) = master { steps.push(api.call_method1("AddKeptComponentsCommand",(vec![m],))?); }
-    steps.extend([api.call_method1("SetRegistryCommand",(registry,))?,s.clone()]);
-    let cmd=api.call_method1("CompoundCommand",(steps,))?;
+    if let Some(m) = master {
+        steps.push(api.call_method1("AddKeptComponentsCommand", (vec![m],))?);
+    }
+    steps.extend([
+        api.call_method1("SetRegistryCommand", (registry,))?,
+        s.clone(),
+    ]);
+    let cmd = api.call_method1("CompoundCommand", (steps,))?;
     crate::protocol::execute(history, &cmd)
 }
 
@@ -1288,9 +1544,9 @@ fn component_set<'p>(history: &Obj<'p>, placements: &Obj<'p>, values: Option<&Ob
     let mut changes = Vec::new();
     for (uid, gs) in by_template {
         let t = template(&scene, &uid)?.ok_or_else(|| err("The component's template is missing from this model"))?;
-        changes.extend(plan(&scene, &gs, &t, Some(&t), set_type.then(|| type_id.clone()), &values, keep, &registry,None)?);
+        changes.extend(plan(&scene, &gs, &t, Some(&t), set_type.then(|| type_id.clone()), &values, keep, &registry, None)?);
     }
-    run_step(history, changes, &registry, None,None)
+    run_step(history, changes, &registry, None, None)
 }
 
 /// Replace (or add) a template in the model and re-evaluate its copies in
@@ -1303,31 +1559,66 @@ pub(super) fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>, 
     commit_template(history,checked(&super::json(template)?)?,placements,type_id,None)
 }
 
-pub(super) fn commit_template<'p>(history:&Obj<'p>,mut t:presets::Preset,placements:Option<&Obj<'p>>,type_id:Option<String>,master:Option<&Obj<'p>>) -> PyResult<Bound<'p,PyDict>>{
-    let py=history.py();
-    let scene=history.getattr("scene")?;
+pub(super) fn commit_template<'p>(
+    history: &Obj<'p>,
+    mut t: presets::Preset,
+    placements: Option<&Obj<'p>>,
+    type_id: Option<String>,
+    master: Option<&Obj<'p>>,
+) -> PyResult<Bound<'p, PyDict>> {
+    let py = history.py();
+    let scene = history.getattr("scene")?;
     let old = super::component::template(&scene, &t.uid)?;
     t.rev = old.as_ref().map_or(t.rev.max(1), |o| o.rev + 1);
-    let registry = py.import("core.bim_registry")?.call_method1("get", (&scene,))?;
+    let registry = py
+        .import("core.bim_registry")?
+        .call_method1("get", (&scene,))?;
 
     let moved: Vec<Obj<'p>> = match placements.filter(|p| !p.is_none()) {
         Some(p) => groups_of(history, p)?,
         None => Vec::new(),
     };
     let mut copies = Vec::new();
-    for g in py.import("built_core")?.call_method1("purge_iter_groups", (scene.getattr("groups")?,))?.try_iter()? {
+    for g in py
+        .import("built_core")?
+        .call_method1("purge_iter_groups", (scene.getattr("groups")?,))?
+        .try_iter()?
+    {
         let g = g?;
-        if copy_state(&g)?.is_some_and(|s| s.get("preset").and_then(Value::as_str) == Some(t.uid.as_str()))
-            && !moved.iter().any(|m| m.is(&g))
-        {
+        let follows = g
+            .getattr("ext")?
+            .get_item(EXT_COMPONENT)
+            .and_then(|s| s.get_item("preset"))
+            .is_ok_and(|id| id.eq(&t.uid).unwrap_or(false));
+        if follows && !moved.iter().any(|m| m.is(&g)) {
             copies.push(g);
         }
     }
-    let mut changes = plan(&scene, &copies, &t, old.as_ref(), None, &Map::new(), false, &registry,master)?;
+    let mut changes = plan(
+        &scene,
+        &copies,
+        &t,
+        old.as_ref(),
+        None,
+        &Map::new(),
+        false,
+        &registry,
+        master,
+    )?;
     if !moved.is_empty() {
-        changes.extend(plan(&scene, &moved, &t, old.as_ref(), Some(type_id), &Map::new(), false, &registry,master)?);
+        changes.extend(plan(
+            &scene,
+            &moved,
+            &t,
+            old.as_ref(),
+            Some(type_id),
+            &Map::new(),
+            false,
+            &registry,
+            master,
+        )?);
     }
-    run_step(history, changes, &registry, Some(&t),master)
+    run_step(history, changes, &registry, Some(&t), master)
 }
 
 /// The type table row Save as type… adds for a copy: its type's row
@@ -1391,56 +1682,107 @@ fn component_save_type<'p>(history: &Obj<'p>, placement: &Obj<'p>) -> PyResult<B
 /// until `place_group` files it in the model's registry.
 #[pyfunction]
 #[pyo3(signature = (scene, template, type_id=None, values=None))]
-fn component_copy<'p>(scene: &Obj<'p>, template: &Obj<'p>, type_id: Option<String>, values: Option<&Obj<'p>>) -> PyResult<Obj<'p>> {
+fn component_copy<'p>(
+    scene: &Obj<'p>,
+    template: &Obj<'p>,
+    type_id: Option<String>,
+    values: Option<&Obj<'p>>,
+) -> PyResult<Obj<'p>> {
     let py = scene.py();
     let t = checked(&super::json(template)?)?;
     let values: Map<String, Value> = match values {
-        Some(v) if !v.is_none() => super::json::<Value>(v)?.as_object().cloned().unwrap_or_default(),
+        Some(v) if !v.is_none() => super::json::<Value>(v)?
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
         _ => Map::new(),
     };
-    let t = super::component::template(scene,&t.uid)?.filter(|m|m.rev>=t.rev).unwrap_or(t);
-    let compiled=super::template::Compiled::new(&t).map_err(err)?;
-    let r=compiled.resolve(&t,type_id.as_deref(),&values).map_err(err)?;
+    let table = current(py, root(scene)?);
+    let (t, compiled) = match table
+        .as_ref()
+        .and_then(|rows| Some((rows, rows.presets.get(&t.uid)?)))
+    {
+        Some((rows, p)) if p.rev >= t.rev => (
+            p.clone(),
+            rows.template_cache
+                .get(&rows.presets, &t.uid)
+                .map_err(err)?,
+        ),
+        _ => {
+            let compiled = Arc::new(super::template::Compiled::new(&t).map_err(err)?);
+            (t, compiled)
+        }
+    };
+    let r = compiled
+        .resolve(&t, type_id.as_deref(), &values)
+        .map_err(err)?;
     compiled.checks(&r).map_err(err)?;
-    if let Some(reason)=type_id.as_deref().and_then(|id|t.table()?.find(id)?.1.draft.clone()){
+    if let Some(reason) = type_id
+        .as_deref()
+        .and_then(|id| t.table()?.find(id)?.1.draft.clone())
+    {
         return Err(err(reason.reason));
     }
-    let key=keyed(&compiled.geometry,&r);
-    let root_key=root(scene)?;
-    let cache=match scene.getattr_opt("_component_definitions")?{
+    let key = keyed(&compiled.geometry, &r);
+    let root_key = root(scene)?;
+    let cache = match scene.getattr_opt("_component_definitions")? {
         Some(data) if data.get_item(0)?.eq(root_key)? => data.get_item(1)?.cast_into::<PyDict>()?,
-        _=>{
-            let cache=PyDict::new(py);
-            scene.setattr("_component_definitions",(root_key,&cache))?;
+        _ => {
+            let cache = PyDict::new(py);
+            scene.setattr("_component_definitions", (root_key, &cache))?;
             cache
         }
     };
-    let prototype=match cache.get_item(&key)?{
-        Some(g)=>g,
-        None=>{
-            let def=build(scene,&t,&r)?;
-            if cache.len()>=256{cache.clear();}
-            cache.set_item(&key,&def)?;
+    let prototype = match cache.get_item(&key)? {
+        Some(g) => g,
+        None => {
+            let def = build(scene, &t, &r)?;
+            if cache.len() >= 256 {
+                cache.clear();
+            }
+            cache.set_item(&key, &def)?;
             def
         }
     };
-    let def=py.import("built_core.group")?.getattr("copy_group")?.call1((&prototype,))?;
+    let def = py
+        .import("built_core.group")?
+        .getattr("copy_group")?
+        .call1((&prototype,))?;
     let reg = PyDict::new(py);
-    let record = write_record(py, &t, None, type_id.as_deref(), &r, &py.None().into_bound(py), &reg)?;
+    let record = write_record(
+        py,
+        &t,
+        None,
+        type_id.as_deref(),
+        &r,
+        &py.None().into_bound(py),
+        &reg,
+    )?;
     def.setattr("ifc", record)?;
     let ext = PyDict::new(py);
-    let state = super::to_py(py, &json!({"preset": t.uid, "rev": t.rev, "type": type_id, "values": values, "key": key, "template": t}))?;
+    let state = super::to_py(
+        py,
+        &json!({"preset": t.uid, "rev": t.rev, "type": type_id, "values": values, "key": key, "template": t}),
+    )?;
     state.set_item("registry_types", reg.get_item("types")?)?;
     ext.set_item(EXT_COMPONENT, state)?;
     // A component that declares a hosted role (`values.roles.host`: the
     // host classes it sits in, its plan symbol, its default sill) is placed
     // into a face of its host; nothing here knows what it is.
-    if let Some(role) = t.values.get("roles").and_then(|r| r.get("host")).and_then(crate::hosted_openings::HostRole::from_json) {
+    if let Some(role) = t
+        .values
+        .get("roles")
+        .and_then(|r| r.get("host"))
+        .and_then(crate::hosted_openings::HostRole::from_json)
+    {
         ext.set_item("host_role", super::to_py(py, &role.to_json())?)?;
     }
     def.setattr("ext", ext)?;
     let name = match (&type_id, t.table()) {
-        (Some(id), Some(tb)) => tb.find(id).map(|(_, row)| tb.type_name(&t.name, row)).unwrap_or_else(|| t.name.clone()),
+        (Some(id), Some(tb)) => tb
+            .find(id)
+            .map(|(_, row)| tb.type_name(&t.name, row))
+            .unwrap_or_else(|| t.name.clone()),
         _ => t.name.clone(),
     };
     def.setattr("name", name)?;
@@ -1732,7 +2074,7 @@ fn component_make_parametric<'p>(history: &Obj<'p>, placement: &Obj<'p>, templat
     let keep = py.import("built_core.history")?.call_method1("AddKeptComponentsCommand", (vec![&master],))?;
     // Built after the master is kept: plan reads it by uid.
     scene.getattr("kept_components")?.call_method1("append", (&master,))?;
-    let planned = plan(&scene, &copies, &t, None, Some(first), &Map::new(), false, &registry,None);
+    let planned = plan(&scene, &copies, &t, None, Some(first), &Map::new(), false, &registry, None);
     scene.getattr("kept_components")?.call_method1("remove", (&master,))?;
     let changes = planned?;
     let step = Bound::new(py, ComponentStep)?;
@@ -1848,7 +2190,7 @@ fn family_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, source: &Obj<'p>) ->
         let name = (current.is_some() && current == old_name).then(|| source.getattr("name").ok()?.extract::<String>().ok()).flatten();
         changes.push(Change { group: g, source, ext: ext.unbind(), record: record.into_any().unbind(), name, host: Rehost::Follow });
     }
-    run_step(history, changes, &registry, None,None)
+    run_step(history, changes, &registry, None, None)
 }
 
 /// Stretch planes over a detached definition (an imported family's saved
@@ -1877,11 +2219,12 @@ fn stretch_check(definition: &Obj<'_>, planes: &Obj<'_>, values: &Obj<'_>) -> Py
     let planes: Vec<Value> = super::json(planes)?;
     let numbers: expr::Values = super::json(values)?;
     let r = Resolved { numbers, ..Default::default() };
-    let moves = match stretches(&planes, &r) {
-        Ok(m) => m,
-        Err(e) => return Ok(e),
-    };
-    let Some((lo, hi)) = extent(definition, DMat4::IDENTITY)? else { return Ok("No geometry to stretch".into()) };
+    let Some(bounds) = extent(definition, DMat4::IDENTITY)? else { return Ok("No geometry to stretch".into()) };
+    Ok(stretch_limit(&planes, &r, bounds).unwrap_or_else(|e| e))
+}
+
+pub(super) fn stretch_limit(planes: &[Value], r: &Resolved, (lo, hi): (DVec3, DVec3)) -> Result<String, String> {
+    let moves = stretches(planes, r)?;
     let (lo, hi) = (lo * 1000., hi * 1000.);
     for (s, p) in moves.iter().zip(planes.iter().filter(|p| {
         let k = p["param"].as_str().unwrap_or("");
@@ -2026,7 +2369,7 @@ fn component_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, item: &Obj<'p>, t
         let host = swap_hosting(&scene, ext.bind(py), &t, &class)?;
         changes.push(Change { group: g.clone(), source, ext, record, name, host });
     }
-    run_step(history, changes, &registry, Some(&t),None)
+    run_step(history, changes, &registry, Some(&t), None)
 }
 
 /// A hosted copy swapped to another item takes what the item gives: its
@@ -2404,7 +2747,7 @@ fn component_parts<'p>(scene: &Obj<'p>, placement: &Obj<'p>) -> PyResult<Obj<'p>
     for item in all_recipe_parts(scene, &t)? {
         let mut now = item.clone();
         for (field, e) in item["fields"].as_object().into_iter().flatten() {
-            if let Ok(v) = expr::field(e, &r.numbers, &expr::Values::new()) {
+            if let Ok(v) = r.field(e) {
                 set_recipe_field(&mut now, field, v).ok();
             }
         }

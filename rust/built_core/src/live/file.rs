@@ -8,7 +8,7 @@ pub(crate) fn save(scene: &Obj<'_>, out: &Bound<'_, PyDict>) -> PyResult<()> {
     verify(scene, None, None)?;
     let table = current(py,root(scene)?);
     let mut rows:std::collections::BTreeMap<_,_> = table.iter().flat_map(|t|t.presets.iter()).map(|(k,p)|(k.clone(),template::persisted(p))).collect();
-    template::save_assemblies(out,&mut rows)?;
+    template::save_registry(out,&mut rows)?;
     if table.is_none() && rows.is_empty(){return Ok(())}
     let t=table.unwrap_or_default();
     let ext = match out.get_item("_doc_ext")? {

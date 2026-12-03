@@ -132,7 +132,13 @@ pub(crate) fn migrate_registry(scene: &Obj<'_>) -> PyResult<()> {
     }
     if let Some(raw) = assemblies {
         for assembly in super::json::<Vec<roles::Assembly>>(&raw)? {
-            store(scene, from_assembly(&assembly))?;
+            let p = from_assembly(&assembly);
+            if !model
+                .as_ref()
+                .is_some_and(|t| t.presets.contains_key(&p.uid))
+            {
+                store(scene, p)?;
+            }
         }
     } else if !restored.is_empty() {
         section.set_item("assemblies", to_py(py, &restored)?)?;
@@ -143,8 +149,9 @@ pub(crate) fn migrate_registry(scene: &Obj<'_>) -> PyResult<()> {
     scene.setattr("plugin_data", data)
 }
 
-/// Strip the legacy role reader's derived view from the detached payload.
-pub(super) fn save_assemblies(
+/// Migrate legacy registry rows on detached save payloads too. Extension
+/// clients can still provide their registry before their first model save.
+pub(super) fn save_registry(
     out: &Bound<'_, PyDict>,
     rows: &mut BTreeMap<String, Value>,
 ) -> PyResult<()> {
@@ -154,20 +161,31 @@ pub(super) fn save_assemblies(
     let Ok(reg) = data.get_item("bim_registry") else {
         return Ok(());
     };
-    let Ok(section) = reg.get_item("structure") else {
+    let components = reg.get_item("components").ok();
+    let structure = reg.get_item("structure").ok();
+    let assemblies = structure
+        .as_ref()
+        .and_then(|s| s.get_item("assemblies").ok());
+    if components.is_none() && assemblies.is_none() {
         return Ok(());
-    };
-    let Ok(raw) = section.get_item("assemblies") else {
-        return Ok(());
-    };
-    for a in super::json::<Vec<roles::Assembly>>(&raw)? {
-        let p = from_assembly(&a);
-        rows.entry(p.uid.clone()).or_insert_with(|| persisted(&p));
     }
-    let section = section.call_method0("copy")?;
-    section.del_item("assemblies")?;
     let reg = reg.call_method0("copy")?;
-    reg.set_item("structure", section)?;
+    if let Some(raw) = components {
+        for (_, mut p) in super::json::<BTreeMap<String, Preset>>(&raw)? {
+            presets::migrate_when(&mut p);
+            rows.entry(p.uid.clone()).or_insert_with(|| persisted(&p));
+        }
+        reg.del_item("components")?;
+    }
+    if let (Some(raw), Some(section)) = (assemblies, structure) {
+        for a in super::json::<Vec<roles::Assembly>>(&raw)? {
+            let p = from_assembly(&a);
+            rows.entry(p.uid.clone()).or_insert_with(|| persisted(&p));
+        }
+        let section = section.call_method0("copy")?;
+        section.del_item("assemblies")?;
+        reg.set_item("structure", section)?;
+    }
     let data = data.call_method0("copy")?;
     data.set_item("bim_registry", reg)?;
     out.set_item("plugin_data", data)
@@ -262,9 +280,42 @@ pub(super) fn classify(p: &mut Preset) {
     }
 }
 
+#[derive(Debug, Default)]
+pub(super) struct Fields {
+    pub expressions: BTreeMap<String, Arc<expr::Expr>>,
+    pub conditions: BTreeMap<String, expr::Condition>,
+}
+
+impl Fields {
+    fn number(&mut self, field: &Value) -> Result<(), String> {
+        if let Some(text) = field.as_str() {
+            if !self.expressions.contains_key(text) {
+                self.expressions.insert(text.into(), expr::parse(field)?);
+            }
+        } else if let Some(fields) = field.as_array() {
+            for field in fields {
+                self.number(field)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn condition(&mut self, value: &Value) -> Result<(), String> {
+        if let Some(text) = value.as_str().filter(|s| !s.trim().is_empty()) {
+            if !self.conditions.contains_key(text) {
+                self.conditions.insert(
+                    text.into(),
+                    expr::Condition::parse(text).map_err(|e| e.expected)?,
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct Compiled {
     params: Vec<Value>,
-    expressions: BTreeMap<String, Arc<expr::Expr>>,
+    fields: Arc<Fields>,
     columns: BTreeMap<String, String>,
     table: Option<built_types::Table>,
     checks: Vec<(String, String, expr::Condition)>,
@@ -291,17 +342,48 @@ impl Compiled {
             checks.push((name.into(), test.into(), condition));
         }
         let params = component::params(p);
-        let mut expressions = BTreeMap::new();
+        let mut fields = Fields::default();
         for d in &params {
             if component::numeric(component::kind_of(d)) {
-                if let Some(text) = d["expr"].as_str() {
-                    expressions.insert(text.to_string(), expr::parse(&d["expr"])?);
-                }
+                fields.number(&d["expr"])?;
             }
+        }
+        for part in p
+            .values
+            .get("contents")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            fields.condition(&part["when"])?;
+            for value in [
+                &part["box"]["size"],
+                &part["box"]["at"],
+                &part["repeat"]["count"],
+                &part["repeat"]["step"],
+            ]
+            .into_iter()
+            .chain(
+                part["fields"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|f| f.values()),
+            ) {
+                fields.number(value)?;
+            }
+        }
+        for role in p
+            .values
+            .get("roles")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|r| r.values())
+        {
+            fields.condition(&role["takes"])?;
         }
         Ok(Self {
             params,
-            expressions,
+            fields: Arc::new(fields),
             columns: component::columns(p),
             table: p.table(),
             checks,
@@ -315,16 +397,28 @@ impl Compiled {
         id: Option<&str>,
         values: &Map<String, Value>,
     ) -> Result<component::Resolved, String> {
-        component::resolve_with(
+        self.resolve_at(p, id, values, &expr::Values::new())
+    }
+
+    pub fn resolve_at(
+        &self,
+        p: &Preset,
+        id: Option<&str>,
+        values: &Map<String, Value>,
+        dims: &expr::Values,
+    ) -> Result<component::Resolved, String> {
+        let mut r = component::resolve_with(
             p,
             id,
             values,
             &self.params,
             &self.columns,
             self.table.as_ref(),
-            &expr::Values::new(),
-            &self.expressions,
-        )
+            dims,
+            &self.fields.expressions,
+        )?;
+        r.program = Some(self.fields.clone());
+        Ok(r)
     }
 
     pub fn checks(&self, r: &component::Resolved) -> Result<(), String> {
@@ -356,22 +450,25 @@ impl Compiled {
         values: &Map<String, Value>,
         dims: &expr::Values,
     ) -> Result<component::Resolved, String> {
-        let r = component::resolve_with(
-            p,
-            id,
-            values,
-            &self.params,
-            &self.columns,
-            self.table.as_ref(),
-            dims,
-            &self.expressions,
-        )?;
-
+        let r = self.resolve_at(p, id, values, dims)?;
         self.checks(&r)?;
         if !r.limited.is_empty() {
-            return Err(format!("{} outside its limits", r.limited.join(", ")));
+            let reasons = r
+                .limited
+                .iter()
+                .map(|key| {
+                    let param = self.params.iter().find(|p| p["key"] == key.as_str());
+                    let limit =
+                        param.and_then(|p| p["limits"].get("range").or_else(|| p.get("choices")));
+                    match limit {
+                        Some(limit) => format!("{key} outside {limit}"),
+                        None => format!("{key} outside its limits"),
+                    }
+                })
+                .collect::<Vec<_>>();
+            return Err(reasons.join(", "));
         }
-        component::parts(p, &r)?;
+        component::checked_parts(p, &r, true)?;
         component::recipe_parts(p, &r)?;
         component::stretches(
             p.values
@@ -406,9 +503,13 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 /// the same revision as the discarded edit but a different preset map.
 #[derive(Default)]
 pub(super) struct TemplateCache {
-    entries: std::sync::Mutex<
-        HashMap<String, (std::sync::Weak<BTreeMap<String, Preset>>, Arc<Compiled>)>,
-    >,
+    entries: std::sync::Mutex<HashMap<String, CachedTemplate>>,
+}
+
+struct CachedTemplate {
+    store: std::sync::Weak<BTreeMap<String, Preset>>,
+    row: Preset,
+    compiled: Arc<Compiled>,
 }
 
 impl TemplateCache {
@@ -418,13 +519,22 @@ impl TemplateCache {
         uid: &str,
     ) -> Result<Arc<Compiled>, String> {
         let mut entries = self.entries.lock().map_err(|_| "Template cache poisoned")?;
-        if let Some((source, c)) = entries.get(uid) {
-            if source.ptr_eq(&Arc::downgrade(rows)) {
-                return Ok(c.clone());
+        let row = rows.get(uid).ok_or("Unknown template")?;
+        if let Some(entry) = entries.get_mut(uid) {
+            if entry.store.ptr_eq(&Arc::downgrade(rows)) || &entry.row == row {
+                entry.store = Arc::downgrade(rows);
+                return Ok(entry.compiled.clone());
             }
         }
-        let c = Arc::new(Compiled::new(rows.get(uid).ok_or("Unknown template")?)?);
-        entries.insert(uid.into(), (Arc::downgrade(rows), c.clone()));
+        let c = Arc::new(Compiled::new(row)?);
+        entries.insert(
+            uid.into(),
+            CachedTemplate {
+                store: Arc::downgrade(rows),
+                row: row.clone(),
+                compiled: c.clone(),
+            },
+        );
         Ok(c)
     }
 }
@@ -444,6 +554,14 @@ mod tests {
             200.
         );
         assert!(Arc::ptr_eq(&first, &cache.get(&rows, &p.uid).unwrap()));
+        let mut unrelated = (*rows).clone();
+        let mut another = p.clone();
+        another.uid = "0000000000000002".into();
+        unrelated.insert(another.uid.clone(), another);
+        assert!(Arc::ptr_eq(
+            &first,
+            &cache.get(&Arc::new(unrelated), &p.uid).unwrap()
+        ));
         p.values.get_mut("params").unwrap()[0]["expr"] = json!(150);
         let branch = Arc::new(BTreeMap::from([(p.uid.clone(), p.clone())]));
         let second = cache.get(&branch, &p.uid).unwrap();

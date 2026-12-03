@@ -106,14 +106,22 @@ pub(super) fn parse(v: &Value) -> Result<std::sync::Arc<Expr>, String> {
     if s.len() > 512 {
         return Err("Expression too long".into());
     }
-    if let Some(e) = FIELDS.with(|cache|cache.borrow().get(s).cloned()) {return Ok(e);}
+    if let Some(e) = FIELDS.with(|cache| cache.borrow().get(s).cloned()) {
+        return Ok(e);
+    }
     let mut p = Parser(s);
     let e = p.expr(0)?;
     if p.peek().is_some() {
         return Err("Unexpected text after expression".into());
     }
     let e = std::sync::Arc::new(e);
-    FIELDS.with(|cache| {let mut cache=cache.borrow_mut(); if cache.len()>=1024 {cache.clear();} cache.insert(s.into(),e.clone());});
+    FIELDS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= 1024 {
+            cache.clear();
+        }
+        cache.insert(s.into(), e.clone());
+    });
     Ok(e)
 }
 impl Expr {
@@ -208,7 +216,15 @@ pub(crate) fn names(v: &Value) -> Result<BTreeSet<String>, String> {
     Ok(out)
 }
 pub(crate) fn field(v: &Value, params: &Values, dims: &Values) -> Result<f64, String> {
-    parse(v)?.eval(
+    field_value(&parse(v)?, params, dims)
+}
+
+pub(super) fn field_value(
+    e: &std::sync::Arc<Expr>,
+    params: &Values,
+    dims: &Values,
+) -> Result<f64, String> {
+    e.eval(
         &mut |k| {
             params
                 .get(k)
@@ -224,22 +240,32 @@ pub(crate) fn resolve(
     overrides: &Value,
     dims: &Values,
 ) -> Result<(Values, bool), String> {
-    resolve_compiled(defs,overrides,dims,&BTreeMap::new())
+    resolve_compiled(defs, overrides, dims, &BTreeMap::new()).map(|(values, limited)| (values, !limited.is_empty()))
 }
 
-pub(super) fn resolve_compiled(defs:&[Value],overrides:&Value,dims:&Values,
-    expressions:&BTreeMap<String,std::sync::Arc<Expr>>)->Result<(Values,bool),String>{
+pub(super) fn resolve_compiled(
+    defs: &[Value],
+    overrides: &Value,
+    dims: &Values,
+    expressions: &BTreeMap<String, std::sync::Arc<Expr>>,
+) -> Result<(Values, Vec<String>), String> {
     let mut inputs = BTreeMap::new();
     for d in defs {
         let k = d["key"].as_str().ok_or("Expected parameter key")?;
         if inputs
-            .insert(k, ({
-                let input=overrides.get(k).unwrap_or(&d["expr"]);
-                match input.as_str().and_then(|s|expressions.get(s)){
-                    Some(e)=>e.clone(),
-                    None=>parse(input)?,
-                }
-            }, d))
+            .insert(
+                k,
+                (
+                    {
+                        let input = overrides.get(k).unwrap_or(&d["expr"]);
+                        match input.as_str().and_then(|s| expressions.get(s)) {
+                            Some(e) => e.clone(),
+                            None => parse(input)?,
+                        }
+                    },
+                    d,
+                ),
+            )
             .is_some()
         {
             return Err(format!("Duplicate parameter {k}"));
@@ -251,7 +277,7 @@ pub(super) fn resolve_compiled(defs:&[Value],overrides:&Value,dims:&Values,
         out: &mut Values,
         active: &mut BTreeSet<String>,
         dims: &Values,
-        limited: &mut bool,
+        limited: &mut Vec<String>,
     ) -> Result<f64, String> {
         if let Some(n) = out.get(k).or_else(|| dims.get(k)) {
             return Ok(*n);
@@ -295,13 +321,13 @@ pub(super) fn resolve_compiled(defs:&[Value],overrides:&Value,dims:&Values,
                 .min_by(|a, b| (a - n).abs().total_cmp(&(b - n).abs()))
                 .ok_or("Empty parameter list")?;
         }
-        *limited |= raw != n;
+        if raw != n { limited.push(k.into()); }
         active.remove(k);
         out.insert(k.into(), n);
         Ok(n)
     }
     let mut out = Values::new();
-    let mut limited = false;
+    let mut limited = Vec::new();
     for k in inputs.keys() {
         get(
             k,
@@ -874,6 +900,10 @@ impl Condition {
             root,
         })
     }
+    pub(super) fn matches(&self, f: &dyn Facts) -> Result<bool, String> {
+        self.root.evaluate(f, &self.source, None).map(|w| w.matched).map_err(|(_, e)| e)
+    }
+
     pub(crate) fn eval(&self, f: &dyn Facts) -> Verdict {
         match self.root.evaluate(f, &self.source, Some(true)) {
             Ok(w) if w.matched => Verdict::Pass,

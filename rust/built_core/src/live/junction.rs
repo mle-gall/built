@@ -1099,13 +1099,13 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
         if let Some(reason) = outside {
             set_reason(&mut row, "outside", reason);
         } else {
-            let defs = p
-                .values
-                .get("params")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            match expr::resolve(defs, &row.joint.overrides, &dims) {
+            let compiled = if t.presets.contains_key(&p.uid) {
+                t.template_cache.get(&t.presets, &p.uid).map_err(err)?
+            } else {
+                Arc::new(super::template::Compiled::new(&p).map_err(err)?)
+            };
+            let overrides = row.joint.overrides.as_object().cloned().unwrap_or_default();
+            match compiled.resolve_at(&p, None, &overrides, &dims) {
                 Err(e) => {
                     if e.contains("cycle") {
                         return Err(err(e));
@@ -1116,19 +1116,17 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
                         json!({"criterion":"expression","message":e}),
                     );
                 }
-                Ok((mut params, limited)) => {
-                    if p.values.contains_key("checks"){
-                        let compiled=if t.presets.contains_key(&p.uid){t.template_cache.get(&t.presets,&p.uid).map_err(err)?}else{Arc::new(super::template::Compiled::new(&p).map_err(err)?)};
-                        let mut numbers=dims.clone();
-                        numbers.extend(params.clone());
-                        if let Err(message)=compiled.checks(&component::Resolved{numbers,..Default::default()}){
-                            let reason=json!({"criterion":"check","words":message});
-                            let changed=row.state!="outside" || row.joint.reason!=reason;
-                            set_reason(&mut row,"outside",reason);
-                            t.rows.insert(uid.into(),Arc::new(row));
-                            return Ok(changed);
-                        }
+                Ok(resolved) => {
+                    if let Err(message) = compiled.checks(&resolved) {
+                        let reason = json!({"criterion":"check", "words":message});
+                        let changed = row.state != "outside" || row.joint.reason != reason;
+                        set_reason(&mut row, "outside", reason);
+                        t.rows.insert(uid.into(), Arc::new(row));
+                        return Ok(changed);
                     }
+                    let limited = !resolved.limited.is_empty();
+                    let mut params = resolved.numbers;
+                    params.retain(|key, _| !dims.contains_key(key));
                     let mut changes = BTreeMap::new();
                     for bind in row.joint.bindings.as_array().into_iter().flatten() {
                         let id = bind["row"]
@@ -1160,6 +1158,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
                     let part_result = parts::place(scene, t, &row, &mut params, &dims);
                     fields_changed |= matches!(part_result, Ok(true));
                     row.joint.params = json!(params);
+                    for (key, value) in resolved.texts { row.joint.params[key] = json!(value); }
                     if let Err(error) = part_result {
                         set_reason(
                             &mut row,
@@ -1303,10 +1302,17 @@ pub(super) fn switched_on(row: &Row, p: &presets::Preset, when: &Value) -> bool 
     let Some(text) = when.as_str().map(str::trim).filter(|t| !t.is_empty()) else { return true };
     let number = |v: &Value| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()));
     let mut numbers = expr::Values::new();
+    let mut texts = BTreeMap::new();
     for d in p.values.get("params").and_then(Value::as_array).into_iter().flatten() {
         let Some(key) = d["key"].as_str() else { continue };
         // The use's override, else the detail's own number, else (a
         // formula) the value it last resolved to.
+        if !component::numeric(component::kind_of(d)) {
+            if let Some(value) = row.joint.overrides.get(key).unwrap_or(&d["expr"]).as_str() {
+                texts.insert(key.to_owned(), value.to_owned());
+            }
+            continue;
+        }
         let value = row.joint.overrides.get(key).and_then(number)
             .or_else(|| number(&d["expr"]))
             .or_else(|| row.joint.params.get(key).and_then(number));
@@ -1314,7 +1320,7 @@ pub(super) fn switched_on(row: &Row, p: &presets::Preset, when: &Value) -> bool 
             numbers.insert(key.to_owned(), v);
         }
     }
-    expr::condition(text, &numbers, &std::collections::BTreeMap::new()).unwrap_or(true)
+    expr::condition(text, &numbers, &texts).unwrap_or(true)
 }
 
 pub(super) fn prepare(
@@ -1336,7 +1342,7 @@ pub(super) fn prepare(
             .and_then(|parent| parent.joint.parent.as_deref());
     }
     if let Some(defs) = p.values.get("params").and_then(Value::as_array) {
-        let mut defs = defs.clone();
+        let mut defs: Vec<_> = defs.iter().filter(|d| component::numeric(component::kind_of(d))).cloned().collect();
         for d in &mut defs {
             if let Some(v) = d["key"].as_str().and_then(|k| row.joint.overrides.get(k)) {
                 d["expr"] = v.clone();

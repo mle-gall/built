@@ -1087,6 +1087,7 @@ enum Edit {
     /// re-derive.
     RoleRule(roles::Rule),
     AssemblyRule(roles::Assembly),
+    TemplateAssembly(roles::Assembly,presets::Preset),
 }
 #[pyclass(frozen, dict, name = "LiveCommand")]
 struct Mutation(Edit);
@@ -1662,10 +1663,13 @@ impl Mutation {
                 let owners: Vec<String> = t.rows.values().filter(|r| r.kind == "sweep").map(|r| r.owner.clone()).collect();
                 roles::follow(scene, &t, &owners)?;
             }
-            Edit::AssemblyRule(assembly) => {
+            Edit::AssemblyRule(assembly) | Edit::TemplateAssembly(assembly,_) => {
                 roles::store_assembly(scene, assembly)?;
-                let mut p=template::from_assembly(assembly);
-                if let Some(old)=t.presets.get(&p.uid){p.rev=old.rev+1;}
+                let p=if let Edit::TemplateAssembly(_,p)=&self.0{p.clone()}else{
+                    let mut p=template::from_assembly(assembly);
+                    if let Some(old)=t.presets.get(&p.uid){p.rev=old.rev+1;}
+                    p
+                };
                 Arc::make_mut(&mut t.presets).insert(p.uid.clone(),p);
                 let owners: Vec<String> = t.rows.values().filter(|r| r.kind == "sweep").map(|r| r.owner.clone()).collect();
                 roles::follow(scene, &t, &owners)?;

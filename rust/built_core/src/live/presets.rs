@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::LazyLock};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Preset {
     pub uid: String,
     pub name: String,
@@ -203,7 +203,7 @@ pub fn version_faces(p: &mut Preset, legacy: bool) {
     let Some(rule) = p.values.get_mut("rule").filter(|r| r.is_object()) else {
         return;
     };
-    if rule.get("face_version").is_some() {
+    if rule.get("assembly").is_some() || rule.get("face_version").is_some() {
         return;
     }
     if legacy {
@@ -267,13 +267,13 @@ impl Preset {
             || self.name.trim().is_empty()
             || !matches!(
                 self.primitive.as_str(),
-                "sweep" | "cut" | "repeat" | "junction" | "component"
+                "sweep" | "cut" | "repeat" | "junction" | "component" | "template"
             )
             || self.locks.values().any(|v| v != "free" && v != "fixed")
         {
             return Err("Invalid preset".into());
         }
-        if self.primitive == "junction" || self.primitive == "component" {
+        if matches!(self.primitive.as_str(),"junction" | "component" | "template") {
             // A component is a template with no required roles: the same
             // parameters, checked the same way (pass 8).
             let params = self
@@ -300,37 +300,7 @@ impl Preset {
         Ok(())
     }
     pub(super) fn validate(&self) -> PyResult<()> {
-        if self.uid.len() != 16
-            || !self.uid.bytes().all(|c| c.is_ascii_hexdigit())
-            || self.name.trim().is_empty()
-            || !matches!(
-                self.primitive.as_str(),
-                "sweep" | "cut" | "repeat" | "junction" | "component"
-            )
-            || self.locks.values().any(|v| v != "free" && v != "fixed")
-        {
-            return Err(error("Invalid preset"));
-        }
-        if self.primitive == "junction" || self.primitive == "component" {
-            if self.primitive == "component" {
-                return self.check().map_err(error);
-            }
-            let params = self
-                .values
-                .get("params")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            expr::validate(params).map_err(error)?;
-        }
-        if self.primitive == "repeat"
-            && self
-                .values
-                .keys()
-                .any(|k| !REPEAT_FIELDS.contains(&k.as_str()))
-        {
-            return Err(error("Unknown Repeat preset field"));
-        }
+        self.check().map_err(error)?;
         if self.primitive == "sweep" {
             if self
                 .record
@@ -475,6 +445,7 @@ pub fn embed(t: &mut LiveTable, presets: &[Preset]) -> PyResult<()> {
     for p in presets {
         if !t.presets.contains_key(&p.uid) {
             let mut p = p.clone();
+            template::classify(&mut p);
             bind_face_keys(t, &mut p);
             version_faces(&mut p, false);
             migrate_when(&mut p);
@@ -491,6 +462,7 @@ pub fn update(scene: &Obj<'_>, t: &mut LiveTable, presets: &[Preset]) -> PyResul
             return Err(error("Duplicate preset ID"));
         }
         let mut p = p.clone();
+        template::classify(&mut p);
         bind_face_keys(t, &mut p);
         version_faces(&mut p, false);
         migrate_when(&mut p);
