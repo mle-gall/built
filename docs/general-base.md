@@ -1145,9 +1145,9 @@ ladder:
 ```json
 {"key": "ladder", "label": "Ladder", "tags": ["Ladder"], "class": "IfcElementAssembly",
  "rule": {"roles": [
-  {"key": "stile", "label": "Stile", "when": "vertical",   "class": "IfcMember", "predefined_type": "MEMBER"},
-  {"key": "rung",  "label": "Rung",  "when": "horizontal", "class": "IfcMember", "predefined_type": "USERDEFINED", "object_type": "RUNG"},
-  {"key": "brace", "label": "Brace", "when": "other",      "class": "IfcMember", "predefined_type": "BRACE"}]}}
+  {"key": "stile", "label": "Stile", "takes": "band == 'vertical'",   "class": "IfcMember", "predefined_type": "MEMBER"},
+  {"key": "rung",  "label": "Rung",  "takes": "band == 'horizontal'", "class": "IfcMember", "predefined_type": "USERDEFINED", "object_type": "RUNG"},
+  {"key": "brace", "label": "Brace", "takes": "band == 'other'",      "class": "IfcMember", "predefined_type": "BRACE"}]}}
 ```
 
 A railing is the same shape (posts upright, rails level or sloped, class
@@ -1163,6 +1163,9 @@ the card shows the role and its source (“from rule”, “set here” or
 In the assembly inspector, edit a condition in Takes and use Move earlier
 to change priority. `template_roles(scene, assembly)` returns the ordered
 role counts and member UIDs, with the unmatched UIDs in `unassigned`.
+When several conditions take a member, the first role gets it. The inspector
+names the other matching roles. The report lists their members under
+`also_taken_by[winning_role][other_role]`.
 
 **From the demo walk (fix/presets-1129, second round).**
 
