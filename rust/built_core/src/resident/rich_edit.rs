@@ -520,6 +520,7 @@ fn patch_faces<'p>(
         &attributes,
         &ids,
         anchor,
+        None,
     )?;
     if ids.len() != paths.len()? {
         return Ok(None);

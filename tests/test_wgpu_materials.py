@@ -210,3 +210,25 @@ def test_pdf_first_page_size_orientation_and_transparency(tmp_path, monkeypatch)
     _, _, rgba = reference_texture(path, 32)
     assert rgba[:4].tolist() == [255, 0, 0, 255]
     assert rgba[-4:].tolist() == [0, 0, 0, 0]
+
+
+def test_repack_reuses_atlas_until_the_texture_changes(tmp_path):
+    from built_core import pack_scene
+    from built_core.scene import Scene
+    path = tmp_path / "panel.png"
+    red, green = (235, 0, 0, 255), (0, 172, 0, 255)
+    _png(path, 2, 1, [red, red])
+    scene = Scene()
+    face = scene.mesh.add_face([QVector3D(0,0,0), QVector3D(1,0,0), QVector3D(0,1,0)])
+    face.attrs["texture"] = {"path": str(path), "sw": 1., "sh": 1.}
+    first = pack_scene(scene)
+    second = pack_scene(scene, previous_pack=first)
+    assert second.textures is first.textures
+    def back_slot():
+        return source_arrays(scene.mesh, material_cache=second._material_cache)[10][0, 2]
+
+    assert back_slot() == 0
+    _png(path, 3, 1, [green, (0, 0, 0, 0), green])
+    assert back_slot() == 1
+    third = pack_scene(scene, previous_pack=second)
+    assert third.textures[0] == 3 and third.textures[3][0][-4:] == bytes(green)

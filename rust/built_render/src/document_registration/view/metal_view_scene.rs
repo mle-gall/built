@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `MetalView`: making a scene resident (the row delta or a full pack), the
 //! snap-index job, the upload, the surface size and the scene camera.
+#[path = "wide_focus.rs"]
+mod wide_focus;
+
 use super::metal_view::{attr, base, index_worker, truthy};
 use super::*;
 use pyo3::types::PyCFunction;
@@ -167,6 +170,10 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
     } else {
         none(py)
     };
+    let delta = if !delta.is_none() && wide_focus::frames_edited(&view, &tracker, &delta)? {
+        // Refresh the recorded source bounds and world placement on a model edit.
+        none(py)
+    } else { delta };
     if !delta.is_none() {
         let (ids, rows) = (delta.get_item(0)?, delta.get_item(1)?);
         let renderer = view.getattr("renderer")?;
@@ -575,6 +582,12 @@ fn prepare_inference<'py>(a: &Args<'py>) -> Reply<'py> {
     if !previous.is_none() {
         previous.call_method0("cancel")?;
     }
+    // Keep the old spatial trees alive through the replacement build.
+    // The content cache holds weak references and releases them on close.
+    let old = attr(&view, "inference_index")?;
+    let previous_base = if attr(&old, "scene")?.is(&view.getattr("scene")?) {
+        attr(&old, "base")?.unbind()
+    } else { py.None() };
     view.setattr("inference_index", py.None())?;
     let packed = view.call_method0("_inference_snapshot")?;
     // The job reads the document through a lease the worker's shutdown
@@ -589,7 +602,7 @@ fn prepare_inference<'py>(a: &Args<'py>) -> Reply<'py> {
         let py = args.py();
         let inference = py.import("built_core")?;
         let packed = packed.bind(py);
-        let index = inference.call_method1("resident_prepare", (packed, lease.bind(py)))?;
+        let index = inference.call_method1("resident_prepare", (packed, lease.bind(py), previous_base.bind(py)))?;
         if !index.is_none() && packed.getattr("instances")?.len()? != 0 {
             // Use the immutable placement and camera snapshots. A resize,
             // orbit or edit before publication invalidates the usual key.
@@ -885,12 +898,9 @@ fn sync_scene_camera<'py>(a: &Args<'py>) -> Reply<'py> {
     view.setattr("_source_pose", (&origin, &source, &state))?;
     let bake_focus = packed.getattr("bake_focus")?;
     if install && !bake_focus.is_none() && !choose_origin.call1((target_of(&source)?, &bake_focus))?.eq(&bake_focus)? {
-        // A single prototype spans distant sites. Bake its visible
-        // neighbourhood before the first narrowing to vertex float32.
-        let kw = PyDict::new(py);
-        kw.set_item("focus", target_of(&source)?)?;
-        view.getattr("_shared")?.call_method("set_scene", (view.getattr("scene")?,), Some(&kw))?;
-        return Ok(none(py));
+        wide_focus::schedule(&view, &packed, &origin)?;
+    } else if install && !bake_focus.is_none() {
+        view.setattr("_precision_request", py.None())?;
     }
     if changed && install {
         // Their base holds translations in the previous frame.

@@ -291,18 +291,6 @@ impl<'p> Placements<'p> {
             extent: e.into_pyarray(py).into_any(),
         })
     }
-    fn build(&self, native: &Obj<'p>, op: &str, geometry: &Obj<'p>) -> PyResult<Obj<'p>> {
-        native.call_method1(
-            op,
-            (
-                geometry,
-                &self.ids,
-                &self.mats,
-                self.center.sub(&self.extent)?,
-                self.center.add(&self.extent)?,
-            ),
-        )
-    }
     fn index(
         &self,
         base: &Obj<'p>,
@@ -332,11 +320,10 @@ fn resident_rebase<'p>(index: &Obj<'p>, packed: &Obj<'p>) -> PyResult<Obj<'p>> {
         packed.setattr("_exact_prototypes", exact.call_method0("copy")?)?;
     }
     let protos = index.getattr("protos")?;
-    let base = p.build(
-        py.import("built_core")?.as_any(),
-        "InstanceSet",
-        &protos,
-    )?;
+    let base = py.import("built_core")?.call_method1("InstanceSet", (
+        &protos, &p.ids, &p.mats, p.center.sub(&p.extent)?, p.center.add(&p.extent)?,
+        index.getattr("base")?,
+    ))?;
     p.index(&base, &protos, packed, &index.getattr("scene")?)
 }
 /// Past this many triangles a rebaked prototype's snap trees are carried
@@ -525,8 +512,8 @@ pub(super) fn resident_prototype<'p>(
     let proto = built.get_item(0)?.get_item(0)?;
     Ok((&proto, &proto).into_pyobject(py)?.into_any())
 }
-#[pyfunction(signature=(packed,scene=None))]
-fn resident_prepare<'p>(packed: &Obj<'p>, scene: Option<&Obj<'p>>) -> PyResult<Obj<'p>> {
+#[pyfunction(signature=(packed,scene=None,previous=None))]
+fn resident_prepare<'p>(packed: &Obj<'p>, scene: Option<&Obj<'p>>, previous: Option<&Obj<'p>>) -> PyResult<Obj<'p>> {
     let py = packed.py();
     let np = py.import("numpy")?;
     let p = Placements::read(packed)?;
@@ -593,11 +580,13 @@ fn resident_prepare<'p>(packed: &Obj<'p>, scene: Option<&Obj<'p>>) -> PyResult<O
     let Some((arrays, weak)) = result? else {
         return Ok(py.None().into_bound(py));
     };
-    let built = p.build(
-        py.import("built_core")?.as_any(),
-        "build_snap_index",
-        &arrays,
-    )?;
+    let build = py.import("built_core")?.getattr("build_snap_index")?;
+    let args = (&arrays, &p.ids, &p.mats, p.center.sub(&p.extent)?, p.center.add(&p.extent)?);
+    let kw = PyDict::new(py);
+    if let Some(previous) = previous {
+        kw.set_item("previous", previous)?;
+    }
+    let built = build.call(args, Some(&kw))?;
     p.index(&built.get_item(1)?, &built.get_item(0)?, packed, &weak)
 }
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

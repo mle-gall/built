@@ -4,6 +4,31 @@ use super::*;
 use numpy::{PyReadonlyArray1, PyUntypedArrayMethods};
 use rayon::prelude::*;
 use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+use sha2::{Digest, Sha256};
+
+// The index owns each tree. A second pack can reuse it while an index is
+// alive, without retaining the document (or its geometry) on close.
+type TreeCache = HashMap<[u8; 32], Weak<instances::Proto>>;
+static TREES: LazyLock<Mutex<TreeCache>> = LazyLock::new(Default::default);
+
+fn triangle_tree(a: Vec<[f64; 3]>, b: Vec<[f64; 3]>, c: Vec<[f64; 3]>,
+                 edges: Vec<[[f64; 3]; 2]>) -> Arc<instances::Proto> {
+    let mut digest = Sha256::new();
+    digest.update(a.len().to_le_bytes());
+    for column in [&a, &b, &c] {
+        digest.update(bytemuck::cast_slice::<_, u8>(column));
+    }
+    digest.update(bytemuck::cast_slice::<_, u8>(&edges));
+    let key = digest.finalize().into();
+    if let Some(tree) = TREES.lock().unwrap().get(&key).and_then(Weak::upgrade) {
+        return tree;
+    }
+    let tree = Arc::new(instances::Proto::new(a, b, c, edges));
+    TREES.lock().unwrap().insert(key, Arc::downgrade(&tree));
+    tree
+}
+
 type Input<'a> = (
     PyReadonlyArray2<'a, f32>,
     PyReadonlyArray2<'a, f64>,
@@ -17,7 +42,7 @@ type Input<'a> = (
 /// indices i64[E,2], visibility bool[E], curve ids i64[E]); negative curve
 /// ids are unnamed. Curve and segment order is first-seen, for snap ties.
 /// `detach` is PyO3 0.29's spelling of `allow_threads`.
-#[pyfunction]
+#[pyfunction(signature=(inputs, ids, mats, lo, hi, previous=None))]
 pub fn build_snap_index(
     py: Python<'_>,
     inputs: Vec<Input<'_>>,
@@ -25,6 +50,7 @@ pub fn build_snap_index(
     mats: PyReadonlyArray2<'_, f64>,
     lo: PyReadonlyArray2<'_, f64>,
     hi: PyReadonlyArray2<'_, f64>,
+    previous: Option<&InstanceSet>,
 ) -> PyResult<(Vec<InstanceProto>, InstanceSet)> {
     let bad = || pyo3::exceptions::PyValueError::new_err("snap array shape or index");
     let mut data = Vec::new();
@@ -56,11 +82,12 @@ pub fn build_snap_index(
         return Err(bad());
     }
     py.detach(|| {
+        TREES.lock().unwrap().retain(|_, tree| tree.strong_count() != 0);
         let protos: Vec<InstanceProto> = data
             .into_par_iter()
             .map(|d| prepared(d).map(|(a, b, c, segments, curves)| InstanceProto {
                 source: None,
-                inner: std::sync::Arc::new(instances::Proto::new(a, b, c, segments)),
+                inner: triangle_tree(a, b, c, segments),
                 curves,
             }))
             .collect::<PyResult<_>>()?;
@@ -83,7 +110,7 @@ pub fn build_snap_index(
                 hi,
             });
         }
-        let bvh = instances::PlaceBvh::new(&places, |p| pr[p.proto].n_tris() > 0);
+        let bvh = InstanceSet::placement_tree(&pr, &places, previous);
         Ok((
             protos,
             InstanceSet {

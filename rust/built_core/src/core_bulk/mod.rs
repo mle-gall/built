@@ -9,7 +9,7 @@ mod autosave;
 mod axes;
 mod geometry;
 mod i18n;
-mod materials;
+pub(crate) mod materials;
 mod paths;
 mod structure;
 mod style;

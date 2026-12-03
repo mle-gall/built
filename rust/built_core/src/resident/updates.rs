@@ -1317,6 +1317,18 @@ impl InstanceUpdates {
         let translations = packed.getattr("model_translations")?;
         let origin: [f64; 3] = if translations.is_none() { [0.; 3] } else { packed.getattr("origin")?.extract()? };
         let instances = packed.getattr("instances")?;
+        // A wide draw has one placement. Keep its original f64 world matrix
+        // when translating an anchor by survey-scale distances.
+        let mut source_worlds = std::collections::HashMap::<usize, [f64; 16]>::new();
+        if let Some(frames) = packed.getattr_opt("_wide_frames")? {
+            for frame in frames.try_iter()? {
+                let frame = frame?;
+                let world = frame.get_item(2)?;
+                if !world.is_none() {
+                    source_worlds.insert(frame.get_item(0)?.extract()?, world.call_method0("ravel")?.extract()?);
+                }
+            }
+        }
         let mut ids = Vec::new();
         let mut rows = Vec::new();
         {
@@ -1332,7 +1344,8 @@ impl InstanceUpdates {
                     for (k, value) in world.iter_mut().enumerate() {
                         *value = f32::from_le_bytes(bytes[k * 4..k * 4 + 4].try_into().expect("four bytes")) as f64;
                     }
-                    let shift = super::assemble::through(std::array::from_fn(|k| new[k] - old[k]), &linear_of(&world));
+                    let shift = super::assemble::through(std::array::from_fn(|k| new[k] - old[k]),
+                        &linear_of(source_worlds.get(code).unwrap_or(&world)));
                     let mut model: [f64; 3] = if translations.is_none() {
                         [world[12], world[13], world[14]]
                     } else {
@@ -1365,22 +1378,25 @@ impl InstanceUpdates {
         Ok(())
     }
 
-    #[pyo3(signature = (ids, rows, renderer = None))]
-    fn apply<'py>(slf: &Bound<'py, Self>, ids: &Obj<'py>, rows: &Obj<'py>, renderer: Option<Obj<'py>>) -> PyResult<()> {
+    #[pyo3(signature = (ids, rows, renderer = None, *, prepared = None))]
+    fn apply<'py>(slf: &Bound<'py, Self>, ids: &Obj<'py>, rows: &Obj<'py>, renderer: Option<Obj<'py>>, prepared: Option<Obj<'py>>) -> PyResult<()> {
         let py = slf.py();
         let s = slf.as_any();
         let np = py.import("numpy")?;
         let renderer = renderer.filter(|r| !r.is_none());
         let packed = s.getattr("packed")?;
         let resident = s.getattr("resident")?;
-        let changed = s.getattr("changed")?;
+        let changed = match &prepared {
+            Some(batch) => batch.get_item(0)?,
+            None => s.getattr("changed")?,
+        };
         let any_changed = changed.is_truthy()?;
         // Prototypes the bake put in another frame than their rows assume
         // (diff keeps them; this only guards it): code, old, new anchor.
         let mut anchors_moved: Vec<(usize, [f64; 3], [f64; 3])> = Vec::new();
         let uint8 = np.getattr("uint8")?;
         let flat = |array: &Obj<'py>| -> Reply<'py> { array.call_method1("view", (&uint8,))?.call_method1("reshape", (-1,)) };
-        let patched = if any_changed {
+        let patched = if any_changed && prepared.is_none() {
             let mut cache = slf.borrow_mut().plain.take();
             let applied = super::plain_edit::apply(s, &changed, renderer.as_ref(), &mut cache)?;
             slf.borrow_mut().plain = cache;
@@ -1400,34 +1416,40 @@ impl InstanceUpdates {
         if any_changed && !patched {
             packed.getattr("__dict__")?.call_method1("pop", ("_snap_edit",py.None()))?;
             // A single bake for the changed set, including shared meshes.
-            let group_type = py.import("built_core.group")?.getattr("Group")?;
-            let variants = dict(s, "variants")?;
             let meshes = dict(s, "meshes")?;
-            let prototypes = PyList::empty(py);
-            let paints = PyDict::new(py);
-            for entry in changed.try_iter()? {
-                let entry = entry?;
-                let (mesh, code) = (entry.get_item(0)?, entry.get_item(2)?);
-                let variant = variants.get_item(id(&mesh))?.ok_or_else(|| PyValueError::new_err("a rebaked mesh has variants"))?.get_item(&code)?;
-                let kw = PyDict::new(py);
-                kw.set_item("name", "Resident prototype")?;
-                let prototype = group_type.call((&mesh,), Some(&kw))?;
-                prototype.setattr("billboard", variant.get_item(1)?)?;
-                paints.set_item(id(&prototype), variant.get_item(0)?)?;
-                prototypes.append(prototype)?;
-            }
-            let kw = PyDict::new(py);
-            kw.set_item("groups", &prototypes)?;
-            let stage = py.import("built_core.scene")?.getattr("Scene")?.call((), Some(&kw))?;
-            let kw = PyDict::new(py);
-            kw.set_item("baked_paints", &paints)?;
-            kw.set_item("hidden_tags", s.getattr("_hidden_tags")?)?;
-            // Each prototype in the frame it is drawn in (its rows say so).
-            kw.set_item("previous_pack", &packed)?;
-            // This staging pack supplies material rows and texture keys. The
-            // resident atlas is decoded below only when the key list grows.
-            kw.set_item("texture_images", false)?;
-            let baked = core(py)?.getattr("pack_scene")?.call((stage,), Some(&kw))?;
+            let (prototypes, baked) = match &prepared {
+                Some(batch) => (batch.get_item(1)?, batch.get_item(2)?),
+                None => {
+                    let group_type = py.import("built_core.group")?.getattr("Group")?;
+                    let variants = dict(s, "variants")?;
+                    let prototypes = PyList::empty(py);
+                    let paints = PyDict::new(py);
+                    for entry in changed.try_iter()? {
+                        let entry = entry?;
+                        let (mesh, code) = (entry.get_item(0)?, entry.get_item(2)?);
+                        let variant = variants.get_item(id(&mesh))?.ok_or_else(|| PyValueError::new_err("a rebaked mesh has variants"))?.get_item(&code)?;
+                        let kw = PyDict::new(py);
+                        kw.set_item("name", "Resident prototype")?;
+                        let prototype = group_type.call((&mesh,), Some(&kw))?;
+                        prototype.setattr("billboard", variant.get_item(1)?)?;
+                        paints.set_item(id(&prototype), variant.get_item(0)?)?;
+                        prototypes.append(prototype)?;
+                    }
+                    let kw = PyDict::new(py);
+                    kw.set_item("groups", &prototypes)?;
+                    let stage = py.import("built_core.scene")?.getattr("Scene")?.call((), Some(&kw))?;
+                    let kw = PyDict::new(py);
+                    kw.set_item("baked_paints", &paints)?;
+                    kw.set_item("hidden_tags", s.getattr("_hidden_tags")?)?;
+                    // Each prototype in the frame it is drawn in (its rows say so).
+                    kw.set_item("previous_pack", &packed)?;
+                    // This staging pack supplies material rows and texture keys. The
+                    // resident atlas is decoded below only when the key list grows.
+                    kw.set_item("texture_images", false)?;
+                    let baked = core(py)?.getattr("pack_scene")?.call((stage,), Some(&kw))?;
+                    (prototypes.into_any(), baked)
+                }
+            };
             if let (Some(used), Some(added)) = (packed.getattr_opt("_element_tags")?, baked.getattr_opt("_element_tags")?) {
                 used.call_method1("update", (added,))?;
             }
@@ -1640,7 +1662,7 @@ impl InstanceUpdates {
             s.call_method1("_reanchor", (anchors_moved, renderer.clone(), &reanchored))?;
         }
         s.setattr("reanchored", &reanchored)?;
-        let removed = s.getattr("removed")?;
+        let removed = if prepared.is_some() { PyList::empty(py).into_any() } else { s.getattr("removed")? };
         if removed.is_truthy()? {
             if let Some(renderer) = &renderer {
                 renderer.call_method1("remove_instances", (&removed,))?;

@@ -98,17 +98,13 @@ fn is_translucent(attrs: &Obj<'_>) -> PyResult<bool> {
     if tex.is_truthy()? {
         let p = get(&tex, "path")?;
         if p.is_truthy()? {
-            return attrs
-                .py()
-                .import("built_core.texture")?
-                .call_method1("image_has_cutout", (p,))?
-                .is_truthy();
+            return crate::model::texture_api::image_has_cutout(&p, None);
         }
     }
     Ok(false)
 }
 #[pyfunction]
-fn back_is_default(attrs: &Obj<'_>) -> PyResult<bool> {
+pub(crate) fn back_is_default(attrs: &Obj<'_>) -> PyResult<bool> {
     Ok(!(attrs.is_truthy()? && get(attrs, "back")?.is_truthy()? || is_translucent(attrs)?))
 }
 #[pyfunction]
@@ -173,7 +169,7 @@ fn register_material(materials: &Obj<'_>, mat: &Obj<'_>) -> PyResult<String> {
     Ok(name)
 }
 #[pyfunction]
-fn effective_attrs<'p>(attrs: &Obj<'p>, material: &Obj<'p>) -> PyResult<Obj<'p>> {
+pub(crate) fn effective_attrs<'p>(attrs: &Obj<'p>, material: &Obj<'p>) -> PyResult<Obj<'p>> {
     let py = attrs.py();
     if !material.is_truthy()? {
         return Ok(attrs.clone());

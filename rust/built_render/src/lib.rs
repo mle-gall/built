@@ -1324,7 +1324,25 @@ impl Renderer {
             (edge, commands, std::borrow::Cow::Owned(face), std::borrow::Cow::Owned(indices), shifts)
         };
         let lengths = [face.len()/28, indices.len()/4, edge.len()/48];
-        let reuse = s.replaced.get(&id).copied().filter(|a| lengths[0] <= a[1] && lengths[1] <= a[3] && lengths[2] <= a[5]);
+        // The first precision bake usually fits the original compact draw. Growing
+        // the scene for this case copies every other prototype's GPU buffers.
+        let original = || -> Option<[usize; 6]> {
+            if id >= s.p as usize { return None; }
+            let face: Command = bytemuck::pod_read_unaligned(&s.template_data[id*20..][..20]);
+            let edge: Command = bytemuck::pod_read_unaligned(&s.template_data[(id+s.p as usize)*20..][..20]);
+            let indices = &s.index_data[face.first as usize*4..(face.first as usize+face.count as usize)*4];
+            let mut first = usize::MAX;
+            let mut end = 0;
+            for index in indices.chunks_exact(4) {
+                let at = usize::try_from(i64::from(face.base) + i64::from(u32::from_le_bytes(index.try_into().unwrap()))).ok()?;
+                first = first.min(at);
+                end = end.max(at+1);
+            }
+            if indices.is_empty() { first = 0; }
+            Some([first, end-first, face.first as usize, face.count as usize, edge.first as usize/6, edge.count as usize/6])
+        };
+        let reuse = s.replaced.get(&id).copied().or_else(original)
+            .filter(|a| lengths[0] <= a[1] && lengths[1] <= a[3] && lengths[2] <= a[5]);
         let (vertex_base, index_base, edge_base) = match reuse {
             Some(a) => (a[0], a[2], a[4]),
             None => (s.vertex_bytes/28, s.index_data.len()/4, s.edge_data.len()/48),
@@ -1374,7 +1392,8 @@ impl Renderer {
             }
             _ => None,
         };
-        if reuse.is_some() {
+        if let Some(capacity) = reuse {
+            s.replaced.insert(id, capacity);
             s.index_data[index_base*4..index_base*4+indices.len()].copy_from_slice(&indices);
             match &ranged {
                 Some((_, _, records)) => for r in records {
@@ -1525,9 +1544,12 @@ impl Renderer {
         for (&id, matrix) in ids.iter().zip(matrices.chunks_exact(16)) {
             let data = bytemuck::cast_slice(matrix);
             s.rows[id*80..id*80+64].copy_from_slice(data);
-            self.queue.write_buffer(&s.inst, (id*80) as u64, data);
         }
-        if !ids.is_empty() { self.pick_read = PickRead::DIRTY; self.scene_epoch += 1; self.stable_frames = 0; }
+        let changed = !ids.is_empty();
+        for (first, end) in row_runs(ids) {
+            self.queue.write_buffer(&s.inst, (first*80) as u64, &s.rows[first*80..end*80]);
+        }
+        if changed { self.pick_read = PickRead::DIRTY; self.scene_epoch += 1; self.stable_frames = 0; }
         Ok(())
     }
 

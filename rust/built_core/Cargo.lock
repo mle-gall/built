@@ -129,6 +129,7 @@ dependencies = [
  "built_python_bindings",
  "built_step",
  "built_types",
+ "bytemuck",
  "core-foundation",
  "core-foundation-sys",
  "crc32fast",
