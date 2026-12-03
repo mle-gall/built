@@ -760,6 +760,95 @@ pub(crate) fn member_role_rule<'p>(history: &Obj<'p>, rule: &Obj<'p>) -> PyResul
     edit(history, Edit::RoleRule(rule))
 }
 
+/// A selected group as an assembly (docs/general-base.md, Member roles):
+/// its tag (key and label) and class, the assembly rule it matches (its
+/// key, whether it is built in) and the rule deciding its members now. What
+/// the inspector shows so a person can give an assembly's members their
+/// own roles, by its tag or class, without editing files.
+#[pyfunction]
+pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj<'p>> {
+    let py = scene.py();
+    let none = || Ok(py.None().into_bound(py));
+    let Some(t) = current(py, root(scene)?) else { return none() };
+    let Some(&k) = t.groups.get(&group) else { return none() };
+    let (name, tag, label, class, inside) = {
+        let d = doc::lock();
+        let Some(n) = d.node(k) else { return none() };
+        let Data::Placement(p) = &n.data else { return none() };
+        if n.children.is_empty() {
+            return none();
+        }
+        let ifc = doc::attr_id("ifc").ok();
+        let class = ifc.and_then(|a| n.attr(a)).and_then(|r| field(r, "class")).and_then(text);
+        let mut root = k;
+        while let Some(o) = d.node(root).and_then(|n| n.owners.first().copied()) {
+            root = o;
+        }
+        let label = p.tag.as_ref().and_then(|key| {
+            d.node(root)?.tags.iter().filter_map(|t| d.node(*t)).find_map(|n| match &n.data {
+                Data::Tag(tag) if tag.key.as_deref().or(tag.name.as_deref()) == Some(key.as_str()) => tag.name.clone(),
+                _ => None,
+            })
+        });
+        // Swept members anywhere inside it.
+        let mut stack = n.children.clone();
+        let mut owners = Vec::new();
+        while let Some(c) = stack.pop() {
+            let Some(cn) = d.node(c) else { continue };
+            if let Data::Placement(cp) = &cn.data {
+                if let Some(uid) = cp.uid.as_ref().filter(|u| t.owners.get(*u).and_then(|id| t.rows.get(id)).is_some_and(|r| r.kind == "sweep")) {
+                    owners.push(uid.clone());
+                }
+            }
+            stack.extend(cn.children.iter().copied());
+        }
+        (p.name.clone().unwrap_or_default(), p.tag.clone(), label, class, owners)
+    };
+    let assemblies = model_assemblies(scene)?;
+    let matched = assemblies.iter().find(|a| a.matches(tag.as_deref(), label.as_deref(), class.as_deref()));
+    let builtin = matched.is_some_and(|a| builtin_assemblies().iter().any(|b| b == a));
+    let rule = match matched {
+        Some(a) => a.rule.clone(),
+        None => model_rule(scene)?,
+    };
+    to_py(
+        py,
+        &serde_json::json!({
+            "group": group, "name": name, "tag": tag, "tag_label": label, "class": class,
+            "members": inside.len(),
+            "assembly": matched, "builtin": builtin, "rule": rule,
+        }),
+    )
+}
+
+/// Add or replace one of the model's assembly rules (by key); members
+/// inside the assemblies it matches re-derive their roles in the same
+/// History step. A built-in rule of the same key is replaced in this model.
+#[pyfunction]
+pub(crate) fn member_assembly_rule<'p>(history: &Obj<'p>, assembly: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
+    let assembly: Assembly = json(assembly)?;
+    assembly.validate().map_err(PyValueError::new_err)?;
+    edit(history, Edit::AssemblyRule(assembly))
+}
+
+/// Write one assembly rule into the model's structure registry.
+pub(crate) fn store_assembly(scene: &Obj<'_>, assembly: &Assembly) -> PyResult<()> {
+    let py = scene.py();
+    let api = py.import("built_core.structure")?;
+    let registry = api.getattr("bim_registry")?.call_method1("get", (scene,))?;
+    let registry = py.import("copy")?.call_method1("deepcopy", (registry,))?;
+    let section = registry.call_method1("setdefault", ("structure", PyDict::new(py)))?;
+    let mut rules: Vec<serde_json::Value> = match section.get_item("assemblies") {
+        Ok(raw) if !raw.is_none() => json(&raw).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    rules.retain(|r| r["key"] != assembly.key.as_str());
+    rules.push(serde_json::json!(assembly));
+    section.set_item("assemblies", to_py(py, &rules)?)?;
+    api.call_method1("SetRegistryCommand", (&registry,))?.call_method1("do", (scene,))?;
+    Ok(())
+}
+
 /// Write the model's rule into its structure registry.
 pub(crate) fn store_rule(scene: &Obj<'_>, rule: &Rule) -> PyResult<()> {
     let py = scene.py();
@@ -776,6 +865,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(member_roles, m)?)?;
     m.add_function(wrap_pyfunction!(member_role, m)?)?;
     m.add_function(wrap_pyfunction!(member_role_rule, m)?)?;
+    m.add_function(wrap_pyfunction!(member_assembly_rule, m)?)?;
+    m.add_function(wrap_pyfunction!(assembly_roles, m)?)?;
     Ok(())
 }
 

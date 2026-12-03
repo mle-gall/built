@@ -669,8 +669,11 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
         }
         if *name == main && j.joint.meeting.as_deref() == Some("crossing") {
             // A review suggestion can bind a crossing without a picked face.
-            // Seat on the section's upper datum regardless of pick order or end.
-            if let Some(frame) = r.datums.get("top").and_then(|top| pose(at + *top, r.up, b.axis)) {
+            // Seat on the face the joining member is on (over the main or
+            // under it), whatever the pick order, end or orientation.
+            let near = b.pos + b.axis * (at - b.pos).dot(b.axis);
+            let (side, up) = if (near - at).dot(r.up) >= 0. { ("top", r.up) } else { ("bottom", -r.up) };
+            if let Some(frame) = r.datums.get(side).and_then(|d| pose(at + *d, up, b.axis)) {
                 frames.insert(format!("{name}.seat"), frame.to_cols_array());
             }
         }

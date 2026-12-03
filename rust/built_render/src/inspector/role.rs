@@ -135,6 +135,170 @@ pub(super) fn draw(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, layers: 
     hint(ui, d);
 }
 
+/// The three direction bands as the editor names them.
+const BANDS: [(&str, &str); 3] = [("vertical", "Upright"), ("horizontal", "Level"), ("other", "Sloped")];
+/// Classes a member inside an assembly may be filed as.
+const MEMBER_CLASSES: [&str; 7] = ["IfcMember", "IfcBeam", "IfcColumn", "IfcPlate", "IfcSlab", "IfcRailing", "IfcPile"];
+/// Classes an assembly's group may be given.
+const ASSEMBLY_CLASSES: [&str; 6] = ["IfcElementAssembly", "IfcStair", "IfcRamp", "IfcRailing", "IfcRoof", "IfcCurtainWall"];
+
+/// An assembly rule being written in the inspector (kept per group).
+#[derive(Clone, Debug, Default)]
+struct Draft {
+    key: String,
+    name: String,
+    by: usize,
+    class: usize,
+    roles: [(String, usize); 3],
+}
+
+/// What a rule matches the group by: its tag, its class (when it is one of
+/// its own, not every assembly's).
+fn matches(d: &Value) -> Vec<(String, &'static str, String)> {
+    let mut out = Vec::new();
+    if let Some(tag) = d["tag"].as_str() {
+        let shown = d["tag_label"].as_str().unwrap_or(tag);
+        out.push((format!("Tag {shown}"), "tag", tag.to_owned()));
+    }
+    if let Some(class) = d["class"].as_str().filter(|c| !matches!(*c, "IfcElementAssembly" | "IfcBuildingElementProxy")) {
+        out.push((format!("Class {class}"), "class", class.to_owned()));
+    }
+    out
+}
+
+fn draft_from(d: &Value) -> Draft {
+    let a = &d["assembly"];
+    let name = a["label"].as_str().or(d["tag_label"].as_str()).or(d["name"].as_str()).unwrap_or("Assembly").to_owned();
+    let class = a["class"].as_str().or(d["class"].as_str()).and_then(|c| ASSEMBLY_CLASSES.iter().position(|x| *x == c)).unwrap_or(0);
+    let rule = &d["rule"];
+    let role = |band: &str| {
+        let r = rule["roles"].as_array().into_iter().flatten().find(|r| r["when"] == band);
+        let label = r.and_then(|r| r["label"].as_str()).unwrap_or("Member").to_owned();
+        let class = r.and_then(|r| r["class"].as_str()).and_then(|c| MEMBER_CLASSES.iter().position(|x| *x == c)).unwrap_or(0);
+        (label, class)
+    };
+    Draft {
+        key: a["key"].as_str().unwrap_or("").to_owned(),
+        name,
+        by: 0,
+        class,
+        roles: [role("vertical"), role("horizontal"), role("other")],
+    }
+}
+
+fn slug(text: &str) -> String {
+    let s: String = text.trim().to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+    s.trim_matches('_').to_owned()
+}
+
+/// The rule the draft says, as `structure.assemblies` holds it; Err: why
+/// it cannot be saved yet.
+fn rule_of(d: &Value, draft: &Draft) -> Result<Value, &'static str> {
+    let by = matches(d);
+    let Some((_, kind, value)) = by.get(draft.by) else { return Err("Tag the group first: the rule finds its assemblies by tag") };
+    if draft.name.trim().is_empty() {
+        return Err("Name the rule");
+    }
+    let mut roles = Vec::new();
+    for (i, (band, _)) in BANDS.iter().enumerate() {
+        let (label, class) = &draft.roles[i];
+        if label.trim().is_empty() {
+            return Err("Name each role");
+        }
+        roles.push(json!({"key": slug(label), "label": label.trim(), "when": band, "class": MEMBER_CLASSES[*class],
+                          "predefined_type": "USERDEFINED", "object_type": slug(label).to_uppercase()}));
+    }
+    let keys: std::collections::BTreeSet<&str> = roles.iter().filter_map(|r| r["key"].as_str()).collect();
+    if keys.len() != roles.len() {
+        return Err("Give each direction its own role");
+    }
+    let key = if draft.key.is_empty() { slug(&draft.name) } else { draft.key.clone() };
+    Ok(json!({
+        "key": key, "label": draft.name.trim(),
+        "tags": if *kind == "tag" { json!([value]) } else { json!([]) },
+        "classes": if *kind == "class" { json!([value]) } else { json!([]) },
+        "class": ASSEMBLY_CLASSES[draft.class],
+        "rule": {"tolerance": d["rule"]["tolerance"].as_f64().unwrap_or(5.), "roles": roles},
+    }))
+}
+
+/// The roles a group's members take from it (docs/general-base.md, Member
+/// roles), and the rule a person gives it: by its tag or class, a role for
+/// each direction. Saved in the model as data (`structure.assemblies`);
+/// no file to edit. `d` is `selection.assembly` (built_core
+/// `assembly_roles`).
+pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, layers: &mut Vec<egui::Id>) {
+    if !d.is_object() || d["members"].as_u64().unwrap_or(0) == 0 {
+        return;
+    }
+    let id = egui::Id::new(("assembly rule", d["group"].to_string()));
+    let mut draft: Option<Draft> = ui.data(|m| m.get_temp(id));
+    let a = &d["assembly"];
+    let roles_line = |rule: &Value| {
+        BANDS.iter().map(|(band, word)| {
+            let r = rule["roles"].as_array().into_iter().flatten().find(|r| r["when"] == *band);
+            format!("{word} {}", r.and_then(|r| r["label"].as_str()).unwrap_or("—"))
+        }).collect::<Vec<_>>().join(" · ")
+    };
+    if a.is_object() {
+        kit::prop_row(ui, "Roles inside", label(&a["label"]));
+        let source = if d["builtin"] == true { "built-in rule" } else { "this model's rule" };
+        hint_line(ui, &format!("{} ({source})", roles_line(&a["rule"])));
+    } else {
+        kit::prop_row(ui, "Roles inside", "From direction");
+        if draft.is_none() && matches(d).is_empty() {
+            hint_line(ui, "Tag the group to give its members roles of their own");
+        }
+    }
+    let Some(mut edit) = draft.take() else {
+        let ask = if a.is_object() { "Edit the rule…" } else { "Give its members roles…" };
+        if !matches(d).is_empty() && kit::quiet(ui, ask).clicked() {
+            ui.data_mut(|m| m.insert_temp(id, draft_from(d)));
+        }
+        return;
+    };
+    let by = matches(d);
+    kit::property_control(ui, "Name", |ui| {
+        ui.add(kit::field(&mut edit.name).desired_width(ui.available_width()));
+    });
+    let names: Vec<&str> = by.iter().map(|(l, _, _)| l.as_str()).collect();
+    kit::property_control(ui, "Finds it by", |ui| {
+        kit::choice(ui, (id, "by"), &mut edit.by, &names);
+    });
+    kit::property_control(ui, "Filed as", |ui| {
+        kit::choice(ui, (id, "class"), &mut edit.class, &ASSEMBLY_CLASSES);
+    });
+    for (i, (_, word)) in BANDS.iter().enumerate() {
+        let (role, class) = &mut edit.roles[i];
+        kit::property_control(ui, word, |ui| {
+            ui.add(kit::field(role).desired_width((ui.available_width() * 0.5).max(60.)));
+            kit::choice(ui, (id, "role class", i), class, &MEMBER_CLASSES);
+        });
+    }
+    let rule = rule_of(d, &edit);
+    if let Err(why) = &rule {
+        hint_line(ui, why);
+    }
+    let mut keep = true;
+    ui.horizontal(|ui| {
+        if ui.add_enabled(rule.is_ok(), egui::Button::new("Save rule")).clicked() {
+            if let Ok(rule) = &rule {
+                send(out, "role.assembly", rule.clone());
+            }
+            keep = false;
+        }
+        if kit::quiet(ui, "Cancel").clicked() {
+            keep = false;
+        }
+    });
+    layers.push(ui.layer_id().id);
+    ui.data_mut(|m| if keep { m.insert_temp(id, edit) } else { m.remove::<Draft>(id) });
+}
+
+fn hint_line(ui: &mut egui::Ui, text: &str) {
+    ui.add(egui::Label::new(egui::RichText::new(text).font(tokens::meta()).color(tokens::DIM)).wrap());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +327,31 @@ mod tests {
         assert!(hint_text(&d).starts_with("From its assembly (Stair)"));
         // A preset that fixes the class keeps its own row.
         assert!(!in_card(&json!({"fixed_by": "Steel column", "owners": ["a"]})));
+    }
+
+    #[test]
+    fn an_assembly_rule_is_written_from_the_groups_tag_and_a_role_per_direction() {
+        let d = json!({"group": "g", "name": "Truss 1", "tag": "t1", "tag_label": "Truss", "class": "IfcElementAssembly",
+                       "members": 3, "assembly": null,
+                       "rule": {"tolerance": 5.0, "roles": [
+                           {"key": "column", "label": "Column", "when": "vertical", "class": "IfcColumn"},
+                           {"key": "beam", "label": "Beam", "when": "horizontal", "class": "IfcBeam"},
+                           {"key": "brace", "label": "Brace", "when": "other", "class": "IfcMember"}]}});
+        // Only the tag finds it (every assembly is an IfcElementAssembly).
+        assert_eq!(matches(&d).len(), 1);
+        let mut draft = draft_from(&d);
+        assert_eq!(draft.name, "Truss");
+        assert_eq!(draft.roles[0], ("Column".to_owned(), 2));
+        draft.roles = [("Post".into(), 0), ("Chord".into(), 0), ("Rafter".into(), 1)];
+        let rule = rule_of(&d, &draft).unwrap();
+        assert_eq!(rule["key"], "truss");
+        assert_eq!(rule["tags"], json!(["t1"]));
+        assert_eq!(rule["rule"]["roles"][2], json!({"key": "rafter", "label": "Rafter", "when": "other", "class": "IfcBeam",
+                                                    "predefined_type": "USERDEFINED", "object_type": "RAFTER"}));
+        draft.roles[1].0 = "Post".into();
+        assert!(rule_of(&d, &draft).is_err());
+        let mut untagged = d.clone();
+        untagged["tag"] = Value::Null;
+        assert!(matches(&untagged).is_empty() && rule_of(&untagged, &draft_from(&untagged)).is_err());
     }
 }

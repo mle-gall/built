@@ -991,6 +991,7 @@ enum Edit {
     /// The model's role rule replaced; members without a manual role
     /// re-derive.
     RoleRule(roles::Rule),
+    AssemblyRule(roles::Assembly),
 }
 #[pyclass(frozen, dict, name = "LiveCommand")]
 struct Mutation(Edit);
@@ -1549,6 +1550,11 @@ impl Mutation {
             }
             Edit::RoleRule(rule) => {
                 roles::store_rule(scene, rule)?;
+                let owners: Vec<String> = t.rows.values().filter(|r| r.kind == "sweep").map(|r| r.owner.clone()).collect();
+                roles::follow(scene, &t, &owners)?;
+            }
+            Edit::AssemblyRule(assembly) => {
+                roles::store_assembly(scene, assembly)?;
                 let owners: Vec<String> = t.rows.values().filter(|r| r.kind == "sweep").map(|r| r.owner.clone()).collect();
                 roles::follow(scene, &t, &owners)?;
             }
