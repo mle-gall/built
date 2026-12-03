@@ -242,6 +242,12 @@ def test_mixed_face_edge_tags_restore_draws_picks_and_snaps(native_host):
     view = native_host.view
     view.set_scene(scene, focus=(0., 0., 0.))
     packed = view.packed
+    # Requesting edit capacity must not start a copy of the mutable indices
+    # that the following eye clicks write.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(1) as worker:
+        packed.reserve(worker)
+        assert packed.reserving is None and packed.room is not None
     row = packed.groups.index(part)
     code = packed.instances["info"][row, 0]
     index = resident_prepare(packed, scene)
