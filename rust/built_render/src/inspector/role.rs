@@ -163,6 +163,11 @@ fn matches(d: &Value) -> Vec<(String, &'static str, String)> {
     if let Some(class) = d["class"].as_str().filter(|c| !matches!(*c, "IfcElementAssembly" | "IfcBuildingElementProxy")) {
         out.push((format!("Class {class}"), "class", class.to_owned()));
     }
+    // Untagged (a Blank model has no tags yet): a new tag named after the
+    // rule, made and given to the group when the rule is saved.
+    if d["tag"].is_null() {
+        out.push(("A new tag".to_owned(), "new", String::new()));
+    }
     out
 }
 
@@ -195,7 +200,7 @@ fn slug(text: &str) -> String {
 /// it cannot be saved yet.
 fn rule_of(d: &Value, draft: &Draft) -> Result<Value, &'static str> {
     let by = matches(d);
-    let Some((_, kind, value)) = by.get(draft.by) else { return Err("Tag the group first: the rule finds its assemblies by tag") };
+    let Some((_, kind, value)) = by.get(draft.by) else { return Err("Choose what finds the group") };
     if draft.name.trim().is_empty() {
         return Err("Name the rule");
     }
@@ -213,6 +218,14 @@ fn rule_of(d: &Value, draft: &Draft) -> Result<Value, &'static str> {
         return Err("Give each direction its own role");
     }
     let key = if draft.key.is_empty() { slug(&draft.name) } else { draft.key.clone() };
+    if *kind == "new" {
+        return Ok(json!({
+            "key": key, "label": draft.name.trim(), "tags": [], "classes": [],
+            "class": ASSEMBLY_CLASSES[draft.class],
+            "rule": {"tolerance": d["rule"]["tolerance"].as_f64().unwrap_or(5.), "roles": roles},
+            "new_tag": draft.name.trim(), "group": d["group"],
+        }));
+    }
     Ok(json!({
         "key": key, "label": draft.name.trim(),
         "tags": if *kind == "tag" { json!([value]) } else { json!([]) },
@@ -246,9 +259,6 @@ pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, laye
         hint_line(ui, &format!("{} ({source})", roles_line(&a["rule"])));
     } else {
         kit::prop_row(ui, "Roles inside", "From direction");
-        if draft.is_none() && matches(d).is_empty() {
-            hint_line(ui, "Tag the group to give its members roles of their own");
-        }
     }
     let Some(mut edit) = draft.take() else {
         let ask = if a.is_object() { "Edit the rule…" } else { "Give its members roles…" };
@@ -268,12 +278,19 @@ pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, laye
     kit::property_control(ui, "Filed as", |ui| {
         kit::choice(ui, (id, "class"), &mut edit.class, &ASSEMBLY_CLASSES);
     });
+    // A role per direction: its name, then the class it files as (two
+    // rows, so the dock keeps its width).
     for (i, (_, word)) in BANDS.iter().enumerate() {
         let (role, class) = &mut edit.roles[i];
         kit::property_control(ui, word, |ui| {
-            ui.add(kit::field(role).desired_width((ui.available_width() * 0.5).max(60.)));
+            ui.add(kit::field(role).desired_width(ui.available_width()));
+        });
+        kit::property_control(ui, "  filed as", |ui| {
             kit::choice(ui, (id, "role class", i), class, &MEMBER_CLASSES);
         });
+    }
+    if by.get(edit.by).is_some_and(|b| b.1 == "new") {
+        hint_line(ui, &format!("Saving tags the group {}", edit.name.trim()));
     }
     let rule = rule_of(d, &edit);
     if let Err(why) = &rule {
@@ -350,8 +367,11 @@ mod tests {
                                                     "predefined_type": "USERDEFINED", "object_type": "RAFTER"}));
         draft.roles[1].0 = "Post".into();
         assert!(rule_of(&d, &draft).is_err());
+        // Untagged: a new tag named after the rule, made when it is saved.
         let mut untagged = d.clone();
         untagged["tag"] = Value::Null;
-        assert!(matches(&untagged).is_empty() && rule_of(&untagged, &draft_from(&untagged)).is_err());
+        untagged["tag_label"] = Value::Null;
+        let rule = rule_of(&untagged, &draft_from(&untagged)).unwrap();
+        assert_eq!((rule["new_tag"].as_str(), rule["group"].as_str()), (Some("Truss 1"), Some("g")));
     }
 }

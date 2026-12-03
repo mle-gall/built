@@ -307,6 +307,7 @@ impl Panels {
         self.records.driven(ui, out);
         // A group: the roles its members take inside it, and its rule.
         role::assembly(ui, &self.data["selection"]["assembly"], out, &mut self.popup_layers);
+        self.records.repeat(ui, out, &mut self.popup_layers);
         self.types.draw(ui, out, &mut self.popup_layers);
         self.component.draw(ui, out, &mut self.popup_layers);
     }

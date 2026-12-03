@@ -197,6 +197,13 @@ impl Records {
         layers: &mut Vec<egui::Id>,
         measured: &[(String, String)],
     ) {
+        self.draw_rest(ui, out, layers, measured);
+    }
+
+    /// A Repeat's record (rule, count or spacing, copies, Edit the original):
+    /// with the identity and type, never under Export details, where a
+    /// person changing a Repeat's count would not look.
+    pub fn repeat(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, layers: &mut Vec<egui::Id>) {
         if self.repeat.is_object() {
             let row = &self.repeat;
             kit::disclosure(ui, "repeat record", "Repeat", true, |ui| {
@@ -381,6 +388,15 @@ impl Records {
                 });
             });
         }
+    }
+
+    fn draw_rest(
+        &mut self,
+        ui: &mut egui::Ui,
+        out: &mut Vec<String>,
+        layers: &mut Vec<egui::Id>,
+        measured: &[(String, String)],
+    ) {
         if let Some(row)=self.sweep.as_object(){
             kit::disclosure(ui,"sweep record","Sweep",true,|ui|{
                 let property = |ui: &mut egui::Ui, name: &str, value: &str| {
