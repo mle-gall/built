@@ -686,6 +686,8 @@ impl ViewportToolHost {
                     Value::Object(o) => (args(&o["px"])?, args(&o["hosts"]).unwrap_or_default()),
                     _ => (args(arg)?, vec![]),
                 };
+                let fill_class = arg["class"].as_str().unwrap_or("").to_owned();
+                let named = arg["detail"].as_str().map(str::to_owned);
                 let hosts = if hosts.is_empty() {
                     crate::hosted_openings::DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect()
                 } else {
@@ -710,7 +712,18 @@ impl ViewportToolHost {
                 if dot.abs() < 1e-8 { return Ok(Some(Value::Null)); }
                 let point = origin + dir * (center-origin).dot(normal)/dot;
                 if !view.getattr("scene")?.getattr("groups")?.contains(&owner)? {return Ok(Some(Value::Null));}
-                crate::hosted_openings::pick(&owner,point,normal)?.unwrap_or(Value::Null)
+                // What the hosted detail cuts here decides which faces take
+                // the copy: one that cuts nothing takes any planar face.
+                let cut = crate::live::cut_for(&view.getattr("scene")?, named.as_deref(), &fill_class, class.as_deref().unwrap_or(""))?;
+                if cut == crate::live::HostedCut::Nothing {
+                    let m = match &matrix { Some(m) => DMat4::from_cols_array(&m.call_method0("data")?.extract()?), None => DMat4::IDENTITY };
+                    let ring = face.getattr("vertices")?.try_iter()?.map(|p| Ok(m.transform_point3(xyz(&p?)?))).collect::<PyResult<Vec<_>>>()?;
+                    crate::hosted_openings::pick_face(&owner, &ring, point, normal)?
+                } else {
+                    let mut v = crate::hosted_openings::pick(&owner,point,normal)?.unwrap_or(Value::Null);
+                    if v.is_object() { v["cuts"] = json!(cut.word()); }
+                    v
+                }
 
             }
             "section_normal" | "placement_normal" => {

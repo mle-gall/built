@@ -226,6 +226,134 @@ pub(crate) fn parts(t: &presets::Preset, r: &Resolved) -> Result<Vec<Part>, Stri
     Ok(out)
 }
 
+/// A recipe part of a template (`contents[].sweep`, board B3 Drive from…):
+/// a sweep as data, whose numbers may follow the parameters (`fields`:
+/// `length`, `rotation`, `profile.params.<k>` → an expression). Values are
+/// evaluated per copy *before* the recipe runs, and it runs once per value
+/// set: copies with equal values share the definition it makes.
+pub(crate) struct RecipePart {
+    pub key: String,
+    pub name: String,
+    pub sweep: sweep::Sweep,
+    pub points: Vec<[f64; 3]>,
+    /// Its placement in the component's frame (the part as it was drawn).
+    pub xform: DMat4,
+    pub material: Option<String>,
+}
+
+/// The numbers of a sweep part that Drive from… offers: its length (mm),
+/// its turn (°) and its profile's numbers.
+pub(crate) fn recipe_fields(item: &Value) -> Vec<(String, String, f64)> {
+    let mut out = Vec::new();
+    let pts = &item["path"]["points"];
+    if let (Some(a), Some(b)) = (pts.get(0), pts.get(1)) {
+        let p = |v: &Value| DVec3::new(v[0].as_f64().unwrap_or(0.), v[1].as_f64().unwrap_or(0.), v[2].as_f64().unwrap_or(0.));
+        out.push(("length".to_owned(), "Length".to_owned(), p(b).distance(p(a)) * 1000.));
+    }
+    out.push(("rotation".to_owned(), "Rotation".to_owned(), item["sweep"]["rotation"].as_f64().unwrap_or(0.)));
+    for (k, v) in item["sweep"]["profile"]["params"].as_object().into_iter().flatten() {
+        if let Some(n) = v.as_f64() {
+            let mut words = k.replace('_', " ");
+            if let Some(c) = words.get(0..1) {
+                words = c.to_uppercase() + &words[1..];
+            }
+            out.push((format!("profile.params.{k}"), format!("Profile {}", words.to_lowercase()), n));
+        }
+    }
+    out
+}
+
+/// Set one of a sweep part's numbers (`recipe_fields`).
+pub(crate) fn set_recipe_field(item: &mut Value, field: &str, v: f64) -> Result<(), String> {
+    match field {
+        "length" => {
+            if v <= 0. {
+                return Err(format!("length {} mm", built_types::show_number(v)));
+            }
+            let pts = item["path"]["points"].as_array_mut().filter(|a| a.len() >= 2).ok_or("no path")?;
+            let p = |v: &Value| DVec3::new(v[0].as_f64().unwrap_or(0.), v[1].as_f64().unwrap_or(0.), v[2].as_f64().unwrap_or(0.));
+            let (a, b) = (p(&pts[0]), p(&pts[1]));
+            let dir = (b - a).try_normalize().ok_or("no path")?;
+            pts[1] = json!((a + dir * v / 1000.).to_array());
+        }
+        "rotation" => item["sweep"]["rotation"] = json!(v),
+        f => {
+            let k = f.strip_prefix("profile.params.").filter(|k| !k.is_empty() && !k.contains('/')).ok_or_else(|| format!("{f}: not a number of this part"))?;
+            if v <= 0. {
+                return Err(format!("{} {} mm", k.replace('_', " "), built_types::show_number(v)));
+            }
+            item["sweep"]["profile"]["params"][k] = json!(v);
+        }
+    }
+    Ok(())
+}
+
+/// The recipe parts the template's contents give for these values: each
+/// driven number evaluated first. A failure names the part.
+pub(crate) fn recipe_parts(t: &presets::Preset, r: &Resolved) -> Result<Vec<RecipePart>, String> {
+    let mut out = Vec::new();
+    for c in t.values.get("contents").and_then(Value::as_array).into_iter().flatten() {
+        if !c["sweep"].is_object() {
+            continue;
+        }
+        let key = c["key"].as_str().unwrap_or("part").to_owned();
+        let name = c["name"].as_str().map(String::from).unwrap_or_else(|| key.clone());
+        if !shown(&c["when"], r).map_err(|e| format!("{name}: {e}"))? {
+            continue;
+        }
+        let mut item = c.clone();
+        for (field, e) in c["fields"].as_object().into_iter().flatten() {
+            let v = expr::field(e, &r.numbers, &expr::Values::new()).map_err(|e| format!("{name}: {e}"))?;
+            set_recipe_field(&mut item, field, v).map_err(|e| format!("{name}: {e}"))?;
+        }
+        let points: Vec<[f64; 3]> = serde_json::from_value(item["path"]["points"].clone()).map_err(|_| format!("{name}: its path"))?;
+        let mut spec = item["sweep"].clone();
+        spec["path"] = json!({"points": points, "definition_space": true});
+        let sweep: sweep::Sweep = serde_json::from_value(spec).map_err(|e| format!("{name}: {e}"))?;
+        let xform = item["xform"]
+            .as_array()
+            .filter(|a| a.len() == 16)
+            .map(|a| DMat4::from_cols_array(&std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.))))
+            .unwrap_or(DMat4::IDENTITY);
+        let material = c["material"].as_str().map(|m| r.texts.get(m).cloned().unwrap_or_else(|| m.to_owned()));
+        out.push(RecipePart { key, name, sweep, points, xform, material });
+    }
+    Ok(out)
+}
+
+/// The master's children a recipe part replaces (lifted by Drive from…).
+fn replaced(t: &presets::Preset) -> BTreeSet<String> {
+    t.values
+        .get("contents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["replaces"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Drop from a copied tree the children whose source (same position in the
+/// source tree) a recipe part replaces.
+fn drop_replaced(copy: &Obj<'_>, source: &Obj<'_>, gone: &BTreeSet<String>) -> PyResult<()> {
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let (kids, src) = (copy.getattr("children")?, source.getattr("children")?);
+    if kids.is_none() || src.is_none() {
+        return Ok(());
+    }
+    let pairs: Vec<(Obj<'_>, Obj<'_>)> = kids.try_iter()?.zip(src.try_iter()?).map(|(a, b)| Ok((a?, b?))).collect::<PyResult<_>>()?;
+    for (c, s) in pairs {
+        let uid: String = s.getattr("uid")?.extract()?;
+        if gone.contains(&uid) {
+            kids.call_method1("remove", (&c,))?;
+        } else {
+            drop_replaced(&c, &s, gone)?;
+        }
+    }
+    Ok(())
+}
+
 /// A stretch plane resolved for these values: a point and a unit normal
 /// (component frame, mm), the move (mm) and whether both sides move.
 #[derive(Debug, Clone, PartialEq)]
@@ -517,12 +645,33 @@ pub(crate) fn build<'p>(scene: &Obj<'p>, t: &presets::Preset, r: &Resolved) -> P
         copy.setattr("xform", crate::math::Matrix4::from(DMat4::IDENTITY))?;
         copy.call_method0("make_unique")?;
         copy.setattr("component", false)?;
+        // Parts lifted into recipe parts are made below, not copied.
+        drop_replaced(&copy, &source, &replaced(t))?;
         stretch_tree(&copy, &planes, DMat4::IDENTITY)?;
         // Its own top-level children come up one level: the copy is the body.
         children.append(copy)?;
     }
     for p in &parts {
         children.append(box_group(scene, p)?)?;
+    }
+    // Recipe parts: their driven numbers are this value set's; the recipe
+    // runs here, once for every copy that shares this definition.
+    for p in recipe_parts(t, r).map_err(err)? {
+        let g = new_group(py, &p.name)?;
+        let mesh = py.import("built_core.mesh")?.call_method0("Mesh")?;
+        {
+            let store = mesh.getattr("_store")?.cast_into::<crate::store::py::PyMeshStore>()?;
+            let mut s = store.try_borrow_mut()?;
+            sweep::generate(&mut s.inner, &p.sweep, &p.points, &[]).map_err(|e| err(format!("{}: {e}", p.name)))?;
+        }
+        g.setattr("mesh", mesh)?;
+        g.setattr("xform", crate::math::Matrix4::from(p.xform))?;
+        g.setattr("component", false)?;
+        if let Some(m) = &p.material {
+            g.setattr("material", part_material(scene, m)?)?;
+        }
+        children.append(g)?;
+        let _ = p.key;
     }
     def.call_method1("adopt", (children,))?;
     def.setattr("component", true)?;
@@ -1199,6 +1348,11 @@ fn component_make_parametric<'p>(history: &Obj<'p>, placement: &Obj<'p>, templat
     // placed copy (copies are re-generated from it).
     let master = api.call_method1("make_template", (&g,))?;
     master.setattr("uid", eid::new_uid())?;
+    // Its drawn sweeps keep their recipes (Drive from…, §2b): the rows go
+    // with the placements the copies replace.
+    if let Some(table) = current(py, root(&scene)?) {
+        capture_recipes(&scene, &table, &master)?;
+    }
     let uid: String = master.getattr("uid")?.extract()?;
     let name: String = g.getattr("name")?.extract::<Option<String>>()?.filter(|n| !n.is_empty()).unwrap_or_else(|| "Component".into());
     let t = match template {
@@ -1626,8 +1780,204 @@ fn component_templates<'p>(scene: &Obj<'p>) -> PyResult<Obj<'p>> {
     Ok(pyo3::types::PyList::new(py, all.call_method0("values")?.try_iter()?.collect::<PyResult<Vec<_>>>()?)?.into_any())
 }
 
+/// Where a master's drawn sweep keeps its recipe (captured by Make
+/// parametric, when the placement its row drove is replaced by copies).
+const EXT_RECIPE: &str = "built.recipe";
+
+/// Capture the recipes of a master's drawn sweeps onto its parts, so Drive
+/// from… finds them when their rows are gone (depth first).
+fn capture_recipes(scene: &Obj<'_>, t: &LiveTable, g: &Obj<'_>) -> PyResult<()> {
+    let kids = g.getattr("children")?;
+    if kids.is_none() {
+        return Ok(());
+    }
+    for c in kids.try_iter()? {
+        let c = c?;
+        match recipe_of_row(scene, t, &c)? {
+            Some(recipe) => {
+                let ext = metadata(&c)?;
+                ext.set_item(EXT_RECIPE, super::to_py(scene.py(), &recipe)?)?;
+                c.setattr("ext", ext)?;
+            }
+            None => capture_recipes(scene, t, &c)?,
+        }
+    }
+    Ok(())
+}
+
+/// A sweep placement's recipe as data: `{sweep, path: {points}}`.
+fn recipe_of_row(scene: &Obj<'_>, t: &LiveTable, child: &Obj<'_>) -> PyResult<Option<Value>> {
+    let ext = child.getattr("ext")?;
+    if ext.is_none() {
+        return Ok(None);
+    }
+    let link = ext.call_method1("get", ("built.live",))?;
+    if link.is_none() {
+        return Ok(None);
+    }
+    let Some(uid) = link.call_method1("get", ("row",))?.extract::<Option<String>>()? else { return Ok(None) };
+    let Some(row) = t.rows.get(&uid).filter(|r| r.kind == "sweep") else { return Ok(None) };
+    let Some(spec) = row.sweep.as_ref() else { return Ok(None) };
+    let Some(points) = reference::sweep_path(scene, t, row, &spec.path)? else { return Ok(None) };
+    if points.len() != 2 {
+        return Ok(None);
+    }
+    let mut sweep = serde_json::to_value(&**spec).map_err(err)?;
+    if let Some(o) = sweep.as_object_mut() {
+        for k in ["path", "preset", "preset_uid", "preset_rev", "preset_definition", "type_item", "cut_definitions"] {
+            o.remove(k);
+        }
+    }
+    // A section drawn in a sketch travels with the part.
+    if let Some(sk) = &spec.profile.sketch {
+        if let Some(src) = t.rows.get(sk) {
+            sweep["profile"]["drawing"] = json!(src);
+            sweep["profile"].as_object_mut().map(|o| o.remove("sketch"));
+        }
+    }
+    Ok(Some(json!({"sweep": sweep, "path": {"points": points}})))
+}
+
+/// A drawn sweep in the master as a recipe part's data: its section, path
+/// and placement (the master is never edited).
+fn part_of_master(scene: &Obj<'_>, t: &LiveTable, child: &Obj<'_>) -> PyResult<Option<Value>> {
+    let ext = child.getattr("ext")?;
+    let saved = if ext.is_none() { None } else { Some(ext.call_method1("get", (EXT_RECIPE,))?).filter(|v| !v.is_none()) };
+    let recipe = match saved {
+        Some(v) => Some(super::json::<Value>(&v)?),
+        None => recipe_of_row(scene, t, child)?,
+    };
+    let Some(recipe) = recipe else { return Ok(None) };
+    let uid: String = child.getattr("uid")?.extract()?;
+    let name: String = child.getattr("name")?.extract::<Option<String>>()?.filter(|n| !n.is_empty()).unwrap_or_else(|| "Part".into());
+    Ok(Some(json!({"key": format!("part-{}", &uid[..uid.len().min(8)]), "name": name, "replaces": uid,
+        "sweep": recipe["sweep"], "path": recipe["path"], "xform": matrix_of(child)?.to_cols_array(), "fields": {}})))
+}
+
+/// The master's drawn sweeps (not lifted yet), depth first.
+fn master_parts(scene: &Obj<'_>, t: &LiveTable, g: &Obj<'_>, gone: &BTreeSet<String>, out: &mut Vec<Value>) -> PyResult<()> {
+    let kids = g.getattr("children")?;
+    if kids.is_none() {
+        return Ok(());
+    }
+    for c in kids.try_iter()? {
+        let c = c?;
+        if gone.contains(&c.getattr("uid")?.extract::<String>()?) {
+            continue;
+        }
+        match part_of_master(scene, t, &c)? {
+            Some(item) => out.push(item),
+            None => master_parts(scene, t, &c, gone, out)?,
+        }
+    }
+    Ok(())
+}
+
+/// Every recipe part of a template: its own (lifted, `contents[].sweep`)
+/// and the master's drawn sweeps.
+fn all_recipe_parts(scene: &Obj<'_>, t: &presets::Preset) -> PyResult<Vec<Value>> {
+    let mut out: Vec<Value> = t.values.get("contents").and_then(Value::as_array).into_iter().flatten().filter(|c| c["sweep"].is_object()).cloned().collect();
+    if let Some(master) = t.values.get("master").and_then(Value::as_str) {
+        let source = scene.getattr("kept_components")?.try_iter()?.flatten().find(|k| k.getattr("uid").is_ok_and(|u| u.eq(master).unwrap_or(false)));
+        if let Some(source) = source {
+            let table = current(scene.py(), root(scene)?).unwrap_or_default();
+            master_parts(scene, &table, &source, &replaced(t), &mut out)?;
+        }
+    }
+    Ok(out)
+}
+
+/// The recipe parts of a parametric copy, each with the numbers Drive
+/// from… offers (board B3): `[{key, name, fields: [{field, label, value,
+/// expr}]}]`, values for this copy.
+#[pyfunction]
+fn component_parts<'p>(scene: &Obj<'p>, placement: &Obj<'p>) -> PyResult<Obj<'p>> {
+    let py = scene.py();
+    let g = if placement.hasattr("uid")? { placement.clone() } else { scene.call_method1("resolve_occurrence", (vec![placement.extract::<String>()?],))? };
+    let Some(state) = (if g.is_none() { None } else { copy_state(&g)? }) else { return Ok(py.None().into_bound(py)) };
+    let Some(t) = template(scene, state.get("preset").and_then(Value::as_str).unwrap_or(""))? else { return Ok(py.None().into_bound(py)) };
+    let values = state.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+    let r = resolve(&t, state.get("type").and_then(Value::as_str), &values).map_err(err)?;
+    let mut out = Vec::new();
+    for item in all_recipe_parts(scene, &t)? {
+        let mut now = item.clone();
+        for (field, e) in item["fields"].as_object().into_iter().flatten() {
+            if let Ok(v) = expr::field(e, &r.numbers, &expr::Values::new()) {
+                set_recipe_field(&mut now, field, v).ok();
+            }
+        }
+        let fields: Vec<Value> = recipe_fields(&now)
+            .into_iter()
+            .map(|(f, label, v)| json!({"field": f, "label": label, "value": v, "expr": item["fields"].get(&f)}))
+            .collect();
+        out.push(json!({"key": item["key"], "name": item["name"], "fields": fields}));
+    }
+    to_py_value(py, &json!(out))
+}
+
+/// Drive from… (board B3): one number of a recipe part follows an
+/// expression of the component's parameters (`expr`; none returns it to a
+/// plain number). A drawn sweep of the master becomes a recipe part of the
+/// template the first time (its geometry as drawn); every copy is
+/// re-evaluated in the same step, each value set running the recipe once.
+#[pyfunction]
+#[pyo3(signature = (history, placement, part, field, expr=None))]
+fn component_drive<'p>(history: &Obj<'p>, placement: &Obj<'p>, part: &str, field: &str, expr: Option<&Obj<'p>>) -> PyResult<Bound<'p, PyDict>> {
+    let py = history.py();
+    let scene = history.getattr("scene")?;
+    let g = groups_of(history, &pyo3::types::PyList::new(py, [placement])?.into_any())?.remove(0);
+    let state = copy_state(&g)?.ok_or_else(|| err("Not a parametric component"))?;
+    let mut t = template(&scene, state.get("preset").and_then(Value::as_str).unwrap_or(""))?.ok_or_else(|| err("Its template is missing from this model"))?;
+    let all = all_recipe_parts(&scene, &t)?;
+    let item = all.iter().find(|c| c["key"] == part).cloned().ok_or_else(|| err("No such part"))?;
+    if !recipe_fields(&item).iter().any(|(f, ..)| f == field) {
+        return Err(err(format!("{}: not a number of this part", field)));
+    }
+    let e: Option<Value> = match expr.filter(|e| !e.is_none()) {
+        Some(e) => {
+            let v: Value = super::json(e)?;
+            match &v {
+                Value::String(s) if s.trim().is_empty() => None,
+                Value::String(s) => Some(json!(s.trim().trim_start_matches('=').trim())),
+                Value::Number(_) => Some(v.clone()),
+                _ => return Err(err("Drive from: expected an expression")),
+            }
+        }
+        None => None,
+    };
+    let contents = t.values.entry("contents".to_owned()).or_insert_with(|| json!([]));
+    let list = contents.as_array_mut().ok_or_else(|| err("Invalid contents"))?;
+    let at = match list.iter().position(|c| c["key"] == part) {
+        Some(i) => i,
+        None => {
+            list.push(item);
+            list.len() - 1
+        }
+    };
+    let entry = &mut list[at];
+    if !entry["fields"].is_object() {
+        entry["fields"] = json!({});
+    }
+    match e {
+        Some(e) => entry["fields"][field] = e,
+        None => {
+            // Back to a plain number: the value it has for this copy.
+            let values = state.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+            let r = resolve(&t.clone(), state.get("type").and_then(Value::as_str), &values).map_err(err)?;
+            let entry = &mut t.values.get_mut("contents").unwrap().as_array_mut().unwrap()[at];
+            if let Some(old) = entry["fields"].as_object_mut().and_then(|f| f.remove(field)) {
+                let v = expr::field(&old, &r.numbers, &expr::Values::new()).map_err(err)?;
+                set_recipe_field(entry, field, v).map_err(err)?;
+            }
+        }
+    }
+    component_template_set(history, &super::to_py(py, &t)?, None, None)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ComponentStep>()?;
+    m.add_function(wrap_pyfunction!(component_parts, m)?)?;
+    m.add_function(wrap_pyfunction!(component_drive, m)?)?;
     m.add_function(wrap_pyfunction!(component_set, m)?)?;
     m.add_function(wrap_pyfunction!(family_swap, m)?)?;
     m.add_function(wrap_pyfunction!(stretch_definition, m)?)?;
@@ -1773,5 +2123,36 @@ mod tests {
         let s = stretches(t.values["stretch"].as_array().unwrap(), &r).unwrap();
         assert_eq!(stretched(DVec3::new(1800., 0., 0.), &s).x, 2000.);
         assert_eq!(stretched(DVec3::new(0., 0., 0.), &s).x, 0.);
+    }
+
+    #[test]
+    fn a_driven_recipe_part_is_evaluated_before_its_recipe_runs() {
+        let mut t = bench();
+        t.values.insert("contents".into(), json!([{
+            "key": "rail", "name": "Rail",
+            "sweep": {"profile": {"library": "basic/rectangle", "params": {"width": 40, "height": 30}}},
+            "path": {"points": [[0.05, 0, 0.8], [1.55, 0, 0.8]]},
+            "fields": {"length": "W - 100", "profile.params.height": "H / 30"}
+        }]));
+        let at = |w: f64| {
+            let mut v = Map::new();
+            v.insert("W".into(), json!(w));
+            let r = resolve(&t, Some("1800"), &v).unwrap();
+            let p = recipe_parts(&t, &r).unwrap().remove(0);
+            (DVec3::from(p.points[1]).distance(DVec3::from(p.points[0])), p.sweep.profile.params["height"])
+        };
+        let (a, h) = at(1800.);
+        assert!((a - 1.7).abs() < 1e-9 && (h - 30.).abs() < 1e-9);
+        let (b, _) = at(1300.);
+        assert!((b - 1.2).abs() < 1e-9, "{b}");
+        // A value that breaks the part names it.
+        let mut v = Map::new();
+        v.insert("W".into(), json!(1200));
+        t.values.get_mut("contents").unwrap()[0]["fields"]["length"] = json!("W - 2000");
+        let r = resolve(&t, Some("1800"), &v).unwrap();
+        let e = recipe_parts(&t, &r).err().unwrap();
+        assert!(e.starts_with("Rail: length"), "{e}");
+        let fields: Vec<String> = recipe_fields(&t.values["contents"][0]).into_iter().map(|f| f.0).collect();
+        assert_eq!(fields, ["length", "rotation", "profile.params.height", "profile.params.width"]);
     }
 }

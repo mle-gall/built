@@ -22,6 +22,59 @@ pub(super) struct Component {
     cursor: Option<String>,
     /// A swap of a Custom copy waits for its answer (keep the edits or not).
     asking: Option<String>,
+    /// The Hosted in class picker: open, and its search.
+    host_picker: bool,
+    host_search: String,
+    /// The Hosted detail menu is open.
+    detail_picker: bool,
+    /// Drive from… open on a part's number: (part, field, draft).
+    drive: Option<(String, String, String)>,
+}
+
+/// "IfcBuildingElementProxy" → "Building element proxy".
+pub(crate) fn class_words(name: &str) -> String {
+    let mut words = String::new();
+    for c in name.trim_start_matches("Ifc").chars() {
+        if c.is_uppercase() && !words.is_empty() {
+            words.push(' ');
+            words.push(c.to_ascii_lowercase());
+        } else {
+            words.push(c);
+        }
+    }
+    words
+}
+
+/// What a hosted detail cuts, said plainly.
+pub(super) fn cuts_words(cuts: &str) -> &'static str {
+    match cuts {
+        "recess" => "cuts a recess",
+        "none" => "cuts nothing",
+        _ => "cuts an opening",
+    }
+}
+
+/// The classes the Hosted in picker lists: the model's, most used first
+/// (with their counts), then the IFC vocabulary's by name; `search`
+/// filters both by class or words. A wall's standard case rides with it.
+pub(super) fn host_rows<'a>(model: &'a [(String, u64)], vocabulary: &'a [(String, String)], search: &str) -> Vec<(&'a str, String)> {
+    let needle = search.trim().to_lowercase();
+    let hit = |c: &str| needle.is_empty() || c.to_lowercase().contains(&needle) || class_words(c).to_lowercase().contains(&needle);
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for (c, n) in model {
+        if c.is_empty() || c == "IfcWallStandardCase" || !hit(c) || !seen.insert(c.as_str()) {
+            continue;
+        }
+        out.push((c.as_str(), n.to_string()));
+    }
+    for (c, _) in vocabulary {
+        if c == "IfcWallStandardCase" || !hit(c) || !seen.insert(c.as_str()) {
+            continue;
+        }
+        out.push((c.as_str(), String::new()));
+    }
+    out
 }
 
 impl Component {
@@ -38,6 +91,134 @@ impl Component {
 
     pub fn asking(&self) -> bool {
         self.asking.is_some()
+    }
+
+    /// The Hosted detail row of a hosted copy: the details its host's class
+    /// and its own take, each with what it cuts; picking one is one step.
+    fn hosted_detail(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, h: &Value, owners: &Value, layers: &mut Vec<egui::Id>) {
+        if h["gone"] == true {
+            ui.label(egui::RichText::new("Its host is gone · it stays where it is, linked to nothing (Undo brings the host back)").font(tokens::meta()).color(tokens::WARN));
+            return;
+        }
+        let details = h["details"].as_array().cloned().unwrap_or_default();
+        if details.is_empty() {
+            return;
+        }
+        let now = details.iter().position(|d| d["uid"] == h["detail"]).unwrap_or(0);
+        kit::property_control(ui, "Hosted detail", |ui| {
+            let resp = kit::dropdown(ui, "", label(&details[now]["name"]), self.detail_picker, ui.available_width());
+            if resp.clicked() {
+                self.detail_picker = !self.detail_picker;
+            }
+            if !self.detail_picker {
+                return;
+            }
+            let area = egui::Area::new(resp.id.with("details"))
+                .order(egui::Order::Foreground)
+                .pivot(egui::Align2::RIGHT_TOP)
+                .fixed_pos(resp.rect.right_bottom())
+                .show(ui.ctx(), |ui| {
+                    kit::menu(ui, tokens::DOCK_W * 0.8, |ui| {
+                        layers.push(ui.layer_id().id);
+                        for (i, d) in details.iter().enumerate() {
+                            let item: crate::ui::Item = (label(&d["uid"]).to_owned(), label(&d["name"]).to_owned(), cuts_words(d["cuts"].as_str().unwrap_or("")).to_owned(), "check".into(), i8::from(i == now), true);
+                            if kit::menu_row(ui, &item) {
+                                self.detail_picker = false;
+                                if i != now {
+                                    send(out, "component.hosted_detail", json!({"owners": owners, "detail": d["uid"]}));
+                                }
+                            }
+                        }
+                    })
+                });
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || (area.response.clicked_elsewhere() && !resp.clicked()) {
+                self.detail_picker = false;
+            }
+        });
+        let host = label(&h["host"]);
+        let words = cuts_words(details[now]["cuts"].as_str().unwrap_or(""));
+        let line = if host.is_empty() { words.to_owned() } else { format!("In {host} · {words}") };
+        ui.label(egui::RichText::new(line).font(tokens::meta()).color(tokens::DIM));
+    }
+
+    /// Hosted in: a class picker over every class in the model and the IFC
+    /// vocabulary; ticking several hosts it in any of them, none is free.
+    fn hosted_in(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, d: &Value, owners: &Value, layers: &mut Vec<egui::Id>) {
+        let mut hosts: Vec<String> = d["hosts"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_owned)).collect();
+        if hosts.iter().any(|w| w == "IfcWall") {
+            hosts.retain(|h| h != "IfcWallStandardCase");
+        }
+        let model: Vec<(String, u64)> = d["host_classes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| Some((r[0].as_str()?.to_owned(), r[1].as_u64().unwrap_or(0))))
+            .collect();
+        let shown = if hosts.is_empty() { "Free".to_owned() } else { hosts.iter().map(|h| class_words(h)).collect::<Vec<_>>().join(", ") };
+        kit::property_control(ui, "Hosted in", |ui| {
+            let resp = kit::dropdown(ui, "", &shown, self.host_picker, ui.available_width());
+            if resp.clicked() {
+                self.host_picker = !self.host_picker;
+                self.host_search.clear();
+            }
+            if !self.host_picker {
+                return;
+            }
+            let vocabulary = crate::library_host::components::ifc_classes();
+            let send_hosts = |hosts: Vec<String>, out: &mut Vec<String>| {
+                send(out, "component.host", json!({"owners": owners, "hosts": hosts}));
+            };
+            let area = egui::Area::new(resp.id.with("hosts"))
+                .order(egui::Order::Foreground)
+                .pivot(egui::Align2::RIGHT_TOP)
+                .fixed_pos(resp.rect.left_top() - egui::vec2(tokens::SPACE_S, 0.))
+                .show(ui.ctx(), |ui| {
+                    kit::menu(ui, tokens::DOCK_W, |ui| {
+                        layers.push(ui.layer_id().id);
+                        let search = ui.add(kit::search(&mut self.host_search, "Search classes"));
+                        if resp.clicked() {
+                            search.request_focus();
+                        }
+                        let free: crate::ui::Item = ("free".into(), "Free · not hosted".into(), String::new(), "check".into(), i8::from(hosts.is_empty()), true);
+                        if kit::menu_row(ui, &free) && !hosts.is_empty() {
+                            send_hosts(vec![], out);
+                        }
+                        kit::menu_separator(ui);
+                        let rows = host_rows(&model, &vocabulary, &self.host_search);
+                        let in_model = rows.iter().filter(|r| !r.1.is_empty()).count();
+                        egui::ScrollArea::vertical().max_height(tokens::CONTROL_H * 12.).show(ui, |ui| {
+                            for (i, (class, count)) in rows.iter().enumerate() {
+                                if i == 0 && in_model > 0 {
+                                    kit::caption_plain(ui, "In this model");
+                                }
+                                if i == in_model {
+                                    kit::caption_plain(ui, "IFC classes");
+                                }
+                                let on = hosts.iter().any(|h| h == class);
+                                // The model's classes say how many use them; the
+                                // class name itself is the hover (long words fit).
+                                let tip = count.clone();
+                                let item: crate::ui::Item = ((*class).to_owned(), class_words(class), tip, "check".into(), i8::from(on), true);
+                                if kit::menu_row_resp(ui, &item).0.on_hover_text(*class).clicked() {
+                                    let mut next = hosts.clone();
+                                    if on {
+                                        next.retain(|h| h != class);
+                                    } else {
+                                        next.push((*class).to_owned());
+                                    }
+                                    send_hosts(next, out);
+                                    // Typing goes on in the search (and Esc
+                                    // closes the picker, not the selection).
+                                    search.request_focus();
+                                }
+                            }
+                        });
+                    })
+                });
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || (area.response.clicked_elsewhere() && !resp.clicked()) {
+                self.host_picker = false;
+            }
+        });
     }
 
     pub fn draw(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, layers: &mut Vec<egui::Id>) {
@@ -112,20 +293,15 @@ impl Component {
                 });
             }
             // Hosting is a role the component declares (docs/components.md
-            // §2a): free, or placed into a face of a wall, a slab or a roof.
+            // §2a): free, or placed onto any element of the classes picked
+            // here (several at once), the model's most used first.
             if !family && d["kind"] == "component" {
-                let hosts: Vec<&str> = d["hosts"].as_array().into_iter().flatten().filter_map(|h| h.as_str()).collect();
-                let options = [("Free", ""), ("Wall", "IfcWall"), ("Slab", "IfcSlab"), ("Roof", "IfcRoof")];
-                let at = options.iter().position(|(_, c)| !c.is_empty() && hosts.contains(c)).unwrap_or(0);
-                kit::property_control(ui, "Hosted in", |ui| {
-                    let names: Vec<&str> = options.iter().map(|o| o.0).collect();
-                    let w = ui.available_width().min(220.);
-                    if let Some(i) = kit::segmented(ui, &names, at, w) {
-                        if i != at {
-                            send(out, "component.host", json!({"owners": owners, "host": options[i].1}));
-                        }
-                    }
-                });
+                self.hosted_in(ui, out, &d, &owners, layers);
+            }
+            // What a placed copy does to its host is its hosted detail's:
+            // an opening, a recess or nothing; another detail is a choice.
+            if d["hosted"].is_object() {
+                self.hosted_detail(ui, out, &d["hosted"], &owners, layers);
             }
             let type_values = d["type_values"].as_array().cloned().unwrap_or_default();
             if !type_values.is_empty() {
@@ -147,6 +323,11 @@ impl Component {
                         self.value_row(ui, out, &owners, v, true);
                     }
                 });
+            }
+            // Recipe parts (board B3): each number can follow the
+            // parameters (Drive from…); the recipe runs per value set.
+            if !family && n == 1 && d["parts"].as_array().is_some_and(|p| !p.is_empty()) {
+                self.parts(ui, out, &d, &owners);
             }
             for f in d["failures"].as_array().into_iter().flatten() {
                 ui.label(egui::RichText::new(label(f)).font(tokens::meta()).color(tokens::WARN));
@@ -213,6 +394,98 @@ impl Component {
 
     /// One parameter: a number field, a choice as segments, a material or
     /// text field; read-only when `editable` is false or it is computed.
+    /// Parts: the recipe parts of a parametric copy with their numbers; a
+    /// number shows its value or what drives it, and Drive from… opens one
+    /// expression field (the junction grammar) with the parameters as
+    /// chips and ready rules, so most people never type a formula.
+    fn parts(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, d: &Value, owners: &Value) {
+        let params: Vec<(String, String, f64)> = d["type_values"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(d["copy_values"].as_array().into_iter().flatten())
+            .filter(|v| v["unit"] == "mm" || v["kind"] == "length")
+            .filter_map(|v| Some((v["key"].as_str()?.to_owned(), label(&v["label"]).to_owned(), v["value"].as_f64().or_else(|| v["value"].as_str()?.parse().ok())?)))
+            .collect();
+        kit::disclosure(ui, "component parts", "Recipe parts", true, |ui| {
+            for part in d["parts"].as_array().into_iter().flatten() {
+                let key = label(&part["key"]).to_owned();
+                kit::caption_plain(ui, label(&part["name"]));
+                for f in part["fields"].as_array().into_iter().flatten() {
+                    let field = label(&f["field"]).to_owned();
+                    let value = f["value"].as_f64().unwrap_or(0.);
+                    let unit = if field == "rotation" { "°" } else { "mm" };
+                    let shown = match f["expr"].as_str().map(str::to_owned).or_else(|| f["expr"].as_f64().map(|n| n.to_string())) {
+                        Some(e) => format!("{} {unit} · from {e}", built_types::show_number(value)),
+                        None => format!("{} {unit}", built_types::show_number(value)),
+                    };
+                    let open = self.drive.as_ref().is_some_and(|(p, k, _)| *p == key && *k == field);
+                    kit::property_control(ui, label(&f["label"]), |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(egui::RichText::new(&shown).font(tokens::meta()).color(if f["expr"].is_null() { tokens::INK_2 } else { tokens::ACCENT }));
+                            if kit::row_link(ui, "Drive from…").clicked() {
+                                self.drive = if open { None } else { Some((key.clone(), field.clone(), f["expr"].as_str().unwrap_or("").to_owned())) };
+                            }
+                        });
+                    });
+                    if !open {
+                        continue;
+                    }
+                    let Some((_, _, draft)) = self.drive.as_mut() else { continue };
+                    let r = ui.add(kit::search(draft, "= an expression of the parameters, e.g. W - 100"));
+                    r.request_focus();
+                    // The parameters as chips; ready rules for a length.
+                    ui.horizontal_wrapped(|ui| {
+                        for (k, name, _) in &params {
+                            if kit::quiet(ui, k).on_hover_text(name.as_str()).clicked() {
+                                draft.push_str(k);
+                            }
+                        }
+                    });
+                    let mut apply: Option<Value> = None;
+                    ui.horizontal_wrapped(|ui| {
+                        for (k, name, now) in &params {
+                            if unit != "mm" {
+                                break;
+                            }
+                            if kit::quiet(ui, &format!("= {name}")).clicked() {
+                                apply = Some(json!(k));
+                            }
+                            // Keep today's difference, when the number is of
+                            // the parameter's order (a rail 100 short of Width).
+                            let gap = now - value;
+                            if gap.abs() > 0.5 && gap.abs() < now.abs() {
+                                let (sign, n) = if gap > 0. { ("−", gap) } else { ("+", -gap) };
+                                let shown = format!("{name} {sign} {}", built_types::show_number(n));
+                                if kit::quiet(ui, &shown).on_hover_text("Keeps today's difference as the parameter changes").clicked() {
+                                    apply = Some(json!(format!("{k} {} {}", if gap > 0. { "-" } else { "+" }, built_types::show_number(n))));
+                                }
+                            }
+                        }
+                    });
+                    let typed = draft.trim().to_owned();
+                    let mut cancel = false;
+                    ui.horizontal(|ui| {
+                        if kit::quiet(ui, "Drive ↩").clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            apply = Some(json!(typed));
+                        }
+                        if !f["expr"].is_null() && kit::quiet(ui, "Plain number").clicked() {
+                            apply = Some(Value::Null);
+                        }
+                        cancel = kit::quiet(ui, "Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+                    });
+                    if cancel {
+                        self.drive = None;
+                    }
+                    if let Some(expr) = apply {
+                        self.drive = None;
+                        send(out, "component.drive", json!({"owners": owners, "part": key, "field": field, "expr": expr}));
+                    }
+                }
+            }
+        });
+    }
+
     fn value_row(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, owners: &Value, v: &Value, editable: bool) {
         let title = label(&v["label"]).to_owned();
         let key = label(&v["key"]).to_owned();

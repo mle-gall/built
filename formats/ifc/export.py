@@ -492,15 +492,18 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
                                        Representation=ref(bore_body(w, body, start, end, radius)))
                         relation('IfcRelVoidsElement', (eg, station), RelatingBuildingElement=ref(node),
                                  RelatedOpeningElement=ref(feature))
+            # A hosted detail's recess is a recess, not an opening through.
+            recesses = {o.get('cut') for o in (group.ifc or {}).get('openings', []) if o.get('recess')}
             for cut_uid, tool, opening_guid in live_openings(recipe_scene, group.uid, skip_holes=True):
                 og = opening_guid or guid('cut', group.uid, cut_uid)
                 placement_frame = _compose(bases[id(group)], group.xform)
                 opening_arrays = merged(world_arrays(tool, placement_frame))
                 orep = array_body(w, opening_arrays, body, geometry)
                 shape = w.entity('IfcProductDefinitionShape', Representations=refs([orep]))
-                onode = w.entity('IfcOpeningElement', GlobalId=_s(og), Name=_s('Opening'),
+                recess = cut_uid in recesses
+                onode = w.entity('IfcOpeningElement', GlobalId=_s(og), Name=_s('Recess' if recess else 'Opening'),
                                  ObjectPlacement=ref(placement), Representation=ref(shape),
-                                 PredefinedType='.OPENING.')
+                                 PredefinedType='.RECESS.' if recess else '.OPENING.')
                 opening_nodes[og] = onode
                 relation('IfcRelVoidsElement', (eg, og), RelatingBuildingElement=ref(node),
                          RelatedOpeningElement=ref(onode))

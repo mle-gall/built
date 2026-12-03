@@ -19,6 +19,23 @@ fn obj<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
     json(py)?.call_method1("loads", (v.to_string(),))
 }
 
+/// The host classes an action names (`hosts`, or one `host` from older
+/// callers): a wall brings its standard case along.
+pub(crate) fn host_classes_of(v: &Value) -> Vec<String> {
+    let mut hosts: Vec<String> = match v["hosts"].as_array() {
+        Some(a) => a.iter().filter_map(|h| h.as_str().map(str::to_owned)).collect(),
+        None => v["host"].as_str().filter(|h| !h.is_empty()).map(|h| vec![h.to_owned()]).unwrap_or_default(),
+    };
+    if hosts.iter().any(|h| h == "IfcWall") && !hosts.iter().any(|h| h == "IfcWallStandardCase") {
+        hosts.push("IfcWallStandardCase".into());
+    }
+    if !hosts.iter().any(|h| h == "IfcWall") {
+        hosts.retain(|h| h != "IfcWallStandardCase");
+    }
+    hosts.dedup();
+    hosts
+}
+
 pub(crate) fn is_template(p: &Value) -> bool {
     p["primitive"] == "component"
 }
@@ -209,10 +226,18 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
                 d["tried"] = tried["cases"].clone();
             }
         }
+        d["host_classes"] = host_classes(scene)?;
+        d["hosted"] = hosted(scene, groups)?;
+        if groups.len() == 1 {
+            let parts = proto(py)?.call_method1("component_parts", (scene, &groups[0]))?;
+            d["parts"] = if parts.is_none() { Value::Null } else { val(py, &parts)? };
+        }
         return obj(py, &d);
     }
     if groups.iter().all(|g| ext_of(g, "library_family_type").ok().flatten().is_some()) {
-        return obj(py, &family_info(scene, groups)?);
+        let mut d = family_info(scene, groups)?;
+        d["hosted"] = hosted(scene, groups)?;
+        return obj(py, &d);
     }
     // A plain component (one definition, not a recipe's): Make parametric…
     // (board B1). Its copies follow in the same step.
@@ -224,6 +249,77 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
         return obj(py, &json!({"kind": "plain", "owners": [groups[0].getattr("uid")?.extract::<String>()?], "copies": copies}));
     }
     none
+}
+
+/// A hosted copy's detail choice (`hosted_details`): the details its host
+/// and class take, what each cuts, the one it has. One copy at a time.
+fn hosted(scene: &Bound<'_, PyAny>, groups: &[Bound<'_, PyAny>]) -> PyResult<Value> {
+    let py = scene.py();
+    if groups.len() != 1 || ext_of(&groups[0], "wall_host")?.is_none() {
+        return Ok(Value::Null);
+    }
+    let v = proto(py)?.call_method1("hosted_details", (scene, &groups[0]))?;
+    if v.is_none() { Ok(Value::Null) } else { val(py, &v) }
+}
+
+/// The classes the model's elements have, most used first, with their
+/// counts: the Hosted in picker's first rows. Counted once per model
+/// version (a selection change does not walk the model again).
+fn host_classes(scene: &Bound<'_, PyAny>) -> PyResult<Value> {
+    let py = scene.py();
+    let version = scene.getattr("version")?;
+    if let Some(cached) = scene.getattr_opt("_host_class_counts")?.filter(|c| !c.is_none()) {
+        if cached.get_item(0)?.eq(&version)? {
+            return val(py, &cached.get_item(1)?);
+        }
+    }
+    let mut counts: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+    let all = py.import("built_core")?.call_method1("purge_iter_groups", (scene.getattr("groups")?,))?;
+    for (i, g) in all.try_iter()?.enumerate() {
+        if i > 200_000 {
+            break;
+        }
+        let record = g?.getattr("ifc")?;
+        if record.is_none() {
+            continue;
+        }
+        if let Ok(Some(class)) = record.call_method1("get", ("class",))?.extract::<Option<String>>() {
+            if class.starts_with("Ifc") && class != "IfcElementAssembly" {
+                *counts.entry(class).or_default() += 1;
+            }
+        }
+    }
+    let mut rows: Vec<(String, u64)> = counts.into_iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let v = json!(rows);
+    scene.setattr("_host_class_counts", (version, obj(py, &v)?))?;
+    Ok(v)
+}
+
+static IFC_CLASSES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+
+/// The IFC vocabulary's element classes and their domains, by name: read
+/// once from the bundled tables (`core.ifc_tables`) the first time a
+/// component is selected.
+pub(crate) fn ifc_classes() -> Vec<(String, String)> {
+    if let Some(v) = IFC_CLASSES.get() {
+        return v.clone();
+    }
+    let read = Python::attach(|py| -> PyResult<Vec<(String, String)>> {
+        let tables = py.import("core.ifc_tables")?.getattr("TABLES")?;
+        let mut out = Vec::new();
+        for item in tables.call_method0("items")?.try_iter()? {
+            let (name, info): (String, Bound<'_, PyAny>) = item?.extract()?;
+            let domain = info.call_method1("get", ("domain", ""))?.extract::<Option<String>>()?.unwrap_or_default();
+            out.push((name, domain));
+        }
+        out.sort();
+        Ok(out)
+    });
+    match read {
+        Ok(v) => IFC_CLASSES.get_or_init(|| v).clone(),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The family types a model carries: definitions of the same family file
@@ -403,7 +499,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             let rfa = ext_of(&groups[0], "rfa")?.unwrap_or_default();
             let type_name: String = groups[0].getattr("name")?.extract::<Option<String>>()?.unwrap_or_default();
             let Some((it, id)) = library_family(&key, rfa["source"]["file_name"].as_str().unwrap_or(""), &type_name)? else {
-                win.call_method1("notify", ("The family's folder is needed to change its stretched values",)).ok();
+                win.call_method1("notify", ("info", "The family's folder is needed to change its stretched values")).ok();
                 return Ok(());
             };
             let row = obj(py, &it["family_rows"][&id])?;
@@ -464,7 +560,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             for g in &picked {
                 sel.call_method1("add", (g,))?;
             }
-            win.call_method1("notify", (format!("{} cop{} of the same type", picked.len(), if picked.len() == 1 { "y" } else { "ies" }),)).ok();
+            win.call_method1("notify", ("info", format!("{} cop{} of the same type", picked.len(), if picked.len() == 1 { "y" } else { "ies" }))).ok();
         }
         "try" => {
             let c = ext_of(&groups[0], "built.component")?.unwrap_or_default();
@@ -509,37 +605,58 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             scene.setattr("_component_swap", py.None())?;
             let reply = p.call_method1("component_swap", (&history, owners.clone(), obj(py, &it["template"])?))?;
             if reply.get_item("ok")?.is_truthy()? {
-                win.call_method1("notify", (format!("Swapped to {}", it["name"].as_str().unwrap_or("")),)).ok();
+                win.call_method1("notify", ("info", format!("Swapped to {}", it["name"].as_str().unwrap_or("")))).ok();
             }
         }
         "host" => {
-            // The template's hosted role: the host classes (a wall takes
-            // its standard-case class too), its default sill kept; none is
-            // free placement. One step, every copy follows.
+            // The template's hosted role: the host classes, any of the
+            // model's or the IFC vocabulary's, several at once (a wall
+            // takes its standard-case class too), its default sill kept;
+            // none is free placement. One step, every copy follows.
             let c = ext_of(&groups[0], "built.component")?.unwrap_or_default();
             let raw = p.call_method1("component_template", (&scene, c["preset"].as_str().unwrap_or("")))?;
             if raw.is_none() {
                 return Ok(());
             }
             let mut t = val(py, &raw)?;
-            let host = v["host"].as_str().unwrap_or("");
+            let hosts = host_classes_of(&v);
             if !t["values"]["roles"].is_object() {
                 t["values"]["roles"] = json!({});
             }
-            if host.is_empty() {
+            if hosts.is_empty() {
                 if let Some(r) = t["values"]["roles"].as_object_mut() {
                     r.remove("host");
                 }
             } else {
                 let mut role = t["values"]["roles"]["host"].as_object().cloned().unwrap_or_default();
-                let classes = if host == "IfcWall" { json!(["IfcWall", "IfcWallStandardCase"]) } else { json!([host]) };
-                role.insert("class".into(), classes);
+                role.insert("class".into(), json!(hosts));
                 role.entry("optional").or_insert(json!(true));
                 t["values"]["roles"]["host"] = Value::Object(role);
             }
             p.call_method1("component_template_set", (&history, obj(py, &t)?))?;
-            let word = if host.is_empty() { "placed freely".to_owned() } else { format!("hosted in a {}", host.trim_start_matches("Ifc").to_lowercase()) };
-            win.call_method1("notify", (format!("{} is {word} · place it from Library › Components", t["name"].as_str().unwrap_or("The component")),)).ok();
+            let names: Vec<String> = hosts.iter().filter(|h| *h != "IfcWallStandardCase").map(|h| crate::inspector::class_words(h).to_lowercase()).collect();
+            let word = if names.is_empty() { "placed freely".to_owned() } else { format!("hosted in: {}", names.join(", ")) };
+            win.call_method1("notify", ("info", format!("{} is {word} · place it from Library › Components", t["name"].as_str().unwrap_or("The component")))).ok();
+        }
+        "drive" => {
+            // Drive from… (board B3): one step, every copy re-evaluated.
+            let expr = obj(py, &v["expr"])?;
+            let reply = p.call_method1("component_drive", (&history, &groups[0], v["part"].as_str().unwrap_or(""), v["field"].as_str().unwrap_or(""), expr));
+            match reply {
+                Ok(_) if v["expr"].is_null() => { win.call_method1("notify", ("info", "A plain number again")).ok(); }
+                Ok(_) => { win.call_method1("notify", ("info", format!("Driven from {}", v["expr"].as_str().unwrap_or("")))).ok(); }
+                Err(e) => { win.call_method1("notify", ("warning", e.value(py).str()?.to_string())).ok(); }
+            }
+        }
+        "hosted_detail" => {
+            // Another hosted detail for this copy: what it cuts in its host
+            // (an opening, a recess, nothing) is the detail's.
+            let reply = p.call_method1("set_hosted_detail", (&history, &groups[0], v["detail"].as_str().unwrap_or("")));
+            // The panel reads the copy's new detail at once.
+            win.getattr("view")?.setattr("_panel_selection_sig", py.None())?;
+            if let Err(e) = reply {
+                win.call_method1("notify", ("warning", e.value(py).str()?.to_string())).ok();
+            }
         }
         "stretch_tool" => {
             // The stretch-plane tool (board B2): the Section Plane gesture on
@@ -561,7 +678,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             tool.setattr("vcb_label", "Offset")?;
             tool.getattr("_machine")?.call_method1("set", ("stretch", obj(py, &json!({"placement": owners[0], "axes": axes, "corners": corners}))?))?;
             crate::file_placement::activate(win, &tool, "Stretch plane")?;
-            win.call_method1("notify", ("Click a face of the copy, then click or type how far in the plane goes · Tab: which side moves · S: symmetric",)).ok();
+            win.call_method1("notify", ("info", "Click a face of the copy, then click or type how far in the plane goes · Tab: which side moves · S: symmetric")).ok();
             return Ok(());
         }
         "save_type" => {
@@ -589,12 +706,12 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             t["types"] = table.to_value();
             // One History step: the new row and the copy moved onto it.
             p.call_method1("component_template_set", (&history, obj(py, &t)?, owners.clone(), id.clone()))?;
-            win.call_method1("notify", (format!("Saved as type {id}"),)).ok();
+            win.call_method1("notify", ("info", format!("Saved as type {id}"))).ok();
         }
         "make" => {
             let reply = p.call_method1("component_make_parametric", (&history, owners[0].clone()))?;
             if reply.get_item("ok")?.is_truthy()? {
-                win.call_method1("notify", ("Parametric: Width, Depth and Height with a stretch plane each · its size is the first type",)).ok();
+                win.call_method1("notify", ("info", "Parametric: Width, Depth and Height with a stretch plane each · its size is the first type")).ok();
             }
         }
         "find_folder" => {
@@ -748,7 +865,7 @@ pub(crate) fn stretch_form(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> P
         }
         let win = w.bind(py);
         if !failures.is_empty() {
-            win.call_method1("notify", (format!("Not saved · {}", failures.join(" · ")),))?;
+            win.call_method1("notify", ("info", format!("Not saved · {}", failures.join(" · "))))?;
             return Ok(none(py));
         }
         crate::library_collections::set_stretch(&source, &stem, Some(json!({"planes": planes, "master": index})))?;
@@ -756,7 +873,7 @@ pub(crate) fn stretch_form(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> P
         if let Ok(scene) = win.getattr("viewport").and_then(|v| v.getattr("scene")) {
             scene.getattr("__dict__")?.call_method1("pop", ("_library_family_templates", py.None()))?;
         }
-        win.call_method1("notify", (format!("{n} types tried · stretch planes saved with the family"),))?;
+        win.call_method1("notify", ("info", format!("{n} types tried · stretch planes saved with the family")))?;
         Ok(none(py))
     })?;
     let fkw = PyDict::new(py);

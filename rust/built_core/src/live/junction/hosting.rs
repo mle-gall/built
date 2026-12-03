@@ -1,36 +1,336 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 
-/// The hosted detail for a copy of class `fill` in a host of class `host`
-/// (library audit M3): the first hosted detail whose rule takes the copy's
-/// class and the host's, then the generic one (a rule naming no hosted
-/// class) that takes the host, then any generic one. The model's own
-/// details come first, then the bundled ones; `generic_only` skips the
-/// first step (opening an older file keeps the generic opening it had).
-pub(in crate::live) fn detail_for(t: &LiveTable, fill: &str, host: &str, generic_only: bool) -> Option<presets::Preset> {
+/// What a hosted detail cuts in its host (docs/components.md §2a): its
+/// contents' `hosted_opening` item cuts an opening through the host, or a
+/// recess `depth` deep (an expression, mm) from the face the copy sits on;
+/// a detail with no such item cuts nothing (a hanger on a beam, a bracket
+/// on a column, a fitting on a face). A property of the detail the rule
+/// picks, never of the component.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum HostedCut {
+    Opening,
+    Recess(Value),
+    Nothing,
+}
+
+impl HostedCut {
+    pub(crate) fn of(p: &presets::Preset) -> Self {
+        let item = p
+            .values
+            .get("contents")
+            .and_then(Value::as_array)
+            .and_then(|a| a.iter().find(|c| c["hosted_opening"] == true));
+        match item {
+            None => Self::Nothing,
+            Some(c) if !c["depth"].is_null() => Self::Recess(c["depth"].clone()),
+            Some(_) => Self::Opening,
+        }
+    }
+    pub(crate) fn word(&self) -> &'static str {
+        match self {
+            Self::Opening => "opening",
+            Self::Recess(_) => "recess",
+            Self::Nothing => "none",
+        }
+    }
+}
+
+/// A rule's class list for a role: `None` names none (takes any).
+fn rule_classes(p: &presets::Preset, role: &str) -> Option<Vec<String>> {
+    p.values.get("rule")?["roles"][role]["class"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect::<Vec<_>>())
+        .filter(|a| !a.is_empty())
+}
+
+fn rule_takes(p: &presets::Preset, role: &str, class: &str) -> bool {
+    rule_classes(p, role).is_none_or(|c| c.iter().any(|c| c == class))
+}
+
+fn hosted_details(t: &LiveTable) -> Vec<presets::Preset> {
     let mut model: Vec<presets::Preset> = t.presets.values().cloned().collect();
     model.sort_by(|a, b| a.uid.cmp(&b.uid));
-    let all: Vec<presets::Preset> = model
+    model
         .into_iter()
         .chain(presets::builtins().filter(|b| !t.presets.contains_key(&b.uid)).cloned())
         .filter(|p| p.primitive == "junction" && p.values.get("meeting") == Some(&json!("hosted")))
+        .collect()
+}
+
+/// The hosted detail for a copy of class `fill` in a host of class `host`
+/// (library audit M3): the first hosted detail whose rule takes the copy's
+/// class and the host's, then a generic one (a rule naming no hosted
+/// class) whose rule names the host's class, then a generic one taking any
+/// host, then any generic one. The model's own details come first, then
+/// the bundled ones; `generic_only` skips the first step (opening an older
+/// file keeps the generic opening it had); `cutting` keeps only details
+/// that cut (a copy whose opening is already cut).
+pub(in crate::live) fn detail_for(t: &LiveTable, fill: &str, host: &str, generic_only: bool, cutting: bool) -> Option<presets::Preset> {
+    let all: Vec<presets::Preset> = hosted_details(t)
+        .into_iter()
+        .filter(|p| !cutting || HostedCut::of(p) != HostedCut::Nothing)
         .collect();
-    // A rule's class list for a role: `None` names none (takes any).
-    let classes = |p: &presets::Preset, role: &str| -> Option<Vec<String>> {
-        p.values.get("rule")?["roles"][role]["class"]
-            .as_array()
-            .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect::<Vec<_>>())
-            .filter(|a| !a.is_empty())
-    };
-    let takes = |p: &presets::Preset, role: &str, class: &str| classes(p, role).is_none_or(|c| c.iter().any(|c| c == class));
-    let named = |p: &presets::Preset| classes(p, "hosted").is_some_and(|c| c.iter().any(|c| c == fill));
-    let generic = |p: &presets::Preset| classes(p, "hosted").is_none();
+    let named = |p: &presets::Preset| rule_classes(p, "hosted").is_some_and(|c| c.iter().any(|c| c == fill));
+    let generic = |p: &presets::Preset| rule_classes(p, "hosted").is_none();
+    let names_host = |p: &presets::Preset| rule_classes(p, "host").is_some_and(|c| c.iter().any(|c| c == host));
     let first = |f: &dyn Fn(&presets::Preset) -> bool| all.iter().find(|p| f(p)).cloned();
     (!generic_only)
-        .then(|| first(&|p| named(p) && takes(p, "host", host)))
+        .then(|| first(&|p| named(p) && rule_takes(p, "host", host)))
         .flatten()
-        .or_else(|| first(&|p| generic(p) && takes(p, "host", host)))
+        .or_else(|| first(&|p| generic(p) && names_host(p)))
+        .or_else(|| first(&|p| generic(p) && rule_takes(p, "host", host)))
         .or_else(|| first(&generic))
+}
+
+fn class_of(g: &Obj<'_>) -> PyResult<String> {
+    let ifc = g.getattr("ifc")?;
+    Ok(if ifc.is_none() { String::new() } else { ifc.call_method1("get", ("class", ""))?.extract().unwrap_or_default() })
+}
+
+/// The hosted details a copy of class `fill` may take in a host of class
+/// `host`, in the order the rule tries them (the inspector's choice).
+pub(in crate::live) fn details_taking(t: &LiveTable, fill: &str, host: &str) -> Vec<presets::Preset> {
+    let all = hosted_details(t);
+    let mut out: Vec<presets::Preset> = Vec::new();
+    let mut add = |p: &presets::Preset| {
+        if !out.iter().any(|q| q.uid == p.uid) {
+            out.push(p.clone());
+        }
+    };
+    if let Some(p) = detail_for(t, fill, host, false, false) {
+        add(&p);
+    }
+    for p in &all {
+        let takes_fill = rule_classes(p, "hosted").is_none_or(|c| c.iter().any(|c| c == fill));
+        if takes_fill && rule_takes(p, "host", host) {
+            add(p);
+        }
+    }
+    out
+}
+
+/// The hosted detail a copy takes in its host: the one it names
+/// (`ext.junction`, the Library's or the person's choice) while that
+/// detail's rule takes the host's class, else the rule's (`detail_for`).
+pub(in crate::live) fn chosen(t: &LiveTable, named: Option<&str>, fill: &str, host: &str) -> Option<presets::Preset> {
+    named
+        .and_then(|uid| presets::lookup(t, uid))
+        .filter(|p| p.values.get("meeting") == Some(&json!("hosted")) && rule_takes(p, "host", host))
+        .or_else(|| detail_for(t, fill, host, false, false))
+}
+
+fn named_detail(g: &Obj<'_>) -> PyResult<Option<String>> {
+    Ok(metadata(g)?.get_item("junction")?.and_then(|v| v.extract::<String>().ok()))
+}
+
+fn table(scene: &Obj<'_>) -> PyResult<LiveTable> {
+    if !scene.hasattr("_root")? {
+        return Ok(LiveTable::default());
+    }
+    let document = root(scene)?;
+    Ok(current(scene.py(), document).unwrap_or_else(|| LiveTable {
+        groups: Arc::new(index(document)),
+        ..Default::default()
+    }))
+}
+
+/// What the hosted detail of `fill` in `host` cuts, and that detail's uid.
+pub(crate) fn hosted_cut(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyResult<(HostedCut, Option<String>)> {
+    let t = table(scene)?;
+    // The detail the copy names, else the one its junction has (an older
+    // file keeps the generic opening it had), else the rule's.
+    let named = match named_detail(fill)? {
+        Some(n) => Some(n),
+        None => linked_detail(scene, host, fill)?,
+    };
+    let p = chosen(&t, named.as_deref(), &class_of(fill)?, &class_of(host)?);
+    Ok(match p {
+        Some(p) => (HostedCut::of(&p), Some(p.uid)),
+        None => (HostedCut::Opening, None),
+    })
+}
+
+/// What a copy of class `class` (naming detail `named`) would cut in a host
+/// of class `host` (the place tool's preview, before anything is placed).
+pub(crate) fn cut_for(scene: &Obj<'_>, named: Option<&str>, class: &str, host: &str) -> PyResult<HostedCut> {
+    let t = table(scene)?;
+    Ok(chosen(&t, named, class, host).map(|p| HostedCut::of(&p)).unwrap_or(HostedCut::Opening))
+}
+
+/// The hosted details a placed copy may take in its host, with what each
+/// cuts, and the one it has (the inspector's Hosted detail choice).
+pub(crate) fn hosted_choices(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyResult<Value> {
+    let t = table(scene)?;
+    let (fill_class, host_class) = (class_of(fill)?, class_of(host)?);
+    let named = match named_detail(fill)? {
+        Some(n) => Some(n),
+        None => linked_detail(scene, host, fill)?,
+    };
+    let now = chosen(&t, named.as_deref(), &fill_class, &host_class).map(|p| p.uid);
+    let list: Vec<Value> = details_taking(&t, &fill_class, &host_class)
+        .iter()
+        .map(|p| json!({"uid": p.uid, "name": p.name, "cuts": HostedCut::of(p).word()}))
+        .collect();
+    Ok(json!({"details": list, "detail": now}))
+}
+
+/// A recess's depth (mm): the detail's `depth` expression, over its own
+/// parameters and the meeting's dimensions (`host.thickness`,
+/// `hosted.depth`, `hosted.width`, `hosted.height`, mm).
+pub(crate) fn recess_depth(scene: &Obj<'_>, detail: &str, depth: &Value, dims: &[(&str, f64)]) -> PyResult<f64> {
+    let t = table(scene)?;
+    let dims: expr::Values = dims.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
+    let defs = presets::lookup(&t, detail)
+        .and_then(|p| p.values.get("params").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+    let (params, _) = expr::resolve(&defs, &Value::Null, &dims).map_err(err)?;
+    expr::field(depth, &params, &dims).map_err(|e| err(format!("Recess depth: {e}")))
+}
+
+/// The frame a linked copy rides on: its host's placement and, for a swept
+/// host, its path's own frame (a member is moved by its path as often as
+/// by its placement). Linked copies keep their pose in this frame.
+pub(in crate::live) fn host_anchor(t: &LiveTable, host: &str) -> Option<DMat4> {
+    let key = *t.groups.get(host)?;
+    let pose = reference::frame(key);
+    let Some(path) = t.owners.get(host).and_then(|id| t.rows.get(id)).and_then(|r| r.sweep.as_ref()).map(|s| &s.path) else {
+        return Some(pose);
+    };
+    let [a, b] = match path.points.as_slice() {
+        [a, b, ..] => [DVec3::from(*a), DVec3::from(*b)],
+        _ => return Some(pose),
+    };
+    let Some(axis) = (b - a).try_normalize() else { return Some(pose) };
+    let across = DVec3::Z.cross(axis).try_normalize().unwrap_or(DVec3::X);
+    let up = axis.cross(across);
+    let frame = DMat4::from_cols(axis.extend(0.), across.extend(0.), up.extend(0.), a.extend(1.));
+    // Points in the placement's own frame, or in its parent's.
+    let base = if path.definition_space {
+        pose
+    } else {
+        doc::lock().node(key).and_then(|n| n.owners.first().copied()).map(reference::frame).unwrap_or(DMat4::IDENTITY)
+    };
+    Some(base * frame)
+}
+
+/// A linked copy follows its host when the host's path moved it (no
+/// placement moved: `sync_poses` does not see it).
+pub(in crate::live) fn follow(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<bool> {
+    let binding = &j.joint.roles["hosted"];
+    if binding["anchored"] != true {
+        return Ok(false);
+    }
+    let (Some(host), Some(fill)) = (placement(&j.joint.roles["host"]), placement(binding)) else { return Ok(false) };
+    let (Some(anchor), Some(fill_key)) = (host_anchor(t, host), t.groups.get(fill).copied()) else { return Ok(false) };
+    let Ok(relative) = serde_json::from_value::<[f64; 16]>(binding["relative"].clone()) else { return Ok(false) };
+    let target = anchor * DMat4::from_cols_array(&relative);
+    if target.abs_diff_eq(reference::frame(fill_key), 1e-9) {
+        return Ok(false);
+    }
+    let Some(g) = group(scene.py(), t, fill) else { return Ok(false) };
+    let parent = doc::lock().node(fill_key).and_then(|n| n.owners.first().copied());
+    let local = parent.map(reference::frame).unwrap_or(DMat4::IDENTITY).inverse() * target;
+    g.setattr("xform", crate::math::Matrix4::from(local))?;
+    note_moved(scene, &g)?;
+    Ok(true)
+}
+
+/// A placement the evaluator moved (a hosted copy following its host):
+/// the viewport's resident rows read it with the step (`resident`).
+pub(in crate::live) fn note_moved(scene: &Obj<'_>, g: &Obj<'_>) -> PyResult<()> {
+    let set = match scene.getattr_opt("_live_moved")?.filter(|s| !s.is_none()) {
+        Some(s) => s,
+        None => {
+            let s = pyo3::types::PySet::empty(scene.py())?.into_any();
+            scene.setattr("_live_moved", &s)?;
+            s
+        }
+    };
+    set.call_method1("add", (g,))?;
+    Ok(())
+}
+
+/// The detail the junction linking `fill` to `host` has now, if any.
+pub(crate) fn linked_detail(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyResult<Option<String>> {
+    let Some(t) = current(scene.py(), root(scene)?) else {
+        return Ok(None);
+    };
+    let owner: String = host.getattr("uid")?.extract()?;
+    let fill: String = fill.getattr("uid")?.extract()?;
+    let uid = eid::derived_uid(&format!("built:junction:v1:hosted:{owner}:{fill}"));
+    Ok(t.rows.get(&uid).and_then(|j| j.joint.detail["uid"].as_str().map(str::to_owned)))
+}
+
+/// Remove a hosted junction row, its contents and its assembly group.
+pub(in crate::live) fn remove_junction(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<()> {
+    let Some(j) = t.rows.get(uid).cloned() else {
+        return Ok(());
+    };
+    remove_descendants(t, &j.uid)?;
+    if let Some(g) = group(scene.py(), t, &j.owner) {
+        let parent = doc::lock()
+            .node(t.groups[&j.owner])
+            .and_then(|n| n.owners.first().copied());
+        let siblings = parent
+            .and_then(|k| doc::lock().handle_ref(scene.py(), k))
+            .and_then(|p| p.bind(scene.py()).getattr("children").ok())
+            .unwrap_or(scene.getattr("groups")?);
+        siblings.call_method1("remove", (g,))?;
+    }
+    t.remove(&j.uid);
+    Arc::make_mut(&mut t.groups).remove(&j.owner);
+    Ok(())
+}
+
+/// A hosted copy whose detail cuts nothing: the junction row alone links
+/// it to its host (it follows the host; the host is never touched). `face`
+/// is the copy's outline frame in the world (x along the face, y into it,
+/// z up it, scaled to the outline), kept in the host's anchor frame
+/// (`host_anchor`); `None` unlinks.
+pub(crate) fn hosted_link(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>, face: Option<DMat4>, thickness: f64) -> PyResult<()> {
+    let mut t = table(scene)?;
+    let owner: String = host.getattr("uid")?.extract()?;
+    let fill_uid: String = fill.getattr("uid")?.extract()?;
+    let groups = Arc::make_mut(&mut t.groups);
+    groups.insert(owner.clone(), host.getattr("_doc_key")?.extract()?);
+    groups.insert(fill_uid.clone(), fill.getattr("_doc_key")?.extract()?);
+    let uid = eid::derived_uid(&format!("built:junction:v1:hosted:{owner}:{fill_uid}"));
+    let Some(face) = face else {
+        remove_junction(scene, &mut t, &uid)?;
+        return put(scene, t);
+    };
+    let anchor = host_anchor(&t, &owner).unwrap_or(DMat4::IDENTITY);
+    let relative = (anchor.inverse() * reference::frame(t.groups[&fill_uid])).to_cols_array();
+    let face = anchor.inverse() * face;
+    let p = chosen(&t, named_detail(fill)?.as_deref(), &class_of(fill)?, &class_of(host)?)
+        .filter(|p| HostedCut::of(p) == HostedCut::Nothing)
+        .ok_or_else(|| err("Missing hosted detail"))?;
+    if t.rows.get(&uid).is_some_and(|j| j.joint.detail["uid"] != json!(p.uid)) {
+        remove_junction(scene, &mut t, &uid)?;
+    }
+    if let Some(existing) = t.rows.get(&uid) {
+        if existing.kind != "junction" || existing.joint.roles["hosted"]["placement"] != fill_uid {
+            return Err(err("Hosted junction identity collision"));
+        }
+        let j = Arc::make_mut(t.rows.get_mut(&uid).unwrap());
+        j.joint.reason = Value::Null;
+        j.joint.roles["hosted"]["relative"] = json!(relative);
+        j.joint.roles["hosted"]["face"] = json!(face.to_cols_array());
+        j.joint.roles["hosted"]["thickness"] = json!(thickness);
+        j.joint.roles["hosted"]["anchored"] = json!(true);
+        t.pending.insert(uid);
+        return put(scene, t);
+    }
+    let mut j: Row = serde_json::from_value(json!({"kind":"junction","uid":uid,"detail":{"uid":p.uid},
+        "roles":{"host":{"placement":owner},"hosted":{"placement":fill_uid,"attached":true,"relative":relative,
+        "face":face.to_cols_array(),"thickness":thickness,"anchored":true}}}))
+    .map_err(err)?;
+    prepare(scene, &mut t, &mut j, &p)?;
+    Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p);
+    t.insert(j).map_err(err)?;
+    t.pending.insert(uid);
+    put(scene, t)
 }
 
 pub(in crate::live) fn adopt(
@@ -61,24 +361,19 @@ pub(in crate::live) fn adopt(
         return Ok(());
     }
     let hosted = group(scene.py(), t, fill).ok_or_else(|| err("Missing hosted placement"))?;
-    let selected = if migration {
-        None
-    } else {
-        metadata(&hosted)?
-            .get_item("junction")?
-            .and_then(|v| v.extract::<String>().ok())
-    };
-    let class_of = |g: &Obj<'_>| -> PyResult<String> {
-        let ifc = g.getattr("ifc")?;
-        Ok(if ifc.is_none() { String::new() } else { ifc.call_method1("get", ("class", ""))?.extract().unwrap_or_default() })
-    };
     let host_class = match group(scene.py(), t, &cut.owner) {
         Some(h) => class_of(&h)?,
         None => String::new(),
     };
-    let p = match &selected {
-        Some(uid) => presets::lookup(t, uid),
-        None => detail_for(t, &class_of(&hosted)?, &host_class, migration),
+    let fill_class = class_of(&hosted)?;
+    // The detail that decided to cut (`hosted_cut`): the copy's own choice
+    // or the rule's; an older file keeps the generic opening it had.
+    let p = if migration {
+        detail_for(t, &fill_class, &host_class, true, true)
+    } else {
+        chosen(t, named_detail(&hosted)?.as_deref().or(t.rows.get(&uid).and_then(|j| j.joint.detail["uid"].as_str())), &fill_class, &host_class)
+            .filter(|p| HostedCut::of(p) != HostedCut::Nothing)
+            .or_else(|| detail_for(t, &fill_class, &host_class, false, true))
     }
     .filter(|p| p.values.get("meeting") == Some(&json!("hosted")))
     .ok_or_else(|| err("Missing hosted detail"))?;
@@ -124,12 +419,39 @@ pub(super) fn geometry(t: &LiveTable, j: &Row) -> Option<(Frames, expr::Values)>
     let owner = reference::frame(*t.groups.get(&j.owner)?);
     let host_pose = reference::frame(*t.groups.get(host)?);
     let fill_pose = reference::frame(*t.groups.get(fill)?);
+    // A detail that cuts nothing: the copy's outline frame on the host's
+    // face, saved on the binding when it was linked.
+    if let Ok(face) = serde_json::from_value::<[f64; 16]>(j.joint.roles["hosted"]["face"].clone()) {
+        let base = if j.joint.roles["hosted"]["anchored"] == true { host_anchor(t, host)? } else { host_pose };
+        let a = base * DMat4::from_cols_array(&face);
+        let x = a.x_axis.truncate().try_normalize()?;
+        let y = a.z_axis.truncate().try_normalize()?;
+        let z = x.cross(y).try_normalize()?;
+        let origin = a.w_axis.truncate();
+        let meet = owner.inverse() * DMat4::from_cols(x.extend(0.), y.extend(0.), z.extend(0.), origin.extend(1.));
+        let frames = ["meet", "host.contact", "host.at", "hosted.at"]
+            .into_iter()
+            .map(|k| (k.into(), meet.to_cols_array()))
+            .collect();
+        let binding = &j.joint.roles["hosted"];
+        let dims = [
+            ("host.thickness", binding["thickness"].as_f64().unwrap_or(0.)),
+            ("hosted.width", a.x_axis.truncate().length()),
+            ("hosted.height", a.z_axis.truncate().length()),
+            ("hosted.depth", a.y_axis.truncate().length()),
+            ("hosted.sill", 0.),
+            ("hosted.offset", (fill_pose.w_axis.truncate() - origin).dot(-z)),
+        ]
+        .map(|(k, v)| (k.into(), v * 1000.))
+        .into();
+        return Some((frames, dims));
+    }
     let entry = j
         .joint
         .contents
         .as_array()?
         .iter()
-        .find(|v| v["key"] == "opening")?;
+        .find(|v| v["row"].as_str().and_then(|r| t.rows.get(r)).is_some_and(|r| matches!(r.cutter, Some(cut::Cutter::Opening(_)))))?;
     let cut = t.rows.get(entry["row"].as_str()?)?;
     let cut::Cutter::Opening(open) = cut.cutter.as_ref()? else {
         return None;
@@ -156,6 +478,8 @@ pub(super) fn geometry(t: &LiveTable, j: &Row) -> Option<(Frames, expr::Values)>
         ("host.thickness", f.y_axis.truncate().length()),
         ("hosted.width", aperture.x_axis.truncate().length()),
         ("hosted.height", aperture.z_axis.truncate().length()),
+        // How deep it cuts: a recess's depth, else the host's.
+        ("hosted.depth", aperture.y_axis.truncate().length()),
         ("hosted.sill", open.rect[1] * f.z_axis.truncate().length()),
         (
             "hosted.offset",
@@ -172,12 +496,22 @@ pub(in crate::live) fn sync_poses(
     t: &LiveTable,
     moved: &HashSet<doc::Key>,
 ) -> PyResult<bool> {
-    let affected: HashSet<_> = moved
+    let mut affected: HashSet<_> = moved
         .iter()
         .filter_map(|k| t.frames.get(k))
         .flatten()
         .filter(|uid| t.junctions.contains(*uid))
         .collect();
+    // A host bound by its member's row (a swept beam) is not in the frame
+    // index: find its linked copies by the host's placement.
+    for uid in t.junctions.iter() {
+        let Some(j) = t.rows.get(uid) else { continue };
+        if j.joint.meeting.as_deref() == Some("hosted")
+            && placement(&j.joint.roles["host"]).and_then(|h| t.groups.get(h)).is_some_and(|k| moved.contains(k))
+        {
+            affected.insert(uid);
+        }
+    }
     let mut recut = false;
     for uid in affected {
         let j = &t.rows[uid];
@@ -202,13 +536,18 @@ pub(in crate::live) fn sync_poses(
             let parent = doc::lock()
                 .node(fill_key)
                 .and_then(|n| n.owners.first().copied());
+            let base = match placement(&j.joint.roles["host"]).filter(|_| binding["anchored"] == true) {
+                Some(h) => host_anchor(t, h).unwrap_or_else(|| reference::frame(*host_key)),
+                None => reference::frame(*host_key),
+            };
             let local = parent
                 .map(reference::frame)
                 .unwrap_or(DMat4::IDENTITY)
                 .inverse()
-                * reference::frame(*host_key)
+                * base
                 * DMat4::from_cols_array(&relative);
             fill.setattr("xform", crate::math::Matrix4::from(local))?;
+            note_moved(scene, &fill)?;
         }
     }
     Ok(recut)
@@ -237,12 +576,11 @@ pub(super) fn resize(
     let [start, end] = path.as_slice() else {
         return Ok(Err("wall_path"));
     };
-    let Some(entry) = j
-        .joint
-        .contents
-        .as_array()
-        .and_then(|a| a.iter().find(|v| v["key"] == "opening"))
-    else {
+    let Some(entry) = j.joint.contents.as_array().and_then(|a| {
+        a.iter().find(|v| {
+            v["row"].as_str().and_then(|r| t.rows.get(r)).is_some_and(|r| matches!(r.cutter, Some(cut::Cutter::Opening(_))))
+        })
+    }) else {
         return Ok(Ok(false));
     };
     let cut_id = entry["row"]
@@ -329,6 +667,7 @@ pub(super) fn resize(
         * wall_pose
         * relative;
     fill.setattr("xform", crate::math::Matrix4::from(local))?;
+    note_moved(scene, &fill)?;
     binding["relative"] = json!(relative.to_cols_array());
     let fill_host = fill.getattr("ext")?.get_item("wall_host")?;
     fill_host.set_item("relative", relative.to_cols_array())?;
@@ -387,4 +726,37 @@ pub(crate) fn opening_conflict(
     row.joint.reason = serde_json::json!({"criterion":criterion,"role":if criterion=="wall_faces" {"host"} else {"hosted"}});
     put(scene, t)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn name(p: Option<presets::Preset>) -> String {
+        p.map(|p| p.name).unwrap_or_default()
+    }
+    #[test]
+    fn the_rule_picks_what_a_host_gets_cut_by_its_class() {
+        let t = LiveTable::default();
+        // A copy no detail names: walls, plates and coverings get the
+        // generic opening; a beam or a column gets the fitting (nothing cut).
+        for host in ["IfcWall", "IfcPlate", "IfcCovering", "IfcSlab"] {
+            let p = detail_for(&t, "IfcOutlet", host, false, false).unwrap();
+            assert_eq!((p.name.as_str(), HostedCut::of(&p)), ("Hosted opening", HostedCut::Opening), "{host}");
+        }
+        for host in ["IfcBeam", "IfcColumn", "IfcMember"] {
+            let p = detail_for(&t, "IfcDiscreteAccessory", host, false, false).unwrap();
+            assert_eq!((p.name.as_str(), HostedCut::of(&p)), ("Hosted fitting", HostedCut::Nothing), "{host}");
+        }
+        // A door names its detail; an older file's cut keeps a cutting one.
+        assert_eq!(name(detail_for(&t, "IfcDoor", "IfcWall", false, false)), "Door opening");
+        assert_eq!(name(detail_for(&t, "IfcDoor", "IfcBeam", true, true)), "Hosted opening");
+        // The recess is the bundled choice beside the opening, never the rule's.
+        let recess = presets::builtin("e3c5a0f1b2d40017").unwrap();
+        assert!(matches!(HostedCut::of(&recess), HostedCut::Recess(_)));
+        let names: Vec<String> = details_taking(&t, "IfcOutlet", "IfcWall").into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["Hosted opening", "Hosted recess", "Hosted fitting"]);
+        // A named detail holds only while its rule takes the actual host.
+        assert_eq!(name(chosen(&t, Some("8ccdd727386a50c6"), "IfcOutlet", "IfcBeam")), "Hosted fitting");
+        assert_eq!(name(chosen(&t, Some("e3c5a0f1b2d40017"), "IfcOutlet", "IfcWall")), "Hosted recess");
+    }
 }

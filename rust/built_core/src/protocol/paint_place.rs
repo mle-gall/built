@@ -413,7 +413,86 @@ fn set_opening_position<'py>(
         )?,
     )
 }
+/// The hosted details a placed copy may take in its host, what each cuts
+/// (`opening`, `recess`, `none`), and the one it has: the inspector's
+/// Hosted detail choice. `None` for a copy that is not hosted.
+#[pyfunction]
+fn hosted_details<'py>(scene: &Obj<'py>, placement: &Obj<'py>) -> PyResult<Obj<'py>> {
+    let py = scene.py();
+    let g = if placement.hasattr("uid")? { placement.clone() } else { scene.call_method1("resolve_occurrence", (vec![placement.extract::<String>()?],))? };
+    if g.is_none() {
+        return Ok(py.None().into_bound(py));
+    }
+    let ext = g.getattr("ext")?;
+    let link = if ext.is_none() { None } else { Some(ext.call_method1("get", ("wall_host",))?).filter(|l| !l.is_none()) };
+    let Some(link) = link else { return Ok(py.None().into_bound(py)) };
+    let host = scene.call_method1("resolve_occurrence", (vec![link.get_item("uid")?.extract::<String>()?],))?;
+    if host.is_none() {
+        // Its host was deleted: said so; the copy stays where it is.
+        return py.import("json")?.call_method1("loads", (r#"{"details": [], "detail": null, "gone": true}"#,));
+    }
+    let mut v = crate::live::hosted_choices(scene, &host, &g)?;
+    v["host"] = serde_json::json!(host.getattr("name")?.extract::<Option<String>>()?.unwrap_or_default());
+    py.import("json")?.call_method1("loads", (v.to_string(),))
+}
+
+/// A hosted copy takes another hosted detail (one its host's class and its
+/// own take): what the old one cut goes, what the new one cuts is cut. One
+/// History step.
+#[pyclass(frozen, dict, name = "HostedDetailCommand")]
+struct HostedDetailStep;
+
+#[pymethods]
+#[allow(non_upper_case_globals)]
+impl HostedDetailStep {
+    #[classattr]
+    const doc_undo: bool = true;
+    #[classattr]
+    const history_name: &'static str = "Hosted detail";
+    fn bind_transaction(slf: &Bound<'_, Self>, txn: &Obj<'_>) -> PyResult<()> {
+        slf.as_any().setattr("_doc_txn", txn)
+    }
+    fn doc_after(_slf: &Bound<'_, Self>, scene: &Obj<'_>, _phase: &str) -> PyResult<()> {
+        scene.setattr("version", scene.getattr("version")?.add(1)?)
+    }
+    #[pyo3(name = "do")]
+    fn apply(slf: &Bound<'_, Self>, scene: &Obj<'_>) -> PyResult<()> {
+        let me = slf.as_any();
+        let g = me.getattr("_group")?;
+        g.setattr("ext", me.getattr("_ext")?)?;
+        crate::hosted_openings::place(scene, &g)
+    }
+}
+
+#[pyfunction]
+fn set_hosted_detail<'py>(history: &Obj<'py>, placement: &Obj<'py>, detail: &str) -> Reply<'py> {
+    let py = history.py();
+    let scene = history.getattr("scene")?;
+    let g = one(history, placement)?;
+    let choices = hosted_details(&scene, &g)?;
+    if choices.is_none() {
+        return Err(PyValueError::new_err("Not hosted"));
+    }
+    let ok = choices.get_item("details")?.try_iter()?.any(|d| d.and_then(|d| d.get_item("uid")).is_ok_and(|u| u.eq(detail).unwrap_or(false)));
+    if !ok {
+        return Err(PyValueError::new_err("That detail does not take this copy in its host"));
+    }
+    if choices.get_item("detail")?.eq(detail)? {
+        return answer(history, &history.getattr("revision")?, false);
+    }
+    let ext = py.import("copy")?.call_method1("deepcopy", (g.getattr("ext")?,))?;
+    ext.set_item("junction", detail)?;
+    let step = Bound::new(py, HostedDetailStep)?;
+    step.as_any().setattr("_group", &g)?;
+    step.as_any().setattr("_ext", ext)?;
+    let api = py.import("built_core.history")?;
+    execute(history, &api.call_method1("CompoundCommand", (vec![step.into_any()],))?)
+}
+
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<HostedDetailStep>()?;
+    m.add_function(wrap_pyfunction!(hosted_details, m)?)?;
+    m.add_function(wrap_pyfunction!(set_hosted_detail, m)?)?;
     m.add_function(wrap_pyfunction!(paint_placements, m)?)?;
     m.add_function(wrap_pyfunction!(paint_material, m)?)?;
     m.add_function(wrap_pyfunction!(place_group, m)?)?;

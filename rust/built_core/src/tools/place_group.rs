@@ -38,6 +38,11 @@ struct WallFace {
     /// the host's own side on a level one.
     #[serde(default)]
     up: Option<P3>,
+    /// What the hosted detail cuts here: `opening`, `recess` or `none`.
+    /// A detail that cuts nothing fits any planar face, inside its outline
+    /// or not (a hanger under a beam, a bracket on a column).
+    #[serde(default)]
+    cuts: Option<String>,
 }
 impl WallFace {
     fn up(&self) -> DVec3 {
@@ -62,6 +67,9 @@ pub struct PlaceGroup {
     /// host classes it may sit in.
     symbol: String,
     hosts: Vec<String>,
+    /// The copy's class and the hosted detail it names.
+    class: String,
+    detail: Option<String>,
     dimensions: Option<[f64; 2]>,
     invalid: bool,
     wall: Option<WallFace>,
@@ -71,13 +79,17 @@ pub struct PlaceGroup {
     opening: Option<[P3; 4]>,
     /// "Up" on the host face while hosted (the copy's z).
     up: Option<P3>,
+    /// A sill typed in (`sill;offset`): on a level face it wins over the
+    /// cursor until another host face is picked.
+    typed: Option<String>,
 }
 impl PlaceGroup {
     fn fit_opening(&mut self) {
         self.opening = None;
         self.invalid = true;
         let Some(wall) = &self.wall else { return };
-        if wall.corners.len() != 4 || self.segments.is_empty() {
+        let free = wall.cuts.as_deref() == Some("none");
+        if (!free && wall.corners.len() != 4) || wall.corners.is_empty() || self.segments.is_empty() {
             return;
         }
         let n = DVec3::from(wall.normal);
@@ -97,7 +109,7 @@ impl PlaceGroup {
             top = top.max(p.dot(up));
         }
         // Restrict hosting to rectangular faces until arbitrary loops support cuts.
-        if wall.corners.iter().any(|p| {
+        if !free && wall.corners.iter().any(|p| {
             let u = (DVec3::from(*p) - at).dot(right);
             let z = DVec3::from(*p).dot(up);
             (u - left).abs().min((u - right_bound).abs()) > 1e-5
@@ -124,11 +136,11 @@ impl PlaceGroup {
         // On a level face (a slab's top) nothing is "below": the opening
         // follows the cursor, centred on it, and the sill is where it lands.
         let level = crate::hosted_openings::face_up(n).is_none();
-        if level {
+        if level && self.typed.as_deref() != Some(wall.uid.as_str()) {
             self.sill = (at.dot(up) - height * 0.5 - base).max(0.);
         }
         let bottom = base + self.sill;
-        self.invalid = left >= -width - 1e-6
+        self.invalid = !free && (left >= -width - 1e-6
             || right_bound <= width + 1e-6
             || bottom + height >= top - 1e-6
             || wall.occupied.iter().any(|loop_| {
@@ -147,7 +159,7 @@ impl PlaceGroup {
                     && hi >= -width - 1e-6
                     && z <= bottom + height + 1e-6
                     && t >= bottom - 1e-6
-            });
+            }));
         let point = at + up * (base + self.sill - at.dot(up));
         let a = point - right * width;
         let b = point + right * width;
@@ -203,6 +215,8 @@ impl Tool for PlaceGroup {
                 self.sill = role.sill;
                 self.symbol = role.symbol;
                 self.hosts = role.hosts;
+                self.class = role.class;
+                self.detail = role.detail;
             }
             "normal" => self.normal = json_p3(v),
             _ => return false,
@@ -220,7 +234,8 @@ impl Tool for PlaceGroup {
                         self.sill,
                         self.reveal,
                         DVec3::from(outline[1]).distance(outline[0].into()),
-                        DVec3::from(outline[2]).distance(outline[1].into())
+                        DVec3::from(outline[2]).distance(outline[1].into()),
+                        self.wall.as_ref().and_then(|w| w.cuts.clone()).unwrap_or_else(|| "opening".into())
                     ])
                 })
                 .unwrap_or(Json::Null);
@@ -235,6 +250,7 @@ impl Tool for PlaceGroup {
         if matches!(ev, ToolEvent::Deactivate | ToolEvent::Cancel) {
             self.template = None;
             self.segments.clear();
+            self.typed = None;
             return Reply::redraw();
         }
         let Some(uid) = self.template.clone() else {
@@ -244,7 +260,7 @@ impl Tool for PlaceGroup {
             match ev {
                 ToolEvent::Hover(p) | ToolEvent::Click(p) => {
                     self.wall = serde_json::from_value(
-                        h.call("family_wall", json!({"px": p.px, "hosts": self.hosts})),
+                        h.call("family_wall", json!({"px": p.px, "hosts": self.hosts, "class": self.class, "detail": self.detail})),
                     )
                     .ok();
                 }
@@ -254,9 +270,11 @@ impl Tool for PlaceGroup {
                 {
                     self.sill = *sill;
                     self.reveal = *reveal;
+                    self.typed = self.wall.as_ref().map(|w| w.uid.clone());
                 }
                 ToolEvent::Value(super::Value::Length(sill)) if sill.is_finite() && *sill >= 0. => {
-                    self.sill = *sill
+                    self.sill = *sill;
+                    self.typed = self.wall.as_ref().map(|w| w.uid.clone());
                 }
                 _ => return Reply::ignored(),
             }
@@ -368,6 +386,7 @@ mod tests {
                 occupied: vec![],
                 corners: vec![[0., 0., 3.], [4., 0., 3.], [4., 0., 6.], [0., 0., 6.]],
                 up: None,
+                cuts: None,
             }),
             ..Default::default()
         };
@@ -396,6 +415,7 @@ mod tests {
             occupied: vec![],
             corners: vec![[0., 0., 0.25], [4., 0., 0.25], [4., 3., 0.25], [0., 3., 0.25]],
             up: Some([0., 1., 0.]),
+            cuts: None,
         };
         let mut t = PlaceGroup {
             hosted: true,
@@ -418,5 +438,76 @@ mod tests {
         t.wall = Some(face(2.95));
         t.fit_opening();
         assert!(t.invalid, "past the slab's far side");
+    }
+
+    struct Host(Json);
+    impl ToolHost for Host {
+        fn call(&mut self, verb: &str, _: Json) -> Json {
+            if verb == "family_wall" { self.0.clone() } else { Json::Null }
+        }
+        fn run(&mut self, _: &Command) -> super::super::Answer {
+            super::super::Answer { ok: true, ..Default::default() }
+        }
+    }
+
+    #[test]
+    fn a_typed_sill_and_offset_reach_upright_sloped_and_level_faces() {
+        // `1.4;0.05` typed while hovering: the sill is measured up the face
+        // from its lower edge on every face; on a level face it wins over
+        // the cursor until another host is picked.
+        let s = 0.5f64.sqrt();
+        for (normal, up, corners) in [
+            ([0., -1., 0.], None, vec![[0., 0., 0.], [4., 0., 0.], [4., 0., 3.], [0., 0., 3.]]),
+            ([0., -s, s], None, vec![[0., 0., 0.], [4., 0., 0.], [4., 3., 3.], [0., 3., 3.]]),
+            ([0., 0., 1.], Some([0., 1., 0.]), vec![[0., 0., 0.], [4., 0., 0.], [4., 3., 0.], [0., 3., 0.]]),
+        ] {
+            let point = DVec3::from(corners[0]).lerp(DVec3::from(corners[2]), 0.5).to_array();
+            let pick = json!({"uid": "host", "point": point, "normal": normal, "corners": corners, "up": up});
+            let mut h = Host(pick);
+            let mut t = PlaceGroup {
+                hosted: true,
+                template: Some("copy".into()),
+                segments: vec![[[-0.1, 0., 0.], [0.1, 0., 0.2]]],
+                ..Default::default()
+            };
+            let at = super::super::Pointer { px: [0., 0.], ..Default::default() };
+            t.event(&ToolEvent::Hover(at.clone()), &mut h);
+            t.event(&ToolEvent::Value(super::super::Value::Pair(1.4, 0.05)), &mut h);
+            t.event(&ToolEvent::Hover(at), &mut h);
+            assert!((t.sill - 1.4).abs() < 1e-9, "{normal:?}: sill {}", t.sill);
+            assert!((t.reveal - 0.05).abs() < 1e-9);
+            let o = t.opening.expect("an outline");
+            let wall = t.wall.as_ref().unwrap();
+            let base = wall.corners.iter().map(|c| DVec3::from(*c).dot(wall.up())).fold(f64::INFINITY, f64::min);
+            assert!((DVec3::from(o[0]).dot(wall.up()) - base - 1.4).abs() < 1e-9, "{normal:?}: {o:?}");
+            assert!(!t.invalid, "{normal:?}");
+        }
+    }
+
+    #[test]
+    fn a_detail_that_cuts_nothing_fits_any_face_past_its_outline() {
+        // A hanger under a beam's web: its outline runs past the face; a
+        // detail that cuts an opening refuses it, one that cuts nothing not.
+        let face = |cuts: &str| WallFace {
+            uid: "beam".into(),
+            point: [1., 0., 0.1],
+            normal: [0., -1., 0.],
+            occupied: vec![],
+            corners: vec![[0., 0., 0.], [4., 0., 0.], [4., 0., 0.2], [0., 0., 0.2]],
+            up: None,
+            cuts: Some(cuts.into()),
+        };
+        let mut t = PlaceGroup {
+            hosted: true,
+            template: Some("hanger".into()),
+            segments: vec![[[-0.05, 0., 0.], [0.05, 0., 0.4]]],
+            wall: Some(face("opening")),
+            ..Default::default()
+        };
+        t.fit_opening();
+        assert!(t.invalid);
+        t.wall = Some(face("none"));
+        t.fit_opening();
+        assert!(!t.invalid && t.opening.is_some());
     }
 }
