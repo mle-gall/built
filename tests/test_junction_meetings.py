@@ -147,21 +147,22 @@ def first_knee(scene):
                 if scene.groups_by_uid()[m["members"][0]].name == "C-1 · frame 1")
 
 
-@pytest.mark.parametrize(("family", "y", "z", "direction", "face", "rule_face"), [
-    ("channel", .025, .09, -1, "flange_inner", "top"),
-    ("tee", .025, .09, -1, "underside", "underside"),
-    ("angle", .025, -.094, 1, "flange_inner", "flange_inner"),
-    ("rhs", 0., -.1, -1, "bottom", "bottom"),
-    ("rectangle", 0., .1, 1, "top", "top"),
+@pytest.mark.parametrize(("family", "y", "z", "normal", "face", "rule_face"), [
+    ("channel", .025, .09, (0, -1), "flange_inner", "top"),
+    ("channel", -.05, 0., (-1, 0), "web", "side"),
+    ("tee", .025, .09, (0, -1), "underside", "underside"),
+    ("angle", .025, -.094, (0, 1), "flange_inner", "flange_inner"),
+    ("rhs", 0., -.1, (0, -1), "bottom", "bottom"),
+    ("rectangle", 0., .1, (0, 1), "top", "top"),
 ])
-def test_section_faces_bind_the_frame_to_the_met_flat(family, y, z, direction, face, rule_face):
+def test_section_faces_bind_the_frame_to_the_met_flat(family, y, z, normal, face, rule_face):
     scene = Scene()
     history = History(scene)
     profile = {"family": family, "params": {"width": 100, "height": 200, "web": 6, "flange": 10}}
     stem = {"family": "rectangle", "params": {"width": 20, "height": 20}}
     apply(history, "create_sweeps", sweeps=[
         member(profile, [[0, 0, 0], [3, 0, 0]]),
-        member(stem, [[1, y, z], [1, y, z + direction]])])
+        member(stem, [[1, y, z], [1, y + normal[0], z + normal[1]]])])
     found, = live.meetings(scene)
     assert (found["kind"], found["face"]) == ("end_face", face)
     detail = cleat_detail(scene)
@@ -174,7 +175,7 @@ def test_section_faces_bind_the_frame_to_the_met_flat(family, y, z, direction, f
     joint, = [r for r in live.live_rows(scene) if r["kind"] == "junction"]
     assert joint["state"] == "ok", joint
     assert joint["frames"]["meet"][12:15] == pytest.approx([1., y, z])
-    assert joint["frames"]["meet"][10] == pytest.approx(direction)
+    assert joint["frames"]["meet"][8:11] == pytest.approx([0., *normal])
 
 
 @pytest.mark.parametrize("family", ["chs", "round", "channel"])
