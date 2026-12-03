@@ -150,6 +150,7 @@ mod backend;
 mod align;
 mod edge_memo;
 mod edges;
+mod drawable;
 mod faces;
 mod scene_upload;
 use scene_upload::{SceneUpload, PrototypeArrays};
@@ -242,7 +243,8 @@ impl PickRead {
 /// sun's depth map) stays single in the Renderer; ``bind_target`` swaps one
 /// of these into the live fields, so every existing pass keeps working.
 struct Target {
-    surface: Option<wgpu::Surface<'static>>,
+    surface: Option<std::sync::Arc<wgpu::Surface<'static>>>,
+    acquisition: Option<drawable::Acquisition>,
     config: wgpu::SurfaceConfiguration,
     depth: wgpu::Texture,
     offscreen: wgpu::Texture,
@@ -318,7 +320,9 @@ struct Renderer {
     ghost_objects: preview::Preview,
     /// The rows a Move or Rotate carries, drawn translucent (see_through.rs).
     see_through: see_through::SeeThrough,
-    surface: Option<wgpu::Surface<'static>>,
+    surface: Option<std::sync::Arc<wgpu::Surface<'static>>>,
+    acquisition: Option<drawable::Acquisition>,
+    ready_drawable: Option<wgpu::SurfaceTexture>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -966,7 +970,9 @@ impl Renderer {
             last_cpu: 0.,
             last_acquire: 0.,
             frame_stages: [0.; 5],
-            surface,
+            surface: surface.map(std::sync::Arc::new),
+            acquisition: None,
+            ready_drawable: None,
             device,
             queue,
             config,
@@ -2281,6 +2287,7 @@ impl Renderer {
         self.config.width = ((w as f64 * scale) as u32).max(1);
         self.config.height = ((h as f64 * scale) as u32).max(1);
         if let Some(ui) = &mut self.ui { ui.release_model_texture(self.active); }
+        if let Some(acquisition)=self.acquisition.as_mut(){drop(acquisition.finish());}
         if let Some(surface) = &self.surface { surface.configure(&self.device, &self.config); }
         self.transparency.resize(&self.device, self.config.width, self.config.height);
         self.aa.resize(&self.device, self.config.width, self.config.height);
@@ -2298,8 +2305,36 @@ impl Renderer {
             wgpu::TextureFormat::R32Uint,
         );
     }
+    fn render_navigation(&mut self) -> PyResult<Option<(f64, Option<f64>)>> {
+        let Some(surface) = &self.surface else {
+            return self.render(true).map(Some);
+        };
+        if self.capture_next || self.pick_pending {
+            return self.render(true).map(Some);
+        }
+        if self.acquisition.is_none() {
+            self.acquisition = Some(drawable::Acquisition::new(surface.clone())?);
+        }
+        let Some(frame) = self.acquisition.as_mut().unwrap().poll() else {
+            return Ok(None);
+        };
+        let frame = frame.map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.ready_drawable = Some(frame);
+        self.render(true).map(Some)
+    }
+
     #[pyo3(signature = (present=true))]
     fn render(&mut self, present: bool) -> PyResult<(f64, Option<f64>)> {
+        let ready = self.ready_drawable.take();
+        let ready = if present && ready.is_none() {
+            self.acquisition
+                .as_mut()
+                .and_then(|a| a.finish())
+                .transpose()
+                .map_err(|e| PyValueError::new_err(e.to_string()))?
+        } else {
+            ready
+        };
         self.pick_read.pixel = None;
         let start = Instant::now();
         // Poll completion only; never wait for a timestamp in the render path.
@@ -2346,7 +2381,7 @@ impl Renderer {
         let polled = Instant::now();
         // Metal can wait for the compositor here. The document adapter can
         // continue populating the private scene during that wait.
-        let frame = if let Some(surface) = self.surface.as_ref().filter(|_| present) { Some(Python::attach(|py| py.detach(|| surface.get_current_texture()))
+        let frame = if ready.is_some(){ready} else if let Some(surface) = self.surface.as_ref().filter(|_| present) { Some(Python::attach(|py| py.detach(|| surface.get_current_texture()))
             .map_err(|e| PyValueError::new_err(e.to_string()))?) } else { None };
         let target = frame.as_ref().map(|f| &f.texture).unwrap_or(&self.offscreen);
         let acquired = Instant::now();
@@ -2677,6 +2712,7 @@ impl Renderer {
         self.last_cpu = cpu;
         Ok((cpu, self.last_gpu))
     }
+
     /// Poll/readback, acquire, encode, submit, present, in milliseconds.
     fn frame_stage_timings(&self) -> Vec<f64> { self.frame_stages.to_vec() }
     fn request_capture(&mut self) {
@@ -3673,7 +3709,9 @@ impl Renderer {
             transparency.bind_scene(d, &self.camera, &s.inst, &s.survivors, &self.look.buffer);
         }
         let target = Target {
-            surface, config,
+            surface: surface.map(std::sync::Arc::new),
+            acquisition: None,
+            config,
             depth: texture(d, w, h, wgpu::TextureFormat::Depth32Float),
             offscreen: texture(d, w, h, self.config.format),
             ids: texture(d, w, h, wgpu::TextureFormat::R32Uint),
@@ -3735,6 +3773,7 @@ impl Renderer {
     fn swap_live(&mut self, t: &mut Target) {
         use std::mem::swap;
         swap(&mut self.surface, &mut t.surface);
+        swap(&mut self.acquisition, &mut t.acquisition);
         swap(&mut self.config, &mut t.config);
         swap(&mut self.depth, &mut t.depth);
         swap(&mut self.offscreen, &mut t.offscreen);
