@@ -218,10 +218,12 @@ impl Rule {
     }
     /// The role a record reads as: its class and predefined type (a stair's
     /// roles share IfcMember), else its class alone.
-    pub fn of_record(&self, class: &str, predefined: Option<&str>) -> Option<&Role> {
+    pub fn of_record(&self, class: &str, predefined: Option<&str>, object_type: Option<&str>) -> Option<&Role> {
         self.roles
             .iter()
-            .find(|r| r.class == class && predefined.is_some() && r.predefined_type.as_deref() == predefined)
+            .find(|r| r.class == class && predefined.is_some() && r.predefined_type.as_deref() == predefined
+                && r.object_type.as_deref() == object_type)
+            .or_else(|| self.roles.iter().find(|r| r.class == class && predefined.is_some() && r.predefined_type.as_deref() == predefined))
             .or_else(|| self.of_class(class))
     }
     /// More than one of its roles has `class`: the predefined type tells
@@ -279,7 +281,9 @@ pub(crate) struct Member {
     pub owner: String,
     pub class: Option<String>,
     pub predefined: Option<String>,
+    pub object_type: Option<String>,
     pub manual: Option<String>,
+    pub assembly_filing: bool,
     pub axis: Option<DVec3>,
     /// The groups holding it, nearest first: (placement uid, tag key, tag
     /// label, record class).
@@ -378,7 +382,10 @@ pub(crate) fn members(t: &LiveTable, owners: &[String]) -> Vec<Member> {
         out.push(Member {
             owner: owner.clone(),
             class: record.and_then(|r| field(r, "class")).and_then(text),
+            object_type: record.and_then(|r| field(r, "object_type")).and_then(text),
             predefined: record.and_then(|r| field(r, "predefined_type")).and_then(text),
+            assembly_filing: n.attr(ext).and_then(|e| field(e, "structure")).and_then(|s| field(s, "node"))
+                .and_then(text).is_some_and(|key| key.starts_with("role:")),
             manual: record.and_then(|r| field(r, "role")).and_then(text),
             axis,
             holders,
@@ -480,6 +487,7 @@ pub(crate) fn follow(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) -> PyRes
     let mut changed = Vec::new();
     let mut refile: Vec<(Obj<'_>, String)> = Vec::new();
     let mut writes: Vec<(Obj<'_>, Role, bool)> = Vec::new();
+    let mut assembly_files = Vec::new();
     let mut holders: Vec<(String, String)> = Vec::new();
     for m in members(t, &candidates) {
         let Some((rule, assembly)) = decide(t, &m, &model, &assemblies) else { continue };
@@ -492,19 +500,21 @@ pub(crate) fn follow(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) -> PyRes
         // predefined type.
         let retype = rule.shares_class(&role.class) && role.predefined_type.is_some() && m.predefined != role.predefined_type;
         let reclass = m.class.as_deref() != Some(role.class.as_str());
-        if !reclass && !retype && (m.predefined.is_some() || role.predefined_type.is_none()) {
+        if assembly.is_none() && !m.assembly_filing && !reclass && !retype && (m.predefined.is_some() || role.predefined_type.is_none()) {
             continue;
         }
         let Some(g) = group(py, t, &m.owner) else { continue };
         if reclass || retype {
             changed.push(m.owner.clone());
         }
-        // A member of an assembly stays filed with it (a stair's post is not
-        // moved to Columns, nor its stringer to Bracing).
-        if reclass && assembly.is_none() {
+        // Inside an assembly several roles may share a class. A role-only
+        // change still needs to update the filing destination.
+        if let Some((a, _)) = assembly {
+            assembly_files.push((g.clone(), a.key.clone(), a.class.clone(), role.clone()));
+        } else if reclass || m.assembly_filing {
             refile.push((g.clone(), role.class.clone()));
         }
-        writes.push((g, role.clone(), reclass || retype));
+        writes.push((g, role.clone(), reclass || retype || also.is_some()));
     }
     // The assembly's group takes its class (IfcStair) when it has none, or
     // only a member's or a generic one (a group made under Steel › Beams
@@ -526,6 +536,7 @@ pub(crate) fn follow(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) -> PyRes
     }
     // Filed first: a node's recipe writes its class; the role then adds
     // its predefined type.
+    crate::structure::file_assembly_roles(scene, &assembly_files)?;
     if !refile.is_empty() {
         let classes: Vec<String> = model.roles.iter().map(|r| r.class.clone()).collect();
         crate::structure::file_roles(scene, &refile, &classes)?;
@@ -552,7 +563,7 @@ pub(crate) fn adopt_manual(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) ->
         }
         let Some((rule, _)) = decide(t, &m, &model, &assemblies) else { continue };
         let (Some(class), Some(axis)) = (m.class.as_deref(), m.axis) else { continue };
-        let (Some(chosen), Some(derived)) = (rule.of_record(class, m.predefined.as_deref()), rule.derive(axis)) else { continue };
+        let (Some(chosen), Some(derived)) = (rule.of_record(class, m.predefined.as_deref(), m.object_type.as_deref()), rule.derive(axis)) else { continue };
         if chosen.key != derived.key {
             if let Some(g) = group(py, t, &m.owner) {
                 write(py, &g, None, Some(Some(&chosen.key)))?;
@@ -631,6 +642,9 @@ pub(crate) fn migrate(scene: &Obj<'_>) -> PyResult<()> {
     let mut derive = Vec::new();
     for m in members(&t, &owners) {
         if m.manual.is_some() {
+            if m.assembly(&assemblies).is_some() {
+                derive.push(m.owner.clone());
+            }
             continue;
         }
         let row = &t.rows[&t.owners[&m.owner]];
@@ -707,8 +721,8 @@ pub(crate) fn member_roles<'p>(scene: &Obj<'p>, owners: Vec<String>) -> PyResult
         let shown = m
             .manual
             .clone()
-            .or_else(|| m.class.as_deref().and_then(|c| r.of_record(c, m.predefined.as_deref())).map(|x| x.key.clone()))
-            .or_else(|| from_axis.clone());
+            .or_else(|| from_axis.clone())
+            .or_else(|| m.class.as_deref().and_then(|c| r.of_record(c, m.predefined.as_deref(), m.object_type.as_deref())).map(|x| x.key.clone()));
         shown_roles.insert(shown);
         derived_roles.insert(from_axis);
         if m.manual.is_some() { manual.0 += 1 } else { manual.1 += 1 }

@@ -831,6 +831,68 @@ pub(crate) fn apply_folder_parents(scene: &Obj<'_>, template: &Obj<'_>) -> PyRes
     Ok(())
 }
 
+/// File assembly members by their rule's role. Roles sharing an IFC class
+/// remain separate destinations. A model without a structure stays unfiled.
+pub(crate) fn file_assembly_roles(scene: &Obj<'_>, moves: &[(Obj<'_>, String, String, crate::live::roles::Role)]) -> PyResult<()> {
+    if moves.is_empty() { return Ok(()) }
+    let py = scene.py();
+    let api = py.import("built_core.structure")?;
+    let registry = api.getattr("bim_registry")?.call_method1("get", (scene,))?;
+    let section = get(&registry, "structure")?;
+    if !section.is_truthy()? { return Ok(()) }
+    let nodes = get(&section, "nodes")?;
+    if !nodes.is_truthy()? { return Ok(()) }
+    let mut batches = std::collections::BTreeMap::<String, Vec<Obj<'_>>>::new();
+    let mut targets = std::collections::HashMap::new();
+    let mut edited = false;
+    for (group, assembly, class, role) in moves {
+        let identity = (assembly, &role.key);
+        let key = if let Some(key) = targets.get(&identity) {
+            String::clone(key)
+        } else {
+            let mut parents = Vec::new();
+            for (key, node) in items(&nodes)? {
+                let key: String = key.extract()?;
+                if key.starts_with("link:") || key.starts_with("role:") || node.contains("source")? { continue }
+                let recipe = get(&node, "recipe")?;
+                if recipe.is_truthy()? && get(&recipe, "class")?.eq(class)? { parents.push(key); }
+            }
+            parents.sort();
+            let parent = parents.first();
+            let key = format!("role:{}", crate::element_ids::derived_uid(&serde_json::to_string(&identity).unwrap()));
+            let entry = nodes.call_method1("get", (&key,))?;
+            if entry.is_none() || !get(&entry, "name")?.eq(&role.label)? ||
+                !get(&get(&entry, "recipe")?, "class")?.eq(&role.class)? {
+                let entry = if entry.is_none() {
+                    let entry = PyDict::new(py);
+                    entry.set_item("order", nodes.len()?)?;
+                    entry.set_item("parent", parent)?;
+                    nodes.set_item(&key, &entry)?;
+                    entry.into_any()
+                } else { entry };
+                entry.set_item("name", &role.label)?;
+                let recipe = entry.call_method1("setdefault", ("recipe", PyDict::new(py)))?;
+                recipe.set_item("class", &role.class)?;
+                edited = true;
+            }
+            targets.insert(identity, key.clone());
+            key
+        };
+        if node(group)?.as_ref() != Some(&key) {
+            batches.entry(key).or_default().push(group.clone());
+        }
+    }
+    if edited {
+        api.call_method1("SetRegistryCommand", (&registry,))?.call_method1("do", (scene,))?;
+    }
+    for (key, groups) in batches {
+        let key = PyString::new(py, &key);
+        let steps = plan_filing(scene, groups, &registry, key.as_any(), &empty(py))?;
+        api.call_method1("CompoundCommand", (steps,))?.call_method1("do", (scene,))?;
+    }
+    Ok(())
+}
+
 /// Members whose role gave them another class (live/roles.rs): each moves
 /// to the node whose recipe gives that class, a sibling of its current node
 /// first, when its current node files member classes (`classes`). Members
@@ -866,12 +928,12 @@ pub(crate) fn file_roles(scene: &Obj<'_>, moves: &[(Obj<'_>, String)], classes: 
     for (g, class) in moves {
         let Some(current) = node(g)? else { continue };
         let Some((Some(now), parent)) = class_of.get(&current).cloned() else { continue };
-        if now == *class || !classes.contains(&now) {
+        if !current.starts_with("role:") && (now == *class || !classes.contains(&now)) {
             continue;
         }
         let mut found: Vec<(&String, bool)> = class_of
             .iter()
-            .filter(|(_, (c, _))| c.as_deref() == Some(class.as_str()))
+            .filter(|(k, (c, _))| !k.starts_with("role:") && c.as_deref() == Some(class.as_str()))
             .map(|(k, (_, p))| (k, *p == parent))
             .collect();
         found.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
