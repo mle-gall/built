@@ -40,7 +40,7 @@ def query_results():
 
 
 def test_outside_contacts_and_duplicate_order():
-    assert query_results() == '3a4184db1bf71e496f72a28466556cdf4f4de729c85e2cd0ad4f0d016fc7fe26'
+    assert query_results() == '9943743638b48c53b970788c1ce4a4dbdf01b3e3ffdb5c0e54b9540fca0aec34'
 
 
 def overlay_results(monkeypatch):

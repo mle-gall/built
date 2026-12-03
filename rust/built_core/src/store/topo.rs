@@ -364,10 +364,7 @@ impl Store {
     pub fn vertex(&mut self, p: [f64; 3], ch: &mut Change) -> Result<u32, OpError> {
         let q = self.finite(p)?;
         let k = self.cell(&q);
-        if let Some(v) = self.state.registry.get(&k) {
-            return Ok(v);
-        }
-        if let Some(v) = self.probe(k, &q) {
+        if let Some(v) = self.lookup(q) {
             return Ok(v);
         }
         self.insert_vertex(q, k, ch)
@@ -384,7 +381,11 @@ impl Store {
     fn insert_vertex(&mut self, q: [f64; 3], k: super::cow::Cell, ch: &mut Change) -> Result<u32, OpError> {
         let v = self.new_slot(Kind::Vertex)?;
         self.state.vpos.set(v as usize, q);
-        self.state.registry.insert(k, v);
+        if self.state.registry.get(&k).is_some() {
+            std::sync::Arc::make_mut(&mut self.state.displaced).entry(k).or_default().push(v);
+        } else {
+            self.state.registry.insert(k, v);
+        }
         ch.created[0].push(self.key(Kind::Vertex, v));
         Ok(v)
     }

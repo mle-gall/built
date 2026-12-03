@@ -88,6 +88,7 @@ pub(crate) fn apply_source_ids(mesh: &Bound<'_, PyAny>, src: &Bound<'_, PyAny>) 
         src.get_item("sizes")?,
         src.get_item("counts")?,
         src.call_method1("get", ("sequential", false))?.is_truthy()?,
+        src.call_method1("get", ("indexed", false))?.is_truthy()?,
     ))?;
     let extra = plan.getattr("extra")?;
     let np = py.import("numpy")?;

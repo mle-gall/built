@@ -21,12 +21,26 @@ fn cache<'p>(d: &Obj<'p>, key: &str, v: &Obj<'p>, bytes: usize) -> PyResult<()> 
         .call_method1("skp_remember", (d, key, v, bytes))?;
     Ok(())
 }
+// File entity ids can be wider than machine integers. Number them once in
+// definition order so a flattened occurrence can carry compact references.
+pub(super) fn vertex_slots<'p>(d: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
+    if let Some(slots) = d.getattr_opt("_vertex_slots")? { return Ok(slots.cast_into()?); }
+    let slots = PyDict::new(d.py());
+    if let Some(vertices) = d.getattr_opt("vertices")? {
+        for (i, key) in vertices.try_iter()?.enumerate() { slots.set_item(key?, i)?; }
+    }
+    cache(d, "_vertex_slots", slots.as_any(), slots.len() * 64)?;
+    Ok(slots)
+}
 #[pyfunction]
 pub fn skp_defn_geom<'p>(d: &Obj<'p>) -> PyResult<Obj<'p>> {
     let py = d.py();
     if let Some(v) = d.getattr_opt("_geom")? {
         return Ok(v);
     }
+    let slots = vertex_slots(d)?;
+    let mut skipped = 0usize;
+    let mut keys = Vec::new();
     let flat = PyList::empty(py);
     let meta = PyList::empty(py);
     let mut coords = Vec::new();
@@ -42,15 +56,21 @@ pub fn skp_defn_geom<'p>(d: &Obj<'p>) -> PyResult<Obj<'p>> {
         }
         let f = f?;
         let loops = values(&f, "loops")?;
+        if loops.is_empty() {
+            skipped += 1;
+        }
         let mut spans = Vec::new();
         for (i, l) in loops.iter().enumerate() {
-            let raw = super::skp_ring(d, l)?;
+            let mut ids = Vec::new();
+            let raw = super::surface::ring_records(d, l, Some((&slots, &mut ids)))?;
             let Some(raw) = raw.filter(|r| r.len() >= 3) else {
+                skipped += 1;
                 if i == 0 {
                     break;
                 }
                 continue;
             };
+            keys.extend(ids);
             let start = flat.len();
             for p in raw {
                 let xyz = p.extract::<[f64; 3]>()?;
@@ -65,11 +85,29 @@ pub fn skp_defn_geom<'p>(d: &Obj<'p>) -> PyResult<Obj<'p>> {
         }
     }
     let bytes = coords.len() * 8 + flat.len() * 96 + meta.len() * 256 + holes * 128;
-    let geom = (array(py, coords), flat, meta)
+    let geom = (array(py, coords), flat, meta, keys.into_pyarray(py), skipped)
         .into_pyobject(py)?
         .into_any();
     cache(d, "_geom", &geom, bytes)?;
     Ok(geom)
+}
+pub(super) fn face_keys<'p>(geom: &Obj<'p>, face: &Obj<'p>, out: &Obj<'p>) -> PyResult<()> {
+    let keys = geom.get_item(3)?;
+    let rings = std::iter::once(Ok(face.get_item(0)?)).chain(face.get_item(1)?.try_iter()?);
+    let mut ids = Vec::new();
+    for ring in rings {
+        let span = ring?.call_method0("_coordinate_span")?.get_item(1)?;
+        let view = keys.extract::<numpy::PyReadonlyArray1<u64>>()?;
+        let rows = view.as_slice()?;
+        let mut i: isize = span.getattr("start")?.extract()?;
+        let step: isize = span.getattr("step")?.extract()?;
+        for _ in 0..span.len()? {
+            ids.push(rows[i as usize]);
+            i += step;
+        }
+    }
+    out.call_method1("append", (ids,))?;
+    Ok(())
 }
 fn mapped<'p>(arr: &Obj<'p>, xf: &Obj<'p>) -> PyResult<Obj<'p>> {
     if xf.call_method0("isIdentity")?.is_truthy()? {
@@ -125,13 +163,23 @@ fn append_pairs(arr: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, soft: bool) -> PyRes
     }
     Ok(())
 }
-fn segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, soft: bool) -> PyResult<()> {
+pub(super) fn segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, soft: bool, labels: Option<&Obj<'_>>) -> PyResult<usize> {
     let py = d.py();
     let key = if soft { "_soft_arr" } else { "_loose_arr" };
-    let a = if let Some(a) = d.getattr_opt(key)? {
+    let id_key = if soft { "_soft_edge_ids" } else { "_loose_edge_ids" };
+    let mut skipped = 0usize;
+    let cached = d.getattr_opt(key)?;
+    let saved_ids = d.getattr_opt(id_key)?;
+    let a = if let Some(a) = cached.filter(|_| labels.is_none() || saved_ids.is_some()) {
+        if let (Some(out), Some(saved)) = (labels, saved_ids) {
+            out.call_method1("extend", (saved.get_item(0)?,))?;
+            skipped = saved.get_item(1)?.extract()?;
+        }
         a
     } else {
         let mut coords = vec![];
+        let mut ids = Vec::<[u64; 2]>::new();
+        let slots = labels.map(|_| vertex_slots(d)).transpose()?;
         let used = PySet::empty(py)?;
         let mut hidden = none(py);
         if !soft {
@@ -166,28 +214,51 @@ fn segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, soft: bool) -> PyResult<()
                     continue;
                 }
                 if let Some(points) = ends(&e, d.getattr("vertices")?.cast()?)? {
+                    if let Some(slots) = &slots {
+                        ids.push(edge_ids(&e, slots)?);
+                    }
                     coords.extend(points.into_iter().flatten());
+                } else if !soft {
+                    // A soft flag also visits its wire. Count the missing wire once.
+                    skipped += 1;
                 }
             }
+        }
+        if let Some(out) = labels {
+            let bytes = ids.len() * 16;
+            let ids = PyList::new(py, ids)?;
+            out.call_method1("extend", (&ids,))?;
+            let saved = (ids, skipped).into_pyobject(py)?;
+            cache(d, id_key, saved.as_any(), bytes)?;
         }
         let bytes = coords.len() * 8;
         let a = array(py, coords);
         cache(d, key, &a, bytes)?;
         a
     };
-    append_pairs(&a, xf, out, soft)
+    append_pairs(&a, xf, out, soft)?;
+    Ok(skipped)
 }
 #[pyfunction]
 pub fn skp_soft_segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>) -> PyResult<()> {
-    segments(d, xf, out, true)
+    segments(d, xf, out, true, None).map(|_| ())
 }
 #[pyfunction]
 pub fn skp_loose_segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>) -> PyResult<()> {
-    segments(d, xf, out, false)
+    segments(d, xf, out, false, None).map(|_| ())
 }
 #[pyfunction]
 pub fn skp_curve_segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>) -> PyResult<()> {
+    curve_segments(d, xf, out, None)
+}
+fn edge_ids(edge: &Obj<'_>, slots: &Bound<'_, PyDict>) -> PyResult<[u64;2]> {
+    Ok([slots.as_any().get_item(edge.getattr("v1_id")?)?.extract()?,
+        slots.as_any().get_item(edge.getattr("v2_id")?)?.extract()?])
+}
+pub(super) fn curve_segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>, labels: Option<&Obj<'_>>) -> PyResult<()> {
     let py = d.py();
+    let slots = labels.map(|_| vertex_slots(d)).transpose()?;
+    let mut keys: Vec<Vec<[u64;2]>> = vec![];
     let mut curves: Vec<Vec<f64>> = vec![];
     let ids = PyDict::new(py);
     if let Some(edges) = d.getattr_opt("edges")? {
@@ -203,13 +274,16 @@ pub fn skp_curve_segments(d: &Obj<'_>, xf: &Obj<'_>, out: &Obj<'_>) -> PyResult<
                         let i = curves.len();
                         ids.set_item(cid, i)?;
                         curves.push(vec![]);
+                        keys.push(vec![]);
                         i
                     }
                 };
+                if let Some(slots) = &slots { keys[i].push(edge_ids(&e, slots)?); }
                 curves[i].extend(p.into_iter().flatten());
             }
         }
     }
+    if let Some(out) = labels { out.call_method1("extend", (keys,))?; }
     for coords in curves {
         let pairs = PyList::empty(py);
         let world = mapped(&array(py, coords), xf)?;
@@ -244,6 +318,7 @@ struct Collect<'a, 'p> {
     curves: Option<&'a Obj<'p>>,
     arcs: Option<&'a Obj<'p>>,
     release: Option<&'a Obj<'p>>,
+    sources: Option<&'a Obj<'p>>,
 }
 impl<'p> Collect<'_, 'p> {
     fn walk(
@@ -261,8 +336,19 @@ impl<'p> Collect<'_, 'p> {
         if depth > 32 || !path.insert(ptr) {
             return Ok(());
         }
+        let chunk = PyDict::new(py);
+        let labels = |key| -> PyResult<Option<Obj>> {
+            if self.sources.is_none() { return Ok(None); }
+            let list = PyList::empty(py);
+            chunk.set_item(key, &list)?;
+            Ok(Some(list.into_any()))
+        };
+        let face_ids = labels("faces")?;
+        chunk.set_item("start", (self.out.len()?, self.lines.map_or(Ok(0), |x| x.len())?,
+            self.edges.map_or(Ok(0), |x| x.len())?, self.curves.map_or(Ok(0), |x| x.len())?))?;
         {
             let geom = skp_defn_geom(d)?;
+            chunk.set_item("repairs", geom.get_item(4)?)?;
             let rows = geom.get_item(2)?;
             if rows.is_truthy()? {
                 let wl = skp_world_points(&geom.get_item(0)?, xf)?;
@@ -285,6 +371,7 @@ impl<'p> Collect<'_, 'p> {
                         mirrored,
                     )?;
                     if !f.is_none() {
+                        if let Some(ids) = &face_ids { face_keys(&geom, &f, ids)?; }
                         self.out.call_method1("append", (f,))?;
                     }
                 }
@@ -292,14 +379,19 @@ impl<'p> Collect<'_, 'p> {
         }
         if let Some(out)=self.arcs{super::arcs::collect(d,xf,out)?;}
         if let Some(out) = self.curves {
-            skp_curve_segments(d, xf, out)?;
+            curve_segments(d, xf, out, labels("curves")?.as_ref())?;
         }
         if let Some(out) = self.edges {
-            segments(d, xf, out, true)?;
+            segments(d, xf, out, true, labels("soft")?.as_ref())?;
         }
         if let Some(out) = self.lines {
-            segments(d, xf, out, false)?;
+            let skipped = segments(d, xf, out, false, labels("loose")?.as_ref())?;
+            if skipped > 0 {
+                let current = chunk.as_any().get_item("repairs")?.extract::<usize>()?;
+                chunk.set_item("repairs", current + skipped)?;
+            }
         }
+        if let Some(out) = self.sources { out.call_method1("append", (chunk,))?; }
         if let Some(release) = self.release {
             release.call1((d,))?;
         }
@@ -351,7 +443,7 @@ impl<'p> Collect<'_, 'p> {
         Ok(())
     }
 }
-#[pyfunction(signature=(defn,xform,by_id,attr_map,out,depth,stack,proto_ids=None,proto_uses=None,inherited=None,image_uses=None,edges_out=None,layer=None,layer_uses=None,group_layer=None,loose_out=None,curves_out=None,identity=None,release=None,arcs_out=None))]
+#[pyfunction(signature=(defn,xform,by_id,attr_map,out,depth,stack,proto_ids=None,proto_uses=None,inherited=None,image_uses=None,edges_out=None,layer=None,layer_uses=None,group_layer=None,loose_out=None,curves_out=None,identity=None,release=None,arcs_out=None,sources=None))]
 pub fn skp_collect<'p>(
     defn: &Obj<'p>,
     xform: &Obj<'p>,
@@ -373,6 +465,7 @@ pub fn skp_collect<'p>(
     identity: Option<&Obj<'p>>,
     release: Option<&Obj<'p>>,
     arcs_out:Option<&Obj<'p>>,
+    sources:Option<&Obj<'p>>,
 ) -> PyResult<()> {
     let py = defn.py();
     let n = none(py);
@@ -393,6 +486,7 @@ pub fn skp_collect<'p>(
         lines: loose_out,
         curves: curves_out,
         arcs:arcs_out,
+        sources,
         release,
     }
     .walk(

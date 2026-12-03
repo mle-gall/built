@@ -183,7 +183,7 @@ fn arrays_of<'p>(mesh: &Obj<'p>) -> PyResult<Bundle<'p>> {
         let double = !p.getattr("dtype")?.eq(np.getattr("float32")?)?;
         let c = numpy(py, &src.get_item("rings")?, "int64")?;
         let meta = src.call_method1("get", ("meta", PyDict::new(py)))?;
-        let (p, c) = if src.contains("sequential")? && !meta.contains("arrays")? {
+        let (p, c) = if !src.call_method1("get", ("indexed", false))?.is_truthy()? && src.contains("sequential")? && !meta.contains("arrays")? {
             let (p, inv): (Obj, Obj) = py
                 .import("built_core")?
                 .call_method1("deferred_weld", (p, src.get_item("sequential")?))?

@@ -51,14 +51,13 @@ def main():
         rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         print(f"{elapsed:.6f} s, {rss / (1024**2 if sys.platform == 'darwin' else 1024):.3f} MiB",
               file=sys.stderr)
-        steps = igz.prepare_scene_steps(scene)
+        # Compare the same readable inline representation across file versions.
+        steps = igz.prepare_scene_steps(scene, large=False)
         try:
             while True:
                 next(steps)
         except StopIteration as done:
-            payload, geometry, large, _ = done.value
-        if large:
-            raise ValueError("Only small fixtures with inline geometry are supported")
+            payload, _, _, _ = done.value
 
         def normalized(value):
             if isinstance(value, dict):

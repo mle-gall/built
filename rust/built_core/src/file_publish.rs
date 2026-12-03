@@ -254,19 +254,21 @@ fn igz_backup_previous(py: Python<'_>, path: PathBuf) -> PyResult<bool> {
         Err(e) => Err(e),
     }
 }
-#[pyfunction(signature=(scene,path,*,backup=true,progress=None))]
+#[pyfunction(signature=(scene,path,*,backup=true,progress=None,register_member=false))]
 fn igz_save_scene<'p>(
     py: Python<'p>,
     scene: &Obj<'p>,
     path: &Obj<'p>,
     backup: bool,
     progress: Option<&Obj<'p>>,
+    register_member: bool,
 ) -> PyResult<Obj<'p>> {
     let gc = py.import("gc")?;
     let enabled = gc.call_method0("isenabled")?.is_truthy()?;
     let kw = PyDict::new(py);
     kw.set_item("backup", backup)?;
     kw.set_item("progress", progress)?;
+    if register_member { kw.set_item("register_member", true)?; }
     let save = codec(py)?.getattr("_save_scene")?;
     gc.call_method0("disable")?;
     let result = save.call((scene, path), Some(&kw));
@@ -326,6 +328,11 @@ fn igz_live_element_count(scene: &Obj<'_>) -> PyResult<i64> {
 #[pyfunction]
 fn igz_classify_document(scene: &Obj<'_>) -> PyResult<bool> {
     let api = codec(scene.py())?;
+    // A coordinate-only document cannot express the identity of separate
+    // stored vertices at the same position, or vertices with no incident edge.
+    if scene.getattr_opt("_indexed_geometry_file")?.is_some_and(|v| v.is_truthy().unwrap_or(false)) {
+        return Ok(true);
+    }
     let limit = api.getattr("_LARGE_DOCUMENT")?.extract::<i64>()?;
     if scene.getattr_opt("_root")?.is_some_and(|r| !r.is_none()) {
         if let Some(classify) = api

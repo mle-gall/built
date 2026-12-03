@@ -2485,7 +2485,7 @@
  "{n} shortcuts imported.": "ນຳເຂົ້າປຸ່ມລັດແລ້ວ {n} ລາຍການ.",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "{n} ລາຍການ ເປັນຂອງຄຳສັ່ງທີ່ໂປຣແກຣມນີ້ບໍ່ມີ (ເຊັ່ນ: ຈາກປລັກອິນ) ຈຶ່ງຖືກຍົກເວັ້ນໄວ້.",
  "Document repaired": "ສ້ອມແປງເອກະສານສຳເລັດ",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "ຍົກເວັ້ນ {n} ຊິ້ນສ່ວນທີ່ເສຍຫາຍ (ພິກັດທີ່ບໍ່ແມ່ນຕົວເລກ) ເພື່ອໃຫ້ສາມາດເປີດສ່ວນທີ່ເຫຼືອຂອງ “{name}” ໄດ້. ບັນທຶກເພື່ອຮັກສາເອກະສານທີ່ສ້ອມແປງແລ້ວນີ້ໄວ້.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "ຍົກເວັ້ນ {n} ຊິ້ນສ່ວນທີ່ເສຍຫາຍ ເພື່ອໃຫ້ສາມາດເປີດສ່ວນທີ່ເຫຼືອຂອງ “{name}” ໄດ້. ບັນທຶກເພື່ອຮັກສາເອກະສານທີ່ສ້ອມແປງແລ້ວນີ້ໄວ້.",
  "Put the scale figure in new documents": "ໃສ່ຮູບຄົນທຽບມາດຕາສ່ວນໃນເອກະສານໃໝ່",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "ສະຖາປະນິກ. ສ່ວນຂະຫຍາຍຕົວຢ່າງ Windowizer: ສ້າງປ່ອງຢ້ຽມແບບພາຣາມິເຕີຈາກໜ້າພື້ນຜິວ, ພ້ອມທັງເມນູ ແລະ ຂໍ້ມູນກຸ່ມຂອງ Extension API.",
  "Active colour changed — click faces to paint it": "ປ່ຽນສີທີ່ໃຊ້ງານແລ້ວ — ຄລິກທີ່ໜ້າພື້ນຜິວເພື່ອທາສີ",

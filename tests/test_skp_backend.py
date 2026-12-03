@@ -174,6 +174,19 @@ def _fake_definition(*, id, name, verts, edges, faces, instances=()):
     )
 
 
+@pytest.mark.parametrize("valid_wire", [False, True])
+def test_import_reports_missing_wire_endpoint_and_empty_face(valid_wire):
+    edges = {10: (1, 99)}
+    if valid_wire:
+        edges[11] = (1, 2)
+    root = _fake_definition(id=0, name="root", verts={1: (0, 0, 0), 2: (1, 0, 0)},
+                            edges=edges, faces={20: []})
+    scene = Scene()
+    skp_format.apply_payload(scene, skp_reader._adapt(NS(definitions={0: root}), "damaged"))
+    assert scene.load_repairs == 2
+    assert sum(len(group.mesh.edges) for group in scene.groups) == int(valid_wire)
+
+
 def test_openskp_adapter_resolves_a_face_ring_in_metres():
     # A triangle (inches) → world-space metres (.skp inch = 0.0254 m, Z-up).
     root = _fake_definition(

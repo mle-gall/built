@@ -33,7 +33,7 @@ const ON_PLANE: f64 = 1e-4;
 /// `cap_rebuild._SAMPLE_OFF`.
 const SAMPLE_OFF: f64 = 1e-3;
 /// `built_core.arrangement._TOL`.
-const ARR_TOL: f64 = 1e-4;
+const ARR_TOL: f64 = super::WELD_TOLERANCE_M;
 /// `built_core.orient._RAYS`, `_JITTER`.
 const RAYS: usize = 7;
 const JITTER: f64 = 3e-4;
@@ -560,7 +560,7 @@ impl Store {
             })
             .collect();
         let lift = |p: Point| origin.add(u.mul(p[0])).add(w.mul(p[1]));
-        let (_, faces2d) = arrangement::arrange(&lines, false, &ctx.metrics).map_err(|_| OpError::Fallback("plane not arranged"))?;
+        let (_, faces2d) = arrangement::arrange(&lines, false, &ctx.metrics, ARR_TOL).map_err(|_| OpError::Fallback("plane not arranged"))?;
         if faces2d.is_empty() {
             return Ok(None);
         }
@@ -639,6 +639,22 @@ impl Store {
             }
         }
         let seams = self.creases(origin, n, (u, w), &plane_edges, op, &fresh_slots, cache, ctx);
+        // A projected corner on a slightly tilted boundary still names its
+        // original 3D vertex. Lifting it to the nominal cap plane can open a
+        // crack larger than the drawing tolerance on the neighbouring face.
+        let mut boundary = HashMap::new();
+        for &edge in &plane_edges {
+            for p in ends(edge) {
+                if let Some(key) = planar::Cell::at(to2d(p), super::WELD_TOLERANCE_M) {
+                    boundary.entry(key).or_insert(p);
+                }
+            }
+        }
+        let boundary_point = |p: Point| {
+            planar::Cell::at(p, super::WELD_TOLERANCE_M)
+                .and_then(|key| boundary.get(&key).copied())
+                .unwrap_or_else(|| lift(p))
+        };
         let mut result = Vec::new();
         for (group, regions) in groups.into_iter().enumerate() {
             if regions.is_empty() {
@@ -648,7 +664,7 @@ impl Store {
             let nested = planar::nesting(&ctx.metrics, &loops, false).map_err(|_| OpError::Fallback("plane outline not nested"))?;
             for (i, hs) in nested {
                 let ring = |r: &Ring| {
-                    let mut out: Vec<V3> = r.iter().map(|&p| lift(p)).collect();
+                    let mut out: Vec<V3> = r.iter().copied().map(boundary_point).collect();
                     if group == 0 {
                         out.reverse();
                     }
@@ -1075,7 +1091,7 @@ impl Store {
                 break;
             }
         }
-        let stitched = self.stitch_connect(seeds, true, 1e-4, h, ch)?;
+        let stitched = self.stitch_connect(seeds, true, crate::store::WELD_TOLERANCE_M, h, ch)?;
         bumps += stitched.bumps;
         let painted = ctx.paint.order.iter().map(|k| (*k, ctx.paint.made[k])).collect();
         let deduped = stitched.deduped.iter().map(|&(d, k)| (self.key(Kind::Face, d), self.key(Kind::Face, k))).collect();

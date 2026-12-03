@@ -2485,7 +2485,7 @@
  "{n} shortcuts imported.": "{n} phím tắt đã được nhập.",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "{n} thuộc về các hành động mà cài đặt này không có (chẳng hạn như plugin) và bị loại bỏ.",
  "Document repaired": "Đã sửa tài liệu",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "{n} phần bị hỏng (tọa độ không phải là số) bị bỏ lại để phần còn lại của “{name}” có thể mở. Lưu nó để giữ tài liệu đã sửa chữa.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "{n} phần bị hỏng bị bỏ lại để phần còn lại của “{name}” có thể mở. Lưu nó để giữ tài liệu đã sửa chữa.",
  "Put the scale figure in new documents": "Đặt hình tỷ lệ trong tài liệu mới",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "Kiến trúc sư. Tiện ích mở rộng mẫu Windowizer: tạo cửa sổ tham số hóa từ các mặt phẳng, cùng trình đơn và dữ liệu nhóm của Extension API.",
  "Active colour changed — click faces to paint it": "Màu hoạt động đã thay đổi - nhấp vào các mặt để vẽ nó",

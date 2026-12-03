@@ -116,3 +116,14 @@ def test_agent_links_and_project(tmp_path):
     project.create(Scene(), path)
     agent._tool_set_project(str(path))
     assert agent._tool_query_project()['built_project'] == 1
+
+
+def test_scratch_save_does_not_register_a_project_member(tmp_path):
+    scene = Scene()
+    manifest = tmp_path / "models.builtproject"
+    project.create(scene, manifest, tmp_path / "host.built")
+    original = manifest.read_bytes()
+    igz.save_scene(scene, tmp_path / "scratch.built")
+    assert manifest.read_bytes() == original
+    igz.save_scene(scene, tmp_path / "new.built", register_member=True)
+    assert {row["path"] for row in storage.load(manifest)["files"]} == {"host.built", "new.built"}

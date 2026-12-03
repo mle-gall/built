@@ -285,7 +285,7 @@ impl Store {
                 }
             }
         }
-        let connected = self.stitch_connect(&seeds, !solid, 1e-4, h, ch)?;
+        let connected = self.stitch_connect(&seeds, !solid, crate::store::WELD_TOLERANCE_M, h, ch)?;
         result.bumps += connected.bumps;
         for (d, k) in connected.deduped {
             result.dedupe(self, paint, d, k);

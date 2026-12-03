@@ -30,7 +30,7 @@ def _window(win, monkeypatch, segs):
 def test_a_crossing_shorter_than_the_weld_is_left_out(native_host, monkeypatch):
     from built_core.intersect import WITH_MODEL
     segs = [(V(1, 0, 0), V(1, 2, 0)),
-            (V(1.5, 1, 0), V(1.5, 1.00005, 0))]       # 50 µm
+            (V(1.5, 1, 0), V(1.5, 1.00002, 0))]       # 20 µm
     win, said, warned = _window(native_host.window, monkeypatch, segs)
     undo = len(win.viewport.history.undo_stack)
     win._on_intersect_faces(WITH_MODEL)

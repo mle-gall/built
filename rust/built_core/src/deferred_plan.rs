@@ -272,7 +272,7 @@ pub(crate) fn deferred_weld<'py>(
             return Err(PyValueError::new_err("expected (P, 3) positions"));
         }
         let p = a.as_slice()?.as_chunks::<3>().0;
-        py.detach(|| crate::weld::weld(p, 1e4, 1e-8))
+        py.detach(|| crate::weld::weld(p, crate::store::WELD_SCALE, crate::store::WELD_TOL2))
     } else {
         let a = array.extract::<PyReadonlyArray2<f32>>()?;
         if a.as_array().ncols() != 3 {
@@ -280,7 +280,7 @@ pub(crate) fn deferred_weld<'py>(
         }
         let p = a.as_slice()?.as_chunks::<3>().0;
         py.detach(|| {
-            let (v, ids, origin) = crate::weld::weld(p, 1e4, 1e-8);
+            let (v, ids, origin) = crate::weld::weld(p, crate::store::WELD_SCALE, crate::store::WELD_TOL2);
             (
                 v.into_iter().map(|p| p.map(f64::from)).collect(),
                 ids,

@@ -14,7 +14,7 @@ type Obj<'p> = Bound<'p, PyAny>;
 type Ring = Vec<DVec3>;
 type Region = (Ring, Vec<Ring>);
 const TOL: f64 = 1e-3;
-const WELD: f64 = 1e-4;
+const WELD: f64 = crate::store::WELD_TOLERANCE_M;
 pyo3::create_exception!(make_faces, MakeFacesError, PyValueError);
 mod topology;
 fn id(x: &Obj) -> PyResult<u128> {

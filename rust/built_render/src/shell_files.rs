@@ -656,7 +656,7 @@ fn finish_open<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, recovered:
     let repaired = scene.getattr("load_repairs").unwrap_or_else(|_| obj(py, 0).expect("int").into_bound(py));
     if truthy(&repaired) {
         win.setattr("_saved_version", -1)?;
-        let text = trf(py, "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.", &[("n", repaired), ("name", path.getattr("name")?)])?;
+        let text = trf(py, "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.", &[("n", repaired), ("name", path.getattr("name")?)])?;
         dialogs.getattr("notify")?.call((win, tr(py, "Document repaired")?, text), Some(&kw(py, &[("tone", s(py, "warning"))])?))?;
     }
     vp.call_method0("notify_scene_changed")?;
@@ -1041,7 +1041,10 @@ fn do_save<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, copy: bool) ->
         let activity = dialogs.getattr("busy")?.call((win, trf(py, "Saving {name}…", &[("name", path.getattr("name")?)])?), Some(&kw(py, &[("output_path", path.clone()), ("exclusive", b(py, true))])?))?;
         with_busy(py, &activity, |job| {
             let save = py.import("built_core.formats.igz")?.getattr("save_scene")?;
-            let stats = if job.is_none() { save.call1((&scene, &path))? } else { save.call((&scene, &path), Some(&kw(py, &[("progress", save_progress(py, job)?)])?))? };
+            let options = PyDict::new(py);
+            if !copy { options.set_item("register_member", true)?; }
+            if !job.is_none() { options.set_item("progress", save_progress(py, job)?)?; }
+            let stats = save.call((&scene, &path), Some(&options))?;
             Ok(if truthy(&stats) { stats } else { PyDict::new(py).into_any() })
         })
     };

@@ -81,17 +81,10 @@ pub(super) fn insert(
     let mut change = Change::default();
     let mut keys = Vec::new();
     let mut by_slot = FxHashMap::default();
-    let mut isolated = FxHashMap::default();
     for candidate in [false, true] {
         for (i, &cell) in cells.iter().enumerate() {
             if candidates.contains(&cell) != candidate {
                 continue;
-            }
-            if !candidate {
-                if let Some(&index) = isolated.get(&cell) {
-                    indices[i] = index;
-                    continue;
-                }
             }
             let slot = work.vertex(supplied[i], &mut change)?;
             let index = *by_slot.entry(slot).or_insert_with(|| {
@@ -100,9 +93,6 @@ pub(super) fn insert(
                 next
             });
             indices[i] = index;
-            if !candidate {
-                isolated.insert(cell, index);
-            }
         }
     }
     work.finish(change);

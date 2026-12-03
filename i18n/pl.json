@@ -2495,7 +2495,7 @@
  "{n} shortcuts imported.": "Zaimportowano skróty (liczba: {n}).",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "Pominięto skróty (liczba: {n}) przypisane do akcji niedostępnych w tej instalacji (np. z wtyczki).",
  "Document repaired": "Dokument naprawiony",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "Pominięto uszkodzone elementy (liczba: {n}, współrzędna niebędąca liczbą), aby otworzyć resztę dokumentu „{name}”. Zapisz go, aby zachować naprawiony dokument.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "Pominięto {n} uszkodzone elementy, aby otworzyć resztę dokumentu „{name}”. Zapisz go, aby zachować naprawiony dokument.",
  "Put the scale figure in new documents": "Dodawaj sylwetkę odniesienia do nowych dokumentów",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "Architekt. Przykładowe rozszerzenie Windowizer: parametryczne okna ze ścian oraz menu i dane grup w API rozszerzeń.",
  "Active colour changed — click faces to paint it": "Zmieniono aktywny kolor — kliknij ściany, aby nim malować",

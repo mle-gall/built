@@ -125,8 +125,7 @@ pub struct FaceRings {
     pub n_rings: u32,
 }
 
-/// The weld constants of `core/mesh.py`, passed in from Python so the
-/// float bits are Python's (`10.0 ** 4`, `(10.0 ** -4) ** 2`).
+/// Spatial index and squared radius for vertex editing.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug)]
 pub struct Weld {
     pub scale: f64,
@@ -138,9 +137,14 @@ pub struct Weld {
     pub fused: bool,
 }
 
+/// Drawing and editing tolerance in model metres (0.001 inch).
+pub const WELD_TOLERANCE_M: f64 = 0.000_025_4;
+pub const WELD_SCALE: f64 = 1.0 / WELD_TOLERANCE_M;
+pub const WELD_TOL2: f64 = WELD_TOLERANCE_M * WELD_TOLERANCE_M;
+
 impl Default for Weld {
     fn default() -> Self {
-        Self { scale: 10_000.0, tol2: 0.0001 * 0.0001, fused: false }
+        Self { scale: WELD_SCALE, tol2: WELD_TOL2, fused: false }
     }
 }
 
@@ -287,8 +291,7 @@ impl Store {
         Snapshot { revision: self.revision, lineage: self.lineage, state: self.state.clone() }
     }
 
-    /// `restore_state`. Python clears `_displaced` on restore (it is not in
-    /// the snapshot), so this does too. A snapshot of another store (the
+    /// Restore the registry and its same-cell vertices together. A snapshot of another store (the
     /// share-back of an edited instance: `proto.restore_state(local
     /// .capture_state())`) is adopted under `fresh_ns`: two live stores
     /// must never allocate in one namespace.
@@ -308,9 +311,6 @@ impl Store {
             // Elements made after the snapshot stay tombstones a redo can
             // relink (restore_tail.rs).
             self.carry_tombstones(&mut state);
-        }
-        if !state.displaced.is_empty() {
-            state.displaced = Arc::new(FxHashMap::default());
         }
         self.state = state;
         self.revision += 1;

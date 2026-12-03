@@ -138,17 +138,13 @@ fn igz_load_links<'p>(
     scene.setattr("link_errors", PyDict::new(py))?;
     let linked = links.call_method1("linked_groups", (scene,))?;
     if !include_links {
-        for g in linked.try_iter()? {
-            g?.call_method0("_detach")?;
-        }
-        let keep = PyList::empty(py);
-        for g in scene.getattr("groups")?.try_iter()? {
-            let g = g?;
-            if !links.call_method1("is_linked", (&g,))?.is_truthy()? {
-                keep.append(g)?
+        // A moved project can still be saved elsewhere without opening sources.
+        for group in linked.try_iter()? {
+            let link = links.call_method1("link_of", (group?,))?;
+            if let Some(found) = crate::model::link_io::locate(&link, Some(&path))? {
+                link.set_item("path", found.str()?)?;
             }
         }
-        scene.setattr("groups", keep)?;
     } else if linked.is_truthy()? {
         let kw = PyDict::new(py);
         // Only the link load that wrapped the caller's exception can unwrap
@@ -158,7 +154,19 @@ fn igz_load_links<'p>(
             kw.set_item("progress", report(py, Some(cb), 0., 1., Some(&scope))?)?
         }
         match crate::model::module(py, "built_core")?.call_method("link_resolve", (scene, path), Some(&kw)) {
-            Ok(_) => (),
+            Ok(_) => {
+                let mut seen = std::collections::HashSet::new();
+                let mut total = 0usize;
+                for g in linked.try_iter()? {
+                    let group = g?;
+                    if let Some(def) = crate::model::links::definition_of(&group)? {
+                        if seen.insert(def.as_ptr()) {
+                            total += def.get_item(1)?.call_method1("get", ("_load_repairs", 0))?.extract::<usize>()?;
+                        }
+                    }
+                }
+                if total > 0 { scene.setattr("load_repairs", scene.getattr("load_repairs")?.add(total)?)?; }
+            }
             Err(e) if e.is_instance_of::<LinkInterrupted>(py) => {
                 if e.value(py).getattr("scope")?.is(&scope) {
                     return Err(e.cause(py).unwrap_or(e));

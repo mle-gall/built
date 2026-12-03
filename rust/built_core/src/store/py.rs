@@ -810,7 +810,7 @@ fn rows3<'py, T: numpy::Element + Copy>(py: Python<'py>, rows: &[[T; 3]]) -> Bou
 impl PyMeshStore {
     /// An empty store in key namespace `namespace` (`next(_KEY_NAMESPACES)`).
     #[new]
-    #[pyo3(signature = (namespace, scale = 10_000.0, tol2 = 1e-8, fused = false))]
+    #[pyo3(signature = (namespace, scale = crate::store::WELD_SCALE, tol2 = crate::store::WELD_TOL2, fused = false))]
     fn new(namespace: u64, scale: f64, tol2: f64, fused: bool) -> Self {
         Self::wrap(Store::empty(namespace, Weld { scale, tol2, fused }))
     }
@@ -823,8 +823,8 @@ impl PyMeshStore {
     /// `face_attr` int64 with −1 for none).
     #[staticmethod]
     #[pyo3(signature = (namespace, pos, edges, flags, curves, layers, layer_names, rings, sizes,
-                        counts, face_attr = None, sequential = false, scale = 10_000.0,
-                        tol2 = 1e-8, fused = false, ids = None))]
+                        counts, face_attr = None, sequential = false, scale = crate::store::WELD_SCALE,
+                        tol2 = crate::store::WELD_TOL2, fused = false, ids = None, indexed = false))]
     #[allow(clippy::too_many_arguments)]
     fn from_block(
         py: Python<'_>,
@@ -844,6 +844,7 @@ impl PyMeshStore {
         tol2: f64,
         fused: bool,
         ids: Option<Bound<'_, PyAny>>,
+        indexed: bool,
     ) -> PyResult<Self> {
         let owned = super::ids_py::sources(ids.as_ref())?;
         let pos3 = match &pos {
@@ -876,7 +877,7 @@ impl PyMeshStore {
             ids: super::ids_py::borrow(&owned),
         };
         let w = Weld { scale, tol2, fused };
-        let store = py.detach(|| Store::from_block(namespace, &block, w)).map_err(PyValueError::new_err)?;
+        let store = py.detach(|| if indexed { Store::from_indexed_block(namespace, &block, w) } else { Store::from_block(namespace, &block, w) }).map_err(PyValueError::new_err)?;
         Ok(Self::wrap(store))
     }
 
@@ -1194,38 +1195,17 @@ impl PyMeshStore {
         Ok(Self::wrap(store))
     }
 
-    /// Format-3 columns in the writer's first-use vertex and edge-tag order.
-    /// Multiple holes need the legacy maximal-hole policy.
+    /// Format-3 columns retain the live slot order and persistent ids, including
+    /// vertices that no edge or ring references.
     fn igz_columns<'py>(
         &self,
         py: Python<'py>,
     ) -> PyResult<Option<(Bound<'py, PyDict>, Vec<String>)>> {
-        let packed = py.detach(|| {
+        let (d, edges, rings, layers, names, ids) = py.detach(|| {
             let mut d = self.inner.dense();
-            if self.inner.state.exact.native.is_none() && d.ring_counts.iter().any(|&n| n > 2) {
-                return None;
-            }
-            let mut vertices = Vec::new();
-            let mut index = vec![-1i32; d.pos.len()];
-            let dense_vids = self.inner.live_pids(Kind::Vertex);
-            let mut vids = Vec::new();
-            let mut vertex = |i: i64| {
-                let k = &mut index[i as usize];
-                if *k < 0 {
-                    *k = vertices.len() as i32;
-                    vertices.push(d.pos[i as usize]);
-                    vids.push(dense_vids[i as usize]);
-                }
-                *k
-            };
-            if self.inner.state.exact.native.is_some() {
-                for i in 0..d.pos.len() {
-                    vertex(i as i64);
-                }
-            }
-            let edges: Vec<i32> = d.edges.iter().flatten().copied().map(&mut vertex).collect();
-            let rings: Vec<i32> = d.corners.iter().copied().map(vertex).collect();
-            let ids = [vids, self.inner.live_pids(Kind::Edge), self.inner.live_pids(Kind::Face)];
+            let edges = d.edges.iter().flatten().map(|&v| v as i32).collect::<Vec<_>>();
+            let rings = d.corners.iter().map(|&v| v as i32).collect::<Vec<_>>();
+            let ids = Kind::ALL.map(|kind| self.inner.live_pids(kind));
             let mut names = Vec::new();
             let mut name_index = std::collections::HashMap::new();
             let layers: Vec<i32> = d
@@ -1245,15 +1225,12 @@ impl PyMeshStore {
             for f in &mut d.flags {
                 *f &= if *f & 1 != 0 { 7 } else { 3 };
             }
-            Some((d, vertices, edges, rings, layers, names, ids))
+            (d, edges, rings, layers, names, ids)
         });
-        let Some((d, vertices, edges, rings, layers, names, ids)) = packed else {
-            return Ok(None);
-        };
         let [vids, eids, fids] = ids;
 
         let out = PyDict::new(py);
-        out.set_item("pos", rows3(py, &vertices))?;
+        out.set_item("pos", rows3(py, &d.pos))?;
         out.set_item(
             "edges",
             Array2::from_shape_vec((edges.len() / 2, 2), edges)
@@ -4052,7 +4029,7 @@ impl PyMeshStore {
     }
 
     #[staticmethod]
-    #[pyo3(signature=(namespace, pos, scale=10_000., tol2=1e-8, fused=false))]
+    #[pyo3(signature=(namespace, pos, scale=crate::store::WELD_SCALE, tol2=crate::store::WELD_TOL2, fused=false))]
     fn _bulk_points<'py>(
         py: Python<'py>,
         namespace: u64,
@@ -4835,7 +4812,7 @@ impl PyStoreSnapshot {
     /// `built_core.pieces.copy_part` (Split into Pieces): a new store in
     /// `namespace` holding the faces and edges named (keys of this
     /// snapshot, in order), `face_attr` their rows in the new table (-1 none).
-    #[pyo3(signature = (namespace, faces, edges, face_attr, hole_filter, scale = 10_000.0, tol2 = 1e-8, fused = false))]
+    #[pyo3(signature = (namespace, faces, edges, face_attr, hole_filter, scale = crate::store::WELD_SCALE, tol2 = crate::store::WELD_TOL2, fused = false))]
     #[allow(clippy::too_many_arguments)]
     fn extract(&self, namespace: u64, faces: Vec<u128>, edges: Vec<u128>, face_attr: Vec<i64>,
                hole_filter: &Bound<'_, PyAny>, scale: f64, tol2: f64, fused: bool) -> PyResult<PyMeshStore> {

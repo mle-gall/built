@@ -159,7 +159,10 @@ impl Store {
                     hi[k] = hi[k].max(p[k]);
                 }
             }
-            [lo.map(|x| x - tol), hi.map(|x| x + tol)]
+            // Command seeds are rounded to four decimal places. Include their
+            // original positions when selecting the candidate edges.
+            let pad = tol + 0.00005;
+            [lo.map(|x| x - pad), hi.map(|x| x + pad)]
         });
         let splits = self.split_junctions(bounds, tol, ch)?;
         bumps += 3 * splits;

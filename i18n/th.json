@@ -2484,7 +2484,7 @@
  "{n} shortcuts imported.": "นำเข้าทางลัด {n} รายการแล้ว",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "มี {n} รายการที่เป็นคำสั่งที่ไม่มีในชุดติดตั้งนี้ (เช่น พลักอิน) จึงถูกข้ามไป",
  "Document repaired": "ซ่อมแซมเอกสารแล้ว",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "ส่วนที่เสียหาย {n} ชิ้น (พิกัดที่ไม่ใช่ตัวเลข) ถูกข้ามไปเพื่อให้ส่วนที่เหลือของ “{name}” สามารถเปิดได้ บันทึกไฟล์เพื่อเก็บเอกสารที่ซ่อมแซมแล้ว",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "ส่วนที่เสียหาย {n} ชิ้น ถูกข้ามไปเพื่อให้ส่วนที่เหลือของ “{name}” สามารถเปิดได้ บันทึกไฟล์เพื่อเก็บเอกสารที่ซ่อมแซมแล้ว",
  "Put the scale figure in new documents": "ใส่หุ่นเทียบมาตราส่วนในเอกสารใหม่",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "สถาปนิก ส่วนขยายตัวอย่าง Windowizer: หน้าต่างแบบพารามิเตอร์จากระนาบหน้า รวมถึงเมนูและข้อมูลกลุ่มของ API ส่วนขยาย",
  "Active colour changed — click faces to paint it": "เปลี่ยนสีที่ใช้งานแล้ว — คลิกที่ระนาบหน้าเพื่อทาสี",

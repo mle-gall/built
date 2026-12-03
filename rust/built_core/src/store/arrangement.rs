@@ -117,9 +117,9 @@ pub(super) fn cell_key(k: Cell) -> [i128; 2] {
 }
 
 impl Graph {
-    fn vertex(&mut self, p: Point) -> PyResult<usize> {
+    fn vertex(&mut self, p: Point, grid: f64) -> PyResult<usize> {
         let k =
-            Cell::at(p, TOL).ok_or_else(|| PyValueError::new_err("non-finite plane coordinate"))?;
+            Cell::at(p, grid).ok_or_else(|| PyValueError::new_err("non-finite plane coordinate"))?;
         if let Some(&i) = self.index.get(&k) {
             return Ok(i);
         }
@@ -132,7 +132,7 @@ impl Graph {
         self.added.push(Vec::new());
         Ok(i)
     }
-    fn build(segments: &[Segment]) -> PyResult<Self> {
+    fn build(segments: &[Segment], grid: f64) -> PyResult<Self> {
         let mut g = Self {
             index: HashMap::new(),
             points: Vec::new(),
@@ -161,7 +161,7 @@ impl Graph {
             sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
             let mut prev: Option<usize> = None;
             for (_, p) in sorted {
-                let k = g.vertex(p)?;
+                let k = g.vertex(p, grid)?;
                 if let Some(j) = prev.filter(|&j| j != k) {
                     let (kk, kj) = (g.keys[k], g.keys[j]);
                     g.adjacent[k].add(kj);
@@ -255,7 +255,7 @@ pub(crate) fn plane_split_graph<'py>(
     py: Python<'py>,
     segments: Vec<Segment>,
 ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
-    let g = Graph::build(&segments)?;
+    let g = Graph::build(&segments, TOL)?;
     let coords = PyDict::new(py);
     let adjacent = PyDict::new(py);
     let tuple = |k: [i128; 2]| PyTuple::new(py, k);
@@ -279,8 +279,9 @@ pub(super) fn arrange(
     lines: &[Segment],
     include_edges: bool,
     metrics: &Metrics<'_>,
+    grid: f64,
 ) -> PyResult<(Vec<(Point, Point)>, Vec<(Ring, Vec<Ring>)>)> {
-    let g = Graph::build(lines)?;
+    let g = Graph::build(lines, grid)?;
     let mut edges = Vec::new();
     if include_edges {
         for (a, b) in g.full_edges() {
@@ -318,7 +319,7 @@ pub(crate) fn arrange_plane(
             lines.push([a, b]);
         }
     }
-    let (edges, faces) = arrange(&lines, include_edges, &Metrics::new(py)?)?;
+    let (edges, faces) = arrange(&lines, include_edges, &Metrics::new(py)?, TOL)?;
     Ok((
         edges.into_iter().map(|(a, b)| (lift(a), lift(b))).collect(),
         faces

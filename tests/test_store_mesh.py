@@ -74,15 +74,22 @@ def _open(path):
 def test_first_touch_is_a_store_reading_like_the_built_mesh(
         binary, monkeypatch, tmp_path, seed):
     path = tmp_path / "doc.igz"
-    igz.save_scene(_random_scene(random.Random(seed)), path)
-    scene = _open(path)
-    meshes = list(_meshes(scene))
-    with gzip.open(Path(__file__).parent / "fixtures" / "deferred_first_touch.json.gz", "rt") as src:
-        expected = json.load(src)[seed]
+    original = _random_scene(random.Random(seed))
+    igz.save_scene(original, path)
+    meshes = list(_meshes(_open(path)))
+    expected = list(_meshes(original))
     assert len(meshes) == len(expected)
-    for mesh, state in zip(meshes, expected):
-        assert json.loads(json.dumps(fingerprint(mesh))) == state
+    for mesh, source in zip(meshes, expected):
+        before, after = fingerprint(source), fingerprint(mesh)
         assert type(mesh) is S.StoreMesh
+        np.testing.assert_array_equal(after["v"], np.asarray(before["v"], dtype="f4"))
+        assert after["vdeg"] == before["vdeg"]
+        assert after["e"] == before["e"]
+        assert len(after["f"]) == len(before["f"])
+        for loaded, drawn in zip(after["f"], before["f"]):
+            assert loaded[:4] == drawn[:4]
+            np.testing.assert_allclose(loaded[4], drawn[4], atol=1e-6)
+            assert loaded[5] == pytest.approx(drawn[5], abs=1e-6)
 
 
 def _store_mesh(tmp_path, seed=3):

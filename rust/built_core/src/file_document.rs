@@ -390,6 +390,7 @@ fn igz_load_into_inner<'p>(
     codec.call_method1("_normalize_text_curve_ids", (&payload, &geom))?;
     tick(progress, 0.35, "Building geometry…")?;
     codec.call_method1("igz_reset_scene", (scene, &payload, survey))?;
+    scene.setattr("_indexed_geometry_file", geom.len()? > 0)?;
     scene.setattr("materials", mat)?;
     let doc_id: Option<String> = data
         .call_method1("get", ("doc",))?

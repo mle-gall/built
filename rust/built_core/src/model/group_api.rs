@@ -802,7 +802,12 @@ fn local_points<'py>(mesh: &Obj<'py>) -> PyResult<Obj<'py>> {
         } else {
             let s = d.get_item("_deferred_source")?;
             let seq = s.call_method1(intern!(py, "get"), ("sequential", false))?;
-            native(py)?.call_method1(intern!(py, "deferred_weld"), (s.get_item("pos")?, seq))?.get_item(0)?
+            let points = s.get_item("pos")?;
+            if s.call_method1(intern!(py, "get"), ("indexed", false))?.is_truthy()? {
+                points
+            } else {
+                native(py)?.call_method1(intern!(py, "deferred_weld"), (points, seq))?.get_item(0)?
+            }
         };
         return if pos.len()? > 0 { array(&pos) } else { Ok(none(py)) };
     }

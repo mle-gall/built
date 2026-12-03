@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Marco Sumari Tellez and IngeTrazo contributors.
-"""A lazy mesh saved twice asks once which holes are nested (#1092: the next
-save, the autosave, has it), and curve and layer ids are still seen by the
-quicker test: the same bytes as the mesh built and saved. Skipped without
-the engine."""
+"""Saving preserves every stored ring, including nested holes."""
 from __future__ import annotations
 
 import os
@@ -60,11 +57,11 @@ def test_the_bytes_are_those_of_the_built_mesh(binary, monkeypatch, tmp_path,
     assert type(lazy.mesh) is M.DeferredMesh, "saving built it"
     igz.save_scene(eager, c)
     assert a.read_bytes() == c.read_bytes()
-    assert a.read_bytes() != path.read_bytes(), "no hole was dropped"
+    assert a.read_bytes() == path.read_bytes()
     assert b.read_bytes() == c.read_bytes()
 
 
-def test_the_second_save_does_not_ask_again(binary, monkeypatch, tmp_path):
+def test_saving_never_filters_stored_rings(binary, monkeypatch, tmp_path):
     path = _doc()
     lazy = _open(monkeypatch, path, True)
     calls = []
@@ -72,6 +69,6 @@ def test_the_second_save_does_not_ask_again(binary, monkeypatch, tmp_path):
     monkeypatch.setattr(topology, "_maximal_holes",
                         lambda h: calls.append(1) or real(h))
     igz.save_scene(lazy, tmp_path / "a.igz")
-    assert len(calls) == 1
+    assert calls == []
     igz.save_scene(lazy, tmp_path / "b.igz")
-    assert len(calls) == 1
+    assert calls == []

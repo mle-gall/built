@@ -19,7 +19,7 @@ fn store_api(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
 }
 
 #[pyfunction]
-#[pyo3(signature=(p1,p2,p3,p4,tol=1e-4))]
+#[pyo3(signature=(p1,p2,p3,p4,tol=crate::store::WELD_TOLERANCE_M))]
 fn segment_intersection(
     p1: &Obj<'_>,
     p2: &Obj<'_>,
@@ -168,7 +168,7 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     s.add("_KEY_DECIMALS", 4)?;
     s.add("_PLANAR_TOLERANCE", 1e-3)?;
-    s.add("_SPLIT_TOLERANCE", 1e-4)?;
+    s.add("_SPLIT_TOLERANCE", crate::store::WELD_TOLERANCE_M)?;
     s.add("_HEAL_FACE_CAP", 3000)?;
     s.add("_BOX_PAD", 1e-2)?;
     s.add_function(wrap_pyfunction!(segment_intersection, s)?)?;

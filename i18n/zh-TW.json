@@ -2626,7 +2626,7 @@
  "{n} shortcuts imported.": "已匯入 {n} 個快速鍵。",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "有 {n} 個屬於此安裝版本沒有的動作（例如某個延伸程式），因此已略過。",
  "Document repaired": "文件已修復",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "有 {n} 個損毀的部分（座標不是數字）已被略過，使「{name}」的其餘內容得以開啟。請儲存以保留修復後的文件。",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "有 {n} 個損毀的部分已被略過，使「{name}」的其餘內容得以開啟。請儲存以保留修復後的文件。",
  "Put the scale figure in new documents": "在新文件中放入比例人像",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "建築師。Windowizer 範例延伸程式：由表面產生參數式窗戶，以及延伸程式 API 的選單與群組資料。",
  "Active colour changed — click faces to paint it": "作用中的顏色已變更 — 點擊表面即可上色",

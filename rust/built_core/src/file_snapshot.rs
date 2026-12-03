@@ -236,7 +236,7 @@ async fn capture_geometry(mesh: Owned) -> PyResult<Owned> {
     }
     let empty = Python::attach(|py| -> PyResult<_> {
         let m = mesh.bind(py);
-        if m.getattr("edges")?.len()? != 0 || m.getattr("faces")?.len()? != 0 {
+        if m.getattr("edges")?.len()? != 0 || m.getattr("faces")?.len()? != 0 || m.getattr("vertices")?.len()? != 0 {
             return Ok(None);
         }
         let d = PyDict::new(py);
@@ -278,6 +278,10 @@ async fn capture_geometry(mesh: Owned) -> PyResult<Owned> {
         );
     }
     let mut vertices = crate::file_mesh::Vertices::new(true);
+    let source = Python::attach(|py| iterator(&mesh.bind(py).getattr("vertices")?))?;
+    while let Some(vertex) = next(&source)? {
+        Python::attach(|py| vertices.index(vertex.bind(py)))?;
+    }
     let mut edges = vec![];
     let mut flags = vec![];
     let mut curves = vec![];
@@ -331,9 +335,7 @@ async fn capture_geometry(mesh: Owned) -> PyResult<Owned> {
             let f = f.bind(py);
             face_keys.push(f.getattr("key")?.extract()?);
             let mut loops = vec![f.getattr("loop")?];
-            loops.extend(crate::file_mesh::maximal_vertex_holes(
-                &f.getattr("hole_loops")?,
-            )?);
+            loops.extend(f.getattr("hole_loops")?.try_iter()?.collect::<PyResult<Vec<_>>>()?);
             Ok(loops.into_iter().map(Bound::unbind).collect::<Vec<_>>())
         })?;
         counts.push(loops.len() as i32);
@@ -557,6 +559,7 @@ fn encoded_geometry<'p>(
                 src.get_item("sizes")?,
                 src.get_item("counts")?,
                 src.call_method1("get", ("sequential", false))?,
+                src.call_method1("get", ("indexed", false))?,
             ),
         )?;
         let mesh = py.import("types")?.call_method0("SimpleNamespace")?;

@@ -308,6 +308,8 @@ impl<'p> Builder<'p> {
     ) -> PyResult<()> {
         let arcs=g.call_method1("setdefault",("source_arcs",PyList::empty(self.py)))?;
         kw.set_item("arcs_out",arcs)?;
+        let sources = g.call_method1("setdefault", ("source_topology", PyList::empty(self.py)))?;
+        kw.set_item("sources", sources)?;
         for (key, field) in [
             ("edges_out", "soft_edges"),
             ("loose_out", "loose_edges"),
@@ -334,6 +336,14 @@ impl<'p> Builder<'p> {
             || g.as_any().get_item("loose_edges")?.is_truthy()?
         {
             self.groups.append(g)?;
+        } else if let Some(chunks) = g.get_item("source_topology")? {
+            // Keep the repair count even when every primitive was damaged.
+            for chunk in chunks.try_iter()? {
+                if chunk?.get_item("repairs")?.is_truthy()? {
+                    self.groups.append(g)?;
+                    break;
+                }
+            }
         }
         Ok(())
     }
@@ -524,6 +534,11 @@ impl<'p> Builder<'p> {
             let xf = glue.call_method0("QMatrix4x4")?;
             let geom = glue.call_method1("_defn_geom", (d,))?;
             let pts = glue.call_method1("_world_points", (geom.get_item(0)?, &xf))?;
+            let chunk = PyDict::new(py);
+            chunk.set_item("start", (0,0,0,0))?;
+            let mut repairs = geom.get_item(4)?.extract::<usize>()?;
+            let face_ids = PyList::empty(py);
+            chunk.set_item("faces", &face_ids)?;
             for row in geom.get_item(2)?.try_iter()? {
                 let f = row?;
                 let entry = glue.call_method1(
@@ -539,18 +554,22 @@ impl<'p> Builder<'p> {
                     ),
                 )?;
                 if !entry.is_none() {
+                    super::collect::face_keys(&geom, &entry, face_ids.as_any())?;
                     g.as_any()
                         .get_item("faces")?
                         .call_method1("append", (entry,))?;
                 }
             }
-            for (func, key) in [
-                ("_curve_segments", "curves"),
-                ("_loose_edge_segments", "loose_edges"),
-                ("_soft_edge_segments", "soft_edges"),
-            ] {
-                glue.call_method1(func, (d, &xf, g.as_any().get_item(key)?))?;
+            for (soft, field, key) in [(true, "soft_edges", "soft"), (false, "loose_edges", "loose")] {
+                let ids = PyList::empty(py);
+                repairs += super::collect::segments(d, &xf, &g.as_any().get_item(field)?, soft, Some(ids.as_any()))?;
+                chunk.set_item(key, ids)?;
             }
+            let ids = PyList::empty(py);
+            super::collect::curve_segments(d, &xf, &g.as_any().get_item("curves")?, Some(ids.as_any()))?;
+            chunk.set_item("curves", ids)?;
+            chunk.set_item("repairs", repairs)?;
+            g.set_item("source_topology", PyList::new(py, [chunk])?)?;
             let arcs=PyList::empty(self.py);
             super::arcs::collect(d,&xf,arcs.as_any())?;
             if !arcs.is_empty(){g.set_item("source_arcs",arcs)?;}

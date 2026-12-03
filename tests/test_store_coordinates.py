@@ -28,7 +28,7 @@ def test_store_coordinates_moves_weld_and_snapshots(origin, monkeypatch):
     face = mesh.faces[0]
     v = face.loop[0]
     assert v.position_tuple() == ring[0]
-    assert mesh.vertex((x + .01206, y + .02, 0.)).key == v.key
+    assert mesh.vertex((x + .01202, y + .02, 0.)).key == v.key
     assert mesh.edges[0].length() == pytest.approx(.03, abs=1e-9)
     h = History(scene)
     delta = (.001234567891, .002345678912, 0.)
@@ -63,7 +63,7 @@ def test_georeferenced_draw_push_weld_pack_and_endpoint(view, monkeypatch):
     assert commands.add_edges(history, [(p.toTuple(), q.toTuple())
         for p, q in zip(ring, ring[1:] + ring[:1])])["ok"]
     face, = mesh.faces
-    assert mesh.vertex(point(.01206, .020)).key == mesh.vertex_at(ring[0]).key
+    assert mesh.vertex(point(.01202, .020)).key == mesh.vertex_at(ring[0]).key
     assert commands.push_pull(history, face.key, .12345)["ok"]
     assert mesh._store.counts() == (8, 12, 6)
     refresh(view)
@@ -108,7 +108,7 @@ def test_raw_lambert_draw_pick_snap_push_and_weld(view, monkeypatch):
     assert mesh._store.counts() == (4, 4, 1)
     np.testing.assert_array_equal([v.position_tuple() for v in mesh.vertices], ring)
     face, = mesh.faces
-    assert mesh.vertex((650000.01006, 6860000.02, 0.)).key == mesh.vertex_at(ring[0]).key
+    assert mesh.vertex((650000.01002, 6860000.02, 0.)).key == mesh.vertex_at(ring[0]).key
     refresh(view)
     p = view.packed
     assert p.origin == (650000., 6860000., 0.)
@@ -261,8 +261,8 @@ def test_raw_lambert_metal_raster_and_id_buffer(native):
     assert images[0] == images[1]
 
 
-@pytest.mark.parametrize("dtype,counts", [("f4",(1,0,0)), ("f8",(2,1,0))])
-def test_bulk_weld_uses_source_precision_at_the_radius(dtype, counts):
+@pytest.mark.parametrize("dtype,counts", [("f4",(2,1,0)), ("f8",(2,1,0))])
+def test_bulk_weld_keeps_tenth_millimetre_edge_at_both_widths(dtype, counts):
     from built_core import store_views
     points = np.array([[0.,0.,0.], [3.0003e-8,1e-4,0.]], dtype='f4').astype(dtype)
     empty = np.empty(0, dtype=np.int64)
@@ -311,7 +311,7 @@ def test_group_face_pick_at_raw_coordinates(view):
 
 
 @pytest.mark.parametrize("reader", ["deferred", "eager-bulk", "eager-sequential"])
-def test_format_three_reopens_edge_with_original_float32_weld_decision(
+def test_format_three_reopens_both_stored_endpoints(
         tmp_path, monkeypatch, reader):
     from formats import igz
     scene = Scene()
@@ -328,8 +328,8 @@ def test_format_three_reopens_edge_with_original_float32_weld_decision(
     igz.save_scene(scene, path)
     restored = Scene()
     igz.load_into(restored, path)
-    assert len(restored.mesh.edges) == 0
-    assert len(restored.mesh.vertices) == 1
+    assert len(restored.mesh.edges) == 1
+    assert len(restored.mesh.vertices) == 2
 
 
 def test_camera_relative_edit_through_a_far_mirrored_occurrence(monkeypatch):

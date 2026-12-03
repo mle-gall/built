@@ -2625,7 +2625,7 @@
  "{n} shortcuts imported.": "Импортирани са {n} клавишни комбинации.",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "{n} клавишни комбинации принадлежат на недостъпни в тази инсталация действия (например от разширение) и са пропуснати.",
  "Document repaired": "Документът е възстановен",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "Пропуснати са {n} повредени елемента (например координата, която не е число), за да може останалата част от „{name}“ да се отвори. Запазете документа, за да съхраните възстановената версия.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "Пропуснати са {n} повредени елемента, за да може останалата част от „{name}“ да се отвори. Запазете документа, за да съхраните възстановената версия.",
  "Put the scale figure in new documents": "Добавяне на мащабна човешка фигура в новите документи",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "Архитект. Примерното разширение Windowizer: параметрични прозорци от повърхнини и използване на менютата и данните за групите чрез API за разширения.",
  "Active colour changed — click faces to paint it": "Активният цвят е променен — щракнете върху повърхнина, за да я оцветите",

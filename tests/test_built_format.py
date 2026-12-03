@@ -147,20 +147,75 @@ def test_python_reader_handles_distinct_points_in_one_float32_cell(tmp_path, mon
     assert manifest(saved)["scene"]["geom"]["arrays"]["pos"][0] == "<f8"
 
 
-def test_legacy_float32_weld_threshold_is_preserved(monkeypatch):
-    mod = _native.available()
-    if mod is None:
-        pytest.skip("native store unavailable")
-    monkeypatch.setattr(_native, "native", mod)
-    # Squaring these binary32 components in binary64 puts the second point
-    # just outside the weld radius. Original IGZ readers weld this edge shut.
-    points = np.array([[0, 0, 0], [3.0003e-8, 1e-4, 0]], dtype="f")
-    empty = np.empty(0, dtype=np.int64)
-    source = dict(pos=points, edges=[[0, 1]], sizes=empty, counts=empty, rings=empty)
-    legacy, _ = store_views.store_from_source(source)
-    precise, _ = store_views.store_from_source(source, precise=True)
-    assert legacy.counts() == (1, 0, 0)
-    assert precise.counts() == (2, 1, 0)
+def write_indexed_fixture(path, points, edges):
+    marker = {"igz_format": 3} if path.suffix == ".igz" else {"built_format": 1}
+    offset = points.nbytes + edges.nbytes
+    arrays = {"pos": [points.dtype.str, list(points.shape), 0],
+              "edges": ["<i4", list(edges.shape), points.nbytes],
+              "edge_flags": ["|u1", [len(edges)], offset]}
+    for key in ("rings", "ring_sizes", "ring_counts", "face_attr"):
+        arrays[key] = ["<i4", [0], offset + len(edges)]
+    member = "geom/0.bin"
+    document = {**marker, "scene": {"geom": {"member": member, "arrays": arrays}}}
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("document.json", json.dumps(document))
+        archive.writestr(member, points.tobytes() + edges.tobytes() + bytes(len(edges)))
+
+
+@pytest.mark.parametrize("dtype,extension", [("<f4", ".igz"), ("<f8", ".built")])
+@pytest.mark.parametrize("materialize", [False, True])
+def test_open_and_save_preserve_indexed_vertices(tmp_path, dtype, extension, materialize):
+    points = np.array([[0, -0.0, 0], [0.00002, 0, 0], [0.0001, 0, 0]], dtype=dtype)
+    edges = np.array([[2, 1], [1, 0]], dtype="<i4")
+    path = tmp_path / ("fixture" + extension)
+    write_indexed_fixture(path, points, edges)
+    scene = Scene()
+    igz.load_into(scene, path)
+    assert scene.load_repairs == 0
+    if materialize:
+        assert len(scene.mesh.vertices) == 3
+    saved = tmp_path / ("roundtrip" + extension)
+    igz.save_scene(scene, saved)
+    with zipfile.ZipFile(saved) as archive:
+        meta = manifest(saved)["scene"]["geom"]
+        blob = archive.read(meta["member"])
+        for name, expected in (("pos", points), ("edges", edges)):
+            width, shape, start = meta["arrays"][name]
+            assert shape == list(expected.shape)
+            assert np.dtype(width) == expected.dtype
+            assert blob[start:start + expected.nbytes] == expected.tobytes()
+
+
+def test_nonfinite_and_invalid_edges_report_repairs(tmp_path):
+    points = np.array([[0., 0, 0], [0.00002, 0, 0], [float("nan"), 1, 0]], dtype="<f8")
+    edges = np.array([[0, 1], [1, 0], [1, 1], [1, 2]], dtype="<i4")
+    src = tmp_path / "damaged.built"
+    write_indexed_fixture(src, points, edges)
+    scene = Scene()
+    igz.load_into(scene, src)
+    assert scene.load_repairs == 4  # one position, one incident edge, a duplicate and a self-edge
+    assert len(scene.mesh.vertices) == 2 and len(scene.mesh.edges) == 1
+    igz.save_scene(scene, tmp_path / "repaired.built")
+
+
+def test_coincident_vertices_with_separate_indices_survive(tmp_path):
+    points = np.array([[0., 0, 0], [0., 0, 0], [1., 0, 0]], dtype="<f8")
+    edges = np.array([[0, 2], [1, 2]], dtype="<i4")
+    src = tmp_path / "shells.built"
+    write_indexed_fixture(src, points, edges)
+    scene = Scene()
+    igz.load_into(scene, src)
+    assert scene.load_repairs == 0
+    assert len(scene.mesh.vertices) == 3 and len(scene.mesh.edges) == 2
+
+
+@pytest.mark.parametrize("gap,count", [(0.00002, 3), (0.00005, 4), (0.0001, 4)])
+def test_drawn_line_endpoint_weld(gap, count):
+    from built_core import Vec3
+    mesh = Scene().mesh
+    mesh.add_edge(Vec3(0, 0, 0), Vec3(1, 0, 0))
+    mesh.add_edge(Vec3(gap, 0, 0), Vec3(0, 1, 0))
+    assert len(mesh.vertices) == count
 
 
 @pytest.mark.parametrize("precise", [False, True])
@@ -187,3 +242,41 @@ def test_native_point_columns_match_reference_and_world_displacement(precise, mo
         assert old.dtype == new.dtype
         assert old.tobytes() == new.tobytes()
         assert after == pytest.approx(before, rel=1e-13)
+
+
+def test_legacy_coordinate_records_reuse_only_identical_endpoints(tmp_path):
+    a, b, c = [0., 0, 0], [0.00002, 0, 0], [0.0001, 0, 0]
+    src = tmp_path / "legacy.igz"
+    with zipfile.ZipFile(src, "w") as archive:
+        archive.writestr("document.json", json.dumps({
+            "scene": {"edges": [{"a": a, "b": b}, {"a": b, "b": c}], "faces": []}
+        }))
+    scene = Scene()
+    igz.load_into(scene, src)
+    assert scene.load_repairs == 0
+    assert len(scene.mesh.edges) == 2
+    assert [v.position_tuple() for v in scene.mesh.vertices] == list(map(tuple, [a, b, c]))
+
+
+def test_edit_lookup_keeps_source_vertices_after_undo(tmp_path):
+    points = np.array([[0., 0, 0], [1e-5, 0, 0], [1., 0, 0]], dtype="<f8")
+    src = tmp_path / "near.built"
+    write_indexed_fixture(src, points, np.array([[0, 2], [1, 2]], dtype="<i4"))
+    scene = Scene()
+    igz.load_into(scene, src)
+    mesh = scene.mesh
+    first, second, _ = mesh.vertices
+    snap = mesh.capture_state()
+    mesh.add_edge((4.,0,0), (5.,0,0))
+    mesh.restore_state(snap)
+    assert mesh.vertex_at(points[0]) == first
+    assert mesh.vertex_at(points[1]) == second
+
+
+def test_populated_bulk_checks_distance_in_an_isolated_cell():
+    mesh = Scene().mesh
+    mesh.add_edge((1., 0, 0), (2., 0, 0))
+    p = 0.000012
+    points = np.array([[-p,-p,-p], [p,p,p]])
+    _, ids = mesh.bulk_weld(points)
+    assert ids[0] != ids[1]
