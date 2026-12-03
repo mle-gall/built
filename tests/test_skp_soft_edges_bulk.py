@@ -169,7 +169,8 @@ def test_stored_near_endpoints_remain_distinct():
     assert {curve.v0.position.toTuple(), curve.v1.position.toTuple()} == {a, b}
 
 
-def test_import_keeps_separate_source_ids_at_identical_positions():
+@pytest.mark.parametrize("extension", [".igz", ".built"])
+def test_import_keeps_separate_source_ids_at_identical_positions(tmp_path, extension):
     from pathlib import Path
     from formats import skp_reader
 
@@ -182,3 +183,10 @@ def test_import_keeps_separate_source_ids_at_identical_positions():
     assert len({v.position.toTuple() for v in mesh.vertices}) == 8
     assert (len(mesh.vertices), len(mesh.edges), len(mesh.faces)) == (24, 24, 6)
     assert scene.load_repairs == 0
+    path = tmp_path / ("imported" + extension)
+    igz.save_scene(scene, path)
+    reopened = Scene()
+    igz.load_into(reopened, path)
+    saved = reopened.groups[0].mesh
+    assert (len(saved.vertices), len(saved.edges), len(saved.faces)) == (24, 24, 6)
+    assert reopened.load_repairs == 0
