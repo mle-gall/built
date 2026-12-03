@@ -958,6 +958,52 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
     }))?)
 }
 
+/// What a type change says it changed: the members, and the Repeat copies
+/// that follow them ("1 member and 3 copies → IPE 240", council FL13).
+fn changed_members(members: usize, copies: usize) -> String {
+    let members = if members == 1 { "1 member".to_owned() } else { format!("{members} members") };
+    match copies {
+        0 => members,
+        1 => format!("{members} and 1 copy"),
+        n => format!("{members} and {n} copies"),
+    }
+}
+
+/// The copies of every Repeat whose source is one of `owners`, or a Repeat
+/// of one of them (a Repeat of a Repeat): they follow the source's type.
+fn following_copies(scene: &Bound<'_, PyAny>, owners: &[String]) -> PyResult<usize> {
+    let py = scene.py();
+    let proto = py.import("built_core.command_protocol")?;
+    let repeats: Vec<(String, String)> = proto
+        .call_method1("live_rows", (scene,))?
+        .try_iter()?
+        .filter_map(|r| {
+            let r = r.ok()?;
+            if !r.get_item("kind").ok()?.eq("repeat").ok()? {
+                return None;
+            }
+            Some((r.get_item("source").ok()?.extract().ok()?, r.get_item("owner").ok()?.extract().ok()?))
+        })
+        .collect();
+    let mut sources: std::collections::HashSet<String> = owners.iter().cloned().collect();
+    let mut counted = std::collections::HashSet::new();
+    let mut copies = 0;
+    loop {
+        let mut grew = false;
+        for (source, owner) in &repeats {
+            if sources.contains(source) && counted.insert(owner.clone()) {
+                let row = proto.call_method1("live_repeat", (scene, owner))?;
+                copies += row.get_item("copies").ok().and_then(|c| c.extract::<usize>().ok()).unwrap_or(0);
+                sources.insert(owner.clone());
+                grew = true;
+            }
+        }
+        if !grew {
+            return Ok(copies);
+        }
+    }
+}
+
 /// The inspector's answers: swap (one or many, keep edits or not), revert,
 /// select the same type or item, save as type.
 pub(crate) fn inspector_action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -> PyResult<()> {
@@ -983,7 +1029,8 @@ pub(crate) fn inspector_action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_,
             let outside = after.iter().filter(|(k, s)| s.as_str() == "outside" && before.get(*k).is_none_or(|b| b != "outside")).count();
             let name = f.table.find(id).map(|(_, r)| f.table.type_name(f.row["name"].as_str().unwrap_or(""), r)).unwrap_or_default();
             let n = owners.len();
-            let mut text = format!("{} → {name}", if n == 1 { "1 member".to_owned() } else { format!("{n} members") });
+            let copies = following_copies(&scene, &owners)?;
+            let mut text = format!("{} → {name}", changed_members(n, copies));
             if outside > 0 {
                 text.push_str(&format!(" · {outside} junction{} outside {} detail", if outside == 1 { "" } else { "s" }, if outside == 1 { "its" } else { "their" }));
             }
@@ -1412,4 +1459,14 @@ pub(crate) fn rule_run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str
         flash(ctx, "A bundled detail is read-only: Duplicate it to change its rule")?;
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_type_change_counts_the_copies_that_follow() {
+        assert_eq!(super::changed_members(1, 0), "1 member");
+        assert_eq!(super::changed_members(1, 3), "1 member and 3 copies");
+        assert_eq!(super::changed_members(2, 1), "2 members and 1 copy");
+    }
 }
