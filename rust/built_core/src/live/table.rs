@@ -271,6 +271,7 @@ impl Row {
 #[pyo3::pyclass(frozen, skip_from_py_object)]
 #[derive(Default, Clone)]
 pub struct LiveTable {
+    pub(super) template_cache: Arc<super::template::TemplateCache>,
     pub presets: Arc<std::collections::BTreeMap<String, super::presets::Preset>>,
     pub cut_targets: OrdSet<String>,
     pub junctions: OrdSet<String>,

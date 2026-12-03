@@ -17,7 +17,7 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 type Obj<'p> = Bound<'p, PyAny>;
 
 pub const KINDS: [&str; 3] = ["vertex", "edge", "face"];
-pub const FORMAT: i64 = 2;
+pub const FORMAT: i64 = 3;
 /// Reserved for exact geometry (docs/persistent-ids.md §11,
 /// docs/exact-geometry.md §2): the critical feature, the document `ext`
 /// namespace holding its pools, and the block array families binding

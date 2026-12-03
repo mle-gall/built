@@ -231,7 +231,7 @@ fn igz_load_into_inner<'p>(
         {
             let version = data.call_method1("get", ("built_format",))?;
             if !version.is_exact_instance_of::<PyInt>()
-                || !(version.eq(1)? || version.eq(crate::file_ids::FORMAT)?)
+                || !(version.eq(1)? || version.eq(2)? || version.eq(crate::file_ids::FORMAT)?)
                 || archive.is_none()
                 || data.contains("igz_format")?
             {
@@ -498,6 +498,7 @@ fn igz_load_into_inner<'p>(
     if !scene.getattr("doc_ext")?.contains("built.live").unwrap_or(false) {
         crate::hosted_openings::migrate(scene)?;
     }
+    crate::live::template::migrate_registry(scene)?;
     // Members saved before roles: their role from direction (live/roles.rs).
     crate::live::roles::migrate(scene)?;
     let total = repairs.get_item(0)?.add(new)?;

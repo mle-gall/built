@@ -1,10 +1,18 @@
-# Built document format, version 2
+# Built document format, version 3
 
 A Built document uses the extension `.built` and is a ZIP archive. The
 required UTF-8 member `document.json` identifies it with the top-level
-integer `"built_format": 2` (version 1 files still open). The identifier
+integer `"built_format": 3` (versions 1 and 2 still open). The identifier
 is mutually exclusive with `igz_format`. Readers reject unknown Built
 versions.
+
+## Version 3 templates
+
+Model templates live in the preset rows of `ext["built.presets"]` and carry
+`primitive: "template"`. On open, registry components, detail presets and
+assembly rules migrate to these rows. Placed copies keep their preset id.
+A failing type row stores `hidden: true` and a `draft` object with its
+reason, template revision and previous visibility.
 
 ## Version 2: persistent ids
 
