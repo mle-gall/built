@@ -61,16 +61,7 @@ impl ToolBounds {
     pub(crate) fn opening_size(group:&Bound<'_,PyAny>) -> PyResult<[f64;2]> {
         let bounds=Self::placement_bounds(group)?;
         let size=bounds.hi-bounds.lo;
-        let mut dimensions=[size.x,size.z];
-        let Some(params)=group.getattr("ifc")?.call_method1("get",("psets",))?.get_item(".rfa parameters").ok() else {return Ok(dimensions)};
-        for (axis,names) in [["Opening Width","Rough Width"],["Opening Height","Rough Height"]].iter().enumerate() {
-            for name in names {
-                if let Ok(value)=params.get_item(*name).and_then(|p|p.get_item("value")).and_then(|v|Ok(v.extract::<f64>()?)) {
-                    if value.is_finite() && value>0. {dimensions[axis]=value;break;}
-                }
-            }
-        }
-        Ok(dimensions)
+        crate::hosted_openings::aperture_size(group, [size.x, size.z])
     }
     /// Whether a point (in the bounds' frame) lies inside, with a margin.
     pub(crate) fn contains(&self, p: DVec3, margin: f64) -> bool {

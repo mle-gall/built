@@ -159,7 +159,7 @@ pub(crate) fn ask_scale(window: &Obj, group: Py<PyAny>, done: Option<Py<PyAny>>)
         )?)?;
     }
     if let Some(host) = editor.borrow().opening(py)? {
-        for (key, label) in [("sill", "Sill (m)"), ("offset", "Offset (m)")] {
+        for (key, label) in [("sill", "Along face from base (m)"), ("offset", "Offset from face (m)")] {
             let value = py
                 .import("builtins")?
                 .call_method1("format", (host.get_item(key)?, ".6g"))?;

@@ -72,6 +72,7 @@ pub struct PlaceGroup {
     detail: Option<String>,
     dimensions: Option<[f64; 2]>,
     invalid: bool,
+    beyond_edge: bool,
     wall: Option<WallFace>,
     sill: f64,
     reveal: f64,
@@ -87,6 +88,7 @@ impl PlaceGroup {
     fn fit_opening(&mut self) {
         self.opening = None;
         self.invalid = true;
+        self.beyond_edge = true;
         let Some(wall) = &self.wall else { return };
         let free = wall.cuts.as_deref() == Some("none");
         if (!free && wall.corners.len() != 4) || wall.corners.is_empty() || self.segments.is_empty() {
@@ -140,10 +142,10 @@ impl PlaceGroup {
             self.sill = (at.dot(up) - height * 0.5 - base).max(0.);
         }
         let bottom = base + self.sill;
-        self.invalid = !free && (left >= -width - 1e-6
+        self.beyond_edge = !free && (left >= -width - 1e-6
             || right_bound <= width + 1e-6
-            || bottom + height >= top - 1e-6
-            || wall.occupied.iter().any(|loop_| {
+            || bottom + height >= top - 1e-6);
+        self.invalid = self.beyond_edge || (!free && wall.occupied.iter().any(|loop_| {
                 let mut lo = f64::INFINITY;
                 let mut hi = -lo;
                 let mut z = f64::INFINITY;
@@ -213,6 +215,7 @@ impl Tool for PlaceGroup {
                 };
                 self.hosted = true;
                 self.sill = role.sill;
+                self.reveal = role.offset;
                 self.symbol = role.symbol;
                 self.hosts = role.hosts;
                 self.class = role.class;
@@ -282,7 +285,7 @@ impl Tool for PlaceGroup {
             let click = matches!(ev, ToolEvent::Click(_));
             h.call(
                 "opening_feedback",
-                json!([self.invalid, click && self.invalid]),
+                json!([self.invalid, click && self.invalid, self.wall.is_none(), self.beyond_edge]),
             );
             if click && self.opening.is_some() && !self.invalid {
                 let wall = self.wall.as_ref().unwrap();
@@ -352,7 +355,7 @@ impl Tool for PlaceGroup {
             }
             p.value = Some(super::preview::ValueAnchor {
                 at: outline[1],
-                label: "Sill ; offset",
+                label: "Along face from base ; Offset from face",
             });
         }
         if self.template.is_some() {
@@ -394,7 +397,7 @@ mod tests {
         assert_eq!(t.offset, [2., 0.1, 3.8]);
         let outline = t.opening.unwrap();
         assert_eq!(outline[0], [1.5, 0., 3.8]);
-        assert!(t.preview().value.is_some());
+        assert_eq!(t.preview().value.unwrap().label, "Along face from base ; Offset from face");
         t.flipped = true;
         t.fit_opening();
         assert_eq!(t.normal, Some([0., 1., 0.]));

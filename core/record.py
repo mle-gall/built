@@ -149,8 +149,12 @@ def validate(record, registry, schema='IFC4'):
         info = r['storey']
         if not isinstance(info.get('name'), str) or type(info.get('elevation', 0)) not in (int, float) or not math.isfinite(info.get('elevation', 0)):
             errors.append('storey requires a name and finite elevation')
-    if 'fills' in r and (not isinstance(r['fills'], str) or cls not in ('IfcDoor', 'IfcWindow')):
-        errors.append('fills requires an opening GUID on a door or window')
+    if 'fills' in r:
+        domain = TABLES.get(cls, {}).get('domain') if isinstance(cls, str) else None
+        if domain in (None, 'group', 'spatial', 'feature'):
+            errors.append('Only a physical element can fill an opening')
+        if not isinstance(r['fills'], str) or not re.fullmatch(r'[0-3][0-9A-Za-z_$]{21}', r['fills']):
+            errors.append('fills requires an IFC compressed opening GUID')
     openings = r.get('openings', [])
     if not isinstance(openings, list):
         errors.append('openings must be a list')

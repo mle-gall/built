@@ -92,6 +92,12 @@ def test_place_a_type_then_values_per_copy_and_custom_in_one_step_each():
     assert names(a).count("Shelf slat") == 11 and "Drawer left" in names(a) and "Drawer right" not in names(a)
     assert a.ifc["class"] == "IfcFurniture"
     assert reg["types"][a.ifc["type"]]["name"] == "Workbench 1800"
+    import csv
+    import io
+    from core.bim import quantities_csv
+    a.name = 'Bench, "east"'
+    row = next(r for r in csv.DictReader(io.StringIO(quantities_csv(scene))) if r["class"] == "IfcFurniture")
+    assert row["type"] == "Workbench 1800" and row["copy_name"] == a.name
     # This copy: a choice that is not a column; Show when switches parts.
     apply(h, "undo")
     assert a not in scene.groups and "components" not in get(scene)

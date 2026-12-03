@@ -192,6 +192,7 @@ fn import_file(
     dir: &Path,
     source: &str,
     relative: &str,
+    mappings: &Value,
 ) -> PyResult<(Vec<Value>, Vec<String>)> {
     let raw: String = py
         .import("built_rfa")?
@@ -245,22 +246,14 @@ fn import_file(
             .flatten()
             .find(|p| matches!(p["name"].as_str(), Some("IfcExportAs" | "Export to IFC As")))
             .and_then(|p| p["value"].as_str());
-        let placement_category = match export_as {
-            Some("IfcDoor") => "Doors",
-            Some("IfcWindow") => "Windows",
-            _ => category,
-        };
-        // Filed by its own IFC parameter, else by its category; a door or
-        // a window fills an opening in its host (IfcRelFillsElement).
-        let class = family_class(export_as, category);
-        let role = family_host_role(category, class.as_deref());
+        let (class, role) = mapped(mappings, export_as, category);
         let mut defaults = vec![
             json!(["Family", family, ""]),
             json!(["Category", category, ""]),
             json!(["Host", host_label(role.as_ref()), ""]),
         ];
         if let Some(role) = &role {
-            defaults.push(json!(["Default sill", format!("{} mm", role["sill"].as_f64().unwrap_or(0.)), ""]));
+            defaults.push(json!(["Along face from base", format!("{} mm", role["sill"].as_f64().unwrap_or(0.)), ""]));
         }
         for p in ty["parameters"].as_array().into_iter().flatten() {
             defaults.push(json!([
@@ -285,7 +278,7 @@ fn import_file(
         rows.push(
             json!({"key":format!("family:rel:{}",digest(py, &format!("{relative}\0{name}"))?),
             "name": name, "label": name, "category": family, "family": family, "relative": relative, "source":source, "defaults":defaults,
-            "thumb":image,"file":file,"index":index,"family_category":placement_category,"class":class,"verbs":["apply"],
+            "thumb":image,"file":file,"index":index,"family_category":category,"host_role":role,"class":class,"verbs":["apply"],
             "geometry_source": ty["geometry_source"].as_str().unwrap_or("as_saved"), "parameters": ty["parameters"],
             "type_columns": data["family"]["type_columns"]}),
         );
@@ -294,6 +287,7 @@ fn import_file(
 }
 
 fn import_folder(folder: &Path, name: &str) -> PyResult<ImportStatus> {
+    let mapping = mappings(folder)?;
     let id = Python::attach(|py| digest(py, &folder.to_string_lossy()))?;
     let source = format!("collection:{id}");
     let dir = root()?.join(id);
@@ -313,7 +307,7 @@ fn import_folder(folder: &Path, name: &str) -> PyResult<ImportStatus> {
         progress(ImportStatus {
             active: true, detail: format!("{name} · {} of {} · {relative}", i + 1, files.len()), imported: None,
         });
-        match Python::attach(|py| import_file(py, path, &snapshot, &source, &relative)) {
+        match Python::attach(|py| import_file(py, path, &snapshot, &source, &relative, &mapping)) {
             Ok((items, warnings)) => {
                 rows.extend(items);
                 reports.extend(warnings.into_iter().map(|w| format!("{relative}: {w}")));
@@ -363,55 +357,55 @@ pub(crate) fn import_collection(folder: PathBuf, name: Option<String>) -> PyResu
     Ok(())
 }
 
-/// Family categories and the IFC class their types file as (data: one row
-/// per category name as the family files write it, singular or plural).
-const CATEGORY_CLASSES: &[(&str, &str)] = &[
-    ("door", "IfcDoor"),
-    ("window", "IfcWindow"),
-    ("electrical fixture", "IfcOutlet"),
-    ("furniture", "IfcFurniture"),
-    ("casework", "IfcFurniture"),
-    ("column", "IfcColumn"),
-    ("structural column", "IfcColumn"),
-    ("structural framing", "IfcBeam"),
-    ("plumbing fixture", "IfcSanitaryTerminal"),
-    ("lighting fixture", "IfcLightFixture"),
-    ("railing", "IfcRailing"),
-    ("generic model", "IfcBuildingElementProxy"),
-];
+const DEFAULT_MAPPINGS: &str = include_str!("../../../resources/components/import-defaults.json");
 
-/// The class an imported family type files as: its own "Export to IFC As"
-/// parameter when it names an IFC class, else its category's.
-pub(crate) fn family_class(export_as: Option<&str>, category: &str) -> Option<String> {
-    if let Some(c) = export_as.map(str::trim).filter(|c| c.starts_with("Ifc") && c.len() > 3) {
-        return Some(c.to_owned());
-    }
-    let words = category.trim().to_lowercase();
-    let one = words.strip_suffix('s').unwrap_or(&words);
-    CATEGORY_CLASSES.iter().find(|(k, _)| *k == words || *k == one).map(|(_, c)| (*c).to_owned())
+fn bundled_mappings() -> &'static Value {
+    static DATA: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| serde_json::from_str(DEFAULT_MAPPINGS).expect("valid import defaults"))
 }
 
-/// The hosted role an imported family's types declare, by category (data:
-/// .rfa files say where a family is hosted only through its category). A
-/// role names the host classes, the plan symbol and the default sill (mm),
-/// as a component template's `values.roles.host` does (docs/components.md).
-const CATEGORY_HOSTS: &[(&str, &[&str], &str, f64)] = &[
-    ("door", &["IfcWall", "IfcWallStandardCase"], "swing", 0.),
-    ("window", &["IfcWall", "IfcWallStandardCase"], "sash", 900.),
-    ("electrical fixture", &["IfcWall", "IfcWallStandardCase"], "", 300.),
-];
+fn mappings(folder: &Path) -> PyResult<Value> {
+    let base: PathBuf = Python::attach(|py| py.import("built_core.paths")?.call_method0("app_root")?.extract())?;
+    let read = |file: &Path| -> PyResult<Value> {
+        serde_json::from_slice(&fs::read(file)?).map_err(|e| PyValueError::new_err(format!("{}: {e}", file.display())))
+    };
+    let mut defaults = read(&base.join("resources/components/import-defaults.json"))?;
+    let local = folder.join("import-defaults.json");
+    if local.is_file() {
+        let overrides = read(&local)?;
+        for (category, fields) in overrides.as_object().ok_or_else(|| PyValueError::new_err("Expected category mappings"))? {
+            for (key, value) in fields.as_object().ok_or_else(|| PyValueError::new_err("Expected class or role mapping"))? {
+                defaults[category][key] = value.clone();
+            }
+        }
+    }
+    Ok(defaults)
+}
+
+fn mapped(data: &Value, export_as: Option<&str>, category: &str) -> (Option<String>, Option<Value>) {
+    let words = category.trim().to_lowercase();
+    let row = data.get(&words).or_else(|| words.strip_suffix('s').and_then(|s| data.get(s)));
+    let class = export_as.map(str::trim).filter(|c| c.starts_with("Ifc") && c.len() > 3)
+        .or_else(|| row.and_then(|r| r["class"].as_str()));
+    let role = row.and_then(|r| r.get("role")).or_else(|| {
+        data.as_object()?.values().find_map(|r| (r["class"].as_str() == class).then(|| r.get("role")).flatten())
+    }).filter(|v| v.is_object()).cloned();
+    (class.map(str::to_owned), role)
+}
+
+pub(crate) fn family_class(export_as: Option<&str>, category: &str) -> Option<String> {
+    mapped(bundled_mappings(), export_as, category).0
+}
 
 /// A hosted role's hosts in words ("Wall", "Slab or Roof"); "Free
 /// placement" without a role.
 pub(crate) fn host_label(role: Option<&serde_json::Value>) -> String {
     let Some(role) = role else { return "Free placement".into() };
-    let mut names: Vec<String> = Vec::new();
-    for c in role["class"].as_array().or(role["hosts"].as_array()).into_iter().flatten().filter_map(|c| c.as_str()) {
-        let n = c.trim_start_matches("Ifc").trim_end_matches("StandardCase").to_owned();
-        if !names.contains(&n) {
-            names.push(n);
-        }
-    }
+    let classes: Vec<&str> = role["class"].as_array().or(role["hosts"].as_array())
+        .into_iter().flatten().filter_map(|c| c.as_str()).collect();
+    let names: Vec<_> = classes.iter()
+        .filter(|class| !classes.iter().any(|base| base != *class && built_types::hosting::is_class(class, base)))
+        .map(|class| crate::inspector::class_words(class)).collect();
     if names.is_empty() { "Wall".into() } else { names.join(" or ") }
 }
 
@@ -419,17 +413,23 @@ pub(crate) fn host_label(role: Option<&serde_json::Value>) -> String {
 /// role of the category its class files (a Generic Model exported as a
 /// door is hosted as a door). `None`: placed freely.
 pub(crate) fn family_host_role(category: &str, class: Option<&str>) -> Option<serde_json::Value> {
-    let words = category.trim().to_lowercase();
-    let one = words.strip_suffix('s').unwrap_or(&words).to_owned();
-    let by_class = class.and_then(|c| CATEGORY_CLASSES.iter().find(|(_, k)| *k == c).map(|(n, _)| (*n).to_owned()));
-    let keys = [Some(words.clone()), Some(one), by_class];
-    let row = keys.iter().flatten().find_map(|k| CATEGORY_HOSTS.iter().find(|(n, ..)| *n == k.as_str()));
-    row.map(|(_, hosts, symbol, sill)| serde_json::json!({"class": hosts, "symbol": symbol, "sill": sill}))
+    mapped(bundled_mappings(), class, category).1
 }
 
 #[cfg(test)]
 mod class_tests {
     use super::*;
+
+    #[test]
+    fn collection_role_controls_host_while_explicit_export_class_wins() {
+        let mut data = bundled_mappings().clone();
+        data["electrical fixture"]["role"] = json!({"hosts":["IfcDuctSegment"],"sill":75});
+        let (class, role) = mapped(&data, Some("IfcSensor"), "Electrical Fixtures");
+        assert_eq!(class.as_deref(), Some("IfcSensor"));
+        assert_eq!(role, Some(json!({"hosts":["IfcDuctSegment"],"sill":75})));
+        data["electrical fixture"]["role"] = Value::Null;
+        assert!(mapped(&data, Some("IfcWindow"), "Electrical Fixtures").1.is_none());
+    }
 
     #[test]
     fn a_family_files_by_its_ifc_parameter_then_its_category() {
@@ -644,7 +644,10 @@ pub(crate) fn family_items(manifests: &[Value]) -> Vec<Value> {
             }
             let class = first["class"].clone();
             let category = first["family_category"].as_str().unwrap_or("").to_owned();
-            let role = family_host_role(&category, class.as_str());
+            let role = match first.get("host_role") {
+                Some(role) => role.as_object().map(|_| role.clone()),
+                None => family_host_role(&category, class.as_str()),
+            };
             let hosted = role.is_some();
             let middle = &rows[n / 2];
             out.push(json!({

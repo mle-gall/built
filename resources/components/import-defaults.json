@@ -1,0 +1,59 @@
+{
+  "door": {
+    "class": "IfcDoor",
+    "role": {
+      "class": [
+        "IfcWall"
+      ],
+      "symbol": "swing",
+      "sill": 0
+    }
+  },
+  "window": {
+    "class": "IfcWindow",
+    "role": {
+      "class": [
+        "IfcWall"
+      ],
+      "symbol": "sash",
+      "sill": 900
+    }
+  },
+  "electrical fixture": {
+    "class": "IfcOutlet",
+    "role": {
+      "class": [
+        "IfcWall"
+      ],
+      "symbol": "",
+      "sill": 300
+    }
+  },
+  "furniture": {
+    "class": "IfcFurniture"
+  },
+  "casework": {
+    "class": "IfcFurniture"
+  },
+  "column": {
+    "class": "IfcColumn"
+  },
+  "structural column": {
+    "class": "IfcColumn"
+  },
+  "structural framing": {
+    "class": "IfcBeam"
+  },
+  "plumbing fixture": {
+    "class": "IfcSanitaryTerminal"
+  },
+  "lighting fixture": {
+    "class": "IfcLightFixture"
+  },
+  "railing": {
+    "class": "IfcRailing"
+  },
+  "generic model": {
+    "class": "IfcBuildingElementProxy"
+  }
+}

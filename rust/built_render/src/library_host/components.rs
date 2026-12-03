@@ -20,18 +20,14 @@ fn obj<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
 }
 
 /// The host classes an action names (`hosts`, or one `host` from older
-/// callers): a wall brings its standard case along.
+/// callers). The host matcher resolves IFC subtypes at placement.
 pub(crate) fn host_classes_of(v: &Value) -> Vec<String> {
     let mut hosts: Vec<String> = match v["hosts"].as_array() {
         Some(a) => a.iter().filter_map(|h| h.as_str().map(str::to_owned)).collect(),
         None => v["host"].as_str().filter(|h| !h.is_empty()).map(|h| vec![h.to_owned()]).unwrap_or_default(),
     };
-    if hosts.iter().any(|h| h == "IfcWall") && !hosts.iter().any(|h| h == "IfcWallStandardCase") {
-        hosts.push("IfcWallStandardCase".into());
-    }
-    if !hosts.iter().any(|h| h == "IfcWall") {
-        hosts.retain(|h| h != "IfcWallStandardCase");
-    }
+    let selected = hosts.clone();
+    hosts.retain(|h| !selected.iter().any(|base| base != h && built_types::hosting::is_class(h, base)));
     hosts.dedup();
     hosts
 }
@@ -210,7 +206,9 @@ pub(crate) fn place(ctx: &Bound<'_, PyAny>, verb: &str, item: &Bound<'_, PyAny>)
     let role = host_role(&t);
     if let Some(role) = role {
         if let Some(d) = hosted_detail(ctx, class, role)? {
-            group.getattr("ext")?.set_item("junction", d)?;
+            let ext = group.getattr("ext")?;
+            ext.set_item("junction", d)?;
+            ext.set_item("junction_picked", false)?;
         }
     }
     if let Some(id) = &id {
@@ -343,30 +341,14 @@ fn host_classes(scene: &Bound<'_, PyAny>) -> PyResult<Value> {
     Ok(v)
 }
 
-static IFC_CLASSES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
-
-/// The IFC vocabulary's element classes and their domains, by name: read
-/// once from the bundled tables (`core.ifc_tables`) the first time a
-/// component is selected.
-pub(crate) fn ifc_classes() -> Vec<(String, String)> {
-    if let Some(v) = IFC_CLASSES.get() {
-        return v.clone();
-    }
-    let read = Python::attach(|py| -> PyResult<Vec<(String, String)>> {
-        let tables = py.import("core.ifc_tables")?.getattr("TABLES")?;
-        let mut out = Vec::new();
-        for item in tables.call_method0("items")?.try_iter()? {
-            let (name, info): (String, Bound<'_, PyAny>) = item?.extract()?;
-            let domain = info.call_method1("get", ("domain", ""))?.extract::<Option<String>>()?.unwrap_or_default();
-            out.push((name, domain));
-        }
-        out.sort();
-        Ok(out)
+/// Concrete and abstract host classes in the generated IFC vocabulary.
+pub(crate) fn ifc_classes() -> &'static [String] {
+    static CLASSES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        let mut classes: Vec<_> = built_types::hosting::vocabulary().map(str::to_owned).collect();
+        classes.sort();
+        classes
     });
-    match read {
-        Ok(v) => IFC_CLASSES.get_or_init(|| v).clone(),
-        Err(_) => Vec::new(),
-    }
+    &CLASSES
 }
 
 /// The family types a model carries: definitions of the same family file
@@ -757,7 +739,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
                 t["values"]["roles"]["host"] = Value::Object(role);
             }
             p.call_method1("component_template_set", (&history, obj(py, &t)?))?;
-            let names: Vec<String> = hosts.iter().filter(|h| *h != "IfcWallStandardCase").map(|h| crate::inspector::class_words(h).to_lowercase()).collect();
+            let names: Vec<String> = hosts.iter().map(|h| crate::inspector::class_words(h).to_lowercase()).collect();
             let word = if names.is_empty() { "placed freely".to_owned() } else { format!("hosted in: {}", names.join(", ")) };
             win.call_method1("notify", ("info", format!("{} is {word} · place it from Library › Components", t["name"].as_str().unwrap_or("The component")))).ok();
         }

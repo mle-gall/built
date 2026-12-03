@@ -246,3 +246,10 @@ def test_the_installed_module_matches_its_sources():
     assert built == _source_hash(src), (
         "built_core was built from other sources than rust/: "
         "run scripts/build_native.sh")
+
+def test_documented_setup_builds_launcher_with_the_venv():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    setup = (root / "docs/development.md").read_text().split("## Running tests")[0]
+    assert "VENV=.venv scripts/build_native.sh --with-launcher" in setup
+    assert "cargo build" not in setup

@@ -46,11 +46,13 @@ def world_min(g):
     return [round(min(getattr(p, a)() for p in pts), 6) for a in ("x", "y", "z")]
 
 
-def test_a_fitting_on_a_beam_cuts_nothing_and_follows_its_beam():
+@pytest.mark.parametrize("placed", [True, False])
+def test_a_fitting_on_a_beam_cuts_nothing_and_follows_its_beam(placed):
     scene = Scene()
     h = History(scene)
     beam = box(scene, "Beam", "IfcBeam", (4, .2, .3))
-    beam.xform = Matrix4()  # a placed member, as the Sweep tool makes it
+    if placed:
+        beam.xform = Matrix4()  # swept member, or a box moved by its vertices
     before = solid_volume(beam)
     g = live.component_copy(scene, hanger(), None)
     hang(h, g, beam)
@@ -155,6 +157,10 @@ def test_a_recess_cuts_as_deep_as_its_detail_says_and_exports_as_a_recess(tmp_pa
     path = tmp_path / "recess.ifc"
     save_ifc(scene, path)
     text = path.read_text()
+    import re
+    fill = re.search(r"(#\d+)\s*=\s*IFCJUNCTIONBOX\(", text).group(1)
+    opening = re.search(r"(#\d+)\s*=\s*IFCOPENINGELEMENT\(", text).group(1)
+    assert re.search(rf"IFCRELFILLSELEMENT\([^;]*,{opening},{fill}\);", text)
     assert ".RECESS." in text and ".OPENING." not in text
 
 
@@ -243,3 +249,195 @@ def test_a_fitting_follows_a_swept_member_its_path_moves():
     assert world_min(g) == pytest.approx([at[0], at[1], at[2] + .6], abs=1e-6)
     apply(h, "undo")
     assert world_min(g) == pytest.approx(at, abs=1e-6)
+
+
+def test_opposing_recesses_use_their_own_occupied_depth(tmp_path):
+    scene = Scene()
+    h = History(scene)
+    wall = box(scene, "Host", "IfcWall", (3, .7, .7))
+    apply(h, "preset_update", rows=[recess_detail("IfcJunctionBox")])
+    t = template("00000000000000c8", "Sensor", "IfcJunctionBox", ["IfcWall"], (300, 50, 300))
+    before = solid_volume(wall)
+    for y, sign in [(0, 1), (.7, -1)]:
+        g = live.component_copy(scene, t, None)
+        apply(h, "place_group", template=g.uid, _pending=g,
+              basis=[[sign, 0, 0], [0, sign, 0], [0, 0, 1]],
+              offset=[1 if sign == 1 else 1.3, y, .2],
+              wall_host={"uid": wall.uid, "sill": .2, "offset": 0, "flipped": False})
+    assert solid_volume(wall) == pytest.approx(before - 2 * .3 * .3 * .05)
+    assert len(wall.ifc["openings"]) == 2
+    assert all("frame" in entry and "depth" in entry for entry in wall.ifc["openings"])
+    # Prior files persisted the shared frame on the host. A live recess
+    # already records its depth, including which side of that frame it cuts.
+    wall.ext["opening_frame"] = wall.ifc["openings"][0]["frame"]
+    for entry in wall.ifc["openings"]:
+        del entry["frame"]
+        del entry["depth"]
+    path = tmp_path / "shared-frame.built"
+    igz.save_scene(scene, path)
+    reopened = Scene()
+    igz.load_into(reopened, path)
+    host = reopened.groups_by_uid()[wall.uid]
+    a, b = host.ifc["openings"]
+    assert a["depth"][1] < b["depth"][0]
+    assert len(a["frame"]) == len(b["frame"]) == 16
+
+
+
+def test_role_binds_clearance_independently_of_the_body():
+    scene = Scene()
+    h = History(scene)
+    wall = box(scene, "Host", "IfcWall", (4, .2, 2.7))
+    t = template("00000000000000c9", "Sensor", "IfcSensor", ["IfcWall"], (300, 50, 300))
+    t["values"]["params"].append(dict(key="clear_span", name="Clear span", kind="length", unit="mm", expr=400))
+    t["values"]["roles"]["host"]["aperture"] = {"width": "clear_span"}
+    g = live.component_copy(scene, t, None)
+    apply(h, "place_group", template=g.uid, _pending=g, basis=FRONT, offset=[1, 0, .3],
+          wall_host={"uid": wall.uid, "sill": .3, "offset": 0, "flipped": False})
+    def width():
+        left, _, right, _ = wall.ifc["openings"][0]["wall_rect"]
+        return (right - left) * 4
+    assert width() == pytest.approx(.4)
+    live.component_set(h, [g.uid], {"clear_span": 500}, None, True)
+    assert width() == pytest.approx(.5)
+
+
+def test_nested_host_is_addressed_in_its_parent_and_recuts_after_a_move():
+    from built_core.history import MakeNestedGroupCommand
+    scene = Scene()
+    h = History(scene)
+    wall = box(scene, "Panel", "IfcWall", (4, .2, 2.7))
+    h.execute(MakeNestedGroupCommand([], [], [wall], name="Module"))
+    parent = scene.groups[0]
+    parent.xform = Matrix4()
+    apply(h, "move_placements", placements=[parent.uid], delta=[0, 3, 0])
+    t = template("00000000000000cb", "Sensor", "IfcSensor", ["IfcWall"], (300, 50, 300))
+    g = live.component_copy(scene, t, None)
+    apply(h, "place_group", template=g.uid, _pending=g, basis=FRONT, offset=[1, 3, .3],
+          wall_host={"uid": wall.uid, "sill": .3, "offset": 0, "flipped": False})
+    assert g.ext["wall_host"]["path"] == [parent.uid, wall.uid]
+    old = wall.ifc["openings"][0]["wall_rect"][0]
+    apply(h, "move_placements", placements=[g.uid], delta=[.4, 0, 0])
+    assert wall.ifc["openings"][0]["wall_rect"][0] == pytest.approx(old + .1)
+
+
+def test_a_repeated_panel_hosts_one_cut_at_its_station(tmp_path):
+    from tests.test_repeat_refs import copy_of, repeat, reopen, set_rule
+
+    scene = Scene()
+    history = History(scene)
+    panel = box(scene, "Panel", "IfcPlate", (2, .2, 1))
+    panel.xform = Matrix4()
+    repeat(history, panel, (5, 0, 0), count=3, step=2500)
+    station = copy_of(scene, 2)
+    fill = live.component_copy(scene, template("00000000000000ce", "Insert", "IfcSensor",
+                                               ["IfcPlate"], (100, 50, 100)), None)
+    x = world_min(station)[0] + .5
+    apply(history, "place_group", template=fill.uid, _pending=fill, basis=FRONT, offset=[x, 0, .3],
+          wall_host={"uid": station.uid, "sill": .3, "offset": 0, "flipped": False})
+    assert not panel.ifc.get("openings") and not copy_of(scene, 3).ifc.get("openings")
+    assert solid_volume(station) == pytest.approx(solid_volume(panel) - .1 * .1 * .2)
+    set_rule(history, count=3, step=3000)
+    assert world_min(fill)[0] == pytest.approx(world_min(copy_of(scene, 2))[0] + .5)
+    assert copy_of(reopen(scene, tmp_path), 2).ifc["openings"][0]["fill_uid"] == fill.uid
+    set_rule(history, count=1, step=3000)
+    assert junctions(scene)[0]["reason"]["criterion"] == "copy_gone"
+    apply(history, "undo")
+    assert junctions(scene)[0]["state"] == "ok"
+
+
+def test_a_recess_keeps_its_face_on_a_swept_host():
+    scene = Scene()
+    h = History(scene)
+    apply(h, "create_sweeps", sweeps=[dict(profile=dict(library="basic/wall", params=dict(width=700, height=700)),
+          attachment="bottom_left", path=dict(points=[[0, 0, 0], [3, 0, 0]]))])
+    wall = scene.groups[-1]
+    apply(h, "preset_update", rows=[recess_detail("IfcSensor")])
+    fill = live.component_copy(scene, template("00000000000000cf", "Sensor", "IfcSensor",
+                                               ["IfcWall"], (300, 50, 300)), None)
+    volume = solid_volume(wall)
+    outline = [[1, .5, .7], [1, .2, .7], [1.3, .2, .7], [1.3, .5, .7]]
+    apply(h, "place_group", template=fill.uid, _pending=fill, basis=[[0, -1, 0], [0, 0, -1], [1, 0, 0]],
+          offset=outline[0], wall_host={"uid": wall.uid, "outline": outline, "normal": [0, 0, 1],
+                                       "up": [1, 0, 0], "sill": 1, "offset": 0, "flipped": False})
+    opening, = wall.ifc["openings"]
+    assert abs(opening["frame"][6]) == pytest.approx(.7)
+    assert solid_volume(wall) == pytest.approx(volume - .3 * .3 * .05)
+    assert junctions(scene)[0]["state"] == "ok"
+
+
+@pytest.mark.parametrize("base,actual", [("IfcBeam", "IfcBeamStandardCase"),
+                                        ("IfcFlowSegment", "IfcDuctSegment")])
+def test_host_subtypes_take_a_chosen_recess_but_default_to_no_cut(base, actual, tmp_path):
+    scene = Scene()
+    history = History(scene)
+    host = box(scene, "Host", actual, (4, .4, 1))
+    volume = solid_volume(host)
+    fill = live.component_copy(scene, template("00000000000000ca", "Sensor", "IfcSensor",
+                                               [base], (100, 50, 100)), None)
+    apply(history, "place_group", template=fill.uid, _pending=fill, basis=FRONT, offset=[1, 0, .3],
+          wall_host={"uid": host.uid, "sill": .3, "offset": 0, "flipped": False})
+    choices = live.hosted_details(scene, fill.uid)
+    assert choices["detail"] == FITTING and solid_volume(host) == pytest.approx(volume)
+    assert {d["uid"] for d in choices["details"]} == {FITTING, OPENING, RECESS}
+    apply(history, "set_hosted_detail", placement=fill.uid, detail=RECESS)
+    assert junctions(scene)[0]["state"] == "ok"
+    assert solid_volume(host) == pytest.approx(volume - .1 * .05 * .1)
+    assert host.ifc["openings"][0]["recess"]
+    path = tmp_path / "chosen.built"
+    igz.save_scene(scene, path)
+    reopened = Scene()
+    igz.load_into(reopened, path)
+    assert live.hosted_details(reopened, fill.uid)["detail"] == RECESS
+    apply(history, "undo")
+    assert live.hosted_details(scene, fill.uid)["detail"] == FITTING
+
+
+def test_model_detail_declares_which_hosts_prefer_it_and_which_can_choose_it():
+    from copy import deepcopy
+
+    detail = recess_detail("IfcSensor")
+    detail["values"]["rule"]["roles"]["host"] = {
+        "may_be_chosen_on": ["IfcBeam", "IfcDuctSegment"],
+        "default_on": ["IfcBeam"],
+    }
+    for cls, default, available in [("IfcBeamStandardCase", detail["uid"], True),
+                                    ("IfcDuctSegment", FITTING, True), ("IfcPlate", OPENING, False)]:
+        scene = Scene()
+        history = History(scene)
+        host = box(scene, "Host", cls, (4, .4, 1))
+        apply(history, "preset_update", rows=[detail])
+        t = template("00000000000000cb", "Sensor", "IfcSensor", [cls], (100, 50, 100))
+        fill = live.component_copy(scene, t, None)
+        apply(history, "place_group", template=fill.uid, _pending=fill, basis=FRONT, offset=[1, 0, .3],
+              wall_host={"uid": host.uid, "sill": .3, "offset": 0, "flipped": False})
+        info = live.hosted_details(scene, fill.uid)
+        assert info["detail"] == default
+        assert info["problem"] is None
+        assert (detail["uid"] in {d["uid"] for d in info["details"]}) is available
+        if cls == "IfcDuctSegment":
+            apply(history, "set_hosted_detail", placement=fill.uid, detail=detail["uid"])
+            chosen = live.hosted_details(scene, fill.uid)
+            assert chosen["detail"] == detail["uid"] and chosen["problem"] is None
+            revised = deepcopy(detail)
+            revised["values"]["rule"]["roles"]["host"]["may_be_chosen_on"] = ["IfcBeam"]
+            apply(history, "preset_update", rows=[revised])
+            row, = junctions(scene)
+            assert row["state"] == "outside"
+            assert row["reason"] == {"role": "host", "criterion": "class", "value": cls, "limit": ["IfcBeam"]}
+            assert cls in live.hosted_details(scene, fill.uid)["problem"]
+            apply(history, "undo")
+            assert junctions(scene)[0]["state"] == "ok"
+        elif not available:
+            # A saved choice no longer takes the host. A provisional Library
+            # suggestion is ignored, but an explicit choice shows its failed term.
+            fill.ext["junction"] = detail["uid"]
+            fill.ext["junction_picked"] = False
+            assert live.hosted_details(scene, fill.uid)["detail"] == default
+            fill.ext["junction_picked"] = True
+            invalid = live.hosted_details(scene, fill.uid)
+            assert invalid["detail"] == detail["uid"] and invalid["detail_name"] == detail["name"]
+            assert all(word in invalid["problem"] for word in ("host", "IfcPlate", "IfcBeam", "IfcDuctSegment"))
+            assert detail["uid"] not in {d["uid"] for d in invalid["details"]}
+            apply(history, "set_hosted_detail", placement=fill.uid, detail=default)
+            assert live.hosted_details(scene, fill.uid)["problem"] is None

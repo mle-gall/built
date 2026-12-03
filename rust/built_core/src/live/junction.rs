@@ -933,7 +933,13 @@ fn outside_role(
     let problem = |what: &str, value: Value| {
         Some(json!({"role":name,"criterion":what,"value":value,"limit":rule[what]}))
     };
-    if let Some(classes) = rule["class"].as_array() {
+    let classes = if name == "host" {
+        built_types::hosting::host_classes(rule, "may_be_chosen_on")
+            .filter(|classes| !classes.iter().any(|c| c == "*"))
+    } else {
+        rule["class"].as_array().map(Vec::as_slice)
+    };
+    if let Some(classes) = classes {
         // A copy's own class, not its Repeat assembly's.
         let member = station_of(binding)
             .map(|(_, copy, part)| repeat::copies::part_uid(&copy, &part))
@@ -949,8 +955,12 @@ fn outside_role(
                     .ok()
             });
         let value = json!(class);
-        if !classes.contains(&value) {
-            return Ok(problem("class", value));
+        let matches = if name == "host" {
+            value.as_str().is_some_and(|actual| classes.iter().filter_map(Value::as_str)
+                .any(|base| built_types::hosting::is_class(actual, base)))
+        } else { classes.contains(&value) };
+        if !matches {
+            return Ok(Some(json!({"role":name,"criterion":"class","value":value,"limit":classes})));
         }
     }
     if let Some(profiles) = rule["profile"].as_array() {
@@ -1000,7 +1010,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
     let mut row = (*t.rows[uid]).clone();
     if matches!(
         row.joint.reason["criterion"].as_str(),
-        Some("opening_overlap" | "wall_faces")
+        Some("opening_overlap" | "wall_edge" | "wall_faces")
     ) {
         return Ok(false);
     }
@@ -1014,7 +1024,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
         // A linked copy rides on its host's path as on its placement.
         fields_changed |= hosting::follow(scene, t, &row)?;
         match hosting::resize(scene, t, &mut row)? {
-            Ok(changed) => fields_changed = changed,
+            Ok(changed) => fields_changed |= changed,
             Err(reason) => {
                 set_reason(
                     &mut row,

@@ -671,11 +671,11 @@ impl ViewportToolHost {
                 Value::Null
             }
             "opening_feedback" => {
-                let (invalid,warn):(bool,bool)=args(arg)?;
+                let (invalid, warn, missing, edge): (bool, bool, bool, bool) = args(arg)?;
                 if let Some(tool)=&self.tool {
                     tool.bind(py).setattr("wireframe_color",if invalid {(0.85,0.16,0.16,1.)}else{(0.96,0.72,0.29,1.)})?;
                 }
-                if warn { view.call_method0("window")?.call_method1("notify",("warning",py.import("built_core.i18n")?.call_method1("tr",(crate::hosted_openings::INVALID,))?))?; }
+                if warn { view.call_method0("window")?.call_method1("notify",("warning",py.import("built_core.i18n")?.call_method1("tr",(if missing { "Select an unlocked face of a compatible host." } else if edge { "Opening extends beyond the host face." } else { "Opening overlaps another opening." },))?))?; }
                 Value::Null
             }
             // The host face under the cursor for a hosted copy: any planar
@@ -702,7 +702,7 @@ impl ViewportToolHost {
                 let owner = placement.getattr_opt("source_occurrence")?.unwrap_or_else(|| placement.clone());
                 let record = owner.getattr_opt("ifc")?.filter(|r| !r.is_none());
                 let class = record.and_then(|r| r.get_item("class").ok()).and_then(|v| v.extract::<String>().ok());
-                if face.is_none() || !class.as_ref().is_some_and(|c| hosts.contains(c))
+                if face.is_none() || !class.as_ref().is_some_and(|c| hosts.iter().any(|h| built_types::hosting::is_class(c, h)))
                     || owner.getattr_opt("locked")?.is_some_and(|v| v.is_truthy().unwrap_or(true)) {
                     return Ok(Some(crate::hosted_openings::aperture_at(&view.getattr("scene")?,origin,dir)?.unwrap_or(Value::Null)));
                 }
@@ -711,7 +711,6 @@ impl ViewportToolHost {
                 let dot = dir.dot(normal);
                 if dot.abs() < 1e-8 { return Ok(Some(Value::Null)); }
                 let point = origin + dir * (center-origin).dot(normal)/dot;
-                if !view.getattr("scene")?.getattr("groups")?.contains(&owner)? {return Ok(Some(Value::Null));}
                 // What the hosted detail cuts here decides which faces take
                 // the copy: one that cuts nothing takes any planar face.
                 let cut = crate::live::cut_for(&view.getattr("scene")?, named.as_deref(), &fill_class, class.as_deref().unwrap_or(""))?;

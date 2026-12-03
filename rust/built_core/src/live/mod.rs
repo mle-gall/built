@@ -25,6 +25,7 @@ mod presets;
 pub(crate) mod profile;
 mod profile_faces;
 mod reference;
+pub(crate) use reference::frame as occurrence_frame;
 mod repeat;
 pub(crate) mod roles;
 pub mod sketch;
@@ -139,6 +140,20 @@ fn group<'p>(py: Python<'p>, table: &LiveTable, uid: &str) -> Option<Obj<'p>> {
     doc::lock()
         .handle_ref(py, *table.groups.get(uid)?)
         .map(|g| g.into_bound(py))
+}
+/// The live table indexes cut targets and unambiguous placement UIDs throughout the occurrence tree.
+pub(crate) fn opening_targets<'p>(scene: &Obj<'p>) -> PyResult<Vec<Obj<'p>>> {
+    let Some(table) = current(scene.py(), root(scene)?) else { return Ok(Vec::new()) };
+    Ok(table.cut_targets.iter().filter_map(|id| group(scene.py(), &table, &table.rows[id].owner)).collect())
+}
+
+pub(crate) fn linked_occurrence<'p>(scene: &Obj<'p>, uid: &str) -> PyResult<Option<Obj<'p>>> {
+    let key = root(scene)?;
+    if let Some(table) = current(scene.py(), key) {
+        return Ok(group(scene.py(), &table, uid));
+    }
+    let placements = index(key);
+    Ok(placements.get(uid).and_then(|k| doc::lock().handle_ref(scene.py(), *k)).map(|g| g.into_bound(scene.py())))
 }
 fn loose_mesh<'p>(scene: &Obj<'p>) -> PyResult<Obj<'p>> {
     match scene
@@ -621,6 +636,10 @@ pub(crate) fn finish(
                     if !t.repeats.is_empty() && driven::translation_changed(old, new) {
                         translated.insert(*k);
                     }
+                }
+                Op::Set { k, f: Field::Axes, old, new } if old != new => {
+                    // Mesh-backed groups carry their axes with the vertices.
+                    moved.insert(*k);
                 }
                 Op::SetMany { keys, f: Field::Xform, old, new } => {
                     moved.extend(keys.iter().copied());

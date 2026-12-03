@@ -110,11 +110,11 @@ def test_two_objects_and_csv_takeoff():
     assert {o["class"] for o in objs} == {"IfcWall", "IfcSlab"}
     csv = quantities_csv(scene)
     lines = csv.strip().splitlines()
-    assert lines[0] == "class,name,metrado,unit,area_m2,volume_m3"
+    assert lines[0] == "class,name,metrado,unit,area_m2,volume_m3,type,copy_name"
     assert len(lines) == 3
     # wall metrado = net side area (4.0 × 2.6), volume = 2.6 m³
     wall = next(ln for ln in lines if "IfcWall" in ln)
-    assert ",10.4000,m2," in wall and wall.endswith(",2.6000")
+    assert ",10.4000,m2," in wall and wall.endswith(",2.6000,,")
     slab = next(ln for ln in lines if "IfcSlab" in ln)
     assert ",4.0000,m2," in slab                    # 2×2 sheet, net area
 

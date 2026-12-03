@@ -103,6 +103,12 @@ its opening (`symbol`: `swing`, `sash` or none) and its default sill (`sill`,
 mm from the host face's lower edge). A copy carries it as `ext.host_role`
 (`component_copy` writes it); a socket box in a wall, a vent in a roof, a
 sleeve in a slab or a hanger on a beam are hosted the same way as a door.
+The role can declare an `offset` in millimetres from the host face and bind
+the opening to length parameters, for example
+`"aperture": {"width": "clear_span", "height": "clear_height"}`.
+Placement and resizing read the same parameters. Older imported families
+retain their Opening Width/Height and Rough Width/Height mappings.
+
 The member presets of a type table declare theirs as `values.host` (the
 Door leaf example), so *Cut its opening in its host* hosts a member its
 path crosses.
@@ -132,24 +138,26 @@ component's. The detail's contents item marked `hosted_opening` says it:
 | the same with `"depth": "<expression, mm>"` | a recess that deep, from the face the copy is on (`hosted.depth`, `host.thickness`, `hosted.width`, `hosted.height` and the detail's parameters); as deep as the host is an opening | `IfcOpeningElement` `.RECESS.` |
 | no `hosted_opening` item | nothing: the copy is linked to its host and the host is never touched (a hanger on a beam, a bracket on a column, a fitting on a face) | no opening, no fill |
 
-A detail that cuts nothing takes any planar face, inside the host's outline
-or past it; one that cuts must fit inside the face and miss the other
-openings. The bundled details are *Hosted opening* (walls, slabs, roofs,
-coverings, plates), *Hosted recess* (the same hosts, as deep as the copy)
-and *Hosted fitting* (any host, cuts nothing).
+A fitting can extend past its host face. An opening or recess must fit
+inside the face and clear the occupied depth of other cuts.
 
-The detail comes from the **hosted detail whose rule takes it** (library
-audit M3): the first detail of meeting `hosted` whose rule names the copy's
-class for `hosted` and takes the host's class; then a generic one (a rule
-naming no hosted class) whose rule names the host's class; then a generic
-one taking any host; then any generic one. A copy may name its detail
-(`ext.junction`: the Library's choice when it arms the placement, or the
-person's); it is used while its rule takes the actual host's class, so a
-role with several hosts gets each host's own detail. The inspector's
-*Hosted detail* lists the details the host's class and the copy's take,
-each with what it cuts, and picking another is one step
-(`set_hosted_detail`): what the old one cut is mended, what the new one cuts
-is cut. Opening an older file keeps the generic opening it had.
+The **Hosted in** class picker includes the IFC subtypes of each selected
+class. For example, selecting Plate accepts Plate Standard Case. Selecting
+the subtype alone restricts the host to that branch of the schema.
+
+A hosted detail's `values.rule.roles.host` has two class lists.
+`may_be_chosen_on` controls the inspector's **Hosted detail** menu.
+`default_on` controls automatic placement. Both include IFC subtypes.
+`["*"]` matches any host and `[]` matches none. Earlier details with
+only `class` use that list for both purposes. A matching fill-specific rule
+has priority, followed by a generic rule naming the host class, then a
+generic wildcard. Model details precede bundled details at the same rank.
+
+The bundled opening is the default for walls, slabs, roofs, coverings and
+plates. Other hosts default to a fitting that cuts nothing. A person can
+choose an opening, a recess as deep as the copy, or a fitting on any of
+these hosts. Changing the detail mends the old cut and applies the new
+choice in one undoable step.
 
 **A copy follows its host.** The hosted junction keeps the copy's pose in
 the host's frame: the host moves or turns, the copy goes with it. A host
@@ -158,9 +166,7 @@ that is deleted leaves the copy where it is and its junction *lost* (role
 moved by hand is re-linked where it lands (a cut is re-cut there, or
 refused and put back when it would leave the face).
 
-Imported families declare their role through their category (data,
-`library_collections.rs` `CATEGORY_HOSTS`, beside the category → IFC class
-table): Doors and Windows in walls, Electrical Fixtures in walls with a
+Imported families read their role from the collection’s editable category mappings (§3). The bundled defaults place Doors and Windows in walls, Electrical Fixtures in walls with a
 300 mm sill. Older files whose copies were marked `library_host: "wall"`
 read their symbol and sill from a small legacy table, for those files only.
 
@@ -197,6 +203,17 @@ evaluated per copy before the recipe runs**, with no table row per copy:
   difference).
 
 ## 3. Imported families (boards A, D, E)
+
+Import reads the category mappings in `resources/components/import-defaults.json`.
+An `import-defaults.json` in the folder being imported overrides the listed
+fields for that collection. For example, the following mapping places a
+fixture on a duct, 100 mm along the face and 25 mm from it. A family’s own
+export class takes precedence. Set `role` to `null` for free placement.
+Reimport the folder to apply edits to its library types.
+
+```json
+{"electrical fixture": {"role": {"hosts": ["IfcDuctSegment"], "sill": 100, "offset": 25}}}
+```
 
 Imported `.rfa` folders are a **source** of Components (Source › Imported
 .rfa › the folder's name); the Families tab is gone and its entry points
