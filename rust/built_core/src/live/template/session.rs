@@ -860,6 +860,7 @@ fn template_edit_done<'p>(
             placements.as_ref(),
             session.type_id.clone(),
             master,
+            true,
         )?
     };
     if reply

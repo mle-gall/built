@@ -1133,6 +1133,7 @@ fn plan<'p>(
     keep: bool,
     registry: &Obj<'p>,
     master: Option<&Obj<'p>>,
+    freeze_invalid: bool,
 ) -> PyResult<Vec<Change<'p>>> {
     let py = scene.py();
     if groups.is_empty() {
@@ -1202,7 +1203,7 @@ fn plan<'p>(
         if !resolved.contains_key(&inputs) {
             let evaluated = if let Some(draft) = listed.and_then(|row| row.draft.as_ref()) {
                 Err(draft.reason.clone())
-            } else if prev.is_some() && set_type.is_none() {
+            } else if freeze_invalid {
                 compiled.evaluate(t, type_id.as_deref(), &own)
             } else {
                 compiled.resolve(t, type_id.as_deref(), &own).and_then(|r| {
@@ -1215,7 +1216,7 @@ fn plan<'p>(
         let result = resolved[&inputs].as_ref();
         let r = match result {
             Ok(r) => r,
-            Err(reason) if prev.is_some() && set_type.is_none() => {
+            Err(reason) if freeze_invalid => {
                 let mut state: Map<String, Value> = old_state
                     .as_ref()
                     .map(super::json)
@@ -1544,7 +1545,7 @@ fn component_set<'p>(history: &Obj<'p>, placements: &Obj<'p>, values: Option<&Ob
     let mut changes = Vec::new();
     for (uid, gs) in by_template {
         let t = template(&scene, &uid)?.ok_or_else(|| err("The component's template is missing from this model"))?;
-        changes.extend(plan(&scene, &gs, &t, Some(&t), set_type.then(|| type_id.clone()), &values, keep, &registry, None)?);
+        changes.extend(plan(&scene, &gs, &t, Some(&t), set_type.then(|| type_id.clone()), &values, keep, &registry, None, false)?);
     }
     run_step(history, changes, &registry, None, None)
 }
@@ -1556,7 +1557,7 @@ fn component_set<'p>(history: &Obj<'p>, placements: &Obj<'p>, values: Option<&Ob
 #[pyfunction]
 #[pyo3(signature = (history, template, placements=None, type_id=None))]
 pub(super) fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>, placements: Option<&Obj<'p>>, type_id: Option<String>) -> PyResult<Bound<'p, PyDict>> {
-    commit_template(history,checked(&super::json(template)?)?,placements,type_id,None)
+    commit_template(history,checked(&super::json(template)?)?,placements,type_id,None,false)
 }
 
 pub(super) fn commit_template<'p>(
@@ -1565,6 +1566,7 @@ pub(super) fn commit_template<'p>(
     placements: Option<&Obj<'p>>,
     type_id: Option<String>,
     master: Option<&Obj<'p>>,
+    freeze_invalid: bool,
 ) -> PyResult<Bound<'p, PyDict>> {
     let py = history.py();
     let scene = history.getattr("scene")?;
@@ -1604,6 +1606,7 @@ pub(super) fn commit_template<'p>(
         false,
         &registry,
         master,
+        freeze_invalid,
     )?;
     if !moved.is_empty() {
         changes.extend(plan(
@@ -1616,6 +1619,7 @@ pub(super) fn commit_template<'p>(
             false,
             &registry,
             master,
+            false,
         )?);
     }
     run_step(history, changes, &registry, Some(&t), master)
@@ -2074,7 +2078,7 @@ fn component_make_parametric<'p>(history: &Obj<'p>, placement: &Obj<'p>, templat
     let keep = py.import("built_core.history")?.call_method1("AddKeptComponentsCommand", (vec![&master],))?;
     // Built after the master is kept: plan reads it by uid.
     scene.getattr("kept_components")?.call_method1("append", (&master,))?;
-    let planned = plan(&scene, &copies, &t, None, Some(first), &Map::new(), false, &registry, None);
+    let planned = plan(&scene, &copies, &t, None, Some(first), &Map::new(), false, &registry, None, false);
     scene.getattr("kept_components")?.call_method1("remove", (&master,))?;
     let changes = planned?;
     let step = Bound::new(py, ComponentStep)?;
