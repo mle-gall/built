@@ -21,6 +21,7 @@
 //! The item row stores the table as `"types": {"v": 1, "label", "name",
 //! "columns": [...], "rows": [...]}` (docs/general-base.md, Types).
 pub mod hosting;
+pub mod problems;
 
 pub mod completion;
 use serde::{Deserialize, Serialize};

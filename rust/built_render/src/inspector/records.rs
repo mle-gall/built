@@ -673,7 +673,8 @@ impl Records {
             };
             kit::property_control(ui, "Status", |ui| kit::status_chip(ui, &status, tone));
             let reason = &j["reason"];
-            if let Some(words) = reason["words"].as_str().or(reason["message"].as_str()).or(reason["criterion"].as_str()) {
+            let heading = reason["criterion"].as_str().map(built_types::problems::heading);
+            if let Some(words) = reason["words"].as_str().or(reason["message"].as_str()).or(heading.as_deref()) {
                 ui.add(egui::Label::new(words).wrap());
             }
             if j["state"] == "outside" {

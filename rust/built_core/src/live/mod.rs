@@ -2513,6 +2513,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     roles::register(m)?;
     m.add_function(wrap_pyfunction!(live_verify, m)?)?;
     m.add_function(wrap_pyfunction!(junction::junction_problem_owners, m)?)?;
+    m.add_function(wrap_pyfunction!(junction::junction_view_rows, m)?)?;
     m.add_function(wrap_pyfunction!(junction::junction_markers, m)?)?;
     m.add_function(wrap_pyfunction!(junction_apply, m)?)?;
     m.add_function(wrap_pyfunction!(junction_skip, m)?)?;

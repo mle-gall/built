@@ -276,7 +276,7 @@ fn load_rows(scene: &Obj<'_>, ext: &Bound<'_, PyDict>, rows: Vec<Row>) -> PyResu
                 if let Some(number) = binding["station_number"].as_u64() {
                     let owner = group(scene.py(), &t, &repeat.owner)
                         .and_then(|g| g.getattr("name").ok()?.extract::<String>().ok()).unwrap_or_else(|| "Repeat".into());
-                    row.joint.reason["words"] = serde_json::json!(format!("{owner} is missing station {number}"));
+                    row.joint.reason["words"] = serde_json::json!(format!("{owner} no longer has copy {number}"));
                 }
             }
         }
