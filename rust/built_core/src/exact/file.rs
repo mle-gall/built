@@ -68,7 +68,7 @@ pub(crate) fn read_header(data: &Obj<'_>) -> PyResult<Option<PlaneTable>> {
         PyValueError::new_err(format!("This document needs features this build of Built lacks: {EXACT_GEOMETRY} (unsupported or incomplete exact header)"))
     };
     let value = value.filter(|_| critical).ok_or_else(unsupported)?;
-    if !data.get_item("built_format")?.eq(2)? {
+    if data.get_item("built_format")?.lt(2)? {
         return Err(bad("exact geometry requires format 2"));
     }
     let json = data

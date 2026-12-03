@@ -22,6 +22,7 @@ pub(crate) use junction::hosting::{cut_for, hosted_choices, hosted_cut, hosted_l
 mod meetings;
 mod pack;
 mod presets;
+pub(crate) mod template;
 pub(crate) mod profile;
 mod profile_faces;
 mod reference;
@@ -1663,6 +1664,9 @@ impl Mutation {
             }
             Edit::AssemblyRule(assembly) => {
                 roles::store_assembly(scene, assembly)?;
+                let mut p=template::from_assembly(assembly);
+                if let Some(old)=t.presets.get(&p.uid){p.rev=old.rev+1;}
+                Arc::make_mut(&mut t.presets).insert(p.uid.clone(),p);
                 let owners: Vec<String> = t.rows.values().filter(|r| r.kind == "sweep").map(|r| r.owner.clone()).collect();
                 roles::follow(scene, &t, &owners)?;
             }
@@ -2500,6 +2504,7 @@ fn live_verify(scene: &Obj<'_>, budget_ms: f64) -> PyResult<(usize, bool)> {
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     presets::register(m)?;
     component::register(m)?;
+    template::register(m)?;
     types::register(m)?;
     roles::register(m)?;
     m.add_function(wrap_pyfunction!(live_verify, m)?)?;

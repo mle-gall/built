@@ -364,7 +364,9 @@ fn place_group<'py>(
             let reg = py
                 .import("core.bim_registry")?
                 .call_method1("get", (&scene,))?;
-            if crate::live::component::file_template(&scene, &g, &reg)? {
+            let (changed, template) = crate::live::component::file_template(&scene, &g, &reg)?;
+            steps.extend(template);
+            if changed {
                 steps.push(api.call_method1("SetRegistryCommand", (reg,))?);
             }
         }

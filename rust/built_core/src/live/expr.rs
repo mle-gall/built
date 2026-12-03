@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 #[derive(Debug)]
-enum Expr {
+pub(super) enum Expr {
     Number(f64),
     Name(String),
     List(Vec<Expr>),
@@ -95,19 +95,25 @@ impl Parser<'_> {
         Ok(lhs)
     }
 }
-fn parse(v: &Value) -> Result<Expr, String> {
+pub(super) fn parse(v: &Value) -> Result<std::sync::Arc<Expr>, String> {
+    thread_local! {
+        static FIELDS: RefCell<BTreeMap<String,std::sync::Arc<Expr>>> = const { RefCell::new(BTreeMap::new()) };
+    }
     if let Some(x) = v.as_f64() {
-        return Ok(Expr::Number(x));
+        return Ok(std::sync::Arc::new(Expr::Number(x)));
     }
     let s = v.as_str().ok_or("Expected a numeric expression")?;
     if s.len() > 512 {
         return Err("Expression too long".into());
     }
+    if let Some(e) = FIELDS.with(|cache|cache.borrow().get(s).cloned()) {return Ok(e);}
     let mut p = Parser(s);
     let e = p.expr(0)?;
     if p.peek().is_some() {
         return Err("Unexpected text after expression".into());
     }
+    let e = std::sync::Arc::new(e);
+    FIELDS.with(|cache| {let mut cache=cache.borrow_mut(); if cache.len()>=1024 {cache.clear();} cache.insert(s.into(),e.clone());});
     Ok(e)
 }
 impl Expr {
@@ -198,7 +204,7 @@ pub(crate) fn names(v: &Value) -> Result<BTreeSet<String>, String> {
         }
     }
     let mut out = BTreeSet::new();
-    walk(&parse(v)?, &mut out);
+    walk(parse(v)?.as_ref(), &mut out);
     Ok(out)
 }
 pub(crate) fn field(v: &Value, params: &Values, dims: &Values) -> Result<f64, String> {
@@ -218,11 +224,22 @@ pub(crate) fn resolve(
     overrides: &Value,
     dims: &Values,
 ) -> Result<(Values, bool), String> {
+    resolve_compiled(defs,overrides,dims,&BTreeMap::new())
+}
+
+pub(super) fn resolve_compiled(defs:&[Value],overrides:&Value,dims:&Values,
+    expressions:&BTreeMap<String,std::sync::Arc<Expr>>)->Result<(Values,bool),String>{
     let mut inputs = BTreeMap::new();
     for d in defs {
         let k = d["key"].as_str().ok_or("Expected parameter key")?;
         if inputs
-            .insert(k, (parse(overrides.get(k).unwrap_or(&d["expr"]))?, d))
+            .insert(k, ({
+                let input=overrides.get(k).unwrap_or(&d["expr"]);
+                match input.as_str().and_then(|s|expressions.get(s)){
+                    Some(e)=>e.clone(),
+                    None=>parse(input)?,
+                }
+            }, d))
             .is_some()
         {
             return Err(format!("Duplicate parameter {k}"));
@@ -230,7 +247,7 @@ pub(crate) fn resolve(
     }
     fn get(
         k: &str,
-        inputs: &BTreeMap<&str, (Expr, &Value)>,
+        inputs: &BTreeMap<&str, (std::sync::Arc<Expr>, &Value)>,
         out: &mut Values,
         active: &mut BTreeSet<String>,
         dims: &Values,
@@ -347,7 +364,7 @@ pub(crate) fn validate(defs: &[Value]) -> Result<(), String> {
     for p in defs {
         let key = p["key"].as_str().ok_or("Missing parameter key")?;
         let mut refs = BTreeSet::new();
-        names(&parse(&p["expr"])?, &mut refs);
+        names(parse(&p["expr"])?.as_ref(), &mut refs);
         if deps.insert(key.to_string(), refs).is_some() {
             return Err(format!("Duplicate parameter {key}"));
         }
@@ -872,7 +889,7 @@ impl Condition {
     }
 }
 
-struct MapFacts<'a>(&'a Values, &'a BTreeMap<String, String>);
+pub(super) struct MapFacts<'a>(pub &'a Values, pub &'a BTreeMap<String, String>);
 impl Facts for MapFacts<'_> {
     fn number(&self, n: &str) -> Option<f64> {
         self.0.get(n).copied()

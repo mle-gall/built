@@ -115,6 +115,13 @@ impl Column {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Draft {
+    pub reason: String,
+    pub rev: u64,
+    pub was_hidden: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct TypeRow {
@@ -132,6 +139,8 @@ pub struct TypeRow {
     /// Kept out of pickers (a soft delete): placed objects stay valid.
     #[serde(skip_serializing_if = "is_false")]
     pub hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft: Option<Draft>,
     /// An addition kept beside the item's own rows, by its destination
     /// (`model`, `project`, `mine`, `shared:<name>`); empty for the item's
     /// own rows.

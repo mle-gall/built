@@ -6,9 +6,11 @@ pub(crate) fn save(scene: &Obj<'_>, out: &Bound<'_, PyDict>) -> PyResult<()> {
     // A stamp not checked since the open is checked before the file is
     // written again, so a stale row is never saved as fresh.
     verify(scene, None, None)?;
-    let Some(t) = current(py, root(scene)?) else {
-        return Ok(());
-    };
+    let table = current(py,root(scene)?);
+    let mut rows:std::collections::BTreeMap<_,_> = table.iter().flat_map(|t|t.presets.iter()).map(|(k,p)|(k.clone(),template::persisted(p))).collect();
+    template::save_assemblies(out,&mut rows)?;
+    if table.is_none() && rows.is_empty(){return Ok(())}
+    let t=table.unwrap_or_default();
     let ext = match out.get_item("_doc_ext")? {
         Some(e) => e.cast_into::<PyDict>()?,
         None => PyDict::new(py),
@@ -20,12 +22,12 @@ pub(crate) fn save(scene: &Obj<'_>, out: &Bound<'_, PyDict>) -> PyResult<()> {
     if let Some(prefs) = meetings::save_prefs(&t) {
         ext.set_item(meetings::PREFS_EXT, to_py(py, &prefs)?)?;
     }
-    if !t.presets.is_empty() {
+    if !rows.is_empty() {
         ext.set_item(
             "built.presets",
             to_py(
                 py,
-                &serde_json::json!({"v":1,"rows":t.presets.values().collect::<Vec<_>>()}),
+                &serde_json::json!({"v":1,"rows":rows.into_values().collect::<Vec<_>>()}),
             )?,
         )?;
     }
@@ -305,6 +307,7 @@ fn load_rows(scene: &Obj<'_>, ext: &Bound<'_, PyDict>, rows: Vec<Row>) -> PyResu
                 .and_then(|r| json::<Vec<presets::Preset>>(&r).ok())
             {
                 for mut p in rows {
+                    template::classify(&mut p);
                     if let Some(v) = p.values.get_mut("profile") {
                         if let Ok(mut profile) = serde_json::from_value::<profile::Profile>(v.clone()) {
                             if profile.family.is_empty() && !profile.library.is_empty() && !profile::built_in(&profile.library) {

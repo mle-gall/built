@@ -18,7 +18,7 @@
 //! parameter by the copy. Each placed copy carries
 //! `ext["built.component"] = {preset, rev, type, values, key}`; copies whose
 //! resolved values are equal share one definition (`key`). Templates live in
-//! the model's registry (`components`), so a file opens anywhere with them.
+//! the model's journalled preset table.
 use super::*;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,11 +30,11 @@ fn err(e: impl ToString) -> PyErr {
 }
 
 /// The parameter kinds: numbers resolve through `expr`, the rest are texts.
-fn numeric(kind: &str) -> bool {
+pub(super) fn numeric(kind: &str) -> bool {
     matches!(kind, "" | "length" | "count" | "number" | "angle")
 }
 
-fn kind_of(p: &Value) -> &str {
+pub(super) fn kind_of(p: &Value) -> &str {
     p["kind"].as_str().unwrap_or(match p["unit"].as_str() {
         Some("count") => "count",
         Some("mm") => "length",
@@ -86,16 +86,18 @@ fn text_of(v: &Value) -> Option<String> {
 /// columns, then the copy's own values (per-copy parameters, and Custom
 /// edits of columns).
 pub(crate) fn resolve(t: &presets::Preset, type_id: Option<&str>, values: &Map<String, Value>) -> Result<Resolved, String> {
-    let defs = params(t);
-    let cols = columns(t);
-    let table = t.table();
-    let row = type_id.and_then(|id| table.as_ref()?.find(id).map(|(_, r)| r.clone()));
+    resolve_with(t,type_id,values,&params(t),&columns(t),t.table().as_ref(),&expr::Values::new(),&BTreeMap::new())
+}
+
+pub(super) fn resolve_with(t:&presets::Preset,type_id:Option<&str>,values:&Map<String,Value>,
+    defs:&[Value],cols:&BTreeMap<String,String>,table:Option<&built_types::Table>,dims:&expr::Values,expressions:&BTreeMap<String,Arc<expr::Expr>>) -> Result<Resolved,String>{
+    let row = type_id.and_then(|id| table?.find(id).map(|(_,r)|r));
     if type_id.is_some() && row.is_none() && table.is_some() {
         return Err(format!("{} has no type {}", t.name, type_id.unwrap_or("")));
     }
     let mut numeric_defs = Vec::new();
     let mut out = Resolved::default();
-    for d in &defs {
+    for d in defs {
         let key = d["key"].as_str().ok_or("Expected parameter key")?;
         let listed = cols.get(key).and_then(|c| row.as_ref()?.values.get(c).cloned());
         let own = values.get(key).cloned();
@@ -133,7 +135,7 @@ pub(crate) fn resolve(t: &presets::Preset, type_id: Option<&str>, values: &Map<S
             out.texts.insert(key.to_owned(), value);
         }
     }
-    let (numbers, limited) = expr::resolve(&numeric_defs, &Value::Null, &expr::Values::new())?;
+    let (numbers, limited) = expr::resolve_compiled(&numeric_defs, &Value::Null, dims,expressions)?;
     if limited {
         // Which ones: those whose resolved value differs from their input.
         for d in &numeric_defs {
@@ -146,6 +148,7 @@ pub(crate) fn resolve(t: &presets::Preset, type_id: Option<&str>, values: &Map<S
         }
     }
     out.numbers = numbers;
+    out.numbers.extend(dims.clone());
     Ok(out)
 }
 
@@ -501,14 +504,12 @@ pub(crate) fn stretched(p: DVec3, planes: &[Stretch]) -> DVec3 {
 /// The key copies share a definition by: the template, its revision and
 /// the resolved values (to 1 µm).
 pub(crate) fn value_key(t: &presets::Preset, r: &Resolved) -> String {
-    let mut text = format!("{}:{}", t.uid, t.rev);
-    for (k, v) in &r.numbers {
-        text.push_str(&format!("|{k}={}", (v * 1000.).round()));
-    }
-    for (k, v) in &r.texts {
-        text.push_str(&format!("|{k}:{v}"));
-    }
-    eid::derived_uid(&format!("built:component:v1:{text}"))
+    keyed(&super::template::geometry_hash(t), r)
+}
+
+pub(super) fn keyed(geometry: &str, r: &Resolved) -> String {
+    let numbers: Vec<_> = r.numbers.iter().map(|(k,n)| (k,(n * 1000.).round() as i64)).collect();
+    eid::derived_uid(&json!(["built:component:v2",geometry,numbers,r.texts]).to_string())
 }
 
 /// Try values (board B5): the range ends of every numeric parameter, every
@@ -559,23 +560,14 @@ pub(crate) fn try_values(t: &presets::Preset, base_type: Option<&str>, base: &Ma
     out
 }
 
-/// The template a copy follows, from the model's registry.
-fn template(scene: &Obj<'_>, uid: &str) -> PyResult<Option<presets::Preset>> {
-    let reg = scene.py().import("core.bim_registry")?.call_method1("get", (scene,))?;
-    let all = reg.call_method1("get", ("components",))?;
-    if all.is_none() {
-        return Ok(None);
-    }
-    let raw = all.call_method1("get", (uid,))?;
-    if raw.is_none() {
-        return Ok(None);
-    }
-    let v: Value = super::json(&raw)?;
-    Ok(Some(serde_json::from_value(v).map_err(err)?))
+/// The model definition followed by a placed copy.
+pub(super) fn template(scene: &Obj<'_>, uid: &str) -> PyResult<Option<presets::Preset>> {
+    Ok(current(scene.py(), root(scene)?).and_then(|t| t.presets.get(uid).cloned()))
 }
 
 fn checked(v: &Value) -> PyResult<presets::Preset> {
-    let p: presets::Preset = serde_json::from_value(v.clone()).map_err(err)?;
+    let mut p: presets::Preset = serde_json::from_value(v.clone()).map_err(err)?;
+    super::template::classify(&mut p);
     if p.primitive != "component" {
         return Err(err("Expected a component template"));
     }
@@ -688,7 +680,7 @@ pub(crate) fn extent(g: &Obj<'_>, to: DMat4) -> PyResult<Option<(DVec3, DVec3)>>
 /// Stretch a copied definition tree in place: each node gets its own mesh
 /// (`make_unique`) only when a plane crosses it; whole children beyond a
 /// plane move by their transform and stay shared.
-fn stretch_tree(g: &Obj<'_>, planes: &[Stretch], to_local: DMat4) -> PyResult<()> {
+pub(super) fn stretch_tree(g: &Obj<'_>, planes: &[Stretch], to_local: DMat4) -> PyResult<()> {
     let mesh = g.getattr("mesh")?;
     if mesh.getattr("vertices")?.len()? > 0 {
         stretch_mesh(&mesh, planes, to_local)?;
@@ -737,6 +729,10 @@ fn recipe_mesh<'p>(py: Python<'p>, p: &RecipePart) -> PyResult<Obj<'p>> {
 /// Build the definition a copy shows: the master geometry stretched, then
 /// the parts. Returns a detached group to share into copies.
 pub(crate) fn build<'p>(scene: &Obj<'p>, t: &presets::Preset, r: &Resolved) -> PyResult<Obj<'p>> {
+    build_with_master(scene,t,r,None)
+}
+
+pub(super) fn build_with_master<'p>(scene:&Obj<'p>,t:&presets::Preset,r:&Resolved,working_master:Option<&Obj<'p>>) -> PyResult<Obj<'p>> {
     let py = scene.py();
     let planes = stretches(t.values.get("stretch").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]), r).map_err(err)?;
     let parts = parts(t, r).map_err(err)?;
@@ -744,12 +740,11 @@ pub(crate) fn build<'p>(scene: &Obj<'p>, t: &presets::Preset, r: &Resolved) -> P
     def.setattr("xform", crate::math::Matrix4::from(DMat4::IDENTITY))?;
     let children = pyo3::types::PyList::empty(py);
     let mut in_place: HashMap<String, Obj<'p>> = HashMap::new();
-    if let Some(master) = t.values.get("master").and_then(Value::as_str) {
-        let source = scene
-            .getattr("kept_components")?
-            .try_iter()?
-            .flatten()
-            .find(|k| k.getattr("uid").is_ok_and(|u| u.eq(master).unwrap_or(false)));
+    if t.values.get("master").and_then(Value::as_str).is_some() {
+        let source = match working_master {
+            Some(m) => Some(m.clone()),
+            None => master_of(scene,t)?,
+        };
         let Some(source) = source else {
             return Err(err(format!("{}: its drawn geometry is missing", t.name)));
         };
@@ -804,7 +799,7 @@ pub(crate) fn build<'p>(scene: &Obj<'p>, t: &presets::Preset, r: &Resolved) -> P
     Ok(def)
 }
 
-fn copy_state(g: &Obj<'_>) -> PyResult<Option<Map<String, Value>>> {
+pub(super) fn copy_state(g: &Obj<'_>) -> PyResult<Option<Map<String, Value>>> {
     let ext = g.getattr("ext")?;
     if ext.is_none() {
         return Ok(None);
@@ -1047,7 +1042,7 @@ fn with_state(py: Python<'_>, g: &Obj<'_>, state: &Value) -> PyResult<Py<PyAny>>
 }
 
 /// The copies to change and what they become.
-fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Option<&presets::Preset>, set_type: Option<Option<String>>, values: &Map<String, Value>, keep: bool, registry: &Obj<'p>) -> PyResult<Vec<Change<'p>>> {
+fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Option<&presets::Preset>, set_type: Option<Option<String>>, values: &Map<String, Value>, keep: bool, registry: &Obj<'p>, master: Option<&Obj<'p>>) -> PyResult<Vec<Change<'p>>> {
     let py = scene.py();
     let mut built: HashMap<String, Obj<'p>> = HashMap::new();
     // Copies already showing a value set share it.
@@ -1060,7 +1055,11 @@ fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Opti
         }
     }
     let cols = columns(t);
-    let mut out = Vec::new();
+    let compiled = super::template::Compiled::new(t).map_err(err)?;
+    let table = t.table();
+    let mut resolved=HashMap::new();
+    let mut records:HashMap<(Option<String>,String), (Obj<'p>,Py<PyAny>)>=HashMap::new();
+    let mut out = Vec::with_capacity(groups.len());
     for g in groups {
         let old = copy_state(g)?.unwrap_or_default();
         let mut own: Map<String, Value> = old.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -1084,9 +1083,32 @@ fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Opti
                 own.insert(k.clone(), v.clone());
             }
         }
-        let r = resolve(t, type_id.as_deref(), &own).map_err(err)?;
-        // A column edited back to its type's value is not Custom.
-        let listed = type_id.as_deref().and_then(|id| t.table()?.find(id).map(|(_, row)| row.clone()));
+        let listed = type_id.as_deref().and_then(|id| table.as_ref()?.find(id).map(|(_, row)| row));
+        let inputs=(type_id.clone(),serde_json::to_string(&own).map_err(err)?);
+        if !resolved.contains_key(&inputs){
+        let evaluated = if let Some(draft) = listed.and_then(|row| row.draft.as_ref()) {
+            Err(draft.reason.clone())
+        } else {
+            compiled.resolve(t,type_id.as_deref(),&own).and_then(|r| {
+                compiled.checks(&r)?;
+                Ok(r)
+            })
+        };
+            resolved.insert(inputs.clone(),evaluated);
+        }
+        let result=resolved[&inputs].as_ref();
+        let r = match result {
+            Ok(r) => r,
+            Err(reason) if prev.is_some() && set_type.is_none() => {
+                let mut state = old.clone();
+                state.insert("rev".into(),json!(t.rev));
+                state.insert("outside".into(),json!(reason));
+                let ext = with_state(py,g,&Value::Object(state))?;
+                out.push(Change {group:g.clone(),source:g.clone(),ext,record:g.getattr("ifc")?.unbind(),name:None,host:Rehost::Follow});
+                continue;
+            }
+            Err(reason) => return Err(err(reason)),
+        };
         for (p, c) in &cols {
             if let (Some(row), Some(v)) = (&listed, own.get(p)) {
                 if row.values.get(c).is_some_and(|l| built_types::number_of(l).zip(built_types::number_of(v)).map_or(text_of(l) == text_of(v), |(a, b)| (a - b).abs() < 1e-9)) {
@@ -1094,20 +1116,31 @@ fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Opti
                 }
             }
         }
-        let key = value_key(t, &r);
+        let key = keyed(&compiled.geometry, &r);
         let source = match built.get(&key) {
             Some(s) => s.clone(),
             None => {
-                let d = build(scene, t, &r)?;
+                let d = build_with_master(scene, t, &r,master)?;
                 built.insert(key.clone(), d.clone());
                 d
             }
         };
         let state = json!({"preset": t.uid, "rev": t.rev, "type": type_id, "values": own, "key": key});
-        let record = write_record(py, t, prev, type_id.as_deref(), &r, &g.getattr("ifc")?, registry)?;
+        let previous_record=g.getattr("ifc")?;
+        let cache_key=(type_id.clone(),key.clone());
+        let record=match records.get(&cache_key){
+            Some((previous,updated)) if previous.eq(&previous_record)?=>{
+                py.import("copy")?.call_method1("deepcopy",(updated.bind(py),))?.unbind()
+            }
+            _=>{
+                let updated=write_record(py,t,prev,type_id.as_deref(),r,&previous_record,registry)?;
+                records.insert(cache_key,(previous_record,updated.clone_ref(py)));
+                updated
+            }
+        };
         let old_type = old.get("type").and_then(Value::as_str);
         let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
-        let name = (current.as_deref() == Some(type_label(t, old_type).as_str()) && old_type != type_id.as_deref())
+        let name = (old_type != type_id.as_deref() && current.as_deref() == Some(type_label(t, old_type).as_str()))
             .then(|| type_label(t, type_id.as_deref()));
         let ext = with_state(py, g, &state)?;
         set_host_role(py, ext.bind(py), t)?;
@@ -1146,6 +1179,9 @@ impl ComponentStep {
     fn apply(slf: &Bound<'_, Self>, scene: &Obj<'_>) -> PyResult<()> {
         let py = scene.py();
         let me = slf.as_any();
+        if let Some(row) = me.getattr_opt("_template")? {
+            super::template::store(scene, super::json(&row)?)?;
+        }
         let groups = me.getattr("_groups")?;
         let sources = me.getattr("_sources")?;
         let exts = me.getattr("_exts")?;
@@ -1193,7 +1229,7 @@ impl ComponentStep {
     }
 }
 
-fn groups_of<'p>(history: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Vec<Obj<'p>>> {
+pub(super) fn groups_of<'p>(history: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Vec<Obj<'p>>> {
     let py = history.py();
     let scene = history.getattr("scene")?;
     let mut out = Vec::new();
@@ -1209,10 +1245,11 @@ fn groups_of<'p>(history: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Vec<Obj<'p
     Ok(out)
 }
 
-fn run_step<'p>(history: &Obj<'p>, changes: Vec<Change<'p>>, registry: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
+fn run_step<'p>(history: &Obj<'p>, changes: Vec<Change<'p>>, registry: &Obj<'p>, template: Option<&presets::Preset>, master:Option<&Obj<'p>>) -> PyResult<Bound<'p, PyDict>> {
     let py = history.py();
     let step = Bound::new(py, ComponentStep)?;
     let s = step.as_any();
+    if let Some(t) = template { s.setattr("_template", super::to_py(py, t)?)?; }
     s.setattr("_groups", pyo3::types::PyList::new(py, changes.iter().map(|c| c.group.clone()))?)?;
     s.setattr("_sources", pyo3::types::PyList::new(py, changes.iter().map(|c| c.source.clone()))?)?;
     s.setattr("_exts", pyo3::types::PyList::new(py, changes.iter().map(|c| c.ext.bind(py).clone()))?)?;
@@ -1220,7 +1257,10 @@ fn run_step<'p>(history: &Obj<'p>, changes: Vec<Change<'p>>, registry: &Obj<'p>)
     s.setattr("_records", pyo3::types::PyList::new(py, changes.iter().map(|c| c.record.bind(py).clone()))?)?;
     s.setattr("_hosts", changes.iter().map(|c| match c.host { Rehost::Follow => 0u8, Rehost::Replace => 1, Rehost::Detach => 2 }).collect::<Vec<u8>>())?;
     let api = py.import("built_core.history")?;
-    let cmd = api.call_method1("CompoundCommand", (vec![api.call_method1("SetRegistryCommand", (registry,))?, s.clone()],))?;
+    let mut steps = Vec::new();
+    if let Some(m) = master { steps.push(api.call_method1("AddKeptComponentsCommand",(vec![m],))?); }
+    steps.extend([api.call_method1("SetRegistryCommand",(registry,))?,s.clone()]);
+    let cmd=api.call_method1("CompoundCommand",(steps,))?;
     crate::protocol::execute(history, &cmd)
 }
 
@@ -1248,9 +1288,9 @@ fn component_set<'p>(history: &Obj<'p>, placements: &Obj<'p>, values: Option<&Ob
     let mut changes = Vec::new();
     for (uid, gs) in by_template {
         let t = template(&scene, &uid)?.ok_or_else(|| err("The component's template is missing from this model"))?;
-        changes.extend(plan(&scene, &gs, &t, Some(&t), set_type.then(|| type_id.clone()), &values, keep, &registry)?);
+        changes.extend(plan(&scene, &gs, &t, Some(&t), set_type.then(|| type_id.clone()), &values, keep, &registry,None)?);
     }
-    run_step(history, changes, &registry)
+    run_step(history, changes, &registry, None,None)
 }
 
 /// Replace (or add) a template in the model and re-evaluate its copies in
@@ -1259,14 +1299,17 @@ fn component_set<'p>(history: &Obj<'p>, placements: &Obj<'p>, values: Option<&Ob
 /// that type (their Custom edits cleared) in the same step: Save as type….
 #[pyfunction]
 #[pyo3(signature = (history, template, placements=None, type_id=None))]
-fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>, placements: Option<&Obj<'p>>, type_id: Option<String>) -> PyResult<Bound<'p, PyDict>> {
-    let py = history.py();
-    let scene = history.getattr("scene")?;
-    let mut t = checked(&super::json(template)?)?;
+pub(super) fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>, placements: Option<&Obj<'p>>, type_id: Option<String>) -> PyResult<Bound<'p, PyDict>> {
+    commit_template(history,checked(&super::json(template)?)?,placements,type_id,None)
+}
+
+pub(super) fn commit_template<'p>(history:&Obj<'p>,mut t:presets::Preset,placements:Option<&Obj<'p>>,type_id:Option<String>,master:Option<&Obj<'p>>) -> PyResult<Bound<'p,PyDict>>{
+    let py=history.py();
+    let scene=history.getattr("scene")?;
     let old = super::component::template(&scene, &t.uid)?;
     t.rev = old.as_ref().map_or(t.rev.max(1), |o| o.rev + 1);
     let registry = py.import("core.bim_registry")?.call_method1("get", (&scene,))?;
-    registry.call_method1("setdefault", ("components", PyDict::new(py)))?.set_item(&t.uid, super::to_py(py, &t)?)?;
+
     let moved: Vec<Obj<'p>> = match placements.filter(|p| !p.is_none()) {
         Some(p) => groups_of(history, p)?,
         None => Vec::new(),
@@ -1280,11 +1323,11 @@ fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>, placements:
             copies.push(g);
         }
     }
-    let mut changes = plan(&scene, &copies, &t, old.as_ref(), None, &Map::new(), false, &registry)?;
+    let mut changes = plan(&scene, &copies, &t, old.as_ref(), None, &Map::new(), false, &registry,master)?;
     if !moved.is_empty() {
-        changes.extend(plan(&scene, &moved, &t, old.as_ref(), Some(type_id), &Map::new(), false, &registry)?);
+        changes.extend(plan(&scene, &moved, &t, old.as_ref(), Some(type_id), &Map::new(), false, &registry,master)?);
     }
-    run_step(history, changes, &registry)
+    run_step(history, changes, &registry, Some(&t),master)
 }
 
 /// The type table row Save as type… adds for a copy: its type's row
@@ -1299,6 +1342,7 @@ pub(crate) fn saved_row(t: &presets::Preset, type_id: Option<&str>, r: &Resolved
     row.origin.clear();
     row.source.clear();
     row.hidden = false;
+    row.draft = None;
     row.provisional = false;
     for (param, column) in columns(t) {
         let v = r.numbers.get(&param).map(|n| json!(n)).or_else(|| r.texts.get(&param).map(|s| json!(s)));
@@ -1354,9 +1398,33 @@ fn component_copy<'p>(scene: &Obj<'p>, template: &Obj<'p>, type_id: Option<Strin
         Some(v) if !v.is_none() => super::json::<Value>(v)?.as_object().cloned().unwrap_or_default(),
         _ => Map::new(),
     };
-    let r = resolve(&t, type_id.as_deref(), &values).map_err(err)?;
-    let def = build(scene, &t, &r)?;
-    let key = value_key(&t, &r);
+    let t = super::component::template(scene,&t.uid)?.filter(|m|m.rev>=t.rev).unwrap_or(t);
+    let compiled=super::template::Compiled::new(&t).map_err(err)?;
+    let r=compiled.resolve(&t,type_id.as_deref(),&values).map_err(err)?;
+    compiled.checks(&r).map_err(err)?;
+    if let Some(reason)=type_id.as_deref().and_then(|id|t.table()?.find(id)?.1.draft.clone()){
+        return Err(err(reason.reason));
+    }
+    let key=keyed(&compiled.geometry,&r);
+    let root_key=root(scene)?;
+    let cache=match scene.getattr_opt("_component_definitions")?{
+        Some(data) if data.get_item(0)?.eq(root_key)? => data.get_item(1)?.cast_into::<PyDict>()?,
+        _=>{
+            let cache=PyDict::new(py);
+            scene.setattr("_component_definitions",(root_key,&cache))?;
+            cache
+        }
+    };
+    let prototype=match cache.get_item(&key)?{
+        Some(g)=>g,
+        None=>{
+            let def=build(scene,&t,&r)?;
+            if cache.len()>=256{cache.clear();}
+            cache.set_item(&key,&def)?;
+            def
+        }
+    };
+    let def=py.import("built_core.group")?.getattr("copy_group")?.call1((&prototype,))?;
     let reg = PyDict::new(py);
     let record = write_record(py, &t, None, type_id.as_deref(), &r, &py.None().into_bound(py), &reg)?;
     def.setattr("ifc", record)?;
@@ -1380,26 +1448,23 @@ fn component_copy<'p>(scene: &Obj<'p>, template: &Obj<'p>, type_id: Option<Strin
 }
 
 /// File a placed copy's template and type in the registry (the place step).
-pub(crate) fn file_template(scene: &Obj<'_>, g: &Obj<'_>, registry: &Obj<'_>) -> PyResult<bool> {
+pub(crate) fn file_template<'p>(scene: &Obj<'p>, g: &Obj<'p>, registry: &Obj<'p>) -> PyResult<(bool, Option<Obj<'p>>)> {
     let py = scene.py();
     let ext = g.getattr("ext")?;
     if ext.is_none() {
-        return Ok(false);
+        return Ok((false, None));
     }
     let state = ext.call_method1("get", (EXT_COMPONENT,))?;
     if state.is_none() {
-        return Ok(false);
+        return Ok((false, None));
     }
     let mut changed = false;
     let raw = state.call_method1("get", ("template",))?;
+    let mut store = None;
     if !raw.is_none() {
         let t = checked(&super::json(&raw)?)?;
-        let all = registry.call_method1("setdefault", ("components", PyDict::new(py)))?;
-        let have = all.call_method1("get", (&t.uid,))?;
-        let newer = have.is_none() || super::json::<Value>(&have)?["rev"].as_u64().unwrap_or(0) < t.rev;
-        if newer {
-            all.set_item(&t.uid, super::to_py(py, &t)?)?;
-            changed = true;
+        if template(scene, &t.uid)?.is_none_or(|old| old.rev < t.rev) {
+            store = Some(super::template::store_command(py, &t)?);
         }
     }
     let types = state.call_method1("get", ("registry_types",))?;
@@ -1420,7 +1485,7 @@ pub(crate) fn file_template(scene: &Obj<'_>, g: &Obj<'_>, registry: &Obj<'_>) ->
         ext.set_item(EXT_COMPONENT, state)?;
         g.setattr("ext", ext)?;
     }
-    Ok(changed)
+    Ok((changed, store))
 }
 
 /// The inspector's data for selected copies (board C): the component,
@@ -1663,15 +1728,16 @@ fn component_make_parametric<'p>(history: &Obj<'p>, placement: &Obj<'p>, templat
     };
     let first = t.table().and_then(|tb| tb.rows.first().map(|r| r.id.clone()));
     let registry = py.import("core.bim_registry")?.call_method1("get", (&scene,))?;
-    registry.call_method1("setdefault", ("components", PyDict::new(py)))?.set_item(&t.uid, super::to_py(py, &t)?)?;
+
     let keep = py.import("built_core.history")?.call_method1("AddKeptComponentsCommand", (vec![&master],))?;
     // Built after the master is kept: plan reads it by uid.
     scene.getattr("kept_components")?.call_method1("append", (&master,))?;
-    let planned = plan(&scene, &copies, &t, None, Some(first), &Map::new(), false, &registry);
+    let planned = plan(&scene, &copies, &t, None, Some(first), &Map::new(), false, &registry,None);
     scene.getattr("kept_components")?.call_method1("remove", (&master,))?;
     let changes = planned?;
     let step = Bound::new(py, ComponentStep)?;
     let s = step.as_any();
+    s.setattr("_template", super::to_py(py, &t)?)?;
     s.setattr("_groups", pyo3::types::PyList::new(py, changes.iter().map(|c| c.group.clone()))?)?;
     s.setattr("_sources", pyo3::types::PyList::new(py, changes.iter().map(|c| c.source.clone()))?)?;
     s.setattr("_exts", pyo3::types::PyList::new(py, changes.iter().map(|c| c.ext.bind(py).clone()))?)?;
@@ -1782,7 +1848,7 @@ fn family_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, source: &Obj<'p>) ->
         let name = (current.is_some() && current == old_name).then(|| source.getattr("name").ok()?.extract::<String>().ok()).flatten();
         changes.push(Change { group: g, source, ext: ext.unbind(), record: record.into_any().unbind(), name, host: Rehost::Follow });
     }
-    run_step(history, changes, &registry)
+    run_step(history, changes, &registry, None,None)
 }
 
 /// Stretch planes over a detached definition (an imported family's saved
@@ -1844,7 +1910,7 @@ fn component_template<'p>(scene: &Obj<'p>, uid: &str) -> PyResult<Obj<'p>> {
 
 /// Every template this model holds.
 /// A parameter whose value is a formula of others (not carried by a swap).
-fn formula(d: &Value) -> bool {
+pub(super) fn formula(d: &Value) -> bool {
     numeric(kind_of(d)) && d["expr"].as_str().is_some_and(|e| e.chars().any(|c| c.is_ascii_alphabetic())) && !numeric_literal(&d["expr"])
 }
 
@@ -1928,12 +1994,8 @@ fn component_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, item: &Obj<'p>, t
     let py = history.py();
     let scene = history.getattr("scene")?;
     let t = checked(&super::json(item)?)?;
+    let t = template(&scene,&t.uid)?.filter(|m|m.rev>=t.rev).unwrap_or(t);
     let registry = py.import("core.bim_registry")?.call_method1("get", (&scene,))?;
-    let all = registry.call_method1("setdefault", ("components", PyDict::new(py)))?;
-    let have = all.call_method1("get", (&t.uid,))?;
-    if have.is_none() || super::json::<Value>(&have)?["rev"].as_u64().unwrap_or(0) < t.rev {
-        all.set_item(&t.uid, super::to_py(py, &t)?)?;
-    }
     let mut built: HashMap<String, Obj<'p>> = HashMap::new();
     let mut changes = Vec::new();
     for g in groups_of(history, placements)? {
@@ -1964,7 +2026,7 @@ fn component_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, item: &Obj<'p>, t
         let host = swap_hosting(&scene, ext.bind(py), &t, &class)?;
         changes.push(Change { group: g.clone(), source, ext, record, name, host });
     }
-    run_step(history, changes, &registry)
+    run_step(history, changes, &registry, Some(&t),None)
 }
 
 /// A hosted copy swapped to another item takes what the item gives: its
@@ -2116,12 +2178,8 @@ fn component_swap_preview<'p>(scene: &Obj<'p>, placement: &Obj<'p>, item: &Obj<'
 #[pyfunction]
 fn component_templates<'p>(scene: &Obj<'p>) -> PyResult<Obj<'p>> {
     let py = scene.py();
-    let reg = py.import("core.bim_registry")?.call_method1("get", (scene,))?;
-    let all = reg.call_method1("get", ("components",))?;
-    if all.is_none() {
-        return Ok(pyo3::types::PyList::empty(py).into_any());
-    }
-    Ok(pyo3::types::PyList::new(py, all.call_method0("values")?.try_iter()?.collect::<PyResult<Vec<_>>>()?)?.into_any())
+    let t = current(py, root(scene)?).unwrap_or_default();
+    super::to_py(py, &t.presets.values().filter(|p| p.primitive == "component").collect::<Vec<_>>())
 }
 
 /// Where a master's drawn sweep keeps its recipe (captured by Make
@@ -2256,7 +2314,7 @@ fn master_parts(scene: &Obj<'_>, t: &LiveTable, g: &Obj<'_>, above: DMat4, gone:
 }
 
 /// The master a template draws from, if it has one.
-fn master_of<'p>(scene: &Obj<'p>, t: &presets::Preset) -> PyResult<Option<Obj<'p>>> {
+pub(super) fn master_of<'p>(scene: &Obj<'p>, t: &presets::Preset) -> PyResult<Option<Obj<'p>>> {
     let Some(master) = t.values.get("master").and_then(Value::as_str) else { return Ok(None) };
     Ok(scene.getattr("kept_components")?.try_iter()?.flatten().find(|k| k.getattr("uid").is_ok_and(|u| u.eq(master).unwrap_or(false))))
 }

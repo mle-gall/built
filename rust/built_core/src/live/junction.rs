@@ -1117,6 +1117,18 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
                     );
                 }
                 Ok((mut params, limited)) => {
+                    if p.values.contains_key("checks"){
+                        let compiled=if t.presets.contains_key(&p.uid){t.template_cache.get(&t.presets,&p.uid).map_err(err)?}else{Arc::new(super::template::Compiled::new(&p).map_err(err)?)};
+                        let mut numbers=dims.clone();
+                        numbers.extend(params.clone());
+                        if let Err(message)=compiled.checks(&component::Resolved{numbers,..Default::default()}){
+                            let reason=json!({"criterion":"check","words":message});
+                            let changed=row.state!="outside" || row.joint.reason!=reason;
+                            set_reason(&mut row,"outside",reason);
+                            t.rows.insert(uid.into(),Arc::new(row));
+                            return Ok(changed);
+                        }
+                    }
                     let mut changes = BTreeMap::new();
                     for bind in row.joint.bindings.as_array().into_iter().flatten() {
                         let id = bind["row"]

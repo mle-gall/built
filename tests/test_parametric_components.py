@@ -86,7 +86,7 @@ def test_place_a_type_then_values_per_copy_and_custom_in_one_step_each():
     h = History(scene)
     a = place(h, bench(), "1800")
     reg = get(scene)
-    assert reg["components"]["00000000000000a1"]["name"] == "Workbench"
+    assert live.component_template(scene, "00000000000000a1")["name"] == "Workbench"
     assert "template" not in state(a), "the template is filed in the model, not on the copy"
     assert size(a) == pytest.approx([1.8, 0.7, 0.9])
     assert names(a).count("Shelf slat") == 11 and "Drawer left" in names(a) and "Drawer right" not in names(a)
@@ -175,7 +175,7 @@ def test_an_edited_template_re_evaluates_its_copies_in_one_step(tmp_path):
     t["types"]["rows"][1]["values"]["D"] = 800
     live.component_template_set(h, t)
     assert size(a)[1] == pytest.approx(0.8)
-    assert get(scene)["components"]["00000000000000a1"]["rev"] == 2
+    assert live.component_template(scene, "00000000000000a1")["rev"] == 2
     apply(h, "undo")
     assert size(a)[1] == pytest.approx(0.7)
     apply(h, "redo")
@@ -186,7 +186,7 @@ def test_an_edited_template_re_evaluates_its_copies_in_one_step(tmp_path):
     igz.load_into(back, path)
     g = next(g for g in back.groups if g.ext and "built.component" in g.ext)
     assert size(g)[1] == pytest.approx(0.8)
-    assert get(back)["components"]["00000000000000a1"]["rev"] == 2
+    assert live.component_template(back, "00000000000000a1")["rev"] == 2
     h2 = History(back)
     live.component_set(h2, [g.uid], {"W": 1500})
     assert size(g)[0] == pytest.approx(1.5)
