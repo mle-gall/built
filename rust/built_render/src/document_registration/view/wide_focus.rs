@@ -4,7 +4,7 @@
 //! recover the detail, so bake from the source mesh in the new local frame.
 use super::*;
 
-pub(super) fn frames_edited(view: &Obj<'_>, tracker: &Obj<'_>, delta: &Obj<'_>) -> PyResult<bool> {
+pub(super) fn frames_edited(view: &Obj<'_>, tracker: &Obj<'_>) -> PyResult<bool> {
     let packed = view.getattr("packed")?;
     let Some(frames) = packed.getattr_opt("_wide_frames")? else {
         return Ok(false);
@@ -12,7 +12,7 @@ pub(super) fn frames_edited(view: &Obj<'_>, tracker: &Obj<'_>, delta: &Obj<'_>) 
     if frames.len()? == 0 {
         return Ok(false);
     }
-    let ids = delta.get_item(0)?;
+    let ids = tracker.getattr("spatial_rows")?;
     let removed = tracker.getattr("removed")?;
     let changed = tracker.getattr("changed")?;
     let resident = tracker.getattr("resident")?;

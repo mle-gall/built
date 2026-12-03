@@ -3577,7 +3577,7 @@ fn igz_large_document(
 /// ``untagged``: the suffix of a linked file's stand-in default tag. Only
 /// for a model with no open group and no navigator filter: the caller
 /// keeps its own walk for those.
-#[pyfunction]
+#[pyfunction(signature=(roots,invisible,blocked,untagged,default_tag,visibility_only=false))]
 #[allow(clippy::type_complexity)]
 fn doc_render_rows<'py>(
     py: Python<'py>,
@@ -3586,6 +3586,7 @@ fn doc_render_rows<'py>(
     blocked: std::collections::HashSet<String>,
     untagged: &str,
     default_tag: &str,
+    visibility_only: bool,
 ) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
     struct Up {
         layer: Option<String>,
@@ -3600,16 +3601,17 @@ fn doc_render_rows<'py>(
     }
     let members = keys_of(roots)?;
     let n_hint = members.len();
+    let full_hint = if visibility_only { 0 } else { n_hint };
     let mut hs: Vec<Py<PyAny>> = Vec::with_capacity(n_hint);
     let mut parent: Vec<i64> = Vec::with_capacity(n_hint);
-    let mut local: Vec<f64> = Vec::with_capacity(n_hint * 16);
-    let mut has: Vec<bool> = Vec::with_capacity(n_hint);
+    let mut local: Vec<f64> = Vec::with_capacity(full_hint * 16);
+    let mut has: Vec<bool> = Vec::with_capacity(full_hint);
     let mut flags: Vec<u32> = Vec::with_capacity(n_hint);
-    let mut uids: Vec<Option<String>> = Vec::with_capacity(n_hint);
-    let mut meshes: Vec<Option<Py<PyAny>>> = Vec::with_capacity(n_hint);
-    let mut billboard: Vec<Py<PyAny>> = Vec::with_capacity(n_hint);
-    let mut paint_layer: Vec<i64> = Vec::with_capacity(n_hint);
-    let mut material: Vec<i64> = Vec::with_capacity(n_hint);
+    let mut uids: Vec<Option<String>> = Vec::with_capacity(full_hint);
+    let mut meshes: Vec<Option<Py<PyAny>>> = Vec::with_capacity(full_hint);
+    let mut billboard: Vec<Py<PyAny>> = Vec::with_capacity(full_hint);
+    let mut paint_layer: Vec<i64> = Vec::with_capacity(full_hint);
+    let mut material: Vec<i64> = Vec::with_capacity(full_hint);
     let mut names: Vec<String> = Vec::new();
     let mut name_ix: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     let mut materials: Vec<Py<PyAny>> = Vec::new();
@@ -3648,38 +3650,41 @@ fn doc_render_rows<'py>(
                     .ok_or_else(|| PyRuntimeError::new_err("a listed node lost its handle"))?,
             );
             parent.push(up);
-            match &p.xform {
-                Some(x) => {
-                    has.push(true);
-                    local.extend(x.doubles());
-                }
-                None => {
-                    has.push(false);
-                    for j in 0..16 {
-                        local.push(if j % 5 == 0 { 1.0 } else { 0.0 });
+            if !visibility_only {
+                match &p.xform {
+                    Some(x) => {
+                        has.push(true);
+                        local.extend(x.doubles());
+                    }
+                    None => {
+                        has.push(false);
+                        for j in 0..16 {
+                            local.push(if j % 5 == 0 { 1.0 } else { 0.0 });
+                        }
                     }
                 }
+                uids.push(p.uid.clone());
+                meshes.push(
+                    p.definition
+                        .as_ref()
+                        .map(|def| def.0.get().geometry.clone_ref(py)),
+                );
+                // As the handle reads it: False, True or a mode ("mesh").
+                billboard.push(match p.billboard.as_deref() {
+                    None | Some(Value::None) => pyo3::types::PyBool::new(py, false)
+                        .to_owned()
+                        .into_any()
+                        .unbind(),
+                    Some(v) => v.to_py(py)?.unbind(),
+                });
             }
-            uids.push(p.uid.clone());
-            meshes.push(
-                p.definition
-                    .as_ref()
-                    .map(|def| def.0.get().geometry.clone_ref(py)),
-            );
-            // As the handle reads it: False, True or a mode ("mesh").
-            billboard.push(match p.billboard.as_deref() {
-                None | Some(Value::None) => pyo3::types::PyBool::new(py, false)
-                    .to_owned()
-                    .into_any()
-                    .unbind(),
-                Some(v) => v.to_py(py)?.unbind(),
-            });
             let own_material = match &p.material {
                 None | Some(Value::None) => None,
                 Some(Value::Dict(items)) if items.is_empty() => None,
                 Some(v) => Some(v),
             };
             let mut new_material = |v: &Value| -> PyResult<i64> {
+                if visibility_only { return Ok(-1); }
                 materials.push(v.to_py(py)?.unbind());
                 Ok(materials.len() as i64 - 1)
             };
@@ -3748,21 +3753,23 @@ fn doc_render_rows<'py>(
             );
             // The tag the default faces take: its own, else its top-level
             // object's (a linked file's stand-in counts as none).
-            let paint = real(&row.layer).or_else(|| {
-                if up < 0 {
-                    None
-                } else {
-                    real(&ups[row.root].layer)
-                }
-            });
-            paint_layer.push(match paint {
-                None => -1,
-                Some(t) => *name_ix.entry(t.clone()).or_insert_with(|| {
-                    names.push(t);
-                    names.len() as i64 - 1
-                }),
-            });
-            material.push(row.material);
+            if !visibility_only {
+                let paint = real(&row.layer).or_else(|| {
+                    if up < 0 {
+                        None
+                    } else {
+                        real(&ups[row.root].layer)
+                    }
+                });
+                paint_layer.push(match paint {
+                    None => -1,
+                    Some(t) => *name_ix.entry(t.clone()).or_insert_with(|| {
+                        names.push(t);
+                        names.len() as i64 - 1
+                    }),
+                });
+                material.push(row.material);
+            }
             ups.push(row);
             for &c in n.children.iter().rev() {
                 stack.push((c, i as i64));
@@ -3774,12 +3781,13 @@ fn doc_render_rows<'py>(
     let out = pyo3::types::PyDict::new(py);
     out.set_item("handles", PyList::new(py, hs)?)?;
     out.set_item("parent", numpy::PyArray1::from_vec(py, parent))?;
+    out.set_item("flags", numpy::PyArray1::from_vec(py, flags))?;
+    if visibility_only { return Ok(out); }
     out.set_item(
         "local",
         numpy::PyArray1::from_vec(py, local).reshape([n, 16])?,
     )?;
     out.set_item("has", numpy::PyArray1::from_vec(py, has))?;
-    out.set_item("flags", numpy::PyArray1::from_vec(py, flags))?;
     out.set_item("uid", uids)?;
     out.set_item("mesh", meshes)?;
     out.set_item("billboard", billboard)?;
@@ -3788,6 +3796,42 @@ fn doc_render_rows<'py>(
     out.set_item("names", names)?;
     out.set_item("materials", materials)?;
     Ok(out)
+}
+
+/// Placement flags for a resident document with no open edit context.
+/// Borrow tag names from the document while traversing it. Only a parent's
+/// resolved tag, forced tag and visibility flags are needed by its children.
+pub(crate) fn resident_visibility(root: &Bound<'_, PyAny>, invisible: &std::collections::HashSet<String>,
+    locked: &std::collections::HashSet<String>, untagged: &str, default: &str,
+) -> PyResult<Option<super::FastMap<usize, u32>>> {
+    let key = handle_key(root)?;
+    let doc = lock();
+    let Some(root) = doc.node(key) else { return Ok(None) };
+    let mut flags = super::FastMap::default();
+    flags.reserve(root.children.len());
+    let mut stack = Vec::with_capacity(root.children.len());
+    for key in root.children.iter().rev() {
+        stack.push((*key, None, None, 0u32, true));
+    }
+    while let Some((key, parent_layer, forced, inherited, top)) = stack.pop() {
+        let Some(node) = doc.node(key) else { return Ok(None) };
+        let super::Data::Placement(group) = &node.data else { return Ok(None) };
+        let tag = group.tag.as_deref().filter(|t| !t.is_empty());
+        let layer = if top { tag } else {
+            forced.or_else(|| tag.filter(|t| !t.ends_with(untagged))).or(parent_layer).or(tag)
+        };
+        let shown = layer.unwrap_or(default);
+        let hidden_tag = invisible.contains(shown);
+        let state = inherited | if group.hidden { 17 } else { 0 } | if hidden_tag { 33 } else { 0 };
+        if flags.insert(node.handle.0 as usize, state).is_some() { return Ok(None); }
+        if !node.children.is_empty() {
+            let forced = forced.or_else(|| layer.filter(|_| hidden_tag || locked.contains(shown)));
+            for child in node.children.iter().rev() {
+                stack.push((*child, layer, forced, state, false));
+            }
+        }
+    }
+    Ok(Some(flags))
 }
 
 /// The placements under `roots` as `model_placements` walks them (pre-order,

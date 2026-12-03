@@ -222,6 +222,34 @@ def test_settled_wide_placement_preserves_rotated_anchor(view):
                                atol=2e-8, rtol=0.)
 
 
+def test_hide_wide_subtree_keeps_geometry_and_snap_index(view):
+    from built_core.group import Group
+    from built_core.history import HideCommand
+    from built_core.mesh import Mesh
+
+    mesh = Mesh()
+    mesh.add_face(CORNERS)
+    mesh.add_face(BASE + CORNERS)
+    child = Group(mesh)
+    parent = Group(Mesh())
+    parent.children = [child]
+    view.scene.groups.append(parent)
+    refresh(view)
+    packed = view.packed
+    row = packed.groups.index(child)
+    proto = packed.instances['info'][row, 0]
+    index = view.inference_index
+    packs = view.full_packs
+    history = view.source_viewport.history
+    for hidden in (True, False):
+        history.execute(HideCommand([parent], hidden))
+        view.set_scene(view.scene)
+        assert view.full_packs == packs and view.packed is packed
+        assert view.packed.instances['info'][row, 0] == proto
+        assert bool(view.packed.instances['info'][row, 2] & 1) == hidden
+        assert view.inference_index is index
+
+
 def test_navigating_an_imported_wide_mesh_leaves_it_deferred(view, tmp_path, monkeypatch):
     from built_core import Matrix4
     from built_core.group import Group

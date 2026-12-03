@@ -92,6 +92,11 @@ fn igz_store_columns<'p>(mesh: &Obj<'p>, precise: bool) -> PyResult<Option<Obj<'
     {
         return Ok(None);
     }
+    store_columns(mesh)
+}
+
+pub(crate) fn store_columns<'p>(mesh: &Obj<'p>) -> PyResult<Option<Obj<'p>>> {
+    let py = mesh.py();
     let p = mesh.getattr("_store")?.call_method0("igz_columns")?;
     if p.is_none() {
         return Ok(None);

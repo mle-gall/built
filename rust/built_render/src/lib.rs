@@ -1614,12 +1614,11 @@ impl Renderer {
         }
         s.n = n as u32;
         for (&id, row) in ids.iter().zip(rows.chunks_exact(80)) {
-            let mut value = row.to_vec();
             let flags = u32::from_le_bytes(row[72..76].try_into().unwrap());
             s.flags[id] = merge_instance_flags(s.flags[id], flags);
-            value[72..76].copy_from_slice(&s.flags[id].to_le_bytes());
-            value[76..80].copy_from_slice(&s.rows[id*80+76..id*80+80]);
-            s.rows[id*80..(id+1)*80].copy_from_slice(&value);
+            let dest = &mut s.rows[id*80..(id+1)*80];
+            dest[..72].copy_from_slice(&row[..72]);
+            dest[72..76].copy_from_slice(&s.flags[id].to_le_bytes());
         }
         for (first, end) in row_runs(ids) {
             self.queue.write_buffer(&s.inst, first as u64 * 80, &s.rows[first*80..end*80]);

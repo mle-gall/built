@@ -130,9 +130,19 @@ pub fn clear_texture_cache(py: Python<'_>) -> PyResult<usize> {
     Ok(count)
 }
 
+#[cfg(target_os = "macos")]
+#[path = "texture_watch.rs"]
+mod texture_watch;
+
 pub(crate) fn image_stamp(path: &Obj<'_>) -> Option<(u64, u128)> {
-    let meta = path.extract::<PathBuf>().ok()?.metadata().ok()?;
-    Some((meta.len(), meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos()))
+    let path = path.extract::<PathBuf>().ok()?;
+    #[cfg(target_os = "macos")]
+    { texture_watch::stamp(&path) }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let meta = path.metadata().ok()?;
+        Some((meta.len(), meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos()))
+    }
 }
 
 /// Whether the image carries real transparency (a photo sprite rather than
@@ -140,17 +150,23 @@ pub(crate) fn image_stamp(path: &Obj<'_>) -> Option<(u64, u128)> {
 #[pyfunction]
 #[pyo3(signature = (path, cache=None))]
 pub fn image_has_cutout<'py>(path: &Obj<'py>, cache: Option<&Bound<'py, PyDict>>) -> PyResult<bool> {
+    if let Some(cache) = cache {
+        return cached_cutout(path, cache, path);
+    }
+    stamped_cutout(path, image_stamp(path))
+}
+
+pub(crate) fn stamped_cutout(path: &Obj<'_>, stamp: Option<(u64, u128)>) -> PyResult<bool> {
     let py = path.py();
     static CACHE: pyo3::sync::PyOnceLock<Py<PyDict>> = pyo3::sync::PyOnceLock::new();
-    let (cache, key) = match cache {
-        Some(c) => (c.clone(), path.clone()),
-        None => {
-            let rows = CACHE.get_or_init(py, || PyDict::new(py).unbind()).bind(py).clone();
-            if rows.len() >= 8192 { rows.clear(); }
-            (rows, (path, image_stamp(path)).into_pyobject(py)?.into_any())
-        }
-    };
-    if let Some(hit) = cache.get_item(&key)? {
+    let cache = CACHE.get_or_init(py, || PyDict::new(py).unbind()).bind(py);
+    if cache.len() >= 8192 { cache.clear(); }
+    cached_cutout(path, cache, &(path, stamp).into_pyobject(py)?.into_any())
+}
+
+fn cached_cutout(path: &Obj<'_>, cache: &Bound<'_, PyDict>, key: &Obj<'_>) -> PyResult<bool> {
+    let py = path.py();
+    if let Some(hit) = cache.get_item(key)? {
         if !hit.is_none() {
             return hit.extract();
         }

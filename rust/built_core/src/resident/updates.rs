@@ -122,6 +122,87 @@ fn children_hold(parent: &Obj<'_>, group: &Obj<'_>) -> PyResult<bool> {
     Ok(children.is_truthy()? && children.contains(group)?)
 }
 
+/// The precision frames and pick IDs stay resident. The ordinary document
+/// walk supplies the inherited tag and object flags, without material,
+/// matrix or mesh columns. A navigator filter can pass through a container
+/// to an isolated descendant while suppressing the container's own geometry.
+fn visibility_rows<'p>(py: Python<'p>, packed: &Obj<'p>, scene: &Obj<'p>, hidden: &Obj<'p>) -> PyResult<Option<Obj<'p>>> {
+    let allowed = attr(scene, "_navigator_allowed")?;
+    let current = if allowed.is_none() {
+        let mut locked = std::collections::HashSet::new();
+        for layer in scene.getattr("layers")?.try_iter()? {
+            let layer = layer?;
+            if layer.getattr("locked")?.is_truthy()? { locked.insert(layer.getattr("key")?.extract()?); }
+        }
+        let layers = py.import("built_core.layers")?;
+        let Some(flags) = crate::doc::py::resident_visibility(&scene.getattr("_root")?,
+            &hidden.extract()?, &locked, layers.getattr("LINK_UNTAGGED_SUFFIX")?.extract()?,
+            layers.getattr("DEFAULT_LAYER")?.extract()?)? else { return Ok(None) };
+        flags
+    } else {
+        let walk = super::pack::placement_columns(py, scene, &scene.getattr("groups")?, true)?;
+        let handles = walk.get_item("handles")?.cast_into::<PyList>()?;
+        let flags = walk.get_item("flags")?.extract::<PyReadonlyArray1<u32>>()?;
+        let parent = walk.get_item("parent")?.extract::<PyReadonlyArray1<i64>>()?;
+        let through = attr(scene, "_navigator_through")?;
+        let qualified = attr(scene, "_navigator_keys")?;
+        let mut rejected = vec![false; handles.len()];
+        let mut current = crate::doc::FastMap::default();
+        for (i, group) in handles.iter().enumerate() {
+            let mut flags = flags.as_slice()?[i];
+            {
+                let uid = match qualified.cast::<PyDict>().ok().map(|d| d.get_item(&group)).transpose()?.flatten() {
+                    Some(key) => key,
+                    None => group.getattr("uid")?,
+                };
+                let outside = !allowed.contains(&uid)?;
+                let holder = outside && !through.is_none() && through.contains(&uid)?;
+                let ancestor = usize::try_from(parent.as_slice()?[i]).is_ok_and(|p| rejected[p]);
+                rejected[i] = ancestor || (outside && !holder);
+                if rejected[i] { flags |= 33; }
+                if outside { flags |= 33; }
+            }
+            if current.insert(id(&group), flags).is_some() { return Ok(None); }
+        }
+        current
+    };
+    let instances = packed.getattr("instances")?;
+    let groups = packed.getattr("groups")?.cast_into::<PyList>()?;
+    let info = instances.get_item("info")?.extract::<numpy::PyReadonlyArray2<u32>>()?;
+    let info = info.as_array();
+    let mut ids = Vec::new();
+    let mut flags = Vec::new();
+    let mut mismatched = std::collections::HashSet::new();
+    let mut masked = std::collections::HashSet::new();
+    if let Some(filters) = packed.getattr_opt("_element_filters")?.filter(|f| !f.is_none()) {
+        for (code, fields) in filters.cast::<PyDict>()?.iter() {
+            let code: i64 = code.extract()?;
+            if code < 0 {
+                let changed = hidden.call_method1("symmetric_difference", (packed.getattr("_baked_hidden")?,))?;
+                if !fields.call_method1("isdisjoint", (changed,))?.is_truthy()? { return Ok(None); }
+            } else if !fields.get_item(2)?.is_none() {
+                if hidden.contains(fields.get_item(2)?)? { masked.insert(code as u32); }
+            } else if !fields.get_item(0)?.call_method1("intersection", (hidden,))?.eq(fields.get_item(1)?)? {
+                mismatched.insert(code as u32);
+            }
+        }
+    }
+    for (row, group) in groups.iter().enumerate() {
+        let old = info[[row, 2]];
+        let mut new = current.get(&id(&group)).map_or(old, |state| (old & !49) | state);
+        if masked.contains(&info[[row, 0]]) { new |= 33; }
+        if new & 32 == 0 && mismatched.contains(&info[[row, 0]]) { return Ok(None); }
+        if old != new {
+            ids.push(row as i64);
+            flags.push(new);
+        }
+    }
+    let ids = PyArray1::from_vec(py, ids);
+    let rows = instances.get_item(&ids)?;
+    rows.get_item("info")?.set_item((pyo3::types::PySlice::full(py), 2), PyArray1::from_vec(py, flags))?;
+    Ok(Some((ids, rows).into_bound_py_any(py)?))
+}
+
 /// The journal's reading of one command: whether the pending sets now say
 /// all it changed (else the next diff walks the whole model).
 fn visit<'py>(s: &Obj<'py>, command: &Obj<'py>, phase: &Obj<'py>, step: &Obj<'py>, targets: &Obj<'py>) -> PyResult<bool> {
@@ -446,6 +527,8 @@ fn mesh_centre(py: Python<'_>, mesh: &Obj<'_>) -> PyResult<Option<[f64; 3]>> {
 pub struct InstanceUpdates {
     pub(super) plain: Option<super::plain_edit::Layout>,
     rich: Option<super::rich_edit::Layout>,
+    // None until history delivers the first command since the resident diff.
+    only_visibility: Option<bool>,
 }
 
 #[pymethods]
@@ -453,7 +536,7 @@ impl InstanceUpdates {
     #[new]
     #[pyo3(signature = (*_args, **_kwargs))]
     fn new(_args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>) -> Self {
-        Self { plain: None, rich: None }
+        Self { plain: None, rich: None, only_visibility: None }
     }
 
     fn __init__<'py>(slf: &Bound<'py, Self>, scene: &Obj<'py>, packed: &Obj<'py>) -> PyResult<()> {
@@ -654,6 +737,18 @@ impl InstanceUpdates {
                     }
                 }
             }
+            let tag_visibility = command.get_type().name()? == "SetTagStateCommand"
+                && command.getattr("locked")?.is_none() && !command.getattr("visible")?.is_none();
+            let hide = valid && Commands::new(py)?.any(&command, &["HideCommand"])?;
+            let visibility = (hide || tag_visibility)
+                && s.getattr("journal_valid")?.is_truthy()? && ran
+                && !scene.getattr_opt("_live_moved")?.is_some_and(|v| v.is_truthy().unwrap_or(true))
+                && !command.getattr_opt("_live_moved")?.is_some_and(|v| v.is_truthy().unwrap_or(true));
+            let handle = s.cast::<InstanceUpdates>()?;
+            let mut tracker = handle.borrow_mut();
+            tracker.only_visibility = Some(visibility && tracker.only_visibility.unwrap_or(true));
+            valid |= tag_visibility && visibility;
+            drop(tracker);
             s.setattr("journal_valid", valid)?;
             s.setattr("version", resident_version(&s.getattr("scene")?)?)
         })?;
@@ -842,7 +937,8 @@ impl InstanceUpdates {
     }
 
     /// Return changed resident rows, retaining prototype and placement IDs.
-    fn diff<'py>(slf: &Bound<'py, Self>, scene: &Obj<'py>) -> Reply<'py> {
+    #[pyo3(signature=(scene, filter_only=false))]
+    fn diff<'py>(slf: &Bound<'py, Self>, scene: &Obj<'py>, filter_only: bool) -> Reply<'py> {
         let py = slf.py();
         let s = slf.as_any();
         let nothing = || Ok(none(py));
@@ -850,17 +946,48 @@ impl InstanceUpdates {
         if !scene.is(&s.getattr("scene")?) {
             return nothing();
         }
+        let pending = slf.borrow_mut().only_visibility.take();
         let hidden = super::pack::invisible_tags(py, scene)?;
         let old_hidden = s.getattr("_hidden_tags")?;
-        if !hidden.eq(&old_hidden)? {
-            let toggled = hidden.call_method1("symmetric_difference", (old_hidden,))?;
-            if let Some(used) = packed.getattr_opt("_element_tags")? {
-                if !used.call_method1("isdisjoint", (toggled,))?.is_truthy()? {
-                    return nothing(); // A prototype's triangles or edges need a new bake.
+        let filters = packed.getattr_opt("_element_filters")?.filter(|v| !v.is_none());
+        let filter_change = !hidden.eq(&old_hidden)?;
+        let conflicts = |before: &Obj<'py>| -> PyResult<bool> {
+            let changed = hidden.call_method1("symmetric_difference", (before,))?;
+            Ok(packed.getattr_opt("_element_tags")?.is_some_and(|tags|
+                !tags.call_method1("isdisjoint", (changed,)).and_then(|v| v.is_truthy()).unwrap_or(false)))
+        };
+        if filter_change && filters.is_none() && conflicts(&old_hidden)? { return nothing(); }
+        s.setattr("visibility_delta", false)?;
+        if pending.unwrap_or(filter_only) && s.getattr("journal_valid")?.is_truthy()?
+            && resident_version(scene)?.eq(s.getattr("version")?)?
+            && !scene.getattr("_edit_stack")?.is_truthy()?
+            && dict(s, "pending_swaps")?.is_empty()
+            && set(s, "pending_meshes")?.is_empty()
+            && set(s, "pending_materials")?.is_empty()
+            && set(s, "pending_removed")?.is_empty()
+        {
+            if let Some(delta) = visibility_rows(py, &packed, scene, &hidden)? {
+                s.setattr("_hidden_tags", &hidden)?;
+                set(s, "pending")?.clear();
+                s.setattr("last_local", true)?;
+                s.setattr("visibility_delta", true)?;
+                s.setattr("added", 0)?;
+                for key in ["changed", "removed", "remote", "spatial_rows"] {
+                    s.setattr(key, PyList::empty(py))?;
                 }
+                return Ok(delta);
             }
-            s.setattr("_hidden_tags", hidden)?;
         }
+        if filters.is_some() {
+            if let Some(baked) = packed.getattr_opt("_baked_hidden")? {
+                if conflicts(&baked)? || (filter_change && conflicts(&old_hidden)?) { return nothing(); }
+                // A topology/paint edit can expose geometry originally baked
+                // on a fully hidden placement. Re-evaluate those filters.
+                if !hidden.is_empty() && !packed.getattr("_element_tags")?.call_method1("isdisjoint", (&hidden,))?.is_truthy()? { return nothing(); }
+            }
+        }
+        s.setattr("_hidden_tags", &hidden)?;
+        if filter_only || pending == Some(true) { s.setattr("journal_valid", false)?; }
         // A model far from the origin (site coordinates) is packed rebased:
         // its rows are written in the view frame, each through its
         // prototype's anchor (an edit there repacked the whole scene).
@@ -944,7 +1071,6 @@ impl InstanceUpdates {
         let new_keys = PySet::empty(py)?;
         let fresh = PyDict::new(py); // code -> mesh: variants that exist from this edit on
         let resolved = PyDict::new(py);
-        let builtins = py.import("builtins")?;
         let lookup = packed.getattr("prototype_lookup")?;
         let occurrence_keys = packed.getattr("occurrence_keys")?.cast_into::<PyDict>()?;
         let groups = packed.getattr("groups")?;
@@ -954,6 +1080,7 @@ impl InstanceUpdates {
         let mut written = Written { ids: Vec::new(), rows: Vec::new() };
         // Rebased: the model-frame translation of each written row.
         let mut translations: Vec<(usize, [f64; 3])> = Vec::new();
+        let mut spatial_rows = Vec::new();
         let variants_now = dict(s, "variants")?;
         let fresh_anchor = |mesh: &Obj<'py>| -> PyResult<Option<[f64; 3]>> {
             let Some(rebase) = &rebase else { return Ok(None) };
@@ -971,13 +1098,19 @@ impl InstanceUpdates {
         let paint_of = |group: &Obj<'py>| -> Reply<'py> {
             core(py)?.getattr("baked_paint")?.call1((interaction.call_method1("_paint_of", (&vp, group))?,))
         };
-        let prototype = |mesh: &Obj<'py>, paint: &Obj<'py>, mode: &Obj<'py>, changed: &Bound<'py, PyDict>| -> PyResult<(u32, Obj<'py>)> {
-            let key = (id(mesh), builtins.call_method1("repr", (paint,))?, mode).into_bound_py_any(py)?;
+        let prototype = |group: &Obj<'py>, mesh: &Obj<'py>, paint: &Obj<'py>, mode: &Obj<'py>, changed: &Bound<'py, PyDict>| -> PyResult<(u32, Obj<'py>)> {
+            let key = (id(mesh), super::sources::paint_key(paint)?, mode).into_bound_py_any(py)?;
             let mut old = match meshes.get_item(id(mesh))? {
                 Some(old) => old,
                 None => none(py),
             };
             let mut code = lookup.call_method1("get", (&key,))?;
+            if code.is_none() {
+                // A wide prototype has a distinct precision frame for each placement.
+                let owner = if group.is_none() { none(py) } else { id(group).into_bound_py_any(py)? };
+                let wide_key = (id(mesh), (key.get_item(1)?, owner), mode);
+                code = lookup.call_method1("get", (wide_key,))?;
+            }
             if code.is_none() || code.extract::<i64>()? < 0 {
                 // A new mesh, or a known mesh under a paint or billboard
                 // mode it was never drawn with: a prototype of its own.
@@ -1032,7 +1165,7 @@ impl InstanceUpdates {
                 }
                 continue;
             }
-            let (code, _) = prototype(&mesh, &paint, &mode, &changed)?;
+            let (code, _) = prototype(&group, &mesh, &paint, &mode, &changed)?;
             let mut row = resident.call_method1("row", (&uid,))?;
             if occurrence_keys.contains(&group)? {
                 let path = py.import("built_core.link_structure")?.call_method1("row_id", (scene.call_method1("occurrence_path", (&group,))?,))?;
@@ -1084,6 +1217,9 @@ impl InstanceUpdates {
             for (k, word) in info.iter().enumerate() {
                 value[64 + k * 4..68 + k * 4].copy_from_slice(&word.to_le_bytes());
             }
+            if existing.is_none_or(|existing| existing[..68] != value[..68]) {
+                spatial_rows.push(at);
+            }
             if existing.is_none_or(|existing| existing != value) {
                 written.push(at, &value);
                 if let Some(translation) = translation {
@@ -1101,7 +1237,7 @@ impl InstanceUpdates {
                     Some(mode) => mode,
                     None => false.into_bound_py_any(py)?,
                 };
-                let (code, _) = prototype(&mesh, &paint, &mode, &changed)?;
+                let (code, _) = prototype(&group, &mesh, &paint, &mode, &changed)?;
                 groups.set_item(row, &group)?;
                 let existing = current.get(row * INSTANCE_BYTES..(row + 1) * INSTANCE_BYTES).ok_or_else(|| PyValueError::new_err("a swapped row is resident"))?;
                 let mut value = [0u8; INSTANCE_BYTES];
@@ -1126,6 +1262,7 @@ impl InstanceUpdates {
                 }
                 value[64..68].copy_from_slice(&code.to_le_bytes());
                 if existing != value {
+                    spatial_rows.push(row);
                     written.push(row, &value);
                     if let Some(translation) = translation {
                         translations.push((row, translation));
@@ -1290,6 +1427,7 @@ impl InstanceUpdates {
             }
         }
         s.setattr("remote", remote)?;
+        s.setattr("spatial_rows", spatial_rows)?;
         let rows = PyArray1::from_vec(py, written.rows).call_method1("view", (dtype(py, "INSTANCE")?,))?;
         (PyArray1::from_vec(py, written.ids), rows).into_bound_py_any(py)
     }
@@ -1451,6 +1589,7 @@ impl InstanceUpdates {
                 }
             };
             if let (Some(used), Some(added)) = (packed.getattr_opt("_element_tags")?, baked.getattr_opt("_element_tags")?) {
+                if added.is_truthy()? || used.is_truthy()? { packed.setattr("_element_filters", py.None())?; }
                 used.call_method1("update", (added,))?;
             }
             let baked_origins = baked.getattr("prototype_origins")?;
@@ -1649,9 +1788,12 @@ impl InstanceUpdates {
         let instances = packed.getattr("instances")?;
         let mut membership_changed = instances.len()? != resident.getattr("count")?.extract::<usize>()?;
         let written = ids.len()? != 0;
+        let visibility = prepared.is_none() && s.getattr_opt("visibility_delta")?.is_some_and(|v| v.is_truthy().unwrap_or(false));
         if written {
-            let codes = rows.get_item("info")?.get_item((pyo3::types::PySlice::full(py), 0))?.call_method0("tolist")?;
-            membership_changed |= resident.call_method1("set_codes", (ids.call_method0("tolist")?, codes))?.is_truthy()?;
+            if !visibility {
+                let codes = rows.get_item("info")?.get_item((pyo3::types::PySlice::full(py), 0))?.call_method0("tolist")?;
+                membership_changed |= resident.call_method1("set_codes", (ids.call_method0("tolist")?, codes))?.is_truthy()?;
+            }
             if let Some(renderer) = &renderer {
                 renderer.call_method1("update_instances", (ids.call_method0("tolist")?, flat(rows)?))?;
             }
@@ -1687,11 +1829,13 @@ impl InstanceUpdates {
             code_rows.set_item(&code, resident.call_method1("members", (&code,))?)?;
         }
         s.setattr("changed_code_rows", &code_rows)?;
-        let parts = PyList::new(py, [ids.clone(), np.call_method1("asarray", (&removed, np.getattr("int64")?))?])?;
-        for members in code_rows.values().iter() {
-            parts.append(members)?;
-        }
-        let touched = np.call_method1("unique", (np.call_method1("concatenate", (parts,))?,))?;
+        let touched = if visibility {
+            ids.clone()
+        } else {
+            let parts = PyList::new(py, [ids.clone(), np.call_method1("asarray", (&removed, np.getattr("int64")?))?])?;
+            for members in code_rows.values().iter() { parts.append(members)?; }
+            np.call_method1("unique", (np.call_method1("concatenate", (parts,))?,))?
+        };
         if touched.len()? != 0 {
             let float32 = np.getattr("float32")?;
             let bounds = np.call_method1("asarray", (packed.getattr("world_bounds")?, &float32))?;

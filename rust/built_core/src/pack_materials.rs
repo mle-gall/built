@@ -11,6 +11,18 @@ pub fn pack_materials<'py>(
     attributes: PyReadonlyArray1<'_, i64>,
 ) -> PyResult<Bound<'py, PyArray2<u32>>> {
     let attrs = attributes.as_array();
+    match attrs.as_slice() {
+        Some(attrs) => expand(py, colors, textures, attrs),
+        None => expand(py, colors, textures, &attrs.iter().copied().collect::<Vec<_>>()),
+    }
+}
+
+pub(crate) fn expand<'py>(
+    py: Python<'py>,
+    colors: Vec<Option<(f64, f64, f64, u8)>>,
+    textures: Vec<[u32; 2]>,
+    attrs: &[i64],
+) -> PyResult<Bound<'py, PyArray2<u32>>> {
     if colors.len() != textures.len() || attrs.iter().any(|&a| a < 0 || a as usize >= colors.len())
     {
         return Err(pyo3::exceptions::PyValueError::new_err(
