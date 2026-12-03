@@ -216,9 +216,9 @@ impl ElementRanges {
 }
 
 impl ElementRanges {
-    pub(crate) fn replace_part(&mut self, code: usize, other: Option<(&mut ElementRanges, usize)>) {
+    pub(crate) fn replace_part(&mut self, code: usize, other: Option<(&ElementRanges, usize)>) {
         self.parts.remove(&code);
-        if let Some(part) = other.and_then(|(plan, staged)| plan.parts.remove(&staged)) {
+        if let Some(part) = other.and_then(|(plan, staged)| plan.parts.get(&staged).cloned()) {
             if part.names.iter().any(|name| self.hidden.contains(name)) {
                 self.dirty.insert(code);
             }

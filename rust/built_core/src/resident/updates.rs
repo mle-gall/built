@@ -1694,8 +1694,8 @@ impl InstanceUpdates {
                 };
                 if let Some(plan) = parent {
                     let staged = staged.map(|p| p.cast_into::<ElementRanges>()).transpose()?;
-                    let mut staged = staged.as_ref().map(|p| p.borrow_mut());
-                    plan.borrow_mut().replace_part(at, staged.as_deref_mut().zip(prototype));
+                    let staged = staged.as_ref().map(|p| p.borrow());
+                    plan.borrow_mut().replace_part(at, staged.as_deref().zip(prototype));
                     let sprites = packed.getattr("_sprite_codes")?;
                     if prototypes.get_item(i)?.getattr("billboard")?.is_truthy()? {
                         sprites.call_method1("add", (at,))?;
