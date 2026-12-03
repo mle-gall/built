@@ -50,16 +50,16 @@ fn may_choose(p: &presets::Preset, host: &str) -> bool {
 }
 
 /// The unmet applicability term, its allowed classes and the class actually found.
-fn failed_role<'a, 'b>(p: &'a presets::Preset, fill: &'b str, host: &'b str) -> Option<(&'static str, &'a Value, &'b str)> {
+fn failed_role<'a, 'b>(p: &'a presets::Preset, fill: &'b str, host: &'b str) -> Option<(&'static str, &'a [Value], &'b str)> {
     let roles = &p.values.get("rule").unwrap_or(&Value::Null)["roles"];
-    let fills = &roles["hosted"]["class"];
-    if fills.as_array().is_some_and(|classes| !classes.is_empty() && !classes.iter().any(|c| c == fill)) {
-        return Some(("hosted", fills, fill));
+    if let Some(fills) = roles["hosted"]["class"].as_array() {
+        if !fills.is_empty() && !fills.iter().any(|c| c == fill) {
+            return Some(("hosted", fills, fill));
+        }
     }
     if !may_choose(p, host) {
-        let role = &roles["host"];
-        let term = if role["may_be_chosen_on"].is_array() { "may_be_chosen_on" } else { "class" };
-        return Some(("host", &role[term], host));
+        let classes = built_types::hosting::host_classes(&roles["host"], "may_be_chosen_on")?;
+        return Some(("host", classes, host));
     }
     None
 }
@@ -193,7 +193,7 @@ pub(crate) fn hosted_choices(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) ->
     let saved = now.as_ref().and_then(|uid| presets::lookup(&t, uid));
     let problem = match &saved {
         Some(p) => failed_role(p, &fill_class, &host_class).map(|(role, allowed, actual)| {
-            let classes = allowed.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+            let classes = allowed.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
             if classes.is_empty() {
                 format!("{} allows no classes for {role}; this element is {actual}", p.name)
             } else {

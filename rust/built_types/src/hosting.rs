@@ -17,10 +17,13 @@ pub fn is_class(actual: &str, selected: &str) -> bool {
 }
 
 /// Missing terms inherit the class rule in older details. An explicit empty list matches nothing.
+pub fn host_classes<'a>(role: &'a Value, term: &str) -> Option<&'a [Value]> {
+    role[term].as_array().or_else(|| role["class"].as_array().filter(|v| !v.is_empty())).map(Vec::as_slice)
+}
+
 /// A class-specific default outranks a wildcard default.
 pub fn host_rank(role: &Value, term: &str, actual: &str) -> Option<u8> {
-    let list = role[term].as_array().or_else(|| role["class"].as_array().filter(|v| !v.is_empty()));
-    let Some(list) = list else { return Some(1) };
+    let Some(list) = host_classes(role, term) else { return Some(1) };
     list.iter().filter_map(Value::as_str).filter_map(|class| {
         if class == "*" { Some(1) } else if is_class(actual, class) { Some(0) } else { None }
     }).min()

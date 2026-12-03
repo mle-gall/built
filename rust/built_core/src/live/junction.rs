@@ -933,7 +933,13 @@ fn outside_role(
     let problem = |what: &str, value: Value| {
         Some(json!({"role":name,"criterion":what,"value":value,"limit":rule[what]}))
     };
-    if let Some(classes) = rule["class"].as_array() {
+    let classes = if name == "host" {
+        built_types::hosting::host_classes(rule, "may_be_chosen_on")
+            .filter(|classes| !classes.iter().any(|c| c == "*"))
+    } else {
+        rule["class"].as_array().map(Vec::as_slice)
+    };
+    if let Some(classes) = classes {
         // A copy's own class, not its Repeat assembly's.
         let member = station_of(binding)
             .map(|(_, copy, part)| repeat::copies::part_uid(&copy, &part))
@@ -954,7 +960,7 @@ fn outside_role(
                 .any(|base| built_types::hosting::is_class(actual, base)))
         } else { classes.contains(&value) };
         if !matches {
-            return Ok(problem("class", value));
+            return Ok(Some(json!({"role":name,"criterion":"class","value":value,"limit":classes})));
         }
     }
     if let Some(profiles) = rule["profile"].as_array() {

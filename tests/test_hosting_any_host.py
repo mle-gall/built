@@ -394,6 +394,8 @@ def test_host_subtypes_take_a_chosen_recess_but_default_to_no_cut(base, actual, 
 
 
 def test_model_detail_declares_which_hosts_prefer_it_and_which_can_choose_it():
+    from copy import deepcopy
+
     detail = recess_detail("IfcSensor")
     detail["values"]["rule"]["roles"]["host"] = {
         "may_be_chosen_on": ["IfcBeam", "IfcDuctSegment"],
@@ -411,4 +413,31 @@ def test_model_detail_declares_which_hosts_prefer_it_and_which_can_choose_it():
               wall_host={"uid": host.uid, "sill": .3, "offset": 0, "flipped": False})
         info = live.hosted_details(scene, fill.uid)
         assert info["detail"] == default
+        assert info["problem"] is None
         assert (detail["uid"] in {d["uid"] for d in info["details"]}) is available
+        if cls == "IfcDuctSegment":
+            apply(history, "set_hosted_detail", placement=fill.uid, detail=detail["uid"])
+            chosen = live.hosted_details(scene, fill.uid)
+            assert chosen["detail"] == detail["uid"] and chosen["problem"] is None
+            revised = deepcopy(detail)
+            revised["values"]["rule"]["roles"]["host"]["may_be_chosen_on"] = ["IfcBeam"]
+            apply(history, "preset_update", rows=[revised])
+            row, = junctions(scene)
+            assert row["state"] == "outside"
+            assert row["reason"] == {"role": "host", "criterion": "class", "value": cls, "limit": ["IfcBeam"]}
+            assert cls in live.hosted_details(scene, fill.uid)["problem"]
+            apply(history, "undo")
+            assert junctions(scene)[0]["state"] == "ok"
+        elif not available:
+            # A saved choice no longer takes the host. A provisional Library
+            # suggestion is ignored, but an explicit choice shows its failed term.
+            fill.ext["junction"] = detail["uid"]
+            fill.ext["junction_picked"] = False
+            assert live.hosted_details(scene, fill.uid)["detail"] == default
+            fill.ext["junction_picked"] = True
+            invalid = live.hosted_details(scene, fill.uid)
+            assert invalid["detail"] == detail["uid"] and invalid["detail_name"] == detail["name"]
+            assert all(word in invalid["problem"] for word in ("host", "IfcPlate", "IfcBeam", "IfcDuctSegment"))
+            assert detail["uid"] not in {d["uid"] for d in invalid["details"]}
+            apply(history, "set_hosted_detail", placement=fill.uid, detail=default)
+            assert live.hosted_details(scene, fill.uid)["problem"] is None
