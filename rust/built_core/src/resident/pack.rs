@@ -522,6 +522,11 @@ pub fn pack_scene<'py>(
     let lookup = PyDict::new(py);
     let prototype_paints = PyDict::new(py);
     let coordinates = PyList::empty(py);
+    let material_cache = match &previous_pack {
+        Some(pack) => pack.getattr_opt("_material_cache")?,
+        None => None,
+    }.unwrap_or_else(|| PyDict::new(py).into_any());
+    let wide_frames = PyList::empty(py);
     let wide_variants = PySet::empty(py)?;
     let mesh_codes = PyDict::new(py);
     let (uids, groups) = (PyList::empty(py), PyList::empty(py));
@@ -624,12 +629,14 @@ pub fn pack_scene<'py>(
             };
             let arrays = py.import("built_core")?.call_method1(
                 "source_arrays",
-                (&mesh, &baked, &texture_ids, face_overrides.as_ref(), &billboard, &coordinates, anchor, focus.as_ref(), world, &hidden_tags, &element_tags),
+                (&mesh, &baked, &texture_ids, face_overrides.as_ref(), &billboard, &coordinates, anchor, focus.as_ref(), &world, &hidden_tags, &element_tags, &material_cache),
             )?;
             let last = coordinates.get_item(coordinates.len() - 1)?;
-            if last.get_item(2)?.is_truthy()? && focus.is_some() {
+            if last.get_item(2)?.is_truthy()? && focus.is_some() && arrays.get_item(0)?.len()? != 0 {
                 wide_variants.add(&variant)?;
                 key = apart(&variant)?;
+                wide_frames.append((meshes.len(), &mesh, world, &baked, &billboard,
+                    last.get_item(1)?.add(last.get_item(0)?)?))?;
             }
             if arrays.get_item(0)?.len()? != 0 {
                 if face_overrides.is_none() && arrays.get_item(3)?.len()? >= 32768 {
@@ -721,8 +728,30 @@ pub fn pack_scene<'py>(
     // Drop the per-prototype copies before decoding textures. Deferred
     // source arrays remain owned by their meshes.
     drop(meshes);
+    let texture_paths = py.get_type::<PyTuple>().call1((&texture_ids,))?;
+    let stamps = PyList::empty(py);
     let textures = if texture_images {
-        py.import("built_render")?.call_method1("material_texture_array", (&texture_ids, 8192, 256 * 1024 * 1024))?
+        for entry in texture_paths.try_iter()? {
+            let entry = entry?;
+            let images = entry.getattr_opt("images")?.unwrap_or(PyTuple::new(py, [&entry])?.into_any());
+            for image in images.try_iter()? {
+                let image = image?;
+                if !image.is_none() {
+                    stamps.append(crate::model::texture_api::image_stamp(&image))?;
+                }
+            }
+        }
+        let reusable = match &previous_pack {
+            Some(old) => old.getattr("texture_paths")?.eq(&texture_paths)?
+                && old.getattr_opt("_texture_stamps")?.is_some_and(|s| s.eq(&stamps).unwrap_or(false))
+                && !old.getattr("textures")?.is_none(),
+            None => false,
+        };
+        if reusable {
+            previous_pack.as_ref().unwrap().getattr("textures")?
+        } else {
+            py.import("built_render")?.call_method1("material_texture_array", (&texture_ids, 8192, 256 * 1024 * 1024))?
+        }
     } else {
         none(py)
     };
@@ -742,7 +771,7 @@ pub fn pack_scene<'py>(
             uids.into_any().unbind(),
             groups.into_any().unbind(),
             textures.unbind(),
-            py.get_type::<PyTuple>().call1((&texture_ids,))?.unbind(),
+            texture_paths.unbind(),
             (reveal("show_hidden_geometry")?, reveal("show_hidden_objects")?).into_py_any(py)?,
             lookup.into_any().unbind(),
             prototype_paints.into_any().unbind(),
@@ -752,6 +781,9 @@ pub fn pack_scene<'py>(
         )?,
     )?;
     if let Some(cache) = cache { packed.setattr("_geometry_cache", cache)?; }
+    packed.setattr("_texture_stamps", stamps)?;
+    packed.setattr("_material_cache", material_cache)?;
+    packed.setattr("_wide_frames", wide_frames)?;
     packed.setattr("_element_tags", element_tags)?;
     if !edit_sources.is_empty() { packed.setattr("_edit_sources", edit_sources)?; }
     Ok(packed)

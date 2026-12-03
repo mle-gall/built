@@ -127,21 +127,47 @@ def test_mixed_scene_metal_frame_and_id_buffer(native, view, tmp_path):
     assert image.save(str(tmp_path / 'lambert-prism.png'))
 
 
-def test_zoom_selection_across_one_wide_mesh(view):
+def settle_precision(view):
+    import time
+    until = time.monotonic() + 5
+    while getattr(view, "_precision_request", None) is not None:
+        view._host.timers.run_due()
+        assert time.monotonic() < until, "the settled precision bake did not land"
+        time.sleep(.005)
+
+
+def test_zoom_selection_across_one_wide_mesh(view, tmp_path):
+    from formats import igz
     mesh = view.scene.mesh
     near = mesh.add_face(CORNERS)
     far = mesh.add_face(BASE + CORNERS)
     refresh(view)
     window = view._host.window
+    full_packs = view.full_packs
+    original = [v.position_tuple() for v in far.loop]
     for face, origin in ((far, BASE), (near, np.zeros(3)), (far, BASE)):
         view.scene.selection.clear()
         view.scene.selection.add(face)
         window._on_zoom_selection()
         view._sync_scene_camera()
         np.testing.assert_array_equal(view.packed.origin, origin)
+        settle_precision(view)
+        assert view.full_packs == full_packs
         positions = view.packed.vertices['pos']
         for corner in CORNERS:
             assert np.min(np.linalg.norm(positions - corner, axis=1)) < 2e-8
+    np.testing.assert_array_equal([v.position_tuple() for v in far.loop], original)
+    vertex = far.loop[0]
+    mesh.move_vertex(vertex, V(0., 0., .012345))
+    wanted = vertex.position_tuple()
+    assert wanted[2] == pytest.approx(.012345)
+    path = tmp_path / "remote-edit.built"
+    igz.save_scene(view.scene, path)
+    from built_core.scene import Scene
+    loaded = Scene()
+    igz.load_into(loaded, path)
+    assert min(np.linalg.norm(np.asarray(v.position_tuple()) - wanted)
+               for v in loaded.mesh.vertices) < 2e-8
 
 
 def test_nested_built_placement_framed_in_model_coordinates(view):
@@ -167,3 +193,65 @@ def test_nested_built_placement_framed_in_model_coordinates(view):
     packed = view.packed
     np.testing.assert_allclose(packed.instances['world'][0,3,:3],
                                world + [.01,.02,0.] - packed.origin, atol=2e-8, rtol=0)
+
+
+def test_settled_wide_placement_preserves_rotated_anchor(view):
+    from built_core.group import Group
+    from built_core.mesh import Mesh
+    from formats.built import placement
+
+    group = Group(Mesh())
+    group.mesh.add_face(CORNERS)
+    group.mesh.add_face(BASE + CORNERS)
+    world = np.eye(4)
+    angle = .347
+    world[:2,:2] = [[math.cos(angle), math.sin(angle)], [-math.sin(angle), math.cos(angle)]]
+    world[3,:3] = [108.25, 197.75, 0.]
+    group.xform = placement(world.ravel())
+    view.scene.groups.append(group)
+    refresh(view)
+    expected = BASE @ world[:3,:3] + world[3,:3]
+    view.source_viewport.camera.target = V(*expected)
+    view._sync_scene_camera()
+    settle_precision(view)
+    packed = view.packed
+    row = packed.groups.index(group)
+    anchor = np.asarray(packed.prototype_origins[packed.instances['info'][row, 0]])
+    np.testing.assert_allclose(anchor, BASE, atol=1., rtol=0.)
+    np.testing.assert_allclose(packed.model_translations[row], anchor @ world[:3,:3] + world[3,:3],
+                               atol=2e-8, rtol=0.)
+
+
+def test_navigating_an_imported_wide_mesh_leaves_it_deferred(view, tmp_path, monkeypatch):
+    from built_core import Matrix4
+    from built_core.group import Group
+    from built_core.mesh import Mesh, DeferredMesh
+    from built_core.scene import Scene
+    from core import _native
+    from formats import igz
+
+    monkeypatch.setattr(_native, "wanted", lambda: True)
+    monkeypatch.setattr(igz, "_LARGE_DOCUMENT", 0)
+    monkeypatch.setattr(igz, "_BULK_MIN", 1)
+    source = Scene()
+    mesh = Mesh()
+    corners = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    mesh.add_face(corners)
+    mesh.add_face(BASE + corners)
+    instance = Group(mesh)
+    instance.xform = Matrix4()
+    source.groups.append(instance)
+    path = tmp_path / "wide.built"
+    igz.save_scene(source, path)
+    loaded = Scene()
+    igz.load_into(loaded, path)
+    group = loaded.groups.pop()
+    assert type(group.mesh) is DeferredMesh
+    view.scene.groups.append(group)
+    refresh(view)
+    assert type(group.mesh) is DeferredMesh
+    view.source_viewport.camera.target = V(*BASE)
+    view._sync_scene_camera()
+    settle_precision(view)
+    assert type(group.mesh) is DeferredMesh
+    np.testing.assert_allclose(view.packed.prototype_origins[0], BASE, atol=1., rtol=0.)

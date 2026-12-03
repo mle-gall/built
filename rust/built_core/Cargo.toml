@@ -11,6 +11,7 @@ name = "built_core"
 crate-type = ["cdylib"]
 
 [dependencies]
+bytemuck = "1"
 built_step = { path = "../built_step" }
 built_draft2d = { path = "../built_draft2d" }
 built_types = { path = "../built_types" }

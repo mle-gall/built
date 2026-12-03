@@ -210,16 +210,45 @@ fn get_f64(tex: &Bound<'_, PyAny>, key: &str, default: f64) -> PyResult<Option<f
 #[pyfunction]
 fn texture_face_uv_axes<'py>(py: Python<'py>, tex: &Bound<'py, PyAny>, normal: &Bound<'py, PyAny>)
     -> PyResult<(Py<Vec3>, f64, Py<Vec3>, f64)> {
-    let uvw = tex.call_method1("get", ("uvw",))?;
-    if uvw.is_truthy()? {
-        let g: Vec<f64> = (0..8).map(|i| uvw.get_item(i)?.extract()).collect::<PyResult<_>>()?;
-        return Ok((vec(py, DVec3::new(g[0], g[1], g[2]))?, g[3], vec(py, DVec3::new(g[4], g[5], g[6]))?, g[7]));
+    let mapping = Mapping::read(tex)?;
+    let (u, cu, v, cv) = mapping.axes(xyz(normal)?);
+    Ok((vec(py, u)?, cu, vec(py, v)?, cv))
+}
+
+/// Immutable projection parameters, reusable across triangles with different normals.
+#[derive(Clone, Copy)]
+pub(crate) struct Mapping {
+    pub fixed: Option<[f64; 8]>,
+    pub rot: f64,
+    pub sw: f64,
+    pub sh: f64,
+}
+
+impl Mapping {
+    pub fn read(tex: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let uvw = tex.call_method1("get", ("uvw",))?;
+        if uvw.is_truthy()? {
+            let mut fixed = [0.; 8];
+            for (i, value) in fixed.iter_mut().enumerate() {
+                *value = uvw.get_item(i)?.extract()?;
+            }
+            return Ok(Self { fixed: Some(fixed), rot: 0., sw: 1., sh: 1. });
+        }
+        Ok(Self {
+            fixed: None,
+            rot: get_f64(tex, "rot", 0.)?.unwrap_or(0.),
+            sw: get_f64(tex, "sw", 1.)?.unwrap_or(1.),
+            sh: get_f64(tex, "sh", 1.)?.unwrap_or(1.),
+        })
     }
-    let rot = get_f64(tex, "rot", 0.0)?.unwrap_or(0.0);
-    let (u, v) = projection_axes(xyz(normal)?, rot);
-    let sw = get_f64(tex, "sw", 1.0)?.unwrap_or(1.0);
-    let sh = get_f64(tex, "sh", 1.0)?.unwrap_or(1.0);
-    Ok((vec(py, u / sw)?, 0.0, vec(py, v / sh)?, 0.0))
+
+    pub fn axes(&self, normal: DVec3) -> (DVec3, f64, DVec3, f64) {
+        if let Some(g) = self.fixed {
+            return (DVec3::new(g[0], g[1], g[2]), g[3], DVec3::new(g[4], g[5], g[6]), g[7]);
+        }
+        let (u, v) = projection_axes(normal, self.rot);
+        (u / self.sw, 0., v / self.sh, 0.)
+    }
 }
 
 /// `placement_of(tex, normal)`: `(sw, sh, rot)` a fitted map shows on the

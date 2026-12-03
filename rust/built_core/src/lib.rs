@@ -1379,19 +1379,20 @@ impl InstanceProto {
 struct InstanceSet {
     protos: Vec<std::sync::Arc<instances::Proto>>,
     places: Vec<instances::Placement>,
-    bvh: instances::PlaceBvh,
+    bvh: std::sync::Arc<instances::PlaceBvh>,
 }
 
 #[pymethods]
 impl InstanceSet {
     #[new]
-    #[pyo3(signature = (protos, proto_of, mats, lo=None, hi=None))]
+    #[pyo3(signature = (protos, proto_of, mats, lo=None, hi=None, previous=None))]
     fn new(
         protos: Vec<PyRef<'_, InstanceProto>>,
         proto_of: PyReadonlyArray1<'_, i64>,
         mats: PyReadonlyArray2<'_, f64>,
         lo: Option<PyReadonlyArray2<'_, f64>>,
         hi: Option<PyReadonlyArray2<'_, f64>>,
+        previous: Option<PyRef<'_, InstanceSet>>,
     ) -> PyResult<Self> {
         let pr: Vec<std::sync::Arc<instances::Proto>> = protos.iter().map(|p| p.inner.clone()).collect();
         let po = proto_of.as_array();
@@ -1431,7 +1432,7 @@ impl InstanceSet {
         // A ray meets nothing in a placement of no triangles (an empty
         // group, a container of others): it has no box in the pick table,
         // and every ray visited its ~1 400 of them over the plant of #158.
-        let bvh = instances::PlaceBvh::new(&places, |p| pr[p.proto].n_tris() > 0);
+        let bvh = Self::placement_tree(&pr, &places, previous.as_deref());
         Ok(Self { protos: pr, places, bvh })
     }
 
@@ -1869,6 +1870,22 @@ impl InstanceSet {
 }
 
 impl InstanceSet {
+    fn placement_tree(protos: &[std::sync::Arc<instances::Proto>], places: &[instances::Placement],
+                      previous: Option<&Self>) -> std::sync::Arc<instances::PlaceBvh> {
+        let compatible = previous.filter(|old| {
+            old.places.len() == places.len() && old.places.iter().zip(places).all(|(a, b)|
+                a.proto == b.proto && (old.protos[a.proto].n_tris() > 0) == (protos[b.proto].n_tris() > 0)
+                    && a.finite_bounds() == b.finite_bounds())
+        });
+        if let Some(old) = compatible {
+            if old.places.iter().zip(places).all(|(a, b)| a.lo == b.lo && a.hi == b.hi) {
+                return old.bvh.clone();
+            }
+            return std::sync::Arc::new(old.bvh.refitted(places));
+        }
+        std::sync::Arc::new(instances::PlaceBvh::new(places, |p| protos[p.proto].n_tris() > 0))
+    }
+
     /// Whether the placements in ``mask`` hide the point at ``limit`` along
     /// the ray: ``(hidden, doubt)``. Any one that hides it settles it, so
     /// the order they are met in does not matter.

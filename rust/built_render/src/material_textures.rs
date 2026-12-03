@@ -5,7 +5,37 @@ use pyo3::{
     prelude::*,
     types::{PyBytes, PyTuple},
 };
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::{HashMap, VecDeque}, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}, time::SystemTime};
+
+type ImageKey = (PathBuf, SystemTime, u64);
+type Decoded = VecDeque<(ImageKey, Arc<Layer>, usize)>;
+static DECODED: LazyLock<Mutex<Decoded>> = LazyLock::new(Default::default);
+
+fn decoded(path: &Path) -> Option<Arc<Layer>> {
+    let meta = path.metadata().ok()?;
+    let key = (path.to_owned(), meta.modified().ok()?, meta.len());
+    {
+        let mut cache = DECODED.lock().unwrap();
+        if let Some(at) = cache.iter().position(|(k, _, _)| k == &key) {
+            let item = cache.remove(at).unwrap();
+            let layer = item.1.clone();
+            cache.push_back(item);
+            return Some(layer);
+        }
+    }
+    let layer = Arc::new(Layer::new(crate::image_assets::decode_file(path)?));
+    let bytes = layer.pixels.as_raw().len() * (1 + usize::from(layer.premultiplied.is_some()));
+    const BUDGET: usize = 128 << 20;
+    if bytes <= BUDGET {
+        let mut cache = DECODED.lock().unwrap();
+        let mut total = bytes + cache.iter().map(|row| row.2).sum::<usize>();
+        while total > BUDGET {
+            total -= cache.pop_front().unwrap().2;
+        }
+        cache.push_back((key, layer.clone(), bytes));
+    }
+    Some(layer)
+}
 
 struct Layer {
     pixels: RgbaImage,
@@ -116,10 +146,7 @@ pub fn material_texture_array<'py>(
             "texture budget cannot hold one texel per layer",
         ));
     }
-    let images: Vec<_> = paths
-        .iter()
-        .map(|p| crate::image_assets::decode(py, p).map(|img| img.map(Layer::new)))
-        .collect::<PyResult<_>>()?;
+    let images = py.detach(|| paths.iter().map(|path| decoded(path)).collect::<Vec<_>>());
     for row in &mut descriptors {
         for id in &mut row[..7] {
             if *id != 0 && images[*id as usize - 1].is_none() {

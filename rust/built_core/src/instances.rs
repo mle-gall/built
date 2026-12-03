@@ -649,6 +649,12 @@ pub struct Placement {
     pub hi: [f64; 3],
 }
 
+impl Placement {
+    pub fn finite_bounds(&self) -> bool {
+        self.lo.iter().chain(&self.hi).all(|v| v.is_finite())
+    }
+}
+
 /// The inverse of the affine part of a column-major 4×4: rows of the
 /// inverse 3×3 then the inverse translation (``x_local = A x + b``).
 pub fn affine_inverse(m: &[f64; 16]) -> Option<[f64; 12]> {
@@ -850,6 +856,7 @@ pub fn ray_meets(lo: [f64; 3], hi: [f64; 3], o: [f64; 3], d: [f64; 3], limit: f6
 /// A BVH over the placements' world boxes, so a ray visits the placements
 /// along it instead of all of them; those without a finite box are always
 /// visited, those it is told a ray can meet nothing in never.
+#[derive(Clone)]
 pub struct PlaceBvh {
     order: Vec<u32>,
     nodes: Vec<Node>,
@@ -870,7 +877,7 @@ impl PlaceBvh {
             if !may_meet(p) {
                 continue;
             }
-            if p.lo.iter().chain(p.hi.iter()).all(|v| v.is_finite()) {
+            if p.finite_bounds() {
                 ids.push(i as u32);
                 lo.push(p.lo);
                 hi.push(p.hi);
@@ -883,6 +890,36 @@ impl PlaceBvh {
         let (order, nodes) = build_bvh(&lo, &hi, &cen);
         let order = order.into_iter().map(|k| ids[k as usize]).collect();
         PlaceBvh { order, nodes, always }
+    }
+
+    /// Reuse the partition after a uniform frame change. Recompute the boxes
+    /// from the new rounded matrices so distant rows retain conservative bounds.
+    pub fn refitted(&self, places: &[Placement]) -> Self {
+        let mut tree = self.clone();
+        for i in (0..tree.nodes.len()).rev() {
+            let node = tree.nodes[i];
+            let mut lo = [f64::INFINITY; 3];
+            let mut hi = [f64::NEG_INFINITY; 3];
+            let mut include = |a: [f64; 3], b: [f64; 3]| {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(a[k]);
+                    hi[k] = hi[k].max(b[k]);
+                }
+            };
+            if node.leaf {
+                for &row in &tree.order[node.start as usize..node.end as usize] {
+                    let p = &places[row as usize];
+                    include(p.lo, p.hi);
+                }
+            } else {
+                for child in &tree.nodes[node.left as usize..node.left as usize + 2] {
+                    include(child.lo, child.hi);
+                }
+            }
+            tree.nodes[i].lo = lo;
+            tree.nodes[i].hi = hi;
+        }
+        tree
     }
 
     /// Calls ``f`` with every placement whose branch the ray meets before
