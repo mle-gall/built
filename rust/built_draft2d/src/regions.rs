@@ -59,6 +59,30 @@ impl Profile {
     }
 }
 
+/// A straight edge's default junction face name. Its persistent curve id
+/// distinguishes parallel flats even after curves are reordered.
+pub fn flat_name(normal: DVec2, id: impl std::fmt::Display) -> String {
+    let direction = if normal.x.abs() >= normal.y.abs() {
+        if normal.x < 0. { "left" } else { "right" }
+    } else if normal.y < 0. {
+        "underside"
+    } else {
+        "top"
+    };
+    format!("{direction}_{id}")
+}
+
+impl Profile {
+    pub fn flat_name(&self, id: u32) -> Option<String> {
+        let edge = self.regions.iter()
+            .flat_map(|r| std::iter::once(&r.outer).chain(&r.holes))
+            .flat_map(|ring| &ring.edges).find(|e| e.curve == id)?;
+        let Shape::Line { a, b } = edge.shape else { return None };
+        let tangent = if edge.reversed { a - b } else { b - a };
+        Some(flat_name(-tangent.perp(), id))
+    }
+}
+
 impl Loop {
     pub fn polygon(&self, segments: u32) -> Vec<DVec2> {
         let mut pts = Vec::new();

@@ -66,9 +66,10 @@ struct Template {
     path: Vec<DVec3>,
     sections: Vec<[DVec3; 3]>,
     half: [f64; 2],
-    profile: String,
-    profile_label: String,
-    family: String,
+    profile: Box<str>,
+    profile_label: Box<str>,
+    family: Box<str>,
+    drawn: Arc<[profile_faces::Face<String>]>,
     dims: Dims,
     wall: bool,
 }
@@ -142,9 +143,10 @@ impl Template {
             path,
             sections,
             half: [o.width / 2000., o.height / 2000.],
-            profile: s.profile.library.clone(),
+            profile: s.profile.library.as_str().into(),
             profile_label: s.profile.name().unwrap_or(&s.profile.library).into(),
-            family: o.family.clone(),
+            family: o.family.as_str().into(),
+            drawn: if o.family == "sketch" { profile_faces::drawn(o).into() } else { Arc::default() },
             dims,
             wall: kind::wall_class(Some(class).filter(|c| !c.is_empty()), &s.profile.library),
         })
@@ -170,6 +172,7 @@ impl Template {
                     profile: self.profile.clone(),
                     profile_label: self.profile_label.clone(),
                     family: self.family.clone(),
+                    drawn: self.drawn.clone(),
                     dims,
                     ..base.clone()
                 }
@@ -328,7 +331,7 @@ impl Walk<'_> {
                 || crate::hosted_openings::legacy_hosted(class);
             let base = Member {
                 uid: uid.clone(),
-                path: path.clone(),
+                path: path.clone().into(),
                 row: None,
                 station: None,
                 a: DVec3::ZERO,
@@ -338,10 +341,11 @@ impl Walk<'_> {
                 up: DVec3::Z,
                 half: [0., 0.],
                 shape: Shape::Bar,
-                class: class.to_string(),
-                profile: String::new(),
-                profile_label: String::new(),
-                family: String::new(),
+                class: class.into(),
+                profile: Box::default(),
+                profile_label: Box::default(),
+                family: Box::default(),
+                drawn: Arc::default(),
                 dims: Dims::default(),
             };
             let def = p.definition.as_ref().map(|r| r.0.get());
@@ -470,7 +474,7 @@ fn box_member(base: Member, (lo, hi): (DVec3, DVec3), world: DMat4) -> Option<Me
         .collect();
     axes.sort_by(|a, b| b.0.total_cmp(&a.0));
     let [(l, long), (w, wide), (h, thin)] = [axes[0], axes[1], axes[2]];
-    let class = base.class.as_str();
+    let class = base.class.as_ref();
     let (shape, (length, axis), across, up, half) = if base.shape == Shape::Hostable {
         (Shape::Hostable, (l, long), wide, thin, [w / 2., h / 2.])
     } else if WALL_CLASSES.contains(&class) {
@@ -756,16 +760,16 @@ pub(super) fn picked_face(
     uid: &str,
     other: &str,
     kind: &str,
-) -> PyResult<Option<(&'static str, i8)>> {
+) -> PyResult<Option<(String, i8)>> {
     with_index(scene, |_, ix| {
         Ok(ix.index.all().find_map(|(a, b, f)| {
             if f.kind != kind {
                 return None;
             }
             if leaf(&a.uid) == uid && leaf(&b.uid) == other {
-                Some((f.face, f.hand))
+                Some((f.face.to_owned(), f.hand))
             } else if kind == "lap" && leaf(&b.uid) == uid && leaf(&a.uid) == other {
-                Some(f.joining_face)
+                Some((f.joining_face.0.to_owned(), f.joining_face.1))
             } else {
                 None
             }
@@ -896,10 +900,10 @@ fn descriptor(m: &Member, tag: &str) -> String {
         if m.family.is_empty() {
             format!("{:.0}x{:.0}", m.dims.get("width").unwrap_or(0.), m.dims.get("height").unwrap_or(0.))
         } else {
-            m.family.clone()
+            m.family.to_string()
         }
     } else {
-        m.profile.clone()
+        m.profile.to_string()
     };
     let tag = if matches!(tag, "start" | "end") { "end" } else { tag };
     format!("{}:{}:{}", m.class, profile, tag)
@@ -908,7 +912,7 @@ fn label_of(m: &Member) -> String {
     if m.profile.is_empty() {
         m.class.trim_start_matches("Ifc").to_string()
     } else {
-        m.profile_label.clone()
+        m.profile_label.to_string()
     }
 }
 /// Grouping signature, independent of modelling direction and hand.
@@ -953,7 +957,7 @@ fn miss(criterion: &str, role: Option<&str>, value: Value, limit: Value, widen_t
 }
 fn role_misses(name: &str, m: &Member, crit: &Value, face: Option<&str>, end: &str, exact: bool, out: &mut Vec<Miss>) {
     if let Some(classes) = crit["class"].as_array().filter(|c| !c.is_empty()) {
-        if !classes.iter().any(|c| c == m.class.as_str()) {
+        if !classes.iter().any(|c| c == m.class.as_ref()) {
             let mut wider = classes.clone();
             wider.push(json!(m.class));
             out.push(miss("class", Some(name), json!(m.class), json!(classes), json!(wider)));
@@ -962,7 +966,7 @@ fn role_misses(name: &str, m: &Member, crit: &Value, face: Option<&str>, end: &s
     if let Some(profiles) = crit["profile"].as_array().filter(|p| !p.is_empty()) {
         let fits = profiles.iter().any(|p| {
             p["library"].as_str().is_none_or(|prefix| !m.profile.is_empty() && m.profile.starts_with(prefix))
-                && p["family"].as_str().is_none_or(|f| f == m.family)
+                && p["family"].as_str().is_none_or(|f| f == m.family.as_ref())
                 && (!p["library"].is_string() || !m.profile.is_empty())
         });
         if !fits {
@@ -978,7 +982,7 @@ fn role_misses(name: &str, m: &Member, crit: &Value, face: Option<&str>, end: &s
     // A member's profile key is its type id when it was picked as a type
     // (pack sizes always were: their key is the type id).
     if !ticked.is_empty() && !m.profile.is_empty() && !profile::built_in(&m.profile) {
-        if !ticked.contains(&m.profile.as_str()) {
+        if !ticked.contains(&m.profile.as_ref()) {
             let mut wider: Vec<Value> = ticked.iter().map(|t| json!(t)).collect();
             wider.push(json!(m.profile));
             out.push(miss("types", Some(name), json!(m.profile), json!(ticked), json!(wider)));
@@ -1304,7 +1308,7 @@ fn suggestion(
         // Only a rule naming one catalogue size says another size differs.
         if wanted.len() == 1
             && profile::label(wanted[0]).is_some()
-            && wanted[0] != m.profile
+            && wanted[0] != m.profile.as_ref()
             && !m.profile.is_empty()
             && failed.is_empty()
         {
@@ -1636,7 +1640,7 @@ pub(in crate::live) struct Lite {
     pub at: [f64; 3],
     pub angle: f64,
     pub offset: f64,
-    pub face: &'static str,
+    pub face: String,
     pub hand: i8,
     pub overlap: f64,
     /// Main then the other: placement leaf uids.
@@ -1687,17 +1691,17 @@ pub(in crate::live) fn lite(scene: &Obj<'_>) -> PyResult<Vec<Lite>> {
                     at: f.at.to_array(),
                     angle: f.angle,
                     offset: f.offset,
-                    face: f.face,
+                    face: f.face.to_owned(),
                     hand: f.hand,
                     overlap: f.overlap,
                     members: [leaf(&main.uid).to_string(), leaf(&other.uid).to_string()],
-                    paths: [main.path.clone(), other.path.clone()],
+                    paths: [main.path.to_vec(), other.path.to_vec()],
                     roles: [
                         main_binding,
                         joining_binding(other, end_of(other, f.tags[1], f.at), &f),
                     ],
-                    profiles: [main.profile.clone(), other.profile.clone()],
-                    classes: [main.class.clone(), other.class.clone()],
+                    profiles: [main.profile.to_string(), other.profile.to_string()],
+                    classes: [main.class.to_string(), other.class.to_string()],
                     dims: [dims_map(main), dims_map(other)],
                     label: format!("{} × {}", name(main), name(other)),
                     arrangement: signature(main, other, &f).1,

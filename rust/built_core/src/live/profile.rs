@@ -61,6 +61,7 @@ pub struct Node {
     pub role: String,
 }
 pub struct Outline {
+    pub face_labels: BTreeMap<String, String>,
     pub named: BTreeMap<String, DVec2>,
     pub family: String,
     pub rings: Vec<Vec<Node>>,
@@ -401,6 +402,7 @@ impl Profile {
             _ => return Err("invalid_profile"),
         };
         Ok(Outline {
+            face_labels: BTreeMap::new(),
             named: Default::default(),
             family: family.to_owned(),
             rings,

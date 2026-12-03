@@ -1572,6 +1572,9 @@ fn sketch_paint(painter: &egui::Painter, s: &mut SketchWs, rect: Rect, cursor: O
         let width: f32 = if selected || hovered { 2.0 } else { 1.5 };
         let pts = shape_points(s, &c.shape);
         painter.add(egui::Shape::line(pts, Stroke::new(width, colour)));
+        if !c.face_label.is_empty() {
+            painter.text(s.w2s(c.shape.mid()), egui::Align2::CENTER_BOTTOM, &c.face_label, body(), colour);
+        }
     }
     // Problems: open ends red, crossings amber.
     for p in &prof.problems {
@@ -1858,6 +1861,21 @@ fn sketch_record(ui: &mut egui::Ui, s: &mut SketchWs, out: &mut Vec<String>) {
             s.doc.name = n.trim().to_owned();
         }
         s.name_buf = None;
+    }
+    if let [id] = s.selection.as_slice() {
+        let id = *id;
+        if let Some(curve) = s.doc.curve(id).filter(|c| matches!(c.shape, Shape::Line { .. })) {
+            let mut label = curve.face_label.clone();
+            let original = label.clone();
+            let default = s.profile().flat_name(id).unwrap_or_default();
+            row(ui, &tr("Face name"), &mut |ui| {
+                ui.push_id(id, |ui| ui.add(kit::field(&mut label).hint_text(&default).desired_width(w - 100.0).font(body())));
+            });
+            if label != original {
+                s.step();
+                s.doc.curve_mut(id).unwrap().face_label = label;
+            }
+        }
     }
     if !s.plane_label.is_empty() {
         let label = s.plane_label.clone();

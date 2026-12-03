@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::f64::consts::TAU;
 
 pub fn outline(sketch: &Value, segments: usize) -> Result<Outline, &'static str> {
+    let mut face_labels = std::collections::BTreeMap::new();
     let mut chains = Vec::new();
     let mut rings = Vec::new();
     for curve in sketch["curves"].as_array().ok_or("profile_missing")? {
@@ -22,6 +23,9 @@ pub fn outline(sketch: &Value, segments: usize) -> Result<Outline, &'static str>
             return Err("invalid_profile");
         }
         if kind == "line" {
+            if let Some(label) = curve["face_label"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                face_labels.insert(id.to_string(), label.to_owned());
+            }
             let a = point("a")?;
             let b = point("b")?;
             chains.push((
@@ -163,6 +167,7 @@ pub fn outline(sketch: &Value, segments: usize) -> Result<Outline, &'static str>
         named.insert(name.to_owned(), at - lo);
     }
     Ok(Outline {
+        face_labels,
         named,
         family: "sketch".into(),
         rings,

@@ -75,7 +75,7 @@ pub struct Station {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Member {
     pub uid: String,
-    pub path: Vec<String>,
+    pub path: Box<[String]>,
     /// The sweep row, when the member has a recipe.
     pub row: Option<String>,
     /// A member of a Repeat's copy: boxed, as most members are none.
@@ -90,10 +90,11 @@ pub struct Member {
     /// Half extents along `across` and `up`, metres.
     pub half: [f64; 2],
     pub shape: Shape,
-    pub class: String,
-    pub profile: String,
-    pub profile_label: String,
-    pub family: String,
+    pub class: Box<str>,
+    pub profile: Box<str>,
+    pub profile_label: Box<str>,
+    pub family: Box<str>,
+    pub(super) drawn: Arc<[Face<String>]>,
     /// Role dimensions in millimetres (`width`, `height`, `length`…).
     pub dims: Dims,
 }
@@ -144,7 +145,7 @@ impl Member {
 /// A classified meeting between two members. `main` indexes the pair
 /// `(x, y)` given to [`classify`]: 0 when `x` is the main role.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Found {
+pub struct Found<'a> {
     pub kind: &'static str,
     pub main: usize,
     /// Main's tag then the other's: `start`/`end` for an end, `side` for a
@@ -157,17 +158,17 @@ pub struct Found {
     /// Distance between the two axis lines, millimetres.
     pub offset: f64,
     /// The contact face role on the main member.
-    pub face: &'static str,
+    pub face: &'a str,
     /// Mirror class relative to the main member's section: ±1, or 0 when
     /// the meeting has no hand.
     pub hand: i8,
     pub overlap: f64,
-    pub joining_face: (&'static str, i8),
+    pub joining_face: (&'a str, i8),
     /// The main member's end nearest the meeting (what its binding names).
     pub main_end: &'static str,
 }
 
-/// Every name a [`Found`] uses, so a stored meeting keeps one byte each.
+/// Fixed meeting vocabulary. Drawn face names are indexed on the member.
 const NAMES: &[&str] = &[
     "end_face",
     "end_end",
@@ -196,42 +197,52 @@ fn code(name: &str) -> u8 {
 /// A meeting as the index keeps it (a fifth of a [`Found`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stored {
-    names: [u8; 5],
+    names: [u8; 4],
+    face: u32,
     main: u8,
     hand: i8,
-    joining_face: (u8, i8),
+    joining_face: (u32, i8),
     overlap: f32,
     angle: f32,
     offset: f32,
     at: [f64; 3],
 }
 impl Stored {
-    fn pack(f: &Found) -> Self {
+    fn pack(f: &Found, main: &Member, joining: &Member) -> Self {
+        let face_code = |m: &Member, name: &str| {
+            NAMES.iter().position(|&s| s == name)
+                .unwrap_or_else(|| NAMES.len() + m.drawn.iter().position(|s| s.name == name).expect("profile face")) as u32
+        };
         Stored {
-            names: [code(f.kind), code(f.tags[0]), code(f.tags[1]), code(f.face), code(f.main_end)],
+            names: [code(f.kind), code(f.tags[0]), code(f.tags[1]), code(f.main_end)],
+            face: face_code(main, f.face),
             main: f.main as u8,
             hand: f.hand,
-            joining_face: (code(f.joining_face.0), f.joining_face.1),
+            joining_face: (face_code(joining, f.joining_face.0), f.joining_face.1),
             overlap: f.overlap as f32,
             angle: f.angle as f32,
             offset: f.offset as f32,
             at: f.at.to_array(),
         }
     }
-    fn unpack(&self) -> Found {
+    fn unpack<'a>(&self, main: &'a Member, joining: &'a Member) -> Found<'a> {
+        fn face_name(m: &Member, code: u32) -> &str {
+            let i = code as usize;
+            NAMES.get(i).copied().unwrap_or_else(|| m.drawn[i - NAMES.len()].name.as_str())
+        }
         let n = |i: usize| NAMES[self.names[i] as usize];
         Found {
             kind: n(0),
             main: self.main as usize,
             tags: [n(1), n(2)],
             at: DVec3::from(self.at),
-            joining_face: (NAMES[self.joining_face.0 as usize], self.joining_face.1),
+            joining_face: (face_name(joining, self.joining_face.0), self.joining_face.1),
             overlap: f64::from(self.overlap),
             angle: f64::from(self.angle),
             offset: f64::from(self.offset),
-            face: n(3),
+            face: face_name(main, self.face),
             hand: self.hand,
-            main_end: n(4),
+            main_end: n(3),
         }
     }
     fn kind(&self) -> &'static str {
@@ -277,10 +288,10 @@ fn nearest_end(m: &Member, p: DVec3) -> &'static str {
 
 /// Which face of `main` an end of `other` meets, its hand, and its outward
 /// normal.
-fn face(main: &Member, other: &Member, end: usize) -> (&'static str, i8, DVec3) {
+fn face<'a>(main: &'a Member, other: &Member, end: usize) -> (&'a str, i8, DVec3) {
     let p = other.end(end);
     let (_, x, y) = main.local(p);
-    if matches!(main.family.as_str(), "round" | "chs") {
+    if matches!(main.family.as_ref(), "round" | "chs") {
         let aim = if x.hypot(y) > TOL {
             main.across * x + main.up * y
         } else if end == 0 {
@@ -385,7 +396,7 @@ fn base(slab: &Member, m: &Member) -> Option<(usize, DVec3)> {
 /// radius (a beam drawn to a point on a column's top, short of its axis),
 /// and `o` comes from outside, at least `MIN_ANGLE` to the face. The end,
 /// the face's name, its hand and outward normal.
-fn bears(m: &Member, o: &Member, ro: f64) -> Option<(usize, &'static str, i8, DVec3)> {
+fn bears<'a>(m: &'a Member, o: &Member, ro: f64) -> Option<(usize, &'a str, i8, DVec3)> {
     if m.shape != Shape::Bar || o.shape != Shape::Bar {
         return None;
     }
@@ -408,7 +419,7 @@ fn bears(m: &Member, o: &Member, ro: f64) -> Option<(usize, &'static str, i8, DV
                 }
             }
         }
-        if matches!(m.family.as_str(), "round" | "chs") {
+        if matches!(m.family.as_ref(), "round" | "chs") {
             return None;
         }
         let on_up = (y.abs() - m.half[1]).abs() <= TOL && x.abs() <= m.half[0] + reach;
@@ -427,7 +438,7 @@ fn bears(m: &Member, o: &Member, ro: f64) -> Option<(usize, &'static str, i8, DV
 }
 
 impl Member {
-    fn faces(&self) -> impl Iterator<Item = Face> {
+    fn faces<'a>(&'a self) -> impl Iterator<Item = Face<&'a str>> + 'a {
         faces(
             &self.family,
             self.half[0] * 2000.,
@@ -441,13 +452,14 @@ impl Member {
             }),
             self.dims.get("segments").unwrap_or(24.) as usize,
         )
+        .chain(self.drawn.iter().map(|f| f.with_name(f.name.as_str())))
     }
 
-    fn flat(&self, face: Face) -> (DVec3, DVec3, DVec3, f64) {
+    fn flat(&self, face: Face<&str>) -> (DVec3, DVec3, DVec3, f64) {
         face.flat(self.a, self.across * 0.001, self.up * 0.001)
     }
 
-    fn face_name(&self, across: bool, hand: i8, p: DVec3) -> &'static str {
+    fn face_name(&self, across: bool, hand: i8, p: DVec3) -> &str {
         self.faces()
             .filter(|f| f.across == across && f.sign == hand)
             .map(|f| {
@@ -465,7 +477,7 @@ impl Member {
 
 /// Clip the projected overlap of two finite flats to the portion where
 /// the planes touch and their widths overlap (including skewed axes).
-fn lap(m: &Member, o: &Member) -> Option<(Face, Face, DVec3, f64)> {
+fn lap<'a>(m: &'a Member, o: &'a Member) -> Option<(Face<&'a str>, Face<&'a str>, DVec3, f64)> {
     let dir = m.dir();
     if (o.a - m.a).cross(dir).length_squared() < 1e-18
         && (o.b - m.a).cross(dir).length_squared() < 1e-18
@@ -508,7 +520,7 @@ fn hosted(host: &Member, fill: &Member) -> Option<DVec3> {
 }
 
 /// Classify the pair, or `None` when the members do not meet.
-pub fn classify(x: &Member, y: &Member) -> Option<Found> {
+pub fn classify<'a>(x: &'a Member, y: &'a Member) -> Option<Found<'a>> {
     use Shape::*;
     let found = |kind, main: usize, tags, at, face, hand, main_end| Found {
         kind,
@@ -738,7 +750,9 @@ impl Index {
             return;
         }
         if let Some(f) = classify(x, y) {
-            self.meetings.insert((i, j), Stored::pack(&f));
+            let (main, joining) = if f.main == 0 { (x, y) } else { (y, x) };
+            let stored = Stored::pack(&f, main, joining);
+            self.meetings.insert((i, j), stored);
             self.near[i as usize].push(j);
             self.near[j as usize].push(i);
         }
@@ -808,18 +822,14 @@ impl Index {
         true
     }
     /// Every meeting as `(main, other, found)`.
-    pub fn all(&self) -> impl Iterator<Item = (&Member, &Member, Found)> {
+    pub fn all(&self) -> impl Iterator<Item = (&Member, &Member, Found<'_>)> {
         self.meetings
             .iter()
             .filter(|(&(i, j), f)| !self.lapped(i, j, f))
             .map(|(&(i, j), f)| {
                 let (x, y) = (self.member(i), self.member(j));
-                let f = f.unpack();
-                if f.main == 0 {
-                    (x, y, f)
-                } else {
-                    (y, x, f)
-                }
+                let (main, joining) = if f.main == 0 { (x, y) } else { (y, x) };
+                (main, joining, f.unpack(main, joining))
             })
     }
     /// Two ends that both sit on a third member's face (purlins butting over
@@ -843,8 +853,12 @@ impl Index {
     }
     /// Approximate heap use in bytes (members, grid and meetings).
     pub fn heap_bytes(&self) -> usize {
+        let mut counted = HashSet::new();
         let member = |m: &Member| {
-            std::mem::size_of::<Member>()
+            let drawn = if !m.drawn.is_empty() && counted.insert(m.drawn.as_ptr()) {
+                std::mem::size_of_val(m.drawn.as_ref()) + m.drawn.iter().map(|f| f.name.len()).sum::<usize>()
+            } else { 0 };
+            std::mem::size_of::<Member>() + drawn
                 + m.uid.len()
                 + m.path.iter().map(|s| s.len() + 24).sum::<usize>()
                 + m.row.as_ref().map_or(0, String::len)
@@ -875,7 +889,7 @@ pub(crate) mod tests {
         let up = (DVec3::from(up) - dir * DVec3::from(up).dot(dir)).normalize();
         Member {
             uid: uid.into(),
-            path: vec![uid.into()],
+            path: vec![uid.into()].into(),
             row: None,
             station: None,
             a,
@@ -889,6 +903,7 @@ pub(crate) mod tests {
             profile: "en/ipe240".into(),
             profile_label: "IPE 240".into(),
             family: "i".into(),
+            drawn: Arc::default(),
             dims: Dims::of(&[("height", h), ("width", w)]),
         }
     }

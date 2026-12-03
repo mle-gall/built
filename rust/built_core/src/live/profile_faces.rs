@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Flat faces of a section, in its drawing coordinates (mm, left to right,
 //! bottom to top). Roots and toes name their adjoining flats.
-#[derive(Clone, Copy)]
-pub(super) struct Face {
-    pub name: &'static str,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Face<N = &'static str> {
+    pub name: N,
     pub across: bool,
     pub sign: i8,
     mid: glam::DVec2,
@@ -12,14 +12,14 @@ pub(super) struct Face {
     half: f64,
 }
 
-pub(super) fn faces(
+pub(super) fn faces<'a>(
     family: &str,
     w: f64,
     h: f64,
     web: f64,
     flange: [f64; 2],
     segments: usize,
-) -> impl Iterator<Item = Face> {
+) -> impl Iterator<Item = Face<&'a str>> {
     use glam::DVec2;
     let centre = DVec2::new(w, h) * 0.5;
     let edge = move |name, across, sign: i8, level, a: f64, b: f64| {
@@ -87,6 +87,7 @@ pub(super) fn faces(
             ..edge(name, false, sign, z, a, b)
         }
     };
+    let has_catalogue_faces = family != "sketch";
     let round = matches!(family, "round" | "chs");
     let rings = if family == "chs" {
         2
@@ -157,17 +158,46 @@ pub(super) fn faces(
     ]
     .into_iter()
     .flatten()
-    .filter(move |e| !round && e.half > 0.)
+    .filter(move |e| has_catalogue_faces && !round && e.half > 0.)
     .chain(facets)
+}
+
+/// Straight sketch edges in the same centred frame as catalogue faces.
+pub(super) fn drawn(outline: &super::profile::Outline) -> Vec<Face<String>> {
+    let centre = glam::DVec2::new(outline.width, outline.height) * 0.5;
+    let mut flats = Vec::new();
+    for (ring_index, ring) in outline.rings.iter().enumerate() {
+        for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            if a.arc.is_some() {
+                continue;
+            }
+            let edge = b.p - a.p;
+            let Some(tangent) = edge.try_normalize() else { continue };
+            // Drawn rings are counterclockwise, including holes.
+            let normal = if ring_index == 0 { -tangent.perp() } else { tangent.perp() };
+            let across = normal.x.abs() >= normal.y.abs();
+            let sign = if (if across { normal.x } else { normal.y }) > 0. { 1 } else { -1 };
+            let name = outline.face_labels.get(&a.role).cloned().unwrap_or_else(||
+                built_draft2d::regions::flat_name(normal, a.role.trim_matches('"')));
+            flats.push(Face { name, across, sign, mid: (a.p + b.p) * 0.5 - centre,
+                normal, tangent, half: edge.length() * 0.5 });
+        }
+    }
+    flats
 }
 
 /// Centre, outward normal, transverse tangent and half width of a flat.
 pub(super) type Flat = (glam::DVec3, glam::DVec3, glam::DVec3, f64);
 
-impl Face {
+impl<N> Face<N> {
+    pub(super) fn with_name<M>(&self, name: M) -> Face<M> {
+        Face { name, across: self.across, sign: self.sign, mid: self.mid, normal: self.normal,
+            tangent: self.tangent, half: self.half }
+    }
+
     /// Pose the flat relative to the centre, with length units determined
     /// by the two section basis vectors (world displacement per mm).
-    pub(super) fn flat(self, centre: glam::DVec3, x: glam::DVec3, y: glam::DVec3) -> Flat {
+    pub(super) fn flat(&self, centre: glam::DVec3, x: glam::DVec3, y: glam::DVec3) -> Flat {
         let vector = |v: glam::DVec2| x * v.x + y * v.y;
         let tangent = vector(self.tangent);
         (
