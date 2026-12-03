@@ -292,7 +292,11 @@ impl ViewportToolHost {
         let view = self.vp.bind(py);
         let picked = self.object(py, id)?;
         let scene = view.getattr("scene")?;
-        if let Some(source) = crate::live::repeat_source(&scene, &picked)? {
+        // A Repeat is entered like any group (council FL5): a copy inside
+        // it is then selected and shows its own position; a double-click
+        // on a copy there edits the original.
+        let copy = picked.getattr_opt("ext")?.is_some_and(|e| !e.is_none() && e.get_item("built.repeat").is_ok());
+        if let Some(source) = crate::live::repeat_source(&scene, &picked)?.filter(|_| copy) {
             if source.getattr("ext")?.get_item("built.live").is_ok() {
                 scene.setattr("selection", pyo3::types::PyList::new(py, [source])?)?;
                 view.call_method0("notify_scene_changed")?;

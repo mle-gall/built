@@ -136,6 +136,114 @@ fn ply_triangles(face: &Obj<'_>, matrix: &Obj<'_>) -> PyResult<Vec<[[f64; 3]; 3]
     Ok(surface)
 }
 
+/// The Apply along the Repeat panel (every copy, both ends or this end;
+/// or this meeting only), its first choice ready. `replaces`: the use the
+/// Repeat's source already has at this meeting, which an along use
+/// replaces in the same step (council FL3); kept when the person keeps
+/// this meeting only, and said so.
+#[allow(clippy::too_many_arguments)]
+fn ask_along(win: &Obj<'_>, history: &Obj<'_>, detail: String, name: &str, note: String, defs: Py<PyAny>, bindings: Value, replaces: Option<String>) -> PyResult<()> {
+    let py = win.py();
+    let items = vec![tr(py, "Every copy, both ends")?, tr(py, "Every copy, this end")?, tr(py, "This meeting only")?];
+    let end = bindings["joining"]["end"].as_str().unwrap_or("end").to_string();
+    let (held_history, held_win) = (history.clone().unbind(), win.clone().unbind());
+    let choices = items.clone();
+    let kept = tr(py, "{name} stays on the source only")?.replace("{name}", name);
+    let done = PyCFunction::new_closure(py, None, None, move |args: &Bound<'_, PyTuple>, _: Option<&Bound<'_, PyDict>>| -> PyResult<()> {
+        let py = args.py();
+        let win = held_win.bind(py);
+        let choice = args.get_item(0).ok().and_then(|c| c.extract::<String>().ok());
+        let along = match choice.as_deref() {
+            Some(c) if c == choices[0] => Some(json!({"end": "both"})),
+            Some(c) if c == choices[1] => Some(json!({"end": end})),
+            _ => None,
+        };
+        if along.is_none() && replaces.is_some() {
+            // Already applied at the source's meeting: nothing to do, but
+            // never silently.
+            win.call_method1("notify", ("info", &kept))?;
+            return Ok(());
+        }
+        if choice.is_none() {
+            return Ok(());
+        }
+        let kw = PyDict::new(py);
+        kw.set_item("detail", &detail)?;
+        kw.set_item("definitions", defs.bind(py))?;
+        kw.set_item("bindings", to_py(py, &bindings)?)?;
+        if let Some(mut along) = along {
+            if let Some(old) = &replaces {
+                along["replaces"] = json!(old);
+            }
+            kw.set_item("along", to_py(py, &along)?)?;
+        }
+        let reply = py.import("built_core.protocol.commands")?.call_method("run", (held_history.bind(py), "junction_apply"), Some(&kw))?;
+        if !reply.get_item("ok")?.is_truthy()? {
+            let error = reply.get_item("error")?;
+            win.call_method1("notify", ("warning", error.str()?))?;
+        }
+        win.getattr("view")?.call_method0("update")?;
+        Ok(())
+    })?;
+    py.import("built_render")?.getattr("chrome_forms")?.call_method(
+        "ask_choice",
+        (win, tr(py, "Apply along the Repeat")?, note, PyList::new(py, &items)?),
+        Some(&{
+            let kw = PyDict::new(py);
+            kw.set_item("done", done)?;
+            kw
+        }),
+    )?;
+    Ok(())
+}
+
+/// A Repeat's source has details at single meetings (council FL3): each
+/// named in a toast with Apply along… (`only` None: just made, offered),
+/// or, for `only` (a source junction, from the Repeat's record), the Apply
+/// along the Repeat panel at once, ready with every copy.
+#[pyfunction]
+#[pyo3(signature = (view, repeat, only=None))]
+pub fn offer_along(view: &Obj<'_>, repeat: &str, only: Option<&str>) -> PyResult<()> {
+    let py = view.py();
+    let scene = view.getattr("scene")?;
+    let found = to_json(&api(py)?.call_method1("repeat_source_details", (&scene, repeat))?)?;
+    if found.as_array().is_none_or(Vec::is_empty) {
+        return Ok(());
+    }
+    // A view without a window (a script, a test) has nowhere to offer it.
+    let Some(win) = view.call_method0("window").ok().filter(|w| !w.is_none()) else { return Ok(()) };
+    let history = view.getattr("history")?;
+    let rows = catalog(&scene)?;
+    for d in found.as_array().into_iter().flatten() {
+        if only.is_some_and(|j| d["junction"] != j) {
+            continue;
+        }
+        let detail = d["detail"].as_str().unwrap_or_default().to_string();
+        let name = d["name"].as_str().unwrap_or("Detail").to_string();
+        let copies = d["copies"].as_u64().unwrap_or(0);
+        let preset = by_uid(&scene, &detail)?;
+        let defs = api(py)?.call_method1("junction_definitions", (to_py(py, &preset)?, to_py(py, &json!(rows))?))?.unbind();
+        let (bindings, old) = (d["roles"].clone(), d["junction"].as_str().map(str::to_owned));
+        let note = tr(py, "{name} · on the Repeat's source")?.replace("{name}", &name);
+        if only.is_some() {
+            ask_along(&win, &history, detail, &name, note, defs, bindings, old)?;
+            continue;
+        }
+        let text = tr(py, if copies == 1 { "{name} is on the source only · its copy has none" } else { "{name} is on the source only · its {n} copies have none" })?
+            .replace("{name}", &name).replace("{n}", &copies.to_string());
+        let (held_win, held_history) = (win.clone().unbind(), history.clone().unbind());
+        let held_name = name.clone();
+        let open = PyCFunction::new_closure(py, None, None, move |args: &Bound<'_, PyTuple>, _: Option<&Bound<'_, PyDict>>| -> PyResult<()> {
+            let py = args.py();
+            ask_along(held_win.bind(py), held_history.bind(py), detail.clone(), &held_name, note.clone(), defs.clone_ref(py), bindings.clone(), old.clone())
+        })?;
+        let actions = PyList::empty(py);
+        actions.append((tr(py, "Apply along…")?, open))?;
+        win.call_method1("notify", ("info", text, actions))?;
+    }
+    Ok(())
+}
+
 impl ViewportToolHost {
     pub(super) fn junction_service(&self, py: Python<'_>, verb: &str, arg: &Value) -> PyResult<Value> {
         let view = self.vp.bind(py);
@@ -159,6 +267,17 @@ impl ViewportToolHost {
                         all.iter().find(|p| p["uid"] == first.as_str()).cloned()
                     })
                     .unwrap_or(Value::Null)
+            }
+            // A Repeat just made (Move or Rotate copy): each detail its
+            // source has at one meeting is named, with the Apply along the
+            // Repeat panel one click away, ready with every copy (FL3).
+            "junction_repeat_offer" => {
+                let Some(repeat) = scene.getattr_opt("_repeat_made")?.and_then(|v| v.extract::<String>().ok()) else {
+                    return Ok(Value::Null);
+                };
+                scene.setattr("_repeat_made", py.None())?;
+                offer_along(view, &repeat, None)?;
+                Value::Null
             }
             "junction_picker" => {
                 let canvas = view.call_method0("window")?.getattr("_host")?.getattr("view")?;
@@ -327,42 +446,8 @@ impl ViewportToolHost {
                 let defs = api(py)?.call_method1("junction_definitions", (to_py(py, &arg["preset"])?, to_py(py, &json!(rows))?))?.unbind();
                 if arg["repeat"] == true && arg["force"] != true {
                     let name = by_uid(&scene, &detail)?["name"].as_str().unwrap_or("Junction").to_string();
-                    let tr = |s: &str| tr(py, s);
-                    let items = vec![tr("Every copy, both ends")?, tr("Every copy, this end")?, tr("This meeting only")?];
-                    let bindings = arg["bindings"].clone();
-                    let end = bindings["joining"]["end"].as_str().unwrap_or("end").to_string();
-                    let (held_history, held_win) = (history.clone().unbind(), win.clone().unbind());
-                    let choices = items.clone();
-                    let done = PyCFunction::new_closure(py, None, None, move |args: &Bound<'_, PyTuple>, _: Option<&Bound<'_, PyDict>>| -> PyResult<()> {
-                        let py = args.py();
-                        let Ok(choice) = args.get_item(0)?.extract::<String>() else { return Ok(()) };
-                        let kw = PyDict::new(py);
-                        kw.set_item("detail", &detail)?;
-                        kw.set_item("definitions", defs.bind(py))?;
-                        kw.set_item("bindings", to_py(py, &bindings)?)?;
-                        if choice == choices[0] {
-                            kw.set_item("along", to_py(py, &json!({"end": "both"}))?)?;
-                        } else if choice == choices[1] {
-                            kw.set_item("along", to_py(py, &json!({"end": end}))?)?;
-                        }
-                        let reply = py.import("built_core.protocol.commands")?.call_method("run", (held_history.bind(py), "junction_apply"), Some(&kw))?;
-                        let win = held_win.bind(py);
-                        if !reply.get_item("ok")?.is_truthy()? {
-                            let error = reply.get_item("error")?;
-                            win.call_method1("notify", ("warning", error.str()?))?;
-                        }
-                        win.getattr("view")?.call_method0("update")?;
-                        Ok(())
-                    })?;
-                    py.import("built_render")?.getattr("chrome_forms")?.call_method(
-                        "ask_choice",
-                        (&win, tr("Apply along the Repeat")?, format!("{name} · {}", tr("on a Repeat copy")?), PyList::new(py, &items)?),
-                        Some(&{
-                            let kw = PyDict::new(py);
-                            kw.set_item("done", done)?;
-                            kw
-                        }),
-                    )?;
+                    let note = format!("{name} · {}", tr(py, "on a Repeat copy")?);
+                    ask_along(&win, &history, detail, &name, note, defs, arg["bindings"].clone(), None)?;
                     return Ok(json!({"ok": true, "asked": true, "message": "Choose where to apply"}));
                 }
                 let kw = PyDict::new(py);

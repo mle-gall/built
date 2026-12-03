@@ -143,8 +143,11 @@ impl MoveTool {
         } else if mode == "/" {
             json!({"divide":count})
         } else {
-            json!({"count":count})
+            // A step and how many: the run is the whole extent, so a later
+            // rule (Spacing, Divide) keeps it (council FL4).
+            json!({"count":count, "step": w.delta.length() * 1000.})
         };
+        let extent = if mode == "/" || spacing { w.delta } else { w.delta * count as f64 };
         let increment = match mode {
             "/" | "fit_max" => w.delta / count as f64,
             "spacing" => w.delta.normalize() * step.unwrap(),
@@ -154,7 +157,7 @@ impl MoveTool {
         host.run(&Command { name: "undo", args: json!({}) });
         let token = host.call("copy", json!({
             "deltas": deltas, "fresh": false,
-            "run": {"points":[[0.,0.,0.],j(w.delta)]}, "rule": rule
+            "run": {"points":[[0.,0.,0.],j(extent)]}, "rule": rule
         }));
         let Some(t) = token.as_u64() else {
             host.run(&Command {
@@ -167,6 +170,8 @@ impl MoveTool {
         self.repeat_count = count;
         self.last = Some(Window { token: t, ..w });
         host.message("{n} copies", &[("n", count.to_string())]);
+        // The source's details, offered along the Repeat (FL3).
+        host.call("junction_repeat_offer", json!(null));
         true
     }
 
@@ -226,11 +231,12 @@ impl Tool for MoveTool {
                             };
                             let edge = host.call("repeat_edge", json!(p.px));
                             let mut next = row.clone();
-                            let mut delta =
+                            // The last copy dragged: the run is the whole
+                            // extent, a count's step its share (council FL4).
+                            let delta =
                                 frame.inverse().transform_point3(end.into()) - d3(start);
                             if let Some(n) = row["rule"]["count"].as_f64() {
-                                delta /= n.max(1.);
-                                next["rule"].as_object_mut().unwrap().remove("step");
+                                next["rule"]["step"] = json!(delta.length() * 1000. / n.max(1.));
                             }
                             next["run"] = if edge.is_object() {
                                 if let Some(n) = row["rule"]["count"].as_u64() {
@@ -260,7 +266,7 @@ impl Tool for MoveTool {
                                     angle += 360f64.copysign(prior);
                                 }
                                 if let Some(count) = row["rule"]["count"].as_f64() {
-                                    angle /= count.max(1.);
+                                    next["rule"]["step"] = json!(angle.abs() / count.max(1.));
                                 }
                                 let mut run = row["run"].clone();
                                 run["polar"]["angle"] = json!(angle);
@@ -477,6 +483,12 @@ mod tests {
         assert!(h.log.last().unwrap().starts_with("copy"));
         assert!(t.event(&ToolEvent::Array { count: 3, mode: "x".into(), step: None }, &mut h).consumed);
         assert!(h.log.iter().any(|l| l.contains("[0.0,6.0,0.0]")), "{:?}", h.log);
+        // The run is the whole extent and the count keeps its step (FL4).
+        let copy = h.log.iter().rev().find(|l| l.starts_with("copy ")).unwrap();
+        let args: serde_json::Value = serde_json::from_str(&copy[5..]).unwrap();
+        assert_eq!(args["run"]["points"][1], json!([0.0, 6.0, 0.0]));
+        assert_eq!(args["rule"], json!({"count": 3, "step": 2000.0}));
+        assert!(h.log.iter().any(|l| l.starts_with("junction_repeat_offer")), "the source's details are offered");
         h.token += 5; // something else happened
         assert!(!t.event(&ToolEvent::Array { count: 2, mode: "x".into(), step: None }, &mut h).consumed);
     }

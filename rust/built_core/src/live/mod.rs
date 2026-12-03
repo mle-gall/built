@@ -919,6 +919,9 @@ pub(crate) fn finish(
         along_sync(scene, &mut t)?;
         follow_roles(scene, &mut t, &role_owners)?;
         if let Some(uid) = command.getattr_opt("_repeat_selection_row")? {
+            // What the window offers next (tools/junction_host.rs,
+            // `junction_repeat_offer`): the source's details (FL3).
+            scene.setattr("_repeat_made", &uid)?;
             if let Some(row) = t.rows.get(&uid.extract::<String>()?) {
                 if let Some(owner) = group(py, &t, &row.owner) {
                     let before = pyo3::types::PyList::new(
@@ -1400,6 +1403,20 @@ impl Mutation {
             Edit::Set(requests, definitions) => {
                 presets::embed(&mut t, definitions)?;
                 for request in requests {
+                    // A detail applied along a Repeat in place of the one
+                    // its source had at one meeting: that use goes in the
+                    // same step (the along use covers the source too).
+                    if let Some(old) = request.joint.along["replaces"].as_str().filter(|_| request.kind == "junction") {
+                        if t.rows.get(old).is_some_and(|r| r.kind == "junction") {
+                            junction::hosting::remove_junction(scene, &mut t, old)?;
+                        }
+                        let mut request = request.clone();
+                        if let Some(along) = request.joint.along.as_object_mut() {
+                            along.remove("replaces");
+                        }
+                        set_row(scene, &mut t, &request)?;
+                        continue;
+                    }
                     set_row(scene, &mut t, request)?;
                 }
             }
@@ -1689,7 +1706,7 @@ fn set_row(scene: &Obj<'_>, t: &mut LiveTable, request: &Row) -> PyResult<()> {
             return Err(PyValueError::new_err("The copy no longer belongs to this Repeat"));
         }
     }
-    driven::edited(t, &mut row);
+    driven::edited(scene, t, &mut row);
     junction::validate_ownership(t, &row)?;
     junction::place_owned_sweep(scene, t, &row)?;
     if row.kind == "junction" {
@@ -1850,7 +1867,23 @@ fn live_repeat<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
             if !row.manual.is_empty() {
                 let present: Vec<_> = row.manual.keys().filter(|uid| t.groups.contains_key(*uid)).collect();
                 result.set_item("present_edits", present)?;
+                // Each hand-placed copy by its station, so the Repeat lists
+                // them by name and a copy shows only its own (council E15).
+                let edits: Vec<_> = row.manual.iter().map(|(uid, edit)| serde_json::json!({
+                    "copy": uid, "station": driven::station(&row.uid, uid, edit),
+                    "review": edit.review, "position": edit.position,
+                    "present": t.groups.contains_key(uid),
+                })).collect();
+                result.set_item("edits", to_py(scene.py(), &edits)?)?;
             }
+            if let Some(g) = row.source.as_ref().and_then(|s| group(scene.py(), &t, s)) {
+                result.set_item("source_name", g.getattr("name")?)?;
+            }
+            if let Some(extent) = repeat::shown_extent(&t, row) {
+                result.set_item("extent", extent)?;
+            }
+            // Details its source has at one meeting, not on the copies (FL3).
+            result.set_item("source_details", repeat_source_details(scene, &row.uid)?)?;
             let owner = &row.owner;
             let mut breadcrumb = Vec::new();
             let mut next = Some(row.as_ref());
@@ -1925,6 +1958,39 @@ fn live_repeat<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
         }
     }
     Ok(scene.py().None().into_bound(scene.py()))
+}
+/// The details a Repeat's source has at single meetings with members
+/// outside it (council FL3), which the Repeat step offers to apply along
+/// it: `[{junction, detail, name, roles, copies}]`.
+#[pyfunction]
+fn repeat_source_details<'p>(scene: &Obj<'p>, repeat: &str) -> PyResult<Obj<'p>> {
+    let py = scene.py();
+    let mut out = Vec::new();
+    let t = current(py, root(scene)?).unwrap_or_default();
+    if let Some(r) = t.rows.get(repeat).filter(|r| r.kind == "repeat") {
+        // The source and every placement inside it (a group source).
+        let inside: HashSet<&str> = r.inputs.iter().filter_map(|i| match i {
+            Reference::Placement { placement } => Some(placement.as_str()),
+            _ => None,
+        }).chain(r.source.as_deref()).collect();
+        let copies = group(py, &t, &r.owner).and_then(|g| g.getattr("children").ok()?.len().ok()).unwrap_or(0);
+        let on = |b: &serde_json::Value| match &b["placement"] {
+            serde_json::Value::String(p) => Some(inside.contains(p.as_str())),
+            serde_json::Value::Array(path) => Some(path.iter().any(|p| p.as_str().is_some_and(|p| inside.contains(p)))),
+            _ => None,
+        };
+        for j in t.rows.values().filter(|j| j.kind == "junction" && j.junction.is_none() && j.joint.parent.is_none() && j.joint.along.is_null()) {
+            let Some(roles) = j.joint.roles.as_object() else { continue };
+            let sides: Vec<Option<bool>> = roles.values().map(on).collect();
+            if !(sides.contains(&Some(true)) && sides.contains(&Some(false))) {
+                continue;
+            }
+            let uid = j.joint.detail["uid"].as_str().unwrap_or_default().to_owned();
+            let name = presets::lookup(&t, &uid).map(|p| p.name.clone()).unwrap_or_else(|| "Detail".into());
+            out.push(serde_json::json!({"junction": j.uid, "detail": uid, "name": name, "roles": j.joint.roles, "copies": copies}));
+        }
+    }
+    to_py(py, &out)
 }
 /// Resolve the editable source for a double-click on a Repeat occurrence.
 pub(crate) fn repeat_source<'p>(scene: &Obj<'p>, picked: &Obj<'p>) -> PyResult<Option<Obj<'p>>> {
@@ -2446,6 +2512,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cut::live_holes, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_thumbnail, m)?)?;
     m.add_function(wrap_pyfunction!(live_repeat, m)?)?;
+    m.add_function(wrap_pyfunction!(repeat_source_details, m)?)?;
     m.add_function(wrap_pyfunction!(live_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_profile, m)?)?;
     m.add_function(wrap_pyfunction!(create_sweeps, m)?)?;
