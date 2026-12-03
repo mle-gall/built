@@ -46,6 +46,29 @@ pub(super) fn origin(
             if let Some(element) = copy_element(scene, table, repeat, *copy, part, of)? {
                 return origin(scene, table, &element, row);
             }
+            if let Reference::Axis { sweep, at, point } = of.as_ref() {
+                let Ok(uid) = repeat::copies::member(table, repeat, *copy, part) else {
+                    return Ok(None);
+                };
+                if repeat::copies::source_member(table, repeat, part).as_ref()
+                    != table.rows.get(sweep).map(|r| &r.owner)
+                {
+                    return Ok(None);
+                }
+                if let Some(source) = table.rows.get(sweep).filter(|r| r.kind == "sweep") {
+                    let addr = repeat::copies::Address {
+                        repeat: repeat.clone(),
+                        copy: *copy,
+                        part: part.clone(),
+                    };
+                    let Some(path) = repeat::axis_path(scene, table, source, &addr)? else {
+                        return Ok(None);
+                    };
+                    let transform = frame(owner).inverse() * frame(table.groups[&uid]);
+                    return Ok(axis_point(&path, at, point.as_deref())
+                        .map(|v| transform.transform_point3(v)));
+                }
+            }
             let Ok(carry) = repeat::copies::carry(table, repeat, *copy, part) else {
                 return Ok(None);
             };
@@ -103,33 +126,10 @@ pub(super) fn origin(
                     };
                     p
                 };
-                let len: f64 = p
-                    .windows(2)
-                    .map(|v| DVec3::from(v[0]).distance(v[1].into()))
-                    .sum();
-                let mut station = match at {
-                    table::Station::Fraction(t) => len * t,
-                    table::Station::End(s) if s == "start" => 0.,
-                    table::Station::End(s) if s == "end" => len,
-                    table::Station::Offset { from, mm } if from == "start" => mm / 1000.,
-                    table::Station::Offset { from, mm } if from == "end" => len - mm / 1000.,
-                    _ => return Ok(None),
-                };
-                if !matches!(point.as_deref(), None | Some("origin")) {
-                    return Ok(None);
-                }
-                for (i, pair) in p.windows(2).enumerate() {
-                    let (a, b) = (DVec3::from(pair[0]), DVec3::from(pair[1]));
-                    let span = a.distance(b);
-                    if station <= span || i + 2 == p.len() {
-                        let local = a + (b - a) * (station / span);
-                        return Ok(Some(frame(owner).inverse().transform_point3(
-                            frame(table.groups[&source.owner]).transform_point3(local),
-                        )));
-                    }
-                    station -= span;
-                }
-                return Ok(None);
+                let transform = frame(owner).inverse() * frame(table.groups[&source.owner]);
+                return Ok(
+                    axis_point(&p, at, point.as_deref()).map(|p| transform.transform_point3(p))
+                );
             }
             // The test generator exposes its bottom left corner as the path
             // origin, local X as its axis, and a named profile centre.
@@ -272,10 +272,7 @@ pub(super) fn bind_frames(t: &mut LiveTable, uid: &str) -> bool {
                 Reference::Placement { placement } => t.groups.get(placement).copied(),
                 Reference::Element { path, .. } => resolve_path(path),
                 Reference::Copy {
-                    repeat,
-                    copy,
-                    part,
-                    ..
+                    repeat, copy, part, ..
                 } => repeat::copies::member(t, repeat, *copy, part)
                     .ok()
                     .and_then(|uid| t.groups.get(&uid))
@@ -436,18 +433,31 @@ pub(super) fn sweep_path(
             return Ok(None);
         };
         let reach = match path.dir {
-            Some(dir) if path.definition_space => DVec3::from(dir).try_normalize().map(|d| d * depth / 1000.),
+            Some(dir) if path.definition_space => {
+                DVec3::from(dir).try_normalize().map(|d| d * depth / 1000.)
+            }
             Some(dir) => {
                 let local = {
                     let d = doc::lock();
-                    let Some(Data::Placement(placement)) = d.node(t.groups[&row.owner]).map(|n| &n.data) else {
+                    let Some(Data::Placement(placement)) =
+                        d.node(t.groups[&row.owner]).map(|n| &n.data)
+                    else {
                         return Ok(None);
                     };
-                    placement.xform.as_ref().map(|x| DMat4::from_cols_array(&x.doubles())).unwrap_or(DMat4::IDENTITY)
+                    placement
+                        .xform
+                        .as_ref()
+                        .map(|x| DMat4::from_cols_array(&x.doubles()))
+                        .unwrap_or(DMat4::IDENTITY)
                 };
-                DVec3::from(dir).try_normalize().map(|d| local.inverse().transform_vector3(d * depth / 1000.))
+                DVec3::from(dir)
+                    .try_normalize()
+                    .map(|d| local.inverse().transform_vector3(d * depth / 1000.))
             }
-            None => points.get(1).and_then(|end| (*end - start).try_normalize()).map(|d| d * depth / 1000.),
+            None => points
+                .get(1)
+                .and_then(|end| (*end - start).try_normalize())
+                .map(|d| d * depth / 1000.),
         };
         let Some(reach) = reach.filter(|r| depth > 0. && r.length() > 1e-9) else {
             return Ok(None);
@@ -564,4 +574,32 @@ pub(super) fn gone(t: &LiveTable, row: &Row) -> Option<&'static str> {
         } => repeat::copies::member(t, repeat, *copy, part).err(),
         _ => None,
     })
+}
+
+fn axis_point(p: &[[f64; 3]], at: &table::Station, point: Option<&str>) -> Option<DVec3> {
+    let len: f64 = p
+        .windows(2)
+        .map(|v| DVec3::from(v[0]).distance(v[1].into()))
+        .sum();
+    let mut station = match at {
+        table::Station::Fraction(t) => len * t,
+        table::Station::End(s) if s == "start" => 0.,
+        table::Station::End(s) if s == "end" => len,
+        table::Station::Offset { from, mm } if from == "start" => mm / 1000.,
+        table::Station::Offset { from, mm } if from == "end" => len - mm / 1000.,
+        _ => return None,
+    };
+    if !matches!(point, None | Some("origin")) {
+        return None;
+    }
+    for (i, pair) in p.windows(2).enumerate() {
+        let (a, b) = (DVec3::from(pair[0]), DVec3::from(pair[1]));
+        let span = a.distance(b);
+        if station <= span || i + 2 == p.len() {
+            let local = a + (b - a) * (station / span);
+            return Some(local);
+        }
+        station -= span;
+    }
+    None
 }

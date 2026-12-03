@@ -47,6 +47,7 @@ fn meeting_words(kind: &str) -> &'static str {
         "end_face" => "an end on a face",
         "end_end" => "ends together",
         "crossing" => "a crossing",
+        "lap" => "a lap",
         "corner" => "a corner",
         "base" => "an end on a slab",
         "hosted" => "a door or window in a wall",

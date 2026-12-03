@@ -178,12 +178,14 @@ pub(super) fn host_in(scene: &Obj<'_>, t: &LiveTable, owner: &str) -> PyResult<s
     let (Some(s), Some(g), Some(k)) = (row.sweep.as_deref(), group(py, t, &source), t.groups.get(owner)) else {
         return Ok(none);
     };
-    let Some(path) = metadata(&g)?
-        .get_item(EXT)?
-        .and_then(|m| m.get_item("path").ok())
-        .and_then(|v| v.extract::<Vec<[f64; 3]>>().ok())
-        .filter(|p| p.len() >= 2)
-    else {
+    let path = match &copy {
+        Some(addr) => repeat::axis_path(scene, t, row, addr)?,
+        None => metadata(&g)?
+            .get_item(EXT)?
+            .and_then(|m| m.get_item("path").ok())
+            .and_then(|v| v.extract::<Vec<[f64; 3]>>().ok()),
+    };
+    let Some(path) = path.filter(|p| p.len() >= 2) else {
         return Ok(none);
     };
     let mut profile = s.profile.clone();

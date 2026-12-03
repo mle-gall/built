@@ -208,6 +208,7 @@ struct Role {
     up: DVec3,
     dims: expr::Values,
     datums: BTreeMap<String, DVec3>,
+    flats: Vec<(profile_faces::Face, profile_faces::Flat)>,
     face: Option<(DVec3, DVec3)>,
 }
 fn placement(b: &Value) -> Option<&str> {
@@ -307,6 +308,16 @@ fn box_role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Opti
         up,
         dims,
         datums,
+        flats: profile_faces::faces(
+            "rectangle",
+            size[wide] * 1000.,
+            size[thin] * 1000.,
+            0.,
+            [0.; 2],
+            0,
+        )
+        .map(|f| (f, f.flat(DVec3::ZERO, across * 0.001, up * 0.001)))
+        .collect(),
         face: None,
     }))
 }
@@ -366,6 +377,11 @@ fn role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Option<R
         role.axis = frame.transform_vector3(role.axis).normalize_or_zero();
         role.across = frame.transform_vector3(role.across).normalize_or_zero();
         role.up = frame.transform_vector3(role.up).normalize_or_zero();
+        for (_, (offset, normal, tangent, _)) in &mut role.flats {
+            *offset = frame.transform_vector3(*offset);
+            *normal = frame.transform_vector3(*normal).normalize();
+            *tangent = frame.transform_vector3(*tangent).normalize();
+        }
         for offset in role.datums.values_mut() {
             *offset = frame.transform_vector3(*offset);
         }
@@ -385,6 +401,7 @@ fn role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Option<R
     let across = DVec3::Z.cross(dir).try_normalize().unwrap_or(DVec3::X);
     let up = dir.cross(across);
     let mut datums = BTreeMap::new();
+    let mut flats = Vec::new();
     let mut section_axes = [mat.transform_vector3(across), mat.transform_vector3(up)];
     if let Some(s) = &r.sweep {
         let mut profile = s.profile.clone();
@@ -407,12 +424,27 @@ fn role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Option<R
                 convert(origin + glam::DVec2::X) - convert(origin),
                 convert(origin + glam::DVec2::Y) - convert(origin),
             ];
+            let centre = convert(glam::DVec2::new(o.width, o.height) * 0.5);
+            for f in profile_faces::faces(
+                &o.family,
+                o.width,
+                o.height,
+                o.web,
+                o.flange_ends,
+                s.segments,
+            ) {
+                flats.push((f, f.flat(centre, section_axes[0], section_axes[1])));
+            }
             if o.web > 0. {
                 for (name, sign) in [("web_left", -1.), ("web_right", 1.)] {
                     datums.insert(
                         name.into(),
                         convert(glam::DVec2::new(
-                            (o.width + sign * o.web) * 0.5,
+                            if matches!(o.family.as_str(), "channel" | "angle") {
+                                (1. + sign) * o.web * 0.5
+                            } else {
+                                (o.width + sign * o.web) * 0.5
+                            },
                             o.height * 0.5,
                         )),
                     );
@@ -448,6 +480,7 @@ fn role(scene: &Obj<'_>, t: &LiveTable, j: &Row, b: &Value) -> PyResult<Option<R
         up: section_axes[1].normalize_or_zero(),
         dims: stock.dims.clone(),
         datums,
+        flats,
         face: None,
     }))
 }
@@ -535,11 +568,28 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
     else {
         return Ok(None);
     };
-    let facing = |a: &Role, b: &Role, face: Option<&str>| {
+    let facing = |a: &Role, b: &Role, binding: &Value| {
+        let face = binding["face"].as_str();
         if let Some(plane) = a.face {
             return Some(plane);
         }
         let aim = b.pos - a.pos - b.axis * 0.001;
+        if let Some(name) = face {
+            let aim = if name == "bore" { -aim } else { aim };
+            if let Some((_, (offset, n, _, _))) = a
+                .flats
+                .iter()
+                .filter(|(f, _)| {
+                    f.name == name
+                        && binding["face_sign"]
+                            .as_i64()
+                            .is_none_or(|v| v == i64::from(f.sign))
+                })
+                .max_by(|(_, x), (_, y)| x.1.dot(aim).total_cmp(&y.1.dot(aim)))
+            {
+                return Some((a.pos + *offset, *n));
+            }
+        }
         let choices: &[&str] = match face {
             Some("end") => return Some((a.pos, a.axis)),
             Some("flange_outer") => &["top", "bottom"],
@@ -568,10 +618,11 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
             .max_by(|(_, n), (_, m)| n.dot(aim).total_cmp(&m.dot(aim)))
             .or_else(|| face.is_none().then_some((a.pos, a.axis)))
     };
-    let Some((contact, normal)) = facing(a, b, bindings[main]["face"].as_str()) else {
+    let Some((contact, normal)) = facing(a, b, &bindings[main]) else {
         return Ok(None);
     };
     let delta = a.pos - b.pos;
+    let mut overlap = None;
     let (meet, z) = match j.joint.meeting.as_deref() {
         Some("corner")
             if bindings[main]["contact"] == "path"
@@ -587,6 +638,53 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
         }
         Some("parts") if main == "ply_1" => (a.pos, a.axis),
         Some("end_end" | "parts") => ((a.pos + b.pos) * 0.5, a.axis),
+        Some("lap") => {
+            let axis = -a.axis;
+            let run = -b.axis * (b.dims["length"] / 1000.);
+            let mut best = None;
+            for (f, (offset, n, t, h)) in &a.flats {
+                if bindings[main]["face"]
+                    .as_str()
+                    .is_some_and(|name| f.name != name)
+                {
+                    continue;
+                }
+                if bindings[main]["face_sign"]
+                    .as_i64()
+                    .is_some_and(|s| s != i64::from(f.sign))
+                {
+                    continue;
+                }
+                for (other_face, (other, v, u, k)) in &b.flats {
+                    if bindings["joining"]["face"]
+                        .as_str()
+                        .is_some_and(|name| other_face.name != name)
+                        || bindings["joining"]["face_sign"]
+                            .as_i64()
+                            .is_some_and(|s| s != i64::from(other_face.sign))
+                    {
+                        continue;
+                    }
+                    if let Some((pt, len)) = profile_faces::contact(
+                        (a.pos + *offset, *n, *t, *h),
+                        (b.pos + *other, *v, *u, *k),
+                        axis,
+                        a.dims["length"] / 1000.,
+                        run,
+                        0.005,
+                    ) {
+                        if best.is_none_or(|(_, _, l)| len > l) {
+                            best = Some((pt, *n, len));
+                        }
+                    }
+                }
+            }
+            let Some((pt, n, len)) = best else {
+                return Ok(None);
+            };
+            overlap = Some(len * 1000.);
+            (pt, n)
+        }
         Some("crossing") => {
             let dot = a.axis.dot(b.axis);
             let den = 1. - dot * dot;
@@ -640,12 +738,17 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
         }
     }
     let mut dims = expr::Values::new();
+    if let Some(length) = overlap {
+        dims.insert("overlap".into(), length);
+    }
     for (name, r) in &roles {
         let at = r.pos + r.axis * (meet - r.pos).dot(r.axis);
-        let (pt, n) = if *name == main {
+        let (pt, n) = if *name == main && overlap.is_some() {
+            (meet, z)
+        } else if *name == main {
             (contact, normal)
         } else {
-            let Some(contact) = facing(r, a, bindings[*name]["face"].as_str()) else {
+            let Some(contact) = facing(r, a, &bindings[*name]) else {
                 return Ok(None);
             };
             contact
@@ -731,8 +834,8 @@ pub(super) fn geometry(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<Opti
                 "length"
             } else {
                 match b["face"].as_str() {
-                    Some("flange_outer") => "flange",
-                    Some("web_left" | "web_right") => "web",
+                    Some("flange_outer" | "flange_inner" | "underside") => "flange",
+                    Some("web" | "web_left" | "web_right") => "web",
                     _ => continue,
                 }
             };
@@ -876,12 +979,19 @@ fn outside_role(
     {
         return Ok(problem("end", binding["end"].clone()));
     }
-    if !binding["face"].is_null()
-        && rule["face"]
-            .as_array()
-            .is_some_and(|allowed| !allowed.contains(&binding["face"]))
-    {
-        return Ok(problem("face", binding["face"].clone()));
+    if let (Some(face), Some(allowed)) = (binding["face"].as_str(), rule["face"].as_array()) {
+        let row = binding_sweep(scene, t, binding)?;
+        let family = row
+            .as_ref()
+            .and_then(|r| r.sweep.as_ref())
+            .map_or("", |s| s.profile.family_key());
+        if !allowed
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|wanted| profile_faces::matches(family, wanted, face))
+        {
+            return Ok(problem("face", binding["face"].clone()));
+        }
     }
     Ok(None)
 }
@@ -934,6 +1044,14 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
         let rule = if row.joint.local["forced"] == true { &Value::Null } else { p.values.get("rule").unwrap_or(&Value::Null) };
         let mut outside = None;
         for (role, crit) in rule["roles"].as_object().into_iter().flatten() {
+            if let (Some(min), Some(length)) =
+                (rule["overlap"]["min"].as_f64(), dims.get("overlap"))
+            {
+                if *length < min - 1e-6 {
+                    outside =
+                        Some(json!({"criterion":"overlap","value":length,"limit":rule["overlap"]}));
+                }
+            }
             if let Some(reason) = outside_role(scene, t, &row.joint.roles[role], role, crit)? {
                 outside = Some(reason);
                 break;
@@ -952,6 +1070,12 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
         if let (Some(a), Some(v)) = (rule["angle"]["value"].as_f64(), dims.get("joining.angle")) {
             if (a - v).abs() > rule["angle"]["tol"].as_f64().unwrap_or(2.) {
                 outside = Some(json!({"criterion":"angle","value":v,"limit":rule["angle"]}));
+            }
+        }
+        if let (Some(min), Some(length)) = (rule["overlap"]["min"].as_f64(), dims.get("overlap")) {
+            if *length < min - 1e-6 {
+                outside =
+                    Some(json!({"criterion":"overlap","value":length,"limit":rule["overlap"]}));
             }
         }
         if let Some(reason) = outside {

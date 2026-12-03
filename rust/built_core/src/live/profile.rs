@@ -68,6 +68,7 @@ pub struct Outline {
     pub height: f64,
     pub web: f64,
     pub flange: f64,
+    pub flange_ends: [f64; 2],
     pub radius: f64,
 }
 impl Outline {
@@ -407,6 +408,7 @@ impl Profile {
             height: h,
             web: t,
             flange: f,
+            flange_ends: [f_tip, f_root],
             radius: r,
         })
     }

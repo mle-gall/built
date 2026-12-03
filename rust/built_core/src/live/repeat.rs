@@ -230,11 +230,9 @@ fn planar_part<'p>(
     table: &LiveTable,
     recipe: &Row,
     spec: &sweep::Sweep,
+    path: &[[f64; 3]],
     cache: &mut HashMap<Vec<i64>, Obj<'p>>,
 ) -> PyResult<Result<Obj<'p>, &'static str>> {
-    let Some(path) = reference::sweep_path(scene, table, recipe, &spec.path)? else {
-        return Ok(Err("end_unresolved"));
-    };
     let planes = match cut::end_planes(scene, table, recipe, &path, &mut None)? {
         Ok(planes) => planes,
         Err(state) => return Ok(Err(state)),
@@ -487,6 +485,111 @@ fn source_layout(scene: &Obj<'_>, t: &LiveTable, row: &Row) -> PyResult<Result<L
         host_count: path.len(),
     }))
 }
+fn localize(source: &Obj<'_>, path: &mut sweep::Path) -> PyResult<()> {
+    if !path.definition_space {
+        let xf = source.getattr("xform")?;
+        let inv = if xf.is_none() {
+            DMat4::IDENTITY
+        } else {
+            crate::math::mat(&xf)?.inverse()
+        };
+        for point in &mut path.points {
+            *point = inv.transform_point3((*point).into()).to_array();
+        }
+        for end in path.ends.iter_mut().flatten() {
+            if let sweep::End::Point(p) = end {
+                *p = inv.transform_point3((*p).into()).to_array();
+            }
+        }
+        path.definition_space = true;
+    }
+    Ok(())
+}
+
+pub(super) fn axis_path(
+    scene: &Obj<'_>,
+    t: &LiveTable,
+    source: &Row,
+    addr: &copies::Address,
+) -> PyResult<Option<Vec<[f64; 3]>>> {
+    let py = scene.py();
+    let Ok(uid) = copies::member(t, &addr.repeat, addr.copy, &addr.part) else {
+        return Ok(None);
+    };
+    let Some(copy) = group(py, t, &uid) else {
+        return Ok(None);
+    };
+    let ext = metadata(&copy)?;
+    if ext.contains("built.repeat_state")? {
+        return Ok(None);
+    }
+    if let Some(path) = ext
+        .get_item("built.repeat")?
+        .and_then(|v| v.get_item("path").ok())
+    {
+        return Ok(Some(path.extract()?));
+    }
+    let repeat = &t.rows[&addr.repeat];
+    let Some(original) = group(py, t, &source.owner) else {
+        return Ok(None);
+    };
+    // A file saved before adaptive paths were recorded: resolve the
+    // drawing at this station using its own host bindings.
+    if addr.part.is_empty() && repeat.repeat.adapt.as_deref() != Some("identical") {
+        let mut recipe = source.clone();
+        let Some(spec) = recipe.sweep.as_mut() else {
+            return Ok(None);
+        };
+        localize(&original, &mut spec.path)?;
+        if let Some(id) = repeat.repeat.run["between"].as_str() {
+            let Some(host) = t.rows.get(id) else {
+                return Ok(None);
+            };
+            let Some(assembly) = group(py, t, &host.owner) else {
+                return Ok(None);
+            };
+            let children = assembly.getattr("children")?;
+            let Some(prev) = addr.copy.checked_sub(1) else {
+                return Ok(None);
+            };
+            for (name, k) in [("start_host", prev), ("end_host", addr.copy)] {
+                let member = if k == 0 {
+                    host.source.as_ref().and_then(|uid| group(py, t, uid))
+                } else {
+                    children.get_item(k - 1).ok()
+                };
+                let Some(member) = member else {
+                    return Ok(None);
+                };
+                let path = scene
+                    .call_method1("occurrence_path", (&member,))?
+                    .extract()?;
+                let bound = match recipe.slots.get(name) {
+                    Some(Reference::Element { id, .. }) => Reference::Element {
+                        path,
+                        id: id.clone(),
+                    },
+                    _ => Reference::Placement {
+                        placement: member.getattr("uid")?.extract()?,
+                    },
+                };
+                recipe.slots.insert(name.into(), bound);
+            }
+        }
+        let mut local = t.clone();
+        Arc::make_mut(&mut local.groups).insert(source.owner.clone(), t.groups[&uid]);
+        return reference::sweep_path(scene, &local, &recipe, &recipe.sweep.as_ref().unwrap().path);
+    }
+    if let Some(stock) = t.stock.get(&source.uid) {
+        return Ok((stock.state == "ok").then(|| stock.path.clone()));
+    }
+    metadata(&original)?
+        .get_item(EXT)?
+        .and_then(|v| v.get_item("path").ok())
+        .map(|p| p.extract())
+        .transpose()
+}
+
 pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut MeshStamps) -> PyResult<&'static str> {
     let py = scene.py();
     let Some(source) = row.source.as_deref().and_then(|s| group(py, t, s)) else {
@@ -539,24 +642,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         {
             source_recipe = None;
         } else {
-            let path = &mut recipe.sweep.as_mut().unwrap().path;
-            if !path.definition_space {
-                let xf = source.getattr("xform")?;
-                let inv = if xf.is_none() {
-                    DMat4::IDENTITY
-                } else {
-                    crate::math::mat(&xf)?.inverse()
-                };
-                for point in &mut path.points {
-                    *point = inv.transform_point3((*point).into()).to_array();
-                }
-                for end in path.ends.iter_mut().flatten() {
-                    if let sweep::End::Point(p) = end {
-                        *p = inv.transform_point3((*p).into()).to_array();
-                    }
-                }
-                path.definition_space = true;
-            }
+            localize(&source, &mut recipe.sweep.as_mut().unwrap().path)?;
         }
     }
     let mut host_paths = Vec::new();
@@ -784,31 +870,39 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
             }
             let k = copy.getattr("_doc_key")?.extract()?;
             Arc::make_mut(&mut local.groups).insert(source_uid.clone(), k);
-            let result = if let Some(spec) = &planar {
-                planar_part(scene, &local, recipe, spec, &mut planar_cache)?
-            } else if let Some(tool) = &notch_tool {
-                match planar_part(
-                    scene,
-                    &local,
-                    recipe,
-                    recipe.sweep.as_ref().unwrap(),
-                    &mut planar_cache,
-                )? {
-                    Ok(stock) => notches.part(scene, &local, recipe, &stock, tool)?,
-                    Err(state) => Err(state),
+            let resolved =
+                reference::sweep_path(scene, &local, recipe, &recipe.sweep.as_ref().unwrap().path)?;
+            let result = if let Some(path) = resolved.as_deref() {
+                if let Some(spec) = &planar {
+                    planar_part(scene, &local, recipe, spec, path, &mut planar_cache)?
+                } else if let Some(tool) = &notch_tool {
+                    match planar_part(
+                        scene,
+                        &local,
+                        recipe,
+                        recipe.sweep.as_ref().unwrap(),
+                        path,
+                        &mut planar_cache,
+                    )? {
+                        Ok(stock) => notches.part(scene, &local, recipe, &stock, tool)?,
+                        Err(state) => Err(state),
+                    }
+                } else {
+                    let last_good = copy.getattr("mesh")?;
+                    let mut skipped = Vec::new();
+                    let state =
+                        super::evaluate(scene, &local, recipe, &mut None, &mut skipped, stamps)?;
+                    if let Some((_, failure)) = skipped.first() {
+                        copy.setattr("mesh", last_good)?;
+                        Err(*failure)
+                    } else if state == "ok" {
+                        Ok(copy.getattr("mesh")?)
+                    } else {
+                        Err(state)
+                    }
                 }
             } else {
-                let last_good = copy.getattr("mesh")?;
-                let mut skipped = Vec::new();
-                let state = super::evaluate(scene, &local, recipe, &mut None, &mut skipped, stamps)?;
-                if let Some((_, failure)) = skipped.first() {
-                    copy.setattr("mesh", last_good)?;
-                    Err(*failure)
-                } else if state == "ok" {
-                    Ok(copy.getattr("mesh")?)
-                } else {
-                    Err(state)
-                }
+                Err("end_unresolved")
             };
             match result {
                 Ok(mesh) => {
@@ -830,6 +924,9 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
                         shared.clone()
                     };
                     copy.setattr("mesh", shared)?;
+                    let address = ext.get_item("built.repeat")?.unwrap();
+                    address.set_item("path", resolved.unwrap())?;
+                    ext.set_item("built.repeat", address)?;
                     if ext.contains("built.repeat_state")? {
                         ext.del_item("built.repeat_state")?;
                     }

@@ -360,3 +360,41 @@ def test_cleats_along_repeated_rafters_under_one_purlin_take_the_rafter_as_main(
     set_rule(h, count=4, step=1500)
     assert len(copy_of(scene, 4).mesh.faces) == plain
     assert len(copy_of(scene, 3).mesh.faces) > plain
+
+
+@pytest.mark.parametrize("run", [
+    {"points": [[0, 0, 0], [0, 1, 0], [1, 1, 0]]},
+    {"polar": {"centre": [1, 0, 0], "axis": [0, 0, 1], "angle": 90}},
+])
+def test_axis_end_follows_the_adaptive_copys_own_span(run, tmp_path):
+    scene = Scene()
+    h = History(scene)
+    host, source, probe = place(h, (HE, [[4, 0, 0], [4, 0, 1]]),
+                                (IPE, [[0, 0, 0], [4, 0, 0]]),
+                                (IPE, [[0, 0, 2], [4, 0, 2]]))
+    spec = row(scene, recipe(scene, source)["uid"])
+    anchor = {"sweep": recipe(scene, host)["uid"], "at": "start"}
+    spec["path"]["ends"] = [spec["path"]["points"][0], {"to": anchor, "extend": True}]
+    apply(h, "live_set", row=spec)
+    apply(h, "live_set", row=dict(kind="repeat", uid=REPEAT, source=source.uid,
+                                  run=run, rule={"divide": 2}, orientation="fixed", adapt="adaptive"))
+    copied = copy_of(scene, 2)
+    assert world_extent(scene, copied, 0)[1] == pytest.approx(4.)
+    assert world_extent(scene, copied, 0)[0] != pytest.approx(0.)
+    # An offset from the copy's end. The source's end carried by the
+    # station's transform would put it one metre beyond the actual end.
+    axis = dict(repeat=REPEAT, copy=2, of=dict(sweep=spec["uid"], at={"from": "end", "mm": 100}))
+    target = row(scene, recipe(scene, probe)["uid"])
+    target["path"]["ends"] = [target["path"]["points"][0], {"to": axis, "extend": True}]
+    apply(h, "live_set", row=target)
+    assert not bad(scene)
+    assert world_extent(scene, probe, 0)[1] == pytest.approx(3.9)
+    # Older saved copies only carry their ordinal. Rebinding after opening
+    # one must still measure from the adaptive end.
+    marker = dict(copied.ext["built.repeat"])
+    marker.pop("path")
+    copied.ext = {**copied.ext, "built.repeat": marker}
+    loaded = reopen(scene, tmp_path)
+    target["path"]["ends"][1]["to"]["of"]["at"]["mm"] = 200
+    apply(History(loaded), "live_set", row=target)
+    assert world_extent(loaded, loaded.groups_by_uid()[probe.uid], 0)[1] == pytest.approx(3.8)

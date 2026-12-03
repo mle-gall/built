@@ -247,3 +247,31 @@ Left: a lap meeting (J10); the M9 face table (a channel's or a tee's
 flanges); Q2's Truss rule and timber member preset stay out (owner rule:
 no new built-in rules; a person writes the rule, item 3).
 
+
+### Section faces, laps and adaptive axes (refactor/junction-faces)
+
+M9 and J9 now use the same section faces in meeting detection and in the
+junction frame. The section describes its web, flange surfaces and toes,
+including the slope of an inner flange. A tee distinguishes its flange top
+and underside. A rectangular section distinguishes its top, bottom and
+sides. Round sections use their swept facets. Saved channel rules using
+`top` or `side` continue to match their corresponding section faces.
+The bundled cleats with a `top` term restrict the main member to an I
+section or an AISC W shape. No bundled rule needed a revision.
+
+J10 measures the length over which opposing section faces touch. A lap
+detail can require a face on each role and a minimum overlap in mm. Its
+frame sits in the contact area. The review names a short overlap and
+offers to widen the detail.
+
+An adaptive Repeat stores the resolved path with the copy. Axis picks
+and fitted-member previews read that path. An older copy reconstructs
+its path from the source recipe and the station's bindings when needed.
+
+Window checks used Library profiles in a 1280 × 800 window with missing
+recent files. A rectangle framing into a UPN 100 matched a saved channel
+`side` rule on its web. Two rectangles lapped by 800 mm accepted a detail
+requiring 750 mm. A second detail requiring 950 mm reported both lengths.
+A strip footing picked on the second adaptive copy bound its start and
+end to that copy. The regression fixtures also exercise a polar run, a
+polyline run and reopening a model saved without copy paths.

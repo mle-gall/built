@@ -798,7 +798,15 @@ pub(in crate::live) fn draft(scene: &Obj<'_>, t: &LiveTable, seed: &Value, opts:
         "direction": "ignore",
         "offset": {"value": (meeting.offset * 10.).round() / 10., "tol_mm": 5},
     });
-    if !opts.swap && !meeting.face.is_empty() && meeting.kind == "end_face" {
+    if meeting.kind == "lap" {
+        rule["overlap"] = json!({"min":meeting.overlap.floor()});
+        for (role, i) in [("main", mi), ("joining", ji)] {
+            if let Some(face) = meeting.roles[i]["face"].as_str() {
+                rule["roles"][role]["face"] = json!([face]);
+            }
+        }
+    }
+    if !opts.swap && !meeting.face.is_empty() && matches!(meeting.kind, "end_face" | "lap") {
         rule["roles"]["main"]["face"] = json!([meeting.face]);
     }
     let params: Vec<Value> = b

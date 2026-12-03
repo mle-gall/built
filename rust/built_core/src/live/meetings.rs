@@ -122,10 +122,9 @@ impl Template {
             v.x *= mx;
             let v = glam::DVec2::from_angle(s.rotation.to_radians()).rotate(v);
             let offset = across * v.x + up * v.y;
-            let (ca, cu) = frame(canonical(dir).0);
             sections.push([
-                ca * (mx * cos) + cu * (mx * sin),
-                -ca * sin + cu * cos,
+                across * (mx * cos) + up * (mx * sin),
+                -across * sin + up * cos,
                 offset,
             ]);
         }
@@ -136,6 +135,9 @@ impl Template {
             ("web", o.web),
             ("flange", o.flange),
             ("radius", o.radius),
+            ("segments", s.segments as f64),
+            ("flange_tip", o.flange_ends[0]),
+            ("flange_root", o.flange_ends[1]),
         ]);
         Some(Template {
             path,
@@ -673,6 +675,9 @@ impl DocIndex {
             let mut dropped = Vec::new();
             for k in &keys {
                 if *k == root {
+                    if top == self.top {
+                        continue;
+                    }
                     for c in self.top.iter().filter(|c| !top.contains(c)) {
                         dropped.push(*c);
                     }
@@ -741,6 +746,30 @@ fn with_index<R>(scene: &Obj<'_>, f: impl FnOnce(&LiveTable, &DocIndex) -> PyRes
     f(&t, &all[&document])
 }
 
+/// Read the same face when binding a detail from the selection as when
+/// selecting a suggestion in the review.
+pub(super) fn picked_face(
+    scene: &Obj<'_>,
+    uid: &str,
+    other: &str,
+    kind: &str,
+) -> PyResult<Option<(&'static str, i8)>> {
+    with_index(scene, |_, ix| {
+        Ok(ix.index.all().find_map(|(a, b, f)| {
+            if f.kind != kind {
+                return None;
+            }
+            if leaf(&a.uid) == uid && leaf(&b.uid) == other {
+                Some((f.face, f.hand))
+            } else if kind == "lap" && leaf(&b.uid) == uid && leaf(&a.uid) == other {
+                Some(f.joining_face)
+            } else {
+                None
+            }
+        }))
+    })
+}
+
 /// Forget the document's index (tests measure a cold build).
 #[pyfunction]
 pub(super) fn meeting_index_reset(scene: &Obj<'_>) -> PyResult<()> {
@@ -760,8 +789,16 @@ pub(super) fn meeting_key(kind: &str, roles: [(&Member, &str); 2]) -> String {
     parts.sort();
     eid::derived_uid(&format!("built:meeting:v1:{kind}:{}", parts.join(",")))
 }
+fn joining_binding(m: &Member, end: &str, f: &Found) -> Value {
+    let mut b = binding(m, end);
+    if f.kind == "lap" {
+        b["face"] = json!(f.joining_face.0);
+        b["face_sign"] = json!(f.joining_face.1);
+    }
+    b
+}
 fn symmetric(f: &Found) -> bool {
-    f.kind == "end_end"
+    matches!(f.kind, "end_end" | "lap")
         || (f.kind == "crossing" && f.tags[0] == "mid")
         || (f.kind == "corner" && f.tags[0] != "side")
 }
@@ -956,9 +993,21 @@ fn role_misses(name: &str, m: &Member, crit: &Value, face: Option<&str>, end: &s
     }
     end_misses(name, m, crit, face, end, exact, out)
 }
-fn end_misses(name: &str, _m: &Member, crit: &Value, face: Option<&str>, end: &str, exact: bool, out: &mut Vec<Miss>) {
+fn end_misses(
+    name: &str,
+    m: &Member,
+    crit: &Value,
+    face: Option<&str>,
+    end: &str,
+    exact: bool,
+    out: &mut Vec<Miss>,
+) {
     if let (Some(face), Some(allowed)) = (face, crit["face"].as_array().filter(|f| !f.is_empty())) {
-        if !allowed.iter().any(|f| f == face) {
+        if !allowed
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|wanted| profile_faces::matches(&m.family, wanted, face))
+        {
             let mut wider = allowed.clone();
             wider.push(json!(face));
             out.push(miss("face", Some(name), json!(face), json!(allowed), json!(wider)));
@@ -977,8 +1026,23 @@ fn misses(rule: &Value, names: [&str; 2], roles: [(&Member, &str); 2], f: &Found
     let mut out = Vec::new();
     let exact = rule["direction"] == "exact";
     for (i, (m, end)) in roles.iter().enumerate() {
-        let face = (i == 0 && matches!(f.kind, "end_face" | "crossing") && f.tags[0] == "side").then_some(f.face);
-        role_misses(names[i], m, &rule["roles"][names[i]], face, end, exact, &mut out);
+        let face =
+            (i == 0 && matches!(f.kind, "end_face" | "crossing" | "lap") && f.tags[0] == "side")
+                .then_some(f.face);
+        let face = if i == 1 && f.kind == "lap" {
+            Some(f.joining_face.0)
+        } else {
+            face
+        };
+        role_misses(
+            names[i],
+            m,
+            &rule["roles"][names[i]],
+            face,
+            end,
+            exact,
+            &mut out,
+        );
     }
     if let Some(value) = rule["angle"]["value"].as_f64() {
         let tol = rule["angle"]["tol"].as_f64().unwrap_or(2.);
@@ -998,6 +1062,17 @@ fn misses(rule: &Value, names: [&str; 2], roles: [(&Member, &str); 2], f: &Found
     }
     // The main member runs at least `cover.min` mm past the meeting on each
     // side (a beam's end over a column covers its bolts): its real ends only.
+    if let Some(min) = rule["overlap"]["min"].as_f64() {
+        if f.overlap < min - 1e-5 {
+            out.push(miss(
+                "overlap",
+                None,
+                json!(f.overlap),
+                rule["overlap"].clone(),
+                json!({"min":f.overlap.floor()}),
+            ));
+        }
+    }
     if let Some(min) = rule["cover"]["min"].as_f64() {
         let m = roles[0].0;
         let t = (f.at - m.a).dot(m.dir());
@@ -1088,8 +1163,22 @@ fn miss_words(m: &Miss, role: &str) -> String {
         "end" => format!("the {role} meets with its {}; the detail needs its {}", shown(v), shown(l)),
         "angle" => format!("the members meet at {}°; the detail needs {}° ± {}°", shown(v), shown(&l["value"]), shown(&json!(l["tol"].as_f64().unwrap_or(2.)))),
         "mirror" => "this meeting is the mirror image of the detail".into(),
-        "cover" => format!("the {role} runs {} mm past the meeting; the detail needs {} mm", shown(v), shown(&l["min"])),
-        "offset" => format!("the axes are {} mm apart; the detail needs {} ± {} mm", shown(v), shown(&json!(l["value"].as_f64().unwrap_or(0.))), shown(&json!(l["tol_mm"].as_f64().unwrap_or(5.)))),
+        "overlap" => format!(
+            "the lap is {} mm long; the detail needs {} mm",
+            shown(v),
+            shown(&l["min"])
+        ),
+        "cover" => format!(
+            "the {role} runs {} mm past the meeting; the detail needs {} mm",
+            shown(v),
+            shown(&l["min"])
+        ),
+        "offset" => format!(
+            "the axes are {} mm apart; the detail needs {} ± {} mm",
+            shown(v),
+            shown(&json!(l["value"].as_f64().unwrap_or(0.))),
+            shown(&json!(l["tol_mm"].as_f64().unwrap_or(5.)))
+        ),
         "gap" => {
             let gap = v.as_f64().unwrap_or(0.);
             let now = if gap < 0. { format!("overlap by {} mm", shown(&json!(-gap))) } else { format!("are {} mm apart", shown(v)) };
@@ -1172,16 +1261,22 @@ fn suggestion(
     if symmetric(f) {
         orders.push([(other, f.tags[1]), (main, f.tags[0])]);
     }
-    let (roles, failed) = orders
+    let (roles, failed, f) = orders
         .into_iter()
         .map(|o| {
+            let mut f = f.clone();
+            if f.kind == "lap" && !ptr_eq(o[0].0, main) {
+                std::mem::swap(&mut f.face, &mut f.joining_face.0);
+                std::mem::swap(&mut f.hand, &mut f.joining_face.1);
+                f.main_end = end_of(o[0].0, "side", f.at);
+            }
             let ends = [end_of(o[0].0, if o[0].1 == "side" { f.main_end } else { o[0].1 }, f.at), end_of(o[1].0, o[1].1, f.at)];
-            let m = misses(rule, names, [(o[0].0, ends[0]), (o[1].0, ends[1])], f);
-            ([(o[0].0, ends[0]), (o[1].0, ends[1])], m)
+            let m = misses(rule, names, [(o[0].0, ends[0]), (o[1].0, ends[1])], &f);
+            ([(o[0].0, ends[0]), (o[1].0, ends[1])], m, f)
         })
         // Equal fits: the thicker member, then the older one, is main
         // (a wall corner's priority without the load-bearing flag).
-        .min_by_key(|(roles, m)| {
+        .min_by_key(|(roles, m, _)| {
             let width = |m: &Member| (m.dims.get("width").unwrap_or(0.) * 1000.) as i64;
             let order = |m: &Member| m.row.as_ref().and_then(|r| t.order.get(r)).copied().unwrap_or(u64::MAX);
             (m.len(), -width(roles[0].0), order(roles[0].0))
@@ -1241,12 +1336,19 @@ fn suggestion(
                 let mut b = binding(roles[0].0, roles[0].1);
                 // The plies a junction measures through need the flange
                 // named; other faces are found by facing (J0).
-                if f.face == "flange_outer" && f.tags[0] == "side" && ptr_eq(roles[0].0, main) {
+                if f.tags[0] == "side"
+                    && matches!(f.kind, "end_face" | "crossing" | "lap")
+                    && (f.kind == "lap" || ptr_eq(roles[0].0, main))
+                {
                     b["face"] = json!(f.face);
+                    b["face_sign"] = json!(f.hand);
                 }
                 b
             }),
-            (names[1].to_string(), binding(roles[1].0, roles[1].1)),
+            (
+                names[1].to_string(),
+                joining_binding(roles[1].0, roles[1].1, &f),
+            ),
         ]),
         mirrored,
         fit,
@@ -1357,9 +1459,21 @@ pub(super) fn meetings_query<'p>(scene: &Obj<'p>, filter: Option<&Obj<'p>>) -> P
                 }
             }
             let (sig, words) = signature(main, other, f);
-            let mut main_binding = binding(main, end_of(main, if f.tags[0] == "side" { f.main_end } else { f.tags[0] }, f.at));
-            if f.face == "flange_outer" {
+            let mut main_binding = binding(
+                main,
+                end_of(
+                    main,
+                    if f.tags[0] == "side" {
+                        f.main_end
+                    } else {
+                        f.tags[0]
+                    },
+                    f.at,
+                ),
+            );
+            if f.tags[0] == "side" && matches!(f.kind, "end_face" | "crossing" | "lap") {
                 main_binding["face"] = json!(f.face);
+                main_binding["face_sign"] = json!(f.hand);
             }
             out.push(json!({
                 "key": meeting_key(f.kind, [(main, f.tags[0]), (other, f.tags[1])]),
@@ -1367,11 +1481,12 @@ pub(super) fn meetings_query<'p>(scene: &Obj<'p>, filter: Option<&Obj<'p>>) -> P
                 "at": f.at.to_array(),
                 "angle": (f.angle * 100.).round() / 100.,
                 "offset": (f.offset * 10.).round() / 10.,
+                "overlap": f.overlap,
                 "face": f.face,
                 "hand": f.hand,
                 "signature": sig,
                 "arrangement": words,
-                "roles": {"main": main_binding, "other": binding(other, end_of(other, f.tags[1], f.at))},
+                "roles": {"main": main_binding, "other": joining_binding(other, end_of(other, f.tags[1], f.at), &f)},
                 "axes": [[main.a.to_array(), main.b.to_array()], [other.a.to_array(), other.b.to_array()]],
                 "members": [leaf(&main.uid), leaf(&other.uid)],
             }));
@@ -1520,6 +1635,7 @@ pub(in crate::live) struct Lite {
     pub offset: f64,
     pub face: &'static str,
     pub hand: i8,
+    pub overlap: f64,
     /// Main then the other: placement leaf uids.
     pub members: [String; 2],
     /// Their occurrence paths (a Repeat copy's ancestors included).
@@ -1545,9 +1661,21 @@ pub(in crate::live) fn lite(scene: &Obj<'_>) -> PyResult<Vec<Lite>> {
             .index
             .all()
             .map(|(main, other, f)| {
-                let mut main_binding = binding(main, end_of(main, if f.tags[0] == "side" { f.main_end } else { f.tags[0] }, f.at));
-                if f.face == "flange_outer" {
+                let mut main_binding = binding(
+                    main,
+                    end_of(
+                        main,
+                        if f.tags[0] == "side" {
+                            f.main_end
+                        } else {
+                            f.tags[0]
+                        },
+                        f.at,
+                    ),
+                );
+                if f.tags[0] == "side" && matches!(f.kind, "end_face" | "crossing" | "lap") {
                     main_binding["face"] = json!(f.face);
+                    main_binding["face_sign"] = json!(f.hand);
                 }
                 let name = |m: &Member| ix.names.get(leaf(&m.uid)).cloned().unwrap_or_else(|| label_of(m));
                 Lite {
@@ -1558,9 +1686,13 @@ pub(in crate::live) fn lite(scene: &Obj<'_>) -> PyResult<Vec<Lite>> {
                     offset: f.offset,
                     face: f.face,
                     hand: f.hand,
+                    overlap: f.overlap,
                     members: [leaf(&main.uid).to_string(), leaf(&other.uid).to_string()],
                     paths: [main.path.clone(), other.path.clone()],
-                    roles: [main_binding, binding(other, end_of(other, f.tags[1], f.at))],
+                    roles: [
+                        main_binding,
+                        joining_binding(other, end_of(other, f.tags[1], f.at), &f),
+                    ],
                     profiles: [main.profile.clone(), other.profile.clone()],
                     classes: [main.class.clone(), other.class.clone()],
                     dims: [dims_map(main), dims_map(other)],
