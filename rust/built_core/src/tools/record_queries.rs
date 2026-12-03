@@ -83,6 +83,43 @@ pub fn clicked_back_side(
     Ok(n.dot(xyz(&ray.get_item(1)?)?) > 0.)
 }
 
+/// Whether `p` (on the polygon's plane, normal `n`) is inside `ring`.
+pub(crate) fn inside_ring(ring: &[DVec3], n: DVec3, p: DVec3) -> bool {
+    // Drop the normal's largest axis: the polygon as seen along it.
+    let a = n.abs();
+    let flat = |v: DVec3| if a.x >= a.y && a.x >= a.z { (v.y, v.z) } else if a.y >= a.z { (v.z, v.x) } else { (v.x, v.y) };
+    let (px, py) = flat(p);
+    let mut inside = false;
+    for (u, v) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+        let ((x1, y1), (x2, y2)) = (flat(*u), flat(*v));
+        if (y1 > py) != (y2 > py) && px < x1 + (py - y1) * (x2 - x1) / (y2 - y1) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// The face of `mesh` (seen through `matrix`) whose plane holds `at`
+/// within the model's tolerance and whose outline contains it.
+fn face_holding<'p>(mesh: &Bound<'p, PyAny>, matrix: Option<&Bound<'p, PyAny>>, at: DVec3) -> PyResult<Option<(Bound<'p, PyAny>, DVec3, DVec3)>> {
+    let m = match matrix.filter(|m| !m.is_none()) {
+        Some(x) => DMat4::from_cols_array(&x.call_method0("data")?.extract()?),
+        None => DMat4::IDENTITY,
+    };
+    for f in mesh.getattr("faces")?.try_iter()? {
+        let f = f?;
+        let (c, n) = local_plane(&f, matrix)?;
+        if n == DVec3::ZERO || (at - c).dot(n).abs() > crate::store::WELD_TOLERANCE_M {
+            continue;
+        }
+        let ring = f.getattr("vertices")?.try_iter()?.map(|v| Ok(m.transform_point3(xyz(&v?)?))).collect::<PyResult<Vec<_>>>()?;
+        if inside_ring(&ring, n, at) {
+            return Ok(Some((f, c, n)));
+        }
+    }
+    Ok(None)
+}
+
 /// Whether a face (its outer loop, definition coordinates) is a section
 /// face of a sweep along `path`: it faces along the first or last span and
 /// sits at that end (square and mitred ends alike, never a side face).
@@ -246,10 +283,21 @@ impl ViewportToolHost {
                 let Some(pair)=hit(view,"pick_face_inference",px)? else{return Ok(Some(Value::Null))};
                 let face=pair.get_item(0)?;let placement=pair.get_item(1)?;
                 if face.is_none(){return Ok(Some(Value::Null))}
-                let (centre,normal)=local_plane(&face,placement.getattr_opt("xform")?.as_ref())?;
+                let xform=placement.getattr_opt("xform")?;
+                let (centre,mut normal)=local_plane(&face,xform.as_ref())?;
                 let at:DVec3=args(&arg["at"])?;
-                if (at-centre).dot(normal).abs()>1e-6{return Ok(Some(Value::Null))}
                 let scene=view.getattr("scene")?;
+                // An end on a face is anchored to that face (council FL2):
+                // the point against the plane within the model's tolerance;
+                // when the face under the pixel is not the one holding the
+                // snapped point (a web seen past a flange's edge), the
+                // placement's face that holds it.
+                let mut face=face;
+                if (at-centre).dot(normal).abs()>crate::store::WELD_TOLERANCE_M{
+                    let mesh=if placement.is_none(){scene.getattr("mesh")?}else{placement.getattr("mesh")?};
+                    let Some((f,_,n))=face_holding(&mesh,xform.as_ref(),at)? else{return Ok(Some(Value::Null))};
+                    (face,normal)=(f,n);
+                }
                 let (mesh,path)=if placement.is_none(){(scene.getattr("mesh")?,Vec::new())}else{
                     let owner=placement.getattr_opt("source_occurrence")?.unwrap_or(placement);
                     (owner.getattr("mesh")?,scene.call_method1("occurrence_path",(&owner,))?.extract::<Vec<String>>()?)
@@ -872,6 +920,15 @@ mod cap_tests {
         } else {
             vec![DVec3::new(0., 0.1, -0.1), DVec3::new(3., 0.1, -0.1), DVec3::new(3., 0.1, 0.1), DVec3::new(0., 0.1, 0.1)]
         }
+    }
+
+    #[test]
+    fn a_point_is_inside_a_face_seen_along_its_normal() {
+        // A web face (normal -X) of a column: y across, z up.
+        let web = [DVec3::new(0., -0.08, 0.), DVec3::new(0., 0.08, 0.), DVec3::new(0., 0.08, 3.), DVec3::new(0., -0.08, 3.)];
+        assert!(super::inside_ring(&web, -DVec3::X, DVec3::new(0., 0.03, 1.6)));
+        assert!(!super::inside_ring(&web, -DVec3::X, DVec3::new(0., 0.09, 1.6)));
+        assert!(!super::inside_ring(&web, -DVec3::X, DVec3::new(0., 0.0, 3.2)));
     }
 
     #[test]
