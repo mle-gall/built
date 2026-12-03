@@ -289,6 +289,13 @@ fn place_with(ctx: &Bound<'_, PyAny>, f: &Found, id: &str, tool: &str) -> PyResu
     let win = ctx.getattr("win")?;
     win.call_method1("_activate_tool", (tool,))?;
     let machine = win.getattr("_tools")?.get_item(tool)?.getattr("_machine")?;
+    if f.table.rows.is_empty() {
+        let profile = obj_of(py, &f.row["values"]["profile"])?;
+        if !machine.call_method1("set", ("dimensions", profile))?.is_truthy()? {
+            return Err(err(format!("{} cannot be drawn", f.row["name"].as_str().unwrap_or(""))));
+        }
+        return Ok(());
+    }
     let arg = obj_of(py, &json!({"item": merged_row(f), "id": id}))?;
     if !machine.call_method1("set", ("type", arg))?.is_truthy()? {
         return Err(err(format!("{} cannot be drawn", f.table.find(id).map(|(_, r)| f.table.type_name(f.row["name"].as_str().unwrap_or(""), r)).unwrap_or_default())));
@@ -421,8 +428,12 @@ pub(crate) fn run(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, verb: &str, key
     let name = f.row["name"].as_str().unwrap_or("").to_owned();
     match verb {
         "typeplace" | "typecut" => {
-            if let Some(id) = named.or(highlighted(ctx, st, &f)?) {
-                place_with(ctx, &f, &id, if verb == "typecut" { "cut" } else { "sweep" })?;
+            let tool = if verb == "typecut" { "cut" } else { "sweep" };
+            if f.table.rows.is_empty() {
+                place_with(ctx, &f, "", tool)?;
+                cs(py)?.call_method1("close", (ctx.getattr("win")?,))?;
+            } else if let Some(id) = named.or(highlighted(ctx, st, &f)?) {
+                place_with(ctx, &f, &id, tool)?;
                 remember(py, Some(st), f.row["uid"].as_str().unwrap_or(""), &id)?;
                 cs(py)?.call_method1("close", (ctx.getattr("win")?,))?;
             }

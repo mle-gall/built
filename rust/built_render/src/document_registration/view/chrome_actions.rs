@@ -880,7 +880,10 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                     typed_sizes(py, &profile, &item, &table, &needle, results.as_any(), actions.as_any())?;
                     continue;
                 }
-                if item_hit {
+                if item_hit && table.rows.is_empty() {
+                    results.append((name,pack,sub,true))?;
+                    actions.append(fields!(py;"profile_preset"=>item))?;
+                } else if item_hit {
                     let uid:String=item.get_item("uid")?.extract()?;
                     let item=py.import("builtins")?.getattr("dict")?.call1((&item,))?;
                     item.set_item("types",profile.get_item("types")?)?;
@@ -896,7 +899,6 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                 }
                 continue;
             }
-            // A drawing this model cuts with is edited in the Library, not swept.
             let verbs:Vec<String>=profile.get_item("verbs").ok().and_then(|v|v.extract().ok()).unwrap_or_default();
             if !verbs.iter().any(|v|v=="apply") {continue;}
             let name:String=profile.get_item("name")?.extract()?;
