@@ -274,7 +274,6 @@ fn nearest_end(m: &Member, p: DVec3) -> &'static str {
     }
 }
 
-/// Which face of `main` an end of `other` meets, and its hand.
 /// Which face of `main` an end of `other` meets, its hand, and its outward
 /// normal.
 fn face(main: &Member, other: &Member, end: usize) -> (&'static str, i8, DVec3) {
@@ -308,7 +307,6 @@ fn face(main: &Member, other: &Member, end: usize) -> (&'static str, i8, DVec3) 
     };
     let hand = if sign >= 0. { 1 } else { -1 };
     let normal = if across { main.across } else { main.up } * f64::from(hand);
-    let (_, x, y) = main.local(p);
     let extent = if across { main.half[0] } else { main.half[1] };
     let coord = if across { x } else { y };
     let surface = p + normal * (extent - coord * f64::from(hand));
@@ -397,14 +395,16 @@ fn bears(m: &Member, o: &Member, ro: f64) -> Option<(usize, &'static str, i8, DV
             return None;
         }
         let inward = if j == 0 { o.dir() } else { -o.dir() };
-        for flat in m.faces() {
-            let (centre, normal, tangent, half) = m.flat(flat);
-            let delta = o.end(j) - centre;
-            if (-1e-7..=TOL).contains(&delta.dot(normal))
-                && delta.dot(tangent).abs() <= half
-                && inward.dot(normal) >= MIN_ANGLE.to_radians().sin()
-            {
-                return Some((j, flat.name, flat.sign, normal));
+        if x.abs() <= m.half[0] + TOL && y.abs() <= m.half[1] + TOL {
+            for flat in m.faces() {
+                let (centre, normal, tangent, half) = m.flat(flat);
+                let delta = o.end(j) - centre;
+                if (-1e-7..=TOL).contains(&delta.dot(normal))
+                    && delta.dot(tangent).abs() <= half
+                    && inward.dot(normal) >= MIN_ANGLE.to_radians().sin()
+                {
+                    return Some((j, flat.name, flat.sign, normal));
+                }
             }
         }
         if matches!(m.family.as_str(), "round" | "chs") {
@@ -449,16 +449,16 @@ impl Member {
     fn face_name(&self, across: bool, hand: i8, p: DVec3) -> &'static str {
         self.faces()
             .filter(|f| f.across == across && f.sign == hand)
-            .min_by(|a, b| {
-                let distance = |f| {
-                    let (c, n, t, h) = self.flat(f);
-                    (((p - c).dot(t).abs() - h).max(0.), (p - c).dot(n).abs())
-                };
-                let (ga, da) = distance(*a);
-                let (gb, db) = distance(*b);
-                ga.total_cmp(&gb).then_with(|| da.total_cmp(&db))
+            .map(|f| {
+                let (centre, normal, tangent, half) = self.flat(f);
+                let delta = p - centre;
+                let beyond = (delta.dot(tangent).abs() - half).max(0.);
+                // Coplanar tips have the same transverse reach. Compare it
+                // to the nearest nanometre before selecting the facing plane.
+                ((beyond * 1e9).round(), delta.dot(normal).abs(), f.name)
             })
-            .map_or("side", |f| f.name)
+            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
+            .map_or("side", |(_, _, name)| name)
     }
 }
 

@@ -675,6 +675,9 @@ impl DocIndex {
             let mut dropped = Vec::new();
             for k in &keys {
                 if *k == root {
+                    if top == self.top {
+                        continue;
+                    }
                     for c in self.top.iter().filter(|c| !top.contains(c)) {
                         dropped.push(*c);
                     }
