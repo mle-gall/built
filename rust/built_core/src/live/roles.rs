@@ -71,6 +71,10 @@ pub(crate) struct Assembly {
     pub classes: Vec<String>,
     /// The class the assembly's group is given when it has none.
     pub class: String,
+    /// The filing node (its key) the roles' nodes go under (council G4);
+    /// none: the one node whose recipe gives `class`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
     pub rule: Rule,
 }
 
@@ -112,6 +116,7 @@ pub(crate) fn builtin_assemblies() -> Vec<Assembly> {
         tags: vec!["Stair".into(), "Stairs".into()],
         classes: vec!["IfcStair".into()],
         class: "IfcStair".into(),
+        node: None,
         rule: Rule {
             tolerance: default_tolerance(),
             roles: vec![
@@ -225,6 +230,20 @@ impl Rule {
                 && r.object_type.as_deref() == object_type)
             .or_else(|| self.roles.iter().find(|r| r.class == class && predefined.is_some() && r.predefined_type.as_deref() == predefined))
             .or_else(|| self.of_class(class))
+    }
+    /// The one role a record names on its own: the role with its class,
+    /// predefined and object type, else the only role of its class. None
+    /// when several roles share what the record says (three roles all
+    /// IfcPipeSegment): the record cannot tell them apart (council E11).
+    pub fn named_by_record(&self, class: &str, predefined: Option<&str>, object_type: Option<&str>) -> Option<&Role> {
+        let exact: Vec<&Role> = self.roles.iter()
+            .filter(|r| r.class == class && r.predefined_type.as_deref() == predefined && r.object_type.as_deref() == object_type)
+            .collect();
+        if !exact.is_empty() {
+            return (exact.len() == 1).then(|| exact[0]);
+        }
+        let of_class: Vec<&Role> = self.roles.iter().filter(|r| r.class == class).collect();
+        (of_class.len() == 1).then(|| of_class[0])
     }
     /// More than one of its roles has `class`: the predefined type tells
     /// them apart.
@@ -510,7 +529,7 @@ pub(crate) fn follow(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) -> PyRes
         // Inside an assembly several roles may share a class. A role-only
         // change still needs to update the filing destination.
         if let Some((a, _)) = assembly {
-            assembly_files.push((g.clone(), a.key.clone(), a.class.clone(), role.clone()));
+            assembly_files.push((g.clone(), a.key.clone(), a.class.clone(), a.node.clone(), role.clone()));
         } else if reclass || m.assembly_filing {
             refile.push((g.clone(), role.class.clone()));
         }
@@ -563,7 +582,8 @@ pub(crate) fn adopt_manual(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) ->
         }
         let Some((rule, _)) = decide(t, &m, &model, &assemblies) else { continue };
         let (Some(class), Some(axis)) = (m.class.as_deref(), m.axis) else { continue };
-        let (Some(chosen), Some(derived)) = (rule.of_record(class, m.predefined.as_deref(), m.object_type.as_deref()), rule.derive(axis)) else { continue };
+        // Only a record that names one role makes it manual.
+        let (Some(chosen), Some(derived)) = (rule.named_by_record(class, m.predefined.as_deref(), m.object_type.as_deref()), rule.derive(axis)) else { continue };
         if chosen.key != derived.key {
             if let Some(g) = group(py, t, &m.owner) {
                 write(py, &g, None, Some(Some(&chosen.key)))?;
@@ -831,6 +851,8 @@ pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj
             "group": group, "name": name, "tag": tag, "tag_label": label, "class": class,
             "members": inside.len(),
             "assembly": matched, "builtin": builtin, "rule": rule,
+            // Where its roles file, and the nodes a rule may name (G4).
+            "filing": crate::structure::assembly_filing(scene, matched.map_or("IfcElementAssembly", |a| a.class.as_str()), matched.and_then(|a| a.node.as_deref()))?,
         }),
     )
 }
@@ -921,5 +943,14 @@ mod tests {
         assert!(timber.validate().is_ok());
         assert_eq!(timber.tolerance, 5.);
         assert_eq!(timber.derive(DVec3::Z).unwrap().key, "post");
+        assert_eq!(timber.named_by_record("IfcMember", Some("STUD"), None).unwrap().key, "stud");
+        assert_eq!(timber.named_by_record("IfcColumn", Some("COLUMN"), None).unwrap().key, "post");
+        assert!(timber.named_by_record("IfcMember", None, None).is_none());
+        let pipes: Rule = serde_json::from_value(serde_json::json!({"roles": [
+            {"key": "riser", "label": "Riser", "when": "vertical", "class": "IfcPipeSegment"},
+            {"key": "run", "label": "Run", "when": "horizontal", "class": "IfcPipeSegment"},
+            {"key": "fall", "label": "Fall", "when": "other", "class": "IfcPipeSegment"}]}))
+        .unwrap();
+        assert!(pipes.named_by_record("IfcPipeSegment", None, None).is_none());
     }
 }

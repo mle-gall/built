@@ -137,25 +137,62 @@ pub(super) fn draw(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, layers: 
 
 /// The three direction bands as the editor names them.
 const BANDS: [(&str, &str); 3] = [("vertical", "Upright"), ("horizontal", "Level"), ("other", "Sloped")];
-/// Classes a member inside an assembly may be filed as.
-const MEMBER_CLASSES: [&str; 7] = ["IfcMember", "IfcBeam", "IfcColumn", "IfcPlate", "IfcSlab", "IfcRailing", "IfcPile"];
-/// Classes an assembly's group may be given.
+/// The class a new assembly rule files the group as, unless it already is
+/// one of these.
 const ASSEMBLY_CLASSES: [&str; 6] = ["IfcElementAssembly", "IfcStair", "IfcRamp", "IfcRailing", "IfcRoof", "IfcCurtainWall"];
 
-/// An assembly rule being written in the inspector (kept per group).
+/// An assembly rule being written in the inspector (kept per group): the
+/// fields a person sees. Saving patches these into the stored rule and
+/// keeps every field not shown or not edited (council E1).
 #[derive(Clone, Debug, Default)]
 struct Draft {
     key: String,
     name: String,
     by: usize,
-    class: usize,
-    roles: [(String, usize); 3],
+    class: String,
+    /// The filing node the roles go under, by key (None: by class).
+    node: Option<String>,
+    roles: [(String, String); 3],
 }
 
-/// What a rule matches the group by: its tag, its class (when it is one of
+/// The filing nodes a rule for `class` may name: (key, name).
+fn filing_nodes(d: &Value, class: &str) -> Vec<(String, String)> {
+    d["filing"]["nodes"].as_array().into_iter().flatten()
+        .filter(|n| n[2] == class)
+        .map(|n| (label(&n[0]).to_owned(), label(&n[1]).to_owned()))
+        .collect()
+}
+
+/// Why an assembly's roles are not filed (council G4), if they are not.
+fn filing_problem(d: &Value) -> Option<String> {
+    let f = &d["filing"];
+    if let Some(found) = f["ambiguous"].as_array() {
+        let names: Vec<&str> = found.iter().map(|n| label(&n[1])).collect();
+        return Some(format!("Not filed: {} all give {} · name one in the rule", names.join(", "),
+                            d["assembly"]["class"].as_str().unwrap_or("its class")));
+    }
+    f["missing"].as_str().map(|key| format!("Not filed: its filing place {key} is gone · choose one in the rule"))
+}
+
+/// What a rule matches the group by: as saved (an existing rule, which may
+/// match several tags and classes), its tag, its class (when it is one of
 /// its own, not every assembly's).
 fn matches(d: &Value) -> Vec<(String, &'static str, String)> {
     let mut out = Vec::new();
+    let a = &d["assembly"];
+    if a.is_object() {
+        let mut found: Vec<String> = a["tags"].as_array().into_iter().flatten().filter_map(Value::as_str)
+            .map(|t| format!("Tag {}", if Some(t) == d["tag"].as_str() { d["tag_label"].as_str().unwrap_or(t) } else { t }))
+            .collect();
+        found.extend(a["classes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|c| format!("Class {c}")));
+        // Short enough for the dock: the first match and how many more.
+        let shown = match found.len() {
+            0 => "As saved".to_owned(),
+            1 => format!("As saved · {}", found[0]),
+            n => format!("As saved · {} +{}", found[0], n - 1),
+        };
+        out.push((shown, "keep", String::new()));
+    }
     if let Some(tag) = d["tag"].as_str() {
         let shown = d["tag_label"].as_str().unwrap_or(tag);
         out.push((format!("Tag {shown}"), "tag", tag.to_owned()));
@@ -165,28 +202,34 @@ fn matches(d: &Value) -> Vec<(String, &'static str, String)> {
     }
     // Untagged (a Blank model has no tags yet): a new tag named after the
     // rule, made and given to the group when the rule is saved.
-    if d["tag"].is_null() {
+    if d["tag"].is_null() && !a.is_object() {
         out.push(("A new tag".to_owned(), "new", String::new()));
     }
     out
 }
 
+fn band_role<'a>(rule: &'a Value, band: &str) -> Option<&'a Value> {
+    rule["roles"].as_array().into_iter().flatten().find(|r| r["when"] == band)
+}
+
 fn draft_from(d: &Value) -> Draft {
     let a = &d["assembly"];
     let name = a["label"].as_str().or(d["tag_label"].as_str()).or(d["name"].as_str()).unwrap_or("Assembly").to_owned();
-    let class = a["class"].as_str().or(d["class"].as_str()).and_then(|c| ASSEMBLY_CLASSES.iter().position(|x| *x == c)).unwrap_or(0);
-    let rule = &d["rule"];
+    let class = a["class"].as_str().map(str::to_owned).unwrap_or_else(|| {
+        d["class"].as_str().filter(|c| ASSEMBLY_CLASSES.contains(c)).unwrap_or(ASSEMBLY_CLASSES[0]).to_owned()
+    });
+    let rule = if a.is_object() { &a["rule"] } else { &d["rule"] };
     let role = |band: &str| {
-        let r = rule["roles"].as_array().into_iter().flatten().find(|r| r["when"] == band);
-        let label = r.and_then(|r| r["label"].as_str()).unwrap_or("Member").to_owned();
-        let class = r.and_then(|r| r["class"].as_str()).and_then(|c| MEMBER_CLASSES.iter().position(|x| *x == c)).unwrap_or(0);
-        (label, class)
+        let r = band_role(rule, band);
+        (r.and_then(|r| r["label"].as_str()).unwrap_or("Member").to_owned(),
+         r.and_then(|r| r["class"].as_str()).unwrap_or("IfcMember").to_owned())
     };
     Draft {
         key: a["key"].as_str().unwrap_or("").to_owned(),
         name,
         by: 0,
         class,
+        node: a["node"].as_str().map(str::to_owned),
         roles: [role("vertical"), role("horizontal"), role("other")],
     }
 }
@@ -196,51 +239,88 @@ fn slug(text: &str) -> String {
     s.trim_matches('_').to_owned()
 }
 
-/// The rule the draft says, as `structure.assemblies` holds it; Err: why
-/// it cannot be saved yet.
+/// The rule the draft says, as `structure.assemblies` holds it: the stored
+/// rule with the edited fields patched in (its other roles, tolerance,
+/// predefined and object types, every tag and class it matches kept); Err:
+/// why it cannot be saved yet.
 fn rule_of(d: &Value, draft: &Draft) -> Result<Value, &'static str> {
     let by = matches(d);
     let Some((_, kind, value)) = by.get(draft.by) else { return Err("Choose what finds the group") };
     if draft.name.trim().is_empty() {
         return Err("Name the rule");
     }
-    let mut roles = Vec::new();
+    let stored = &d["assembly"];
+    let mut out = if stored.is_object() {
+        stored.clone()
+    } else {
+        json!({"key": slug(&draft.name), "tags": [], "classes": [],
+               "rule": {"tolerance": d["rule"]["tolerance"].as_f64().unwrap_or(5.), "roles": []}})
+    };
+    if draft.key.is_empty() && !stored.is_object() {
+        out["key"] = json!(slug(&draft.name));
+    }
+    out["label"] = json!(draft.name.trim());
+    out["class"] = json!(draft.class);
+    match &draft.node {
+        Some(node) => out["node"] = json!(node),
+        None => {
+            if let Some(o) = out.as_object_mut() {
+                o.remove("node");
+            }
+        }
+    }
+    match *kind {
+        "keep" => {}
+        "tag" => { out["tags"] = json!([value]); out["classes"] = json!([]); }
+        "class" => { out["tags"] = json!([]); out["classes"] = json!([value]); }
+        _ => { out["new_tag"] = json!(draft.name.trim()); out["group"] = d["group"].clone(); }
+    }
+    let mut roles: Vec<Value> = out["rule"]["roles"].as_array().cloned().unwrap_or_default();
     for (i, (band, _)) in BANDS.iter().enumerate() {
         let (label, class) = &draft.roles[i];
-        if label.trim().is_empty() {
+        let label = label.trim();
+        if label.is_empty() {
             return Err("Name each role");
         }
-        roles.push(json!({"key": slug(label), "label": label.trim(), "when": band, "class": MEMBER_CLASSES[*class],
-                          "predefined_type": "USERDEFINED", "object_type": slug(label).to_uppercase()}));
+        match roles.iter_mut().find(|r| r["when"] == *band) {
+            Some(role) => {
+                let old_label = role["label"].as_str().unwrap_or("").to_owned();
+                let userdefined = role["predefined_type"] == "USERDEFINED";
+                if old_label != label {
+                    // An object type that spelled the old name follows it.
+                    if role["object_type"].as_str() == Some(slug(&old_label).to_uppercase().as_str()) {
+                        role["object_type"] = json!(slug(label).to_uppercase());
+                    }
+                    role["label"] = json!(label);
+                }
+                if role["class"].as_str() != Some(class.as_str()) {
+                    role["class"] = json!(class);
+                    // The old class's predefined type need not exist in
+                    // the new one: user defined, named after the role.
+                    if !userdefined && !role["predefined_type"].is_null() {
+                        role["predefined_type"] = json!("USERDEFINED");
+                        role["object_type"] = json!(slug(label).to_uppercase());
+                    }
+                }
+            }
+            None => roles.push(json!({"key": slug(label), "label": label, "when": band, "class": class,
+                                      "predefined_type": "USERDEFINED", "object_type": slug(label).to_uppercase()})),
+        }
     }
     let keys: std::collections::BTreeSet<&str> = roles.iter().filter_map(|r| r["key"].as_str()).collect();
-    if keys.len() != roles.len() {
+    if keys.len() != roles.len() || keys.contains("") {
         return Err("Give each direction its own role");
     }
-    let key = if draft.key.is_empty() { slug(&draft.name) } else { draft.key.clone() };
-    if *kind == "new" {
-        return Ok(json!({
-            "key": key, "label": draft.name.trim(), "tags": [], "classes": [],
-            "class": ASSEMBLY_CLASSES[draft.class],
-            "rule": {"tolerance": d["rule"]["tolerance"].as_f64().unwrap_or(5.), "roles": roles},
-            "new_tag": draft.name.trim(), "group": d["group"],
-        }));
-    }
-    Ok(json!({
-        "key": key, "label": draft.name.trim(),
-        "tags": if *kind == "tag" { json!([value]) } else { json!([]) },
-        "classes": if *kind == "class" { json!([value]) } else { json!([]) },
-        "class": ASSEMBLY_CLASSES[draft.class],
-        "rule": {"tolerance": d["rule"]["tolerance"].as_f64().unwrap_or(5.), "roles": roles},
-    }))
+    out["rule"]["roles"] = json!(roles);
+    Ok(out)
 }
 
 /// The roles a group's members take from it (docs/general-base.md, Member
 /// roles), and the rule a person gives it: by its tag or class, a role for
 /// each direction. Saved in the model as data (`structure.assemblies`);
 /// no file to edit. `d` is `selection.assembly` (built_core
-/// `assembly_roles`).
-pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, layers: &mut Vec<egui::Id>) {
+/// `assembly_roles`); `vocabulary` and `schema` feed the class pickers.
+pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, vocabulary: &Value, schema: &str, out: &mut Vec<String>, layers: &mut Vec<egui::Id>) {
     if !d.is_object() || d["members"].as_u64().unwrap_or(0) == 0 {
         return;
     }
@@ -249,14 +329,16 @@ pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, laye
     let a = &d["assembly"];
     let roles_line = |rule: &Value| {
         BANDS.iter().map(|(band, word)| {
-            let r = rule["roles"].as_array().into_iter().flatten().find(|r| r["when"] == *band);
-            format!("{word} {}", r.and_then(|r| r["label"].as_str()).unwrap_or("—"))
+            format!("{word} {}", band_role(rule, band).and_then(|r| r["label"].as_str()).unwrap_or("—"))
         }).collect::<Vec<_>>().join(" · ")
     };
     if a.is_object() {
         kit::prop_row(ui, "Roles inside", label(&a["label"]));
         let source = if d["builtin"] == true { "built-in rule" } else { "this model's rule" };
         hint_line(ui, &format!("{} ({source})", roles_line(&a["rule"])));
+        if let Some(why) = filing_problem(d) {
+            ui.add(egui::Label::new(egui::RichText::new(why).font(tokens::meta()).color(tokens::WARN)).wrap());
+        }
     } else {
         kit::prop_row(ui, "Roles inside", "From direction");
     }
@@ -276,8 +358,23 @@ pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, laye
         kit::choice(ui, (id, "by"), &mut edit.by, &names);
     });
     kit::property_control(ui, "Filed as", |ui| {
-        kit::choice(ui, (id, "class"), &mut edit.class, &ASSEMBLY_CLASSES);
+        if let Some(c) = super::record_editor::class_picker(ui, id.with("class"), &edit.class, true, vocabulary, schema, None, layers) {
+            edit.class = c;
+        }
     });
+    // Where its roles file: a node named by key, or the one node giving
+    // the class (council G4).
+    let places = filing_nodes(d, &edit.class);
+    if !places.is_empty() || edit.node.is_some() {
+        let mut names = vec![if places.len() > 1 { "Choose one…".to_owned() } else { "By its class".to_owned() }];
+        names.extend(places.iter().map(|(_, n)| n.clone()));
+        let mut at = edit.node.as_ref().and_then(|k| places.iter().position(|(key, _)| key == k)).map_or(0, |i| i + 1);
+        let shown: Vec<&str> = names.iter().map(String::as_str).collect();
+        kit::property_control(ui, "Filed under", |ui| {
+            kit::choice(ui, (id, "node"), &mut at, &shown);
+        });
+        edit.node = (at > 0).then(|| places[at - 1].0.clone());
+    }
     // A role per direction: its name, then the class it files as (two
     // rows, so the dock keeps its width).
     for (i, (_, word)) in BANDS.iter().enumerate() {
@@ -286,7 +383,9 @@ pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, out: &mut Vec<String>, laye
             ui.add(kit::field(role).desired_width(ui.available_width()));
         });
         kit::property_control(ui, "  filed as", |ui| {
-            kit::choice(ui, (id, "role class", i), class, &MEMBER_CLASSES);
+            if let Some(c) = super::record_editor::class_picker(ui, id.with(("role class", i)), class, true, vocabulary, schema, None, layers) {
+                *class = c;
+            }
         });
     }
     if by.get(edit.by).is_some_and(|b| b.1 == "new") {
@@ -358,8 +457,8 @@ mod tests {
         assert_eq!(matches(&d).len(), 1);
         let mut draft = draft_from(&d);
         assert_eq!(draft.name, "Truss");
-        assert_eq!(draft.roles[0], ("Column".to_owned(), 2));
-        draft.roles = [("Post".into(), 0), ("Chord".into(), 0), ("Rafter".into(), 1)];
+        assert_eq!(draft.roles[0], ("Column".to_owned(), "IfcColumn".to_owned()));
+        draft.roles = [("Post".into(), "IfcMember".into()), ("Chord".into(), "IfcMember".into()), ("Rafter".into(), "IfcBeam".into())];
         let rule = rule_of(&d, &draft).unwrap();
         assert_eq!(rule["key"], "truss");
         assert_eq!(rule["tags"], json!(["t1"]));
@@ -373,5 +472,67 @@ mod tests {
         untagged["tag_label"] = Value::Null;
         let rule = rule_of(&untagged, &draft_from(&untagged)).unwrap();
         assert_eq!((rule["new_tag"].as_str(), rule["group"].as_str()), (Some("Truss 1"), Some("g")));
+    }
+
+    #[test]
+    fn editing_a_stored_rule_keeps_every_field_not_edited() {
+        // Council E1: a rule filing its roles as IfcPipeSegment, matching
+        // two tags and a class, with a role outside the bands.
+        let stored = json!({"key": "rack", "label": "Rack", "tags": ["t1", "t2"], "classes": ["IfcDistributionSystem"],
+            "class": "IfcPipeSegment", "rule": {"tolerance": 3.0, "roles": [
+                {"key": "riser", "label": "Riser", "when": "vertical", "class": "IfcPipeSegment", "predefined_type": "RIGIDSEGMENT"},
+                {"key": "run", "label": "Run", "when": "horizontal", "class": "IfcPipeSegment"},
+                {"key": "fall", "label": "Fall", "when": "other", "class": "IfcPipeSegment", "predefined_type": "USERDEFINED", "object_type": "FALL"},
+                {"key": "spool", "label": "Spool", "when": "", "class": "IfcPipeSegment", "predefined_type": "SPOOL"}]}});
+        let d = json!({"group": "g", "name": "Rack 1", "tag": "t1", "tag_label": "Rack", "class": "IfcPipeSegment",
+                       "members": 3, "assembly": stored, "rule": stored["rule"]});
+        let mut draft = draft_from(&d);
+        assert_eq!(draft.class, "IfcPipeSegment");
+        assert_eq!(draft.roles[0].1, "IfcPipeSegment");
+        // Saved untouched: the stored rule as it was.
+        assert_eq!(rule_of(&d, &draft).unwrap(), stored);
+        // One role renamed: only its label (and the object type that spelled it).
+        draft.roles[2].0 = "Drop".into();
+        let rule = rule_of(&d, &draft).unwrap();
+        assert_eq!(rule["tags"], json!(["t1", "t2"]));
+        assert_eq!(rule["classes"], json!(["IfcDistributionSystem"]));
+        assert_eq!(rule["rule"]["tolerance"], 3.0);
+        assert_eq!(rule["rule"]["roles"][2], json!({"key": "fall", "label": "Drop", "when": "other", "class": "IfcPipeSegment",
+                                                    "predefined_type": "USERDEFINED", "object_type": "DROP"}));
+        assert_eq!(rule["rule"]["roles"][0], stored["rule"]["roles"][0]);
+        assert_eq!(rule["rule"]["roles"][3], stored["rule"]["roles"][3]);
+        // Finding it by its tag alone is a choice, not a side effect.
+        draft.by = 1;
+        assert_eq!(rule_of(&d, &draft).unwrap()["tags"], json!(["t1"]));
+    }
+
+    #[test]
+    fn a_rule_names_its_filing_place_and_an_ambiguous_one_is_said() {
+        // Council G4: two nodes give IfcStair; the rule names one by key.
+        let stored = json!({"key": "stair", "label": "Stair", "tags": ["Stair"], "classes": [], "class": "IfcStair",
+                            "rule": {"tolerance": 5.0, "roles": []}});
+        let mut d = json!({"group": "g", "name": "Stair 1", "tag": "Stair", "class": "IfcStair", "members": 3,
+                           "assembly": stored, "rule": stored["rule"],
+                           "filing": {"ambiguous": [["a.existing", "Existing only"], ["steel.stairs", "Stairs"]],
+                                      "nodes": [["a.existing", "Existing only", "IfcStair"], ["steel.stairs", "Stairs", "IfcStair"],
+                                                ["steel.beams", "Beams", "IfcBeam"]]}});
+        assert_eq!(filing_problem(&d).unwrap(), "Not filed: Existing only, Stairs all give IfcStair · name one in the rule");
+        assert_eq!(filing_nodes(&d, "IfcStair").len(), 2);
+        let mut draft = draft_from(&d);
+        draft.roles = [("Post".into(), "IfcMember".into()), ("Tread".into(), "IfcMember".into()), ("Stringer".into(), "IfcMember".into())];
+        draft.node = Some("steel.stairs".into());
+        assert_eq!(rule_of(&d, &draft).unwrap()["node"], "steel.stairs");
+        draft.node = None;
+        assert!(rule_of(&d, &draft).unwrap().get("node").is_none());
+        d["filing"] = json!({"node": "steel.stairs", "nodes": []});
+        assert!(filing_problem(&d).is_none());
+    }
+
+    #[test]
+    fn the_class_picker_lists_the_current_value_outside_the_schema_list() {
+        let catalog = json!({"classes": {"IfcMember": {"domain": "building", "schemas": ["IFC4"]}}});
+        let rows = super::super::record_editor::class_rows(&catalog, "IFC4", None, "", "IfcPipeSegment");
+        assert_eq!(rows[0].0, "IfcPipeSegment");
+        assert_eq!(rows.len(), 2);
     }
 }

@@ -15,11 +15,11 @@ pub(super) struct Editor {
     mixed: BTreeSet<String>,
     drafts: BTreeMap<String, String>,
     allowed: Option<BTreeSet<String>>,
-    picker: bool,
     predefined: BTreeMap<String, usize>,
     class_change: Option<(String, String)>,
     node: Value,
     node_path: String,
+    #[cfg(test)]
     search: String,
     classification: String,
     code: String,
@@ -106,6 +106,110 @@ fn class_description(name: &str, domain: &str, types: &Value) -> String {
         }
     }
 }
+/// The schema's classes a picker lists (favourites first, then by domain
+/// and name), filtered by `search`; `current` is listed even when the
+/// schema or the allowed list leaves it out, so a picker never hides the
+/// value it holds (council E1).
+pub(super) fn class_rows(catalog: &Value, schema: &str, allowed: Option<&BTreeSet<String>>, search: &str, current: &str) -> Vec<(String, String, bool)> {
+    let needle = search.to_lowercase();
+    let fav: BTreeSet<_> = array(&catalog["favourites"]).filter_map(Value::as_str).collect();
+    let mut rows: Vec<_> = entries(&catalog["classes"])
+        .filter_map(|(name, info)| {
+            let domain = label(&info["domain"]);
+            (array(&info["schemas"]).any(|s| s == schema)
+                && allowed.is_none_or(|list| list.contains(name))
+                && (human_name(name).to_lowercase().contains(&needle)
+                    || name.to_lowercase().contains(&needle)
+                    || domain.to_lowercase().contains(&needle)))
+            .then(|| (name.clone(), domain.to_owned(), fav.contains(name.as_str())))
+        })
+        .collect();
+    rows.sort_by(|a, b| (!a.2, &a.1, &a.0).cmp(&(!b.2, &b.1, &b.0)));
+    if !current.is_empty() && !rows.iter().any(|r| r.0 == current)
+        && (current.to_lowercase().contains(&needle) || human_name(current).to_lowercase().contains(&needle)) {
+        rows.insert(0, (current.to_owned(), "Current".to_owned(), false));
+    }
+    rows
+}
+
+/// The IFC class picker (a dropdown opening a searchable list of the
+/// schema's classes, with a description of the hovered one): the record
+/// editor's and the assembly rule editor's. Returns the chosen class.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn class_picker(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    shown: &str,
+    enabled: bool,
+    catalog: &Value,
+    schema: &str,
+    allowed: Option<&BTreeSet<String>>,
+    layers: &mut Vec<egui::Id>,
+) -> Option<String> {
+    let mut open: bool = ui.data(|d| d.get_temp(id.with("open"))).unwrap_or(false);
+    let mut search: String = ui.data(|d| d.get_temp(id.with("search"))).unwrap_or_default();
+    let mut chosen = None;
+    let resp = ui
+        .add_enabled_ui(enabled, |ui| kit::dropdown(ui, "", shown, open, ui.available_width()))
+        .inner;
+    if resp.clicked() {
+        open = !open;
+        search.clear();
+    }
+    if open {
+        let current = if matches!(shown, "Mixed" | "Not set") { "" } else { shown };
+        let area = egui::Area::new(resp.id.with("picker"))
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .fixed_pos(resp.rect.left_top() - egui::vec2(tokens::SPACE_S, 0.))
+            .show(ui.ctx(), |ui| {
+                kit::menu(ui, tokens::DOCK_W, |ui| {
+                    layers.push(ui.layer_id().id);
+                    let field = ui.add(kit::search(&mut search, "Search IFC classes"));
+                    if resp.clicked() {
+                        field.request_focus();
+                    }
+                    let mut description = None;
+                    egui::ScrollArea::vertical()
+                        .max_height(tokens::CONTROL_H * 10.)
+                        .show(ui, |ui| {
+                            let mut last = String::new();
+                            for (name, domain, fav) in class_rows(catalog, schema, allowed, &search, current) {
+                                let group = if fav { "Favourites" } else { &domain };
+                                if last != group {
+                                    kit::caption_plain(ui, group);
+                                    last = group.into();
+                                }
+                                let human = human_name(&name);
+                                let row = kit::command_row(ui, &human, "", &name, true, shown == name);
+                                if row.hovered() || (shown == name && description.is_none()) {
+                                    let types = &catalog["classes"][&name]["predefined_types"][schema];
+                                    description = Some(class_description(&name, &domain, types));
+                                }
+                                if row.clicked() {
+                                    chosen = Some(name);
+                                    open = false;
+                                }
+                            }
+                        });
+                    if let Some(text) = description {
+                        kit::label(ui, &text);
+                    }
+                })
+            });
+        if ui.input(|i| i.key_pressed(egui::Key::Escape))
+            || (area.response.clicked_elsewhere() && !resp.clicked())
+        {
+            open = false;
+        }
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(id.with("open"), open);
+        d.insert_temp(id.with("search"), search);
+    });
+    chosen
+}
+
 impl Editor {
     pub(super) fn load(data: &Value) -> Self {
         let mut e = Self {
@@ -201,24 +305,9 @@ impl Editor {
         e
     }
 
+    #[cfg(test)]
     fn classes(&self) -> Vec<(String, String, bool)> {
-        let needle = self.search.to_lowercase();
-        let fav: BTreeSet<_> = array(&self.catalog["favourites"])
-            .filter_map(Value::as_str)
-            .collect();
-        let mut rows: Vec<_> = entries(&self.catalog["classes"])
-            .filter_map(|(name, info)| {
-                let domain = label(&info["domain"]);
-                (array(&info["schemas"]).any(|s| s == &self.schema)
-                    && self.allowed.as_ref().is_none_or(|list| list.contains(name))
-                    && (human_name(name).to_lowercase().contains(&needle)
-                        || name.to_lowercase().contains(&needle)
-                        || domain.to_lowercase().contains(&needle)))
-                .then(|| (name.clone(), domain.to_owned(), fav.contains(name.as_str())))
-            })
-            .collect();
-        rows.sort_by(|a, b| (!a.2, &a.1, &a.0).cmp(&(!b.2, &b.1, &b.0)));
-        rows
+        class_rows(&self.catalog, &self.schema, self.allowed.as_ref(), &self.search, "")
     }
 
     fn shown(&self, field: &str) -> &str {
@@ -276,78 +365,11 @@ impl Editor {
             );
         }
         kit::property_control(ui, "IFC class", |ui| {
-            let resp = ui
-                .add_enabled_ui(self.editable.contains("class"), |ui| {
-                    kit::dropdown(
-                        ui,
-                        "",
-                        self.shown("class"),
-                        self.picker,
-                        ui.available_width(),
-                    )
-                })
-                .inner;
-            if resp.clicked() {
-                self.picker = !self.picker;
-                self.search.clear();
-            }
-            if !self.picker {
-                return;
-            }
-            let area = egui::Area::new(resp.id.with("picker"))
-                .order(egui::Order::Foreground)
-                .pivot(egui::Align2::RIGHT_TOP)
-                .fixed_pos(resp.rect.left_top() - egui::vec2(tokens::SPACE_S, 0.))
-                .show(ui.ctx(), |ui| {
-                    kit::menu(ui, tokens::DOCK_W, |ui| {
-                        layers.push(ui.layer_id().id);
-                        let search = ui.add(kit::search(&mut self.search, "Search IFC classes"));
-                        if resp.clicked() {
-                            search.request_focus();
-                        }
-                        let mut description = None;
-                        egui::ScrollArea::vertical()
-                            .max_height(tokens::CONTROL_H * 10.)
-                            .show(ui, |ui| {
-                                let mut last = String::new();
-                                for (name, domain, fav) in self.classes() {
-                                    let group = if fav { "Favourites" } else { &domain };
-                                    if last != group {
-                                        kit::caption_plain(ui, group);
-                                        last = group.into();
-                                    }
-                                    let human = human_name(&name);
-                                    let row = kit::command_row(
-                                        ui,
-                                        &human,
-                                        "",
-                                        &name,
-                                        true,
-                                        self.shown("class") == name,
-                                    );
-                                    if row.hovered()
-                                        || (self.shown("class") == name && description.is_none())
-                                    {
-                                        let types = &self.catalog["classes"][&name]
-                                            ["predefined_types"][&self.schema];
-                                        description =
-                                            Some(class_description(&name, &domain, types));
-                                    }
-                                    if row.clicked() {
-                                        self.choose_class(name, out);
-                                        self.picker = false;
-                                    }
-                                }
-                            });
-                        if let Some(text) = description {
-                            kit::label(ui, &text);
-                        }
-                    })
-                });
-            if ui.input(|i| i.key_pressed(egui::Key::Escape))
-                || (area.response.clicked_elsewhere() && !resp.clicked())
-            {
-                self.picker = false;
+            let shown = self.shown("class").to_owned();
+            let enabled = self.editable.contains("class");
+            let id = ui.make_persistent_id("record class picker");
+            if let Some(name) = class_picker(ui, id, &shown, enabled, &self.catalog, &self.schema, self.allowed.as_ref(), layers) {
+                self.choose_class(name, out);
             }
         });
         if let Some((class, kinds)) = &self.class_change {
