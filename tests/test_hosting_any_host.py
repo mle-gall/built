@@ -214,3 +214,31 @@ def test_the_template_names_several_hosts_from_the_inspector():
     assert g.ext["host_role"]["hosts"] == ["IfcBeam", "IfcPlate", "IfcCovering"]
     info = live.component_info(scene, [g.uid])
     assert info["hosts"] == ["IfcBeam", "IfcPlate", "IfcCovering"]
+
+
+def test_a_fitting_follows_a_swept_member_its_path_moves():
+    """A member placed with the Sweep tool moves by its path: the fitting
+    linked to it rides on the path's frame, not only on the placement."""
+    from tests.test_sketch_rows import member
+    scene = Scene()
+    h = History(scene)
+    apply(h, "create_sweeps", sweeps=[member(dict(library="basic/timber"), ((0, 0, 1), (4, 0, 1)))])
+    beam = scene.groups[0]
+    beam.ifc["class"] = "IfcBeam"
+    # Its face looking at -y, wherever the section put it.
+    m = beam.xform if beam.xform is not None else Matrix4()
+    face = next(f for f in beam.mesh.faces if m.mapVector(f.normal()).y() < -.99)
+    pts = [m.map(v) for v in face.vertices]
+    y, z0 = pts[0].y(), min(p.z() for p in pts)
+    g = live.component_copy(scene, hanger(), None)
+    outline = [[1, y, z0], [1.1, y, z0], [1.1, y, z0 + .4], [1, y, z0 + .4]]
+    apply(h, "place_group", template=g.uid, _pending=g, basis=FRONT, offset=[1, y - .05, z0],
+          wall_host={"uid": beam.uid, "outline": outline, "normal": [0, -1, 0], "up": [0, 0, 1],
+                     "sill": 0, "offset": 0, "flipped": False})
+    (j,) = junctions(scene)
+    assert j["detail"]["uid"] == FITTING and j["state"] == "ok"
+    at = world_min(g)
+    apply(h, "move_placements", placements=[beam.uid], delta=[0, 0, .6])
+    assert world_min(g) == pytest.approx([at[0], at[1], at[2] + .6], abs=1e-6)
+    apply(h, "undo")
+    assert world_min(g) == pytest.approx(at, abs=1e-6)

@@ -234,7 +234,8 @@ impl Tool for PlaceGroup {
                         self.sill,
                         self.reveal,
                         DVec3::from(outline[1]).distance(outline[0].into()),
-                        DVec3::from(outline[2]).distance(outline[1].into())
+                        DVec3::from(outline[2]).distance(outline[1].into()),
+                        self.wall.as_ref().and_then(|w| w.cuts.clone()).unwrap_or_else(|| "opening".into())
                     ])
                 })
                 .unwrap_or(Json::Null);

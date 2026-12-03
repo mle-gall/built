@@ -168,9 +168,11 @@ impl Component {
                                     kit::caption_plain(ui, "IFC classes");
                                 }
                                 let on = hosts.iter().any(|h| h == class);
-                                let tip = if count.is_empty() { (*class).to_owned() } else { format!("{count} · {class}") };
+                                // The model's classes say how many use them; the
+                                // class name itself is the hover (long words fit).
+                                let tip = count.clone();
                                 let item: crate::ui::Item = ((*class).to_owned(), class_words(class), tip, "check".into(), i8::from(on), true);
-                                if kit::menu_row(ui, &item) {
+                                if kit::menu_row_resp(ui, &item).0.on_hover_text(*class).clicked() {
                                     let mut next = hosts.clone();
                                     if on {
                                         next.retain(|h| h != class);
@@ -178,6 +180,9 @@ impl Component {
                                         next.push((*class).to_owned());
                                     }
                                     send_hosts(next, out);
+                                    // Typing goes on in the search (and Esc
+                                    // closes the picker, not the selection).
+                                    search.request_focus();
                                 }
                             }
                         });
@@ -375,7 +380,7 @@ impl Component {
             .filter(|v| v["unit"] == "mm" || v["kind"] == "length")
             .filter_map(|v| Some((v["key"].as_str()?.to_owned(), label(&v["label"]).to_owned(), v["value"].as_f64().or_else(|| v["value"].as_str()?.parse().ok())?)))
             .collect();
-        kit::disclosure(ui, "component parts", "Parts", true, |ui| {
+        kit::disclosure(ui, "component parts", "Recipe parts", true, |ui| {
             for part in d["parts"].as_array().into_iter().flatten() {
                 let key = label(&part["key"]).to_owned();
                 kit::caption_plain(ui, label(&part["name"]));

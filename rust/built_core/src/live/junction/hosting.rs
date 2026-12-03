@@ -175,6 +175,53 @@ pub(crate) fn recess_depth(scene: &Obj<'_>, detail: &str, depth: &Value, dims: &
     expr::field(depth, &params, &dims).map_err(|e| err(format!("Recess depth: {e}")))
 }
 
+/// The frame a linked copy rides on: its host's placement and, for a swept
+/// host, its path's own frame (a member is moved by its path as often as
+/// by its placement). Linked copies keep their pose in this frame.
+pub(in crate::live) fn host_anchor(t: &LiveTable, host: &str) -> Option<DMat4> {
+    let key = *t.groups.get(host)?;
+    let pose = reference::frame(key);
+    let Some(path) = t.owners.get(host).and_then(|id| t.rows.get(id)).and_then(|r| r.sweep.as_ref()).map(|s| &s.path) else {
+        return Some(pose);
+    };
+    let [a, b] = match path.points.as_slice() {
+        [a, b, ..] => [DVec3::from(*a), DVec3::from(*b)],
+        _ => return Some(pose),
+    };
+    let Some(axis) = (b - a).try_normalize() else { return Some(pose) };
+    let across = DVec3::Z.cross(axis).try_normalize().unwrap_or(DVec3::X);
+    let up = axis.cross(across);
+    let frame = DMat4::from_cols(axis.extend(0.), across.extend(0.), up.extend(0.), a.extend(1.));
+    // Points in the placement's own frame, or in its parent's.
+    let base = if path.definition_space {
+        pose
+    } else {
+        doc::lock().node(key).and_then(|n| n.owners.first().copied()).map(reference::frame).unwrap_or(DMat4::IDENTITY)
+    };
+    Some(base * frame)
+}
+
+/// A linked copy follows its host when the host's path moved it (no
+/// placement moved: `sync_poses` does not see it).
+pub(in crate::live) fn follow(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResult<bool> {
+    let binding = &j.joint.roles["hosted"];
+    if binding["anchored"] != true {
+        return Ok(false);
+    }
+    let (Some(host), Some(fill)) = (placement(&j.joint.roles["host"]), placement(binding)) else { return Ok(false) };
+    let (Some(anchor), Some(fill_key)) = (host_anchor(t, host), t.groups.get(fill).copied()) else { return Ok(false) };
+    let Ok(relative) = serde_json::from_value::<[f64; 16]>(binding["relative"].clone()) else { return Ok(false) };
+    let target = anchor * DMat4::from_cols_array(&relative);
+    if target.abs_diff_eq(reference::frame(fill_key), 1e-9) {
+        return Ok(false);
+    }
+    let Some(g) = group(scene.py(), t, fill) else { return Ok(false) };
+    let parent = doc::lock().node(fill_key).and_then(|n| n.owners.first().copied());
+    let local = parent.map(reference::frame).unwrap_or(DMat4::IDENTITY).inverse() * target;
+    g.setattr("xform", crate::math::Matrix4::from(local))?;
+    Ok(true)
+}
+
 /// The detail the junction linking `fill` to `host` has now, if any.
 pub(crate) fn linked_detail(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyResult<Option<String>> {
     let Some(t) = current(scene.py(), root(scene)?) else {
@@ -209,8 +256,9 @@ pub(in crate::live) fn remove_junction(scene: &Obj<'_>, t: &mut LiveTable, uid: 
 
 /// A hosted copy whose detail cuts nothing: the junction row alone links
 /// it to its host (it follows the host; the host is never touched). `face`
-/// is the copy's outline frame in the host's frame (x along the face, y
-/// into it, z up it, scaled to the outline); `None` unlinks.
+/// is the copy's outline frame in the world (x along the face, y into it,
+/// z up it, scaled to the outline), kept in the host's anchor frame
+/// (`host_anchor`); `None` unlinks.
 pub(crate) fn hosted_link(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>, face: Option<DMat4>, thickness: f64) -> PyResult<()> {
     let mut t = table(scene)?;
     let owner: String = host.getattr("uid")?.extract()?;
@@ -223,7 +271,9 @@ pub(crate) fn hosted_link(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>, face:
         remove_junction(scene, &mut t, &uid)?;
         return put(scene, t);
     };
-    let relative = (reference::frame(t.groups[&owner]).inverse() * reference::frame(t.groups[&fill_uid])).to_cols_array();
+    let anchor = host_anchor(&t, &owner).unwrap_or(DMat4::IDENTITY);
+    let relative = (anchor.inverse() * reference::frame(t.groups[&fill_uid])).to_cols_array();
+    let face = anchor.inverse() * face;
     let p = chosen(&t, named_detail(fill)?.as_deref(), &class_of(fill)?, &class_of(host)?)
         .filter(|p| HostedCut::of(p) == HostedCut::Nothing)
         .ok_or_else(|| err("Missing hosted detail"))?;
@@ -239,12 +289,13 @@ pub(crate) fn hosted_link(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>, face:
         j.joint.roles["hosted"]["relative"] = json!(relative);
         j.joint.roles["hosted"]["face"] = json!(face.to_cols_array());
         j.joint.roles["hosted"]["thickness"] = json!(thickness);
+        j.joint.roles["hosted"]["anchored"] = json!(true);
         t.pending.insert(uid);
         return put(scene, t);
     }
     let mut j: Row = serde_json::from_value(json!({"kind":"junction","uid":uid,"detail":{"uid":p.uid},
         "roles":{"host":{"placement":owner},"hosted":{"placement":fill_uid,"attached":true,"relative":relative,
-        "face":face.to_cols_array(),"thickness":thickness}}}))
+        "face":face.to_cols_array(),"thickness":thickness,"anchored":true}}}))
     .map_err(err)?;
     prepare(scene, &mut t, &mut j, &p)?;
     Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p);
@@ -342,7 +393,8 @@ pub(super) fn geometry(t: &LiveTable, j: &Row) -> Option<(Frames, expr::Values)>
     // A detail that cuts nothing: the copy's outline frame on the host's
     // face, saved on the binding when it was linked.
     if let Ok(face) = serde_json::from_value::<[f64; 16]>(j.joint.roles["hosted"]["face"].clone()) {
-        let a = host_pose * DMat4::from_cols_array(&face);
+        let base = if j.joint.roles["hosted"]["anchored"] == true { host_anchor(t, host)? } else { host_pose };
+        let a = base * DMat4::from_cols_array(&face);
         let x = a.x_axis.truncate().try_normalize()?;
         let y = a.z_axis.truncate().try_normalize()?;
         let z = x.cross(y).try_normalize()?;
@@ -397,6 +449,8 @@ pub(super) fn geometry(t: &LiveTable, j: &Row) -> Option<(Frames, expr::Values)>
         ("host.thickness", f.y_axis.truncate().length()),
         ("hosted.width", aperture.x_axis.truncate().length()),
         ("hosted.height", aperture.z_axis.truncate().length()),
+        // How deep it cuts: a recess's depth, else the host's.
+        ("hosted.depth", aperture.y_axis.truncate().length()),
         ("hosted.sill", open.rect[1] * f.z_axis.truncate().length()),
         (
             "hosted.offset",
@@ -443,11 +497,15 @@ pub(in crate::live) fn sync_poses(
             let parent = doc::lock()
                 .node(fill_key)
                 .and_then(|n| n.owners.first().copied());
+            let base = match placement(&j.joint.roles["host"]).filter(|_| binding["anchored"] == true) {
+                Some(h) => host_anchor(t, h).unwrap_or_else(|| reference::frame(*host_key)),
+                None => reference::frame(*host_key),
+            };
             let local = parent
                 .map(reference::frame)
                 .unwrap_or(DMat4::IDENTITY)
                 .inverse()
-                * reference::frame(*host_key)
+                * base
                 * DMat4::from_cols_array(&relative);
             fill.setattr("xform", crate::math::Matrix4::from(local))?;
         }

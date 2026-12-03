@@ -530,7 +530,7 @@ fn link_only(scene: &Obj, g: &Obj, host: &Obj, wall: &Obj, local: &Obj) -> PyRes
     if !record.is_none() {
         record.call_method1("pop", ("fills", g.py().None()))?;
     }
-    crate::live::hosted_link(scene, wall, g, Some(wall_pose.inverse() * face), thickness)
+    crate::live::hosted_link(scene, wall, g, Some(face), thickness)
 }
 
 /// An opening or a recess in the host (`recess`: its detail and depth

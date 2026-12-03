@@ -1011,6 +1011,8 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
     );
     let mut fields_changed = false;
     if row.joint.meeting.as_deref() == Some("hosted") {
+        // A linked copy rides on its host's path as on its placement.
+        fields_changed |= hosting::follow(scene, t, &row)?;
         match hosting::resize(scene, t, &mut row)? {
             Ok(changed) => fields_changed = changed,
             Err(reason) => {
