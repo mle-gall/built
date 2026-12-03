@@ -36,7 +36,7 @@ pub(crate) fn through(row: [f64; 3], linear: &[[f64; 3]; 3]) -> [f64; 3] {
 
 /// The concatenated source arrays of the prototypes, as the bake takes them.
 #[derive(Default)]
-struct Sources {
+pub(super) struct Sources {
     pos: Vec<f32>,
     corners: Vec<i64>,
     sizes: Vec<i64>,
@@ -58,78 +58,83 @@ struct Sources {
 }
 
 impl Sources {
-    fn gather(meshes: &Bound<'_, PyList>, with_maps: bool) -> PyResult<Self> {
-        let mut all = Self { offsets: vec![0; 5], ..Self::default() };
-        for (code, mesh) in meshes.iter().enumerate() {
-            let field = |at: usize| mesh.get_item(at);
-            let pos: PyReadonlyArray2<'_, f32> = field(0)?.extract()?;
-            let corners: PyReadonlyArray1<'_, i64> = field(1)?.extract()?;
-            let sizes: PyReadonlyArray1<'_, i64> = field(2)?.extract()?;
-            let counts: PyReadonlyArray1<'_, i64> = field(3)?.extract()?;
-            let edges: PyReadonlyArray2<'_, i64> = field(4)?.extract()?;
-            let flags: PyReadonlyArray1<'_, u8> = field(5)?.extract()?;
-            let palette: PyReadonlyArray2<'_, u8> = field(6)?.extract()?;
-            let hidden: PyReadonlyArray1<'_, bool> = field(7)?.extract()?;
-            let attributes: PyReadonlyArray1<'_, i64> = field(8)?.extract()?;
-            let paints: PyReadonlyArray2<'_, u32> = field(10)?.extract()?;
-            // Exact corner normals of curved supports (optional 12th field).
-            let corners_here = corners.as_array().len();
-            match (mesh.len()? > 11).then(|| field(11)).transpose()?.filter(|n| !n.is_none()) {
-                Some(n) => {
-                    let n: PyReadonlyArray2<'_, f32> = n.extract()?;
-                    if n.shape() != [corners_here, 3] {
-                        return Err(PyValueError::new_err("invalid prototype corner normals"));
-                    }
-                    if !all.exact { all.corner_normals.resize(3 * all.corners.len(), f32::NAN); }
-                    all.exact = true;
-                    all.corner_normals.extend(n.as_array().iter().copied());
+    pub(super) fn new() -> Self {
+        Self { offsets: vec![0; 5], ..Self::default() }
+    }
+
+    pub(super) fn len(&self) -> usize { self.offsets.len() / 5 - 1 }
+
+    pub(super) fn push(&mut self, mesh: &Obj<'_>, with_maps: bool) -> PyResult<()> {
+        let code = self.len();
+        let field = |at: usize| mesh.get_item(at);
+        let pos: PyReadonlyArray2<'_, f32> = field(0)?.extract()?;
+        let corners: PyReadonlyArray1<'_, i64> = field(1)?.extract()?;
+        let sizes: PyReadonlyArray1<'_, i64> = field(2)?.extract()?;
+        let counts: PyReadonlyArray1<'_, i64> = field(3)?.extract()?;
+        let edges: PyReadonlyArray2<'_, i64> = field(4)?.extract()?;
+        let flags: PyReadonlyArray1<'_, u8> = field(5)?.extract()?;
+        let palette: PyReadonlyArray2<'_, u8> = field(6)?.extract()?;
+        let hidden: PyReadonlyArray1<'_, bool> = field(7)?.extract()?;
+        let attributes: PyReadonlyArray1<'_, i64> = field(8)?.extract()?;
+        let paints: PyReadonlyArray2<'_, u32> = field(10)?.extract()?;
+        // Exact corner normals of curved supports (optional 12th field).
+        let corners_here = corners.as_array().len();
+        match (mesh.len()? > 11).then(|| field(11)).transpose()?.filter(|n| !n.is_none()) {
+            Some(n) => {
+                let n: PyReadonlyArray2<'_, f32> = n.extract()?;
+                if n.shape() != [corners_here, 3] {
+                    return Err(PyValueError::new_err("invalid prototype corner normals"));
                 }
-                None if !all.exact => (),
-                None => all.corner_normals.extend(std::iter::repeat(f32::NAN).take(3 * corners_here)),
+                if !self.exact { self.corner_normals.resize(3 * self.corners.len(), f32::NAN); }
+                self.exact = true;
+                self.corner_normals.extend(n.as_array().iter().copied());
             }
-            if pos.shape()[1] != 3 || edges.shape()[1] != 2 || palette.shape()[1] != 4 || paints.shape()[1] != 3 {
-                return Err(PyValueError::new_err("invalid prototype source arrays"));
-            }
-            let (pos, edges, flags) = (pos.as_array(), edges.as_array(), flags.as_array());
-            if flags.iter().any(|f| f & 3 != 0) {
-                // The endpoints of the edges a profile must not draw.
-                let mut points = Vec::new();
-                for (edge, _) in edges.rows().into_iter().zip(flags.iter()).filter(|(_, f)| **f & 3 != 0) {
-                    for end in edge {
-                        let row = usize::try_from(*end).ok().filter(|row| *row < pos.nrows());
-                        let row = row.ok_or_else(|| PyValueError::new_err("edge index out of range"))?;
-                        points.extend(pos.row(row).iter().copied());
-                    }
-                }
-                all.exclusions.push((code, points));
-            }
-            let palette_base = (all.palette.len() / 4) as i64;
-            all.pos.extend(pos.iter().copied());
-            all.corners.extend(corners.as_array().iter().copied());
-            all.sizes.extend(sizes.as_array().iter().copied());
-            all.counts.extend(counts.as_array().iter().copied());
-            all.edges.extend(edges.iter().copied());
-            all.flags.extend(flags.iter().copied());
-            all.palette.extend(palette.as_array().iter().copied());
-            all.hidden.extend(hidden.as_array().iter().copied());
-            all.attributes.extend(attributes.as_array().iter().map(|a| a + palette_base));
-            all.paints.extend(paints.as_array().iter().copied());
-            if with_maps {
-                let maps: PyReadonlyArray2<'_, f32> = field(9)?.extract()?;
-                if maps.shape()[1] != 16 {
-                    return Err(PyValueError::new_err("invalid prototype material maps"));
-                }
-                all.maps.extend(maps.as_array().iter().copied());
-            }
-            all.offsets.extend([
-                (all.pos.len() / 3) as i64,
-                all.corners.len() as i64,
-                all.sizes.len() as i64,
-                all.counts.len() as i64,
-                (all.edges.len() / 2) as i64,
-            ]);
+            None if !self.exact => (),
+            None => self.corner_normals.extend(std::iter::repeat(f32::NAN).take(3 * corners_here)),
         }
-        Ok(all)
+        if pos.shape()[1] != 3 || edges.shape()[1] != 2 || palette.shape()[1] != 4 || paints.shape()[1] != 3 {
+            return Err(PyValueError::new_err("invalid prototype source arrays"));
+        }
+        let (pos, edges, flags) = (pos.as_array(), edges.as_array(), flags.as_array());
+        if flags.iter().any(|f| f & 3 != 0) {
+            // The endpoints of the edges a profile must not draw.
+            let mut points = Vec::new();
+            for (edge, _) in edges.rows().into_iter().zip(flags.iter()).filter(|(_, f)| **f & 3 != 0) {
+                for end in edge {
+                    let row = usize::try_from(*end).ok().filter(|row| *row < pos.nrows());
+                    let row = row.ok_or_else(|| PyValueError::new_err("edge index out of range"))?;
+                    points.extend(pos.row(row).iter().copied());
+                }
+            }
+            self.exclusions.push((code, points));
+        }
+        let palette_base = (self.palette.len() / 4) as i64;
+        self.pos.extend(pos.iter().copied());
+        self.corners.extend(corners.as_array().iter().copied());
+        self.sizes.extend(sizes.as_array().iter().copied());
+        self.counts.extend(counts.as_array().iter().copied());
+        self.edges.extend(edges.iter().copied());
+        self.flags.extend(flags.iter().copied());
+        self.palette.extend(palette.as_array().iter().copied());
+        self.hidden.extend(hidden.as_array().iter().copied());
+        self.attributes.extend(attributes.as_array().iter().map(|a| a + palette_base));
+        self.paints.extend(paints.as_array().iter().copied());
+        if with_maps || !self.maps.is_empty() {
+            self.maps.resize((self.counts.len() - counts.len()) * 16, 0.);
+            let maps: PyReadonlyArray2<'_, f32> = field(9)?.extract()?;
+            if maps.shape()[1] != 16 {
+                return Err(PyValueError::new_err("invalid prototype material maps"));
+            }
+            self.maps.extend(maps.as_array().iter().copied());
+        }
+        self.offsets.extend([
+            (self.pos.len() / 3) as i64,
+            self.corners.len() as i64,
+            self.sizes.len() as i64,
+            self.counts.len() as i64,
+            (self.edges.len() / 2) as i64,
+        ]);
+        Ok(())
     }
 }
 
@@ -153,14 +158,14 @@ fn command(table: &mut [u8], code: usize, count: u32, first: u32, base: u32, sta
 
 /// The resident buffers of a pack.
 ///
-/// `meshes` are the prototypes' source arrays (`source_arrays`), in code
+/// `sources` holds the prototypes' source arrays (`source_arrays`), in code
 /// order; `codes`, `worlds`, `flags` and `paints` describe the placement
 /// rows; `coordinates` is `(origin, box, wide)` per prototype. Returns the
 /// fields of the `PackedScene` this side computes.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn assemble<'py>(
     py: Python<'py>,
-    meshes: &Bound<'py, PyList>,
+    sources: Sources,
     codes: Vec<usize>,
     mut worlds: Vec<[[f64; 4]; 4]>,
     flags: Vec<u32>,
@@ -175,14 +180,13 @@ pub(super) fn assemble<'py>(
     cache: Option<&crate::scene_bake::GeometryCache>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let np = py.import("numpy")?;
-    let prototype_count = meshes.len();
+    let prototype_count = sources.len();
     let rows = codes.len();
     if flags.len() != rows || paints.len() != rows || tints.len() != rows || worlds.len() != rows
         || coordinates.len() != prototype_count || codes.iter().any(|code| *code >= prototype_count)
     {
         return Err(PyValueError::new_err("placement rows do not match their prototypes"));
     }
-    let sources = Sources::gather(meshes, with_maps)?;
     let faces = sources.counts.len();
     let exclusions = PyList::empty(py);
     let floats = py.import("array")?.getattr("array")?;
@@ -192,7 +196,7 @@ pub(super) fn assemble<'py>(
         endpoints.call_method1("frombytes", (pyo3::types::PyBytes::new(py, bytemuck_bytes(points)),))?;
         exclusions.append((*code, endpoints))?;
     }
-    let maps = if with_maps {
+    let maps = if with_maps && !sources.maps.is_empty() {
         rows_of(py, sources.maps, 16)?.into_any()
     } else {
         // No texture and no sprite: one shared zero mapping, not 16 floats a face.

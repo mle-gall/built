@@ -3577,7 +3577,7 @@ fn igz_large_document(
 /// ``untagged``: the suffix of a linked file's stand-in default tag. Only
 /// for a model with no open group and no navigator filter: the caller
 /// keeps its own walk for those.
-#[pyfunction]
+#[pyfunction(signature=(roots,invisible,blocked,untagged,default_tag,visibility_only=false))]
 #[allow(clippy::type_complexity)]
 fn doc_render_rows<'py>(
     py: Python<'py>,
@@ -3586,6 +3586,7 @@ fn doc_render_rows<'py>(
     blocked: std::collections::HashSet<String>,
     untagged: &str,
     default_tag: &str,
+    visibility_only: bool,
 ) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
     struct Up {
         layer: Option<String>,
@@ -3648,38 +3649,41 @@ fn doc_render_rows<'py>(
                     .ok_or_else(|| PyRuntimeError::new_err("a listed node lost its handle"))?,
             );
             parent.push(up);
-            match &p.xform {
-                Some(x) => {
-                    has.push(true);
-                    local.extend(x.doubles());
-                }
-                None => {
-                    has.push(false);
-                    for j in 0..16 {
-                        local.push(if j % 5 == 0 { 1.0 } else { 0.0 });
+            if !visibility_only {
+                match &p.xform {
+                    Some(x) => {
+                        has.push(true);
+                        local.extend(x.doubles());
+                    }
+                    None => {
+                        has.push(false);
+                        for j in 0..16 {
+                            local.push(if j % 5 == 0 { 1.0 } else { 0.0 });
+                        }
                     }
                 }
+                uids.push(p.uid.clone());
+                meshes.push(
+                    p.definition
+                        .as_ref()
+                        .map(|def| def.0.get().geometry.clone_ref(py)),
+                );
+                // As the handle reads it: False, True or a mode ("mesh").
+                billboard.push(match p.billboard.as_deref() {
+                    None | Some(Value::None) => pyo3::types::PyBool::new(py, false)
+                        .to_owned()
+                        .into_any()
+                        .unbind(),
+                    Some(v) => v.to_py(py)?.unbind(),
+                });
             }
-            uids.push(p.uid.clone());
-            meshes.push(
-                p.definition
-                    .as_ref()
-                    .map(|def| def.0.get().geometry.clone_ref(py)),
-            );
-            // As the handle reads it: False, True or a mode ("mesh").
-            billboard.push(match p.billboard.as_deref() {
-                None | Some(Value::None) => pyo3::types::PyBool::new(py, false)
-                    .to_owned()
-                    .into_any()
-                    .unbind(),
-                Some(v) => v.to_py(py)?.unbind(),
-            });
             let own_material = match &p.material {
                 None | Some(Value::None) => None,
                 Some(Value::Dict(items)) if items.is_empty() => None,
                 Some(v) => Some(v),
             };
             let mut new_material = |v: &Value| -> PyResult<i64> {
+                if visibility_only { return Ok(-1); }
                 materials.push(v.to_py(py)?.unbind());
                 Ok(materials.len() as i64 - 1)
             };
@@ -3748,21 +3752,23 @@ fn doc_render_rows<'py>(
             );
             // The tag the default faces take: its own, else its top-level
             // object's (a linked file's stand-in counts as none).
-            let paint = real(&row.layer).or_else(|| {
-                if up < 0 {
-                    None
-                } else {
-                    real(&ups[row.root].layer)
-                }
-            });
-            paint_layer.push(match paint {
-                None => -1,
-                Some(t) => *name_ix.entry(t.clone()).or_insert_with(|| {
-                    names.push(t);
-                    names.len() as i64 - 1
-                }),
-            });
-            material.push(row.material);
+            if !visibility_only {
+                let paint = real(&row.layer).or_else(|| {
+                    if up < 0 {
+                        None
+                    } else {
+                        real(&ups[row.root].layer)
+                    }
+                });
+                paint_layer.push(match paint {
+                    None => -1,
+                    Some(t) => *name_ix.entry(t.clone()).or_insert_with(|| {
+                        names.push(t);
+                        names.len() as i64 - 1
+                    }),
+                });
+                material.push(row.material);
+            }
             ups.push(row);
             for &c in n.children.iter().rev() {
                 stack.push((c, i as i64));
@@ -3774,12 +3780,13 @@ fn doc_render_rows<'py>(
     let out = pyo3::types::PyDict::new(py);
     out.set_item("handles", PyList::new(py, hs)?)?;
     out.set_item("parent", numpy::PyArray1::from_vec(py, parent))?;
+    out.set_item("flags", numpy::PyArray1::from_vec(py, flags))?;
+    if visibility_only { return Ok(out); }
     out.set_item(
         "local",
         numpy::PyArray1::from_vec(py, local).reshape([n, 16])?,
     )?;
     out.set_item("has", numpy::PyArray1::from_vec(py, has))?;
-    out.set_item("flags", numpy::PyArray1::from_vec(py, flags))?;
     out.set_item("uid", uids)?;
     out.set_item("mesh", meshes)?;
     out.set_item("billboard", billboard)?;

@@ -142,6 +142,7 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
     let start = perf_counter(py)?;
     let tracker = attr(&view, "_instance_updates")?;
     let history = attr(&view.getattr("source_viewport")?, "history")?;
+    let mut filter_update = false;
     if !tracker.is_none() {
         let visibility_changed = !previous_token.is_none() && {
             let tail = |token: &Obj<'py>| token.get_item(1)?.get_item(pyo3::types::PySlice::new(py, 1, isize::MAX, 1));
@@ -159,18 +160,23 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
                 }
             }
         }
-        if visibility_changed || !swapped {
+        if visibility_changed && same_document && restored.is_empty() && !editing {
+            let context_equal = token.get_item(1)?.get_item(2)?.eq(previous_token.get_item(1)?.get_item(2)?)?;
+            let plain_layers = !paint_key.get_item(0)?.is_truthy()? && paint_key.get_item(3)?.is_empty()?;
+            filter_update = context_equal && plain_layers;
+        }
+        if (visibility_changed && !filter_update) || !swapped {
             tracker.setattr("journal_valid", false)?;
         }
         tracker.call_method0("remember_edit_path")?;
         tracker.call_method1("observe", (&history,))?;
     }
     let delta = if prepared.is_none() && !tracker.is_none() && view.getattr("packed")?.getattr("instances")?.len()? != 0 && !repaint && focus.is_none() {
-        tracker.call_method1("diff", (&scene,))?
+        if filter_update { tracker.call_method1("diff", (&scene, true))? } else { tracker.call_method1("diff", (&scene,))? }
     } else {
         none(py)
     };
-    let delta = if !delta.is_none() && wide_focus::frames_edited(&view, &tracker, &delta)? {
+    let delta = if !delta.is_none() && wide_focus::frames_edited(&view, &tracker)? {
         // Refresh the recorded source bounds and world placement on a model edit.
         none(py)
     } else { delta };
@@ -240,12 +246,15 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
             packed.setattr("_linework_rows", py.None())?;
             let mut mapping_changed = removed.is_truthy()?;
             let (uids, uid_rows) = (packed.getattr("uids")?, view.getattr("uid_rows")?);
-            for row in ids.try_iter()? {
-                let row = row?;
-                let uid = uids.get_item(&row)?;
-                if !uid_rows.contains(&uid)? {
-                    uid_rows.set_item(uid, PyList::new(py, [row.call_method0("__int__")?])?)?;
-                    mapping_changed = true;
+            let visibility = truthy(&tracker, "visibility_delta")?;
+            if !visibility {
+                for row in ids.try_iter()? {
+                    let row = row?;
+                    let uid = uids.get_item(&row)?;
+                    if !uid_rows.contains(&uid)? {
+                        uid_rows.set_item(uid, PyList::new(py, [row.call_method0("__int__")?])?)?;
+                        mapping_changed = true;
+                    }
                 }
             }
             for row in removed.try_iter()? {
@@ -257,7 +266,9 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
             }
             view.setattr("_resident_count", packed.getattr("instances")?.len()?)?;
             let index = view.getattr("inference_index")?;
-            if !index.is_none() {
+            if !index.is_none() && visibility && index.hasattr("visibility_changed")? {
+                index.call_method1("visibility_changed", (&packed,))?;
+            } else if !index.is_none() {
                 let kw = PyDict::new(py);
                 kw.set_item("code_rows", tracker.getattr("changed_code_rows")?)?;
                 index.call_method("update", (&ids, &packed), Some(&kw))?;

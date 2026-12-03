@@ -169,6 +169,12 @@ impl ResidentInference {
             weak.call0()
         }
     }
+    /// Eligibility is read from the resident flags at query time. Keep the
+    /// existing placement acceleration and invalidate cached query results.
+    fn visibility_changed(&mut self, packed: Py<PyAny>) {
+        self.packed = packed;
+        self.epoch += 1;
+    }
     #[pyo3(signature=(ids,packed,changed_codes=None,*,code_rows=None))]
     fn update<'p>(
         &mut self,

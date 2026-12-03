@@ -6,7 +6,7 @@
 //! `doc_tree` while an edit context or the navigator filters it); what a
 //! placement is painted with is still resolved by the document's own
 //! material rules, once per distinct tag and paint.
-use super::assemble::assemble;
+use super::assemble::{assemble, Sources};
 use super::packed_scene::{PackedScene, OBJECT_HIDDEN, VISIBILITY_FILTERED};
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1};
 use pyo3::{
@@ -259,10 +259,7 @@ fn bools(array: &Obj<'_>) -> PyResult<Vec<bool>> {
     Ok(flat.as_slice()?.to_vec())
 }
 
-/// The native walk (`doc_render_rows`): what each nested placement inherits
-/// (tag, paint, Hide, the tag's visibility) resolved in the document, the
-/// paint resolved here once per distinct tag and paint, not per placement.
-pub fn native_records<'py>(py: Python<'py>, scene: &Obj<'py>, roots: &Obj<'py>) -> PyResult<Vec<Record<'py>>> {
+pub(super) fn placement_columns<'py>(py: Python<'py>, scene: &Obj<'py>, roots: &Obj<'py>, visibility_only: bool) -> Reply<'py> {
     let layers = py.import("built_core.layers")?;
     let effective = py.import("built_core")?.getattr("tag_edits")?.getattr("effective_visible")?;
     let invisible = PySet::empty(py)?;
@@ -276,10 +273,17 @@ pub fn native_records<'py>(py: Python<'py>, scene: &Obj<'py>, roots: &Obj<'py>) 
             blocked.add(layer.getattr("key")?)?;
         }
     }
-    let cols = py.import("built_core.doc_model")?.getattr("NATIVE")?.call_method1(
+    py.import("built_core.doc_model")?.getattr("NATIVE")?.call_method1(
         "doc_render_rows",
-        (roots, invisible, blocked, layers.getattr("LINK_UNTAGGED_SUFFIX")?, layers.getattr("DEFAULT_LAYER")?),
-    )?;
+        (roots, invisible, blocked, layers.getattr("LINK_UNTAGGED_SUFFIX")?, layers.getattr("DEFAULT_LAYER")?, visibility_only),
+    )
+}
+
+/// The native walk (`doc_render_rows`): what each nested placement inherits
+/// (tag, paint, Hide, the tag's visibility) resolved in the document, the
+/// paint resolved here once per distinct tag and paint, not per placement.
+pub fn native_records<'py>(py: Python<'py>, scene: &Obj<'py>, roots: &Obj<'py>) -> PyResult<Vec<Record<'py>>> {
+    let cols = placement_columns(py, scene, roots, false)?;
     let column = |name: &str| cols.get_item(name);
     let parent = integers(&column("parent")?)?;
     let (world, defined) = compose(&floats(&column("local")?)?, &bools(&column("has")?)?, &parent)?;
@@ -364,7 +368,7 @@ pub fn proxy_records<'py>(py: Python<'py>, scene: &Obj<'py>, roots: &Obj<'py>, v
             filtered |= filtered_of[p];
         }
         (hidden_of[i], object_hidden_of[i], filtered_of[i]) = (hidden, object_hidden, filtered);
-        let flags = u32::from(hidden)
+        let flags = u32::from(hidden || outside)
             | if object_hidden { OBJECT_HIDDEN } else { 0 }
             | if filtered || outside { VISIBILITY_FILTERED } else { 0 };
         out.push(Record { group, world: defined[i].then(|| world[i]), paint_group: proxy, flags, columns: None });
@@ -518,7 +522,10 @@ pub fn pack_scene<'py>(
     let state = PlacementState::new(py, scene)?;
     let vp = namespace(py, scene)?;
     let texture_ids = PyDict::new(py);
-    let meshes = PyList::empty(py);
+    let texture_stamps = PyDict::new(py);
+    let source_kw = PyDict::new(py);
+    source_kw.set_item("texture_stamps", &texture_stamps)?;
+    let mut meshes = Sources::new();
     let lookup = PyDict::new(py);
     let prototype_paints = PyDict::new(py);
     let coordinates = PyList::empty(py);
@@ -569,7 +576,6 @@ pub fn pack_scene<'py>(
     // native walk shares one between every placement of a tag and paint.
     let resolved = PyDict::new(py);
     let edit_sources = PyDict::new(py);
-    let builtins = py.import("builtins")?;
     let id = |object: &Obj<'py>| object.as_ptr() as usize;
     for (index, record) in records.iter().enumerate() {
         if let Some(progress) = &progress {
@@ -601,19 +607,25 @@ pub fn pack_scene<'py>(
                 if attrs.is_truthy()? && attrs.call_method1("get", ("front_only",))?.is_truthy()? {
                     attrs = none(py); // style tint stays dynamic
                 }
-                let got = (baked_paint(&attrs)?, state.resolve(py, &record.paint_group)?.1).into_bound_py_any(py)?;
+                let baked = baked_paint(&attrs)?;
+                let key = super::sources::paint_key(&baked)?;
+                let got = (baked, state.resolve(py, &record.paint_group)?.1, key).into_bound_py_any(py)?;
                 resolved.set_item(paint_key, &got)?;
                 got
             }
         };
         // Texture mapping, opacity and tag effects create paint variants.
         // Opaque plain container RGB stays in the instance packed RGBA word.
-        let baked = match &baked_paints {
-            Some(paints) if paints.contains(id(group))? => paints.get_item(id(group))?,
-            _ => got.get_item(0)?,
+        let (baked, signature) = match &baked_paints {
+            Some(paints) if paints.contains(id(group))? => {
+                let paint = paints.get_item(id(group))?;
+                let key = super::sources::paint_key(&paint)?;
+                (paint, key)
+            }
+            _ => (got.get_item(0)?, got.get_item(2)?),
         };
         let own = if group.is_truthy()? { id(group).into_bound_py_any(py)? } else { none(py) };
-        let variant = (id(&mesh), builtins.call_method1("repr", (&baked,))?, &billboard).into_bound_py_any(py)?;
+        let variant = (id(&mesh), signature, &billboard).into_bound_py_any(py)?;
         let apart = |variant: &Obj<'py>| -> Reply<'py> {
             (variant.get_item(0)?, (variant.get_item(1)?, &own), variant.get_item(2)?).into_bound_py_any(py)
         };
@@ -627,9 +639,9 @@ pub fn pack_scene<'py>(
                 Some(world) => matrix(py, world)?,
                 None => none(py),
             };
-            let arrays = py.import("built_core")?.call_method1(
+            let arrays = py.import("built_core")?.call_method(
                 "source_arrays",
-                (&mesh, &baked, &texture_ids, face_overrides.as_ref(), &billboard, &coordinates, anchor, focus.as_ref(), &world, &hidden_tags, &element_tags, &material_cache),
+                (&mesh, &baked, &texture_ids, face_overrides.as_ref(), &billboard, &coordinates, anchor, focus.as_ref(), &world, &hidden_tags, &element_tags, &material_cache), Some(&source_kw),
             )?;
             let last = coordinates.get_item(coordinates.len() - 1)?;
             if last.get_item(2)?.is_truthy()? && focus.is_some() && arrays.get_item(0)?.len()? != 0 {
@@ -651,7 +663,7 @@ pub fn pack_scene<'py>(
                 }
                 lookup.set_item(&key, meshes.len())?;
                 prototype_paints.set_item(meshes.len(), &baked)?;
-                meshes.append(arrays)?;
+                meshes.push(&arrays, !texture_ids.is_empty() || billboard.is_truthy()?)?;
             } else {
                 lookup.set_item(&key, -1)?;
                 coordinates.call_method0("pop")?;
@@ -724,10 +736,7 @@ pub fn pack_scene<'py>(
     } else if with_maps && edit_sources.is_empty() {
         Some(Bound::new(py, crate::scene_bake::GeometryCache::empty())?)
     } else { None };
-    let built = assemble(py, &meshes, codes, worlds, flags, paints, tints, &coordinates, billboard_codes, with_maps, &previous_origin, wide, &hypot, cache.as_ref().map(|v| v.get()))?;
-    // Drop the per-prototype copies before decoding textures. Deferred
-    // source arrays remain owned by their meshes.
-    drop(meshes);
+    let built = assemble(py, meshes, codes, worlds, flags, paints, tints, &coordinates, billboard_codes, with_maps, &previous_origin, wide, &hypot, cache.as_ref().map(|v| v.get()))?;
     let texture_paths = py.get_type::<PyTuple>().call1((&texture_ids,))?;
     let stamps = PyList::empty(py);
     let textures = if texture_images {
@@ -737,7 +746,7 @@ pub fn pack_scene<'py>(
             for image in images.try_iter()? {
                 let image = image?;
                 if !image.is_none() {
-                    stamps.append(crate::model::texture_api::image_stamp(&image))?;
+                    stamps.append(super::sources::texture_stamp(&image, &texture_stamps)?)?;
                 }
             }
         }

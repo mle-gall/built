@@ -118,10 +118,10 @@ impl Points {
         span
     }
     /// The points moved by `shift`, in double precision.
-    fn moved(&self, shift: [f64; 3]) -> Self {
+    fn moved(self, shift: [f64; 3]) -> Self {
         let mut out = match self {
             Self::Single(a) => a.mapv(f64::from),
-            Self::Double(a) => a.clone(),
+            Self::Double(a) => a,
         };
         for mut row in out.rows_mut() {
             for axis in 0..3 {
@@ -192,11 +192,17 @@ fn integers(array: &Obj<'_>) -> PyResult<Vec<i64>> {
 
 /// Independent of atlas slot order and per-face mapping. Attribute contents
 /// are the material version for legacy files with inline, unnamed paints.
-fn resolve_material<'p>(own: &Obj<'p>) -> PyResult<Obj<'p>> {
+fn resolve_material<'p>(own: &Obj<'p>, front_path: Option<&Obj<'p>>, stamp: Option<(u64, u128)>) -> PyResult<Obj<'p>> {
     let py = own.py();
     let mut back = own.call_method1("get", ("back",))?;
     if !back.is_instance_of::<PyDict>() {
-        back = if crate::core_bulk::materials::back_is_default(own)? {
+        let mirror = back.is_truthy()? || value(own, "opacity")?.map_or(Ok(false), |v| -> PyResult<bool> {
+            Ok(v.call_method0("__float__")?.extract::<f64>()? < 0.999)
+        })? || match front_path {
+            Some(path) => crate::model::texture_api::stamped_cutout(path, stamp)?,
+            None => false,
+        };
+        back = if !mirror {
             PyDict::new(py).into_any()
         } else {
             own.clone()
@@ -235,6 +241,54 @@ fn resolve_material<'p>(own: &Obj<'p>) -> PyResult<Obj<'p>> {
     (color, sides).into_bound_py_any(py)
 }
 
+/// Immutable keys for inline materials can contain nested PBR map dictionaries
+/// and fitted UV lists. Read only fields that affect the resolved columns.
+fn frozen<'p>(v: &Obj<'p>, depth: usize) -> PyResult<Option<Obj<'p>>> {
+    if depth > 16 { return Ok(None); }
+    let py = v.py();
+    if !(v.is_instance_of::<PyDict>() || v.is_instance_of::<PyList>() || v.is_instance_of::<PyTuple>()) {
+        return Ok(v.hash().is_ok().then(|| v.clone()));
+    }
+    let parts = PyList::empty(py);
+    if let Ok(dict) = v.cast::<PyDict>() {
+        for (key, value) in dict.iter() {
+            let Some(value) = frozen(&value, depth + 1)? else { return Ok(None) };
+            parts.append((key, value))?;
+        }
+    } else {
+        for item in v.try_iter()? {
+            let Some(value) = frozen(&item?, depth + 1)? else { return Ok(None) };
+            parts.append(value)?;
+        }
+    }
+    Ok(Some((v.get_type(), parts.to_tuple()).into_bound_py_any(py)?))
+}
+
+pub(super) fn paint_key<'p>(paint: &Obj<'p>) -> PyResult<Obj<'p>> {
+    // Material dictionaries loaded from documents use scalar, mapping and
+    // sequence values. Legacy plugin objects keep their original spelling.
+    match frozen(paint, 0)? { Some(key) => Ok(key), None => Ok(paint.repr()?.into_any()) }
+}
+
+fn material_key<'p>(attrs: &Obj<'p>, stamp: Option<(u64, u128)>) -> PyResult<Option<Obj<'p>>> {
+    let dict = attrs.cast::<PyDict>()?;
+    let fields = PyList::empty(attrs.py());
+    for name in ["color", "opacity", "back", "texture", "pbr"] {
+        if let Some(value) = dict.get_item(name)? {
+            let Some(value) = frozen(&value, 0)? else { return Ok(None) };
+            fields.append((name, value))?;
+        }
+    }
+    Ok(Some((fields.to_tuple(), stamp).into_bound_py_any(attrs.py())?))
+}
+
+pub(super) fn texture_stamp(path: &Obj<'_>, stamps: &Bound<'_, PyDict>) -> PyResult<Option<(u64, u128)>> {
+    if let Some(stamp) = stamps.get_item(path)? { return stamp.extract(); }
+    let stamp = crate::model::texture_api::image_stamp(path);
+    stamps.set_item(path, stamp)?;
+    Ok(stamp)
+}
+
 /// Use the GL mapping and side resolution before triangulation splits corners.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn material_columns<'py>(
@@ -248,6 +302,7 @@ pub(super) fn material_columns<'py>(
     texture_ids: &Bound<'py, PyDict>,
     origin: [f64; 3],
     cache: Option<&Bound<'py, PyDict>>,
+    stamps: &Bound<'py, PyDict>,
 ) -> PyResult<(Obj<'py>, Obj<'py>)> {
     let np = py.import("numpy")?;
     let faces = counts.len();
@@ -262,27 +317,29 @@ pub(super) fn material_columns<'py>(
     if !any {
         return Ok((shared()?, PyArray2::<u32>::zeros(py, [faces, 3], false).into_any()));
     }
-    let colors = PyList::empty(py);
-    let slots = PyList::empty(py);
+    let mut colors = Vec::with_capacity(table.len());
+    let mut slots = Vec::with_capacity(table.len());
     let mut textures: Vec<[Option<Mapping>; 2]> = Vec::with_capacity(table.len());
     for own in table {
-        let row = if let Some(cache) = cache {
-            let texture = own.call_method1("get", ("texture",))?;
-            let stamp = if texture.is_truthy()? {
-                value(&texture, "path")?.and_then(|path| crate::model::texture_api::image_stamp(&path))
-            } else { None };
-            let key = (own.repr()?, stamp).into_bound_py_any(py)?;
+        let front = match value(own, "texture")? {
+            Some(tex) => value(&tex, "path")?.filter(|p| p.is_truthy().unwrap_or(false)),
+            None => None,
+        };
+        let stamp = match &front { Some(path) => texture_stamp(path, stamps)?, None => None };
+        let resolve = || resolve_material(own, front.as_ref(), stamp);
+        let key = match cache { Some(_) => material_key(own, stamp)?, None => None };
+        let row = if let (Some(cache), Some(key)) = (cache, key) {
             match cache.get_item(&key)? {
                 Some(row) => row,
                 None => {
-                    let row = resolve_material(own)?;
+                    let row = resolve()?;
                     if cache.len() >= 8192 { cache.clear(); }
                     cache.set_item(key, &row)?;
                     row
                 }
             }
-        } else { resolve_material(own)? };
-        colors.append(row.get_item(0)?)?;
+        } else { resolve()? };
+        colors.push(row.get_item(0)?.extract()?);
         let mut ids = [0u32; 2];
         let mut sides = [None, None];
         for (side, pair) in row.get_item(1)?.try_iter()?.enumerate() {
@@ -300,13 +357,10 @@ pub(super) fn material_columns<'py>(
                 sides[side] = Some(Mapping { fixed, rot, sw, sh });
             }
         }
-        slots.append(ids)?;
+        slots.push(ids);
         textures.push(sides);
     }
-    let paints = py.import("built_core")?.call_method1(
-        "pack_materials",
-        (colors, slots, PyArray1::from_slice(py, attributes)),
-    )?;
+    let paints = crate::pack_materials::expand(py, colors, slots, attributes)?.into_any();
     let textured: Vec<usize> = {
         let paints: PyReadonlyArray2<'_, u32> = paints.extract()?;
         let paints = paints.as_array();
@@ -392,7 +446,7 @@ pub(super) fn palette(rows: &[Obj<'_>]) -> PyResult<(Array2<u8>, Vec<bool>)> {
 /// frame of its own, appended there as `(origin, box, wide)`.
 #[pyfunction]
 #[pyo3(signature = (mesh, paint = None, texture_ids = None, face_overrides = None, billboard = None, origins = None,
-    previous_origin = None, focus = None, matrix = None, hidden_tags = None, element_tags = None, material_cache = None))]
+    previous_origin = None, focus = None, matrix = None, hidden_tags = None, element_tags = None, material_cache = None, texture_stamps = None))]
 #[allow(clippy::too_many_arguments)]
 fn source_arrays<'py>(
     py: Python<'py>,
@@ -408,6 +462,7 @@ fn source_arrays<'py>(
     hidden_tags: Option<Bound<'py, pyo3::types::PySet>>,
     element_tags: Option<Bound<'py, pyo3::types::PySet>>,
     material_cache: Option<Bound<'py, PyDict>>,
+    texture_stamps: Option<Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyTuple>> {
     let np = py.import("numpy")?;
     let overrides = face_overrides.filter(|o| o.is_truthy().unwrap_or(false));
@@ -612,8 +667,8 @@ fn source_arrays<'py>(
         return Err(PyValueError::new_err("face attribute out of range"));
     }
     let ids = texture_ids.unwrap_or_else(|| PyDict::new(py));
-    let (mut maps, paints) = material_columns(py, &points, &corners, &sizes, &counts, &rows, &attributes, &ids, origin, material_cache.as_ref())?;
-    let single = points.single().into_pyarray(py);
+    let stamps = texture_stamps.unwrap_or_else(|| PyDict::new(py));
+    let (mut maps, paints) = material_columns(py, &points, &corners, &sizes, &counts, &rows, &attributes, &ids, origin, material_cache.as_ref(), &stamps)?;
     let corners = PyArray1::from_vec(py, corners);
     let sizes = PyArray1::from_vec(py, sizes);
     let counts = PyArray1::from_vec(py, counts);
@@ -627,6 +682,10 @@ fn source_arrays<'py>(
         let column = |at: usize| (pyo3::types::PySlice::full(py), at);
         paints.set_item(column(2), paints.get_item(column(1))?)?;
     }
+    let single = match points {
+        Points::Single(array) => array,
+        Points::Double(array) => array.mapv(|v| v as f32),
+    }.into_pyarray(py);
     let hidden: Vec<bool> = attributes.iter().map(|a| hidden_rows[*a as usize]).collect();
     let mut fields = vec![
         single.into_any(),

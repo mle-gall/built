@@ -521,6 +521,7 @@ fn patch_faces<'p>(
         &ids,
         anchor,
         None,
+        &PyDict::new(py),
     )?;
     if ids.len() != paths.len()? {
         return Ok(None);
