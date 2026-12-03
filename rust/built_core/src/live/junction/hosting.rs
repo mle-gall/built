@@ -125,6 +125,9 @@ fn named_detail(g: &Obj<'_>) -> PyResult<Option<String>> {
 }
 
 fn table(scene: &Obj<'_>) -> PyResult<LiveTable> {
+    if !scene.hasattr("_root")? {
+        return Ok(LiveTable::default());
+    }
     let document = root(scene)?;
     Ok(current(scene.py(), document).unwrap_or_else(|| LiveTable {
         groups: Arc::new(index(document)),
@@ -135,7 +138,13 @@ fn table(scene: &Obj<'_>) -> PyResult<LiveTable> {
 /// What the hosted detail of `fill` in `host` cuts, and that detail's uid.
 pub(crate) fn hosted_cut(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyResult<(HostedCut, Option<String>)> {
     let t = table(scene)?;
-    let p = chosen(&t, named_detail(fill)?.as_deref(), &class_of(fill)?, &class_of(host)?);
+    // The detail the copy names, else the one its junction has (an older
+    // file keeps the generic opening it had), else the rule's.
+    let named = match named_detail(fill)? {
+        Some(n) => Some(n),
+        None => linked_detail(scene, host, fill)?,
+    };
+    let p = chosen(&t, named.as_deref(), &class_of(fill)?, &class_of(host)?);
     Ok(match p {
         Some(p) => (HostedCut::of(&p), Some(p.uid)),
         None => (HostedCut::Opening, None),
@@ -154,7 +163,11 @@ pub(crate) fn cut_for(scene: &Obj<'_>, named: Option<&str>, class: &str, host: &
 pub(crate) fn hosted_choices(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyResult<Value> {
     let t = table(scene)?;
     let (fill_class, host_class) = (class_of(fill)?, class_of(host)?);
-    let now = chosen(&t, named_detail(fill)?.as_deref(), &fill_class, &host_class).map(|p| p.uid);
+    let named = match named_detail(fill)? {
+        Some(n) => Some(n),
+        None => linked_detail(scene, host, fill)?,
+    };
+    let now = chosen(&t, named.as_deref(), &fill_class, &host_class).map(|p| p.uid);
     let list: Vec<Value> = details_taking(&t, &fill_class, &host_class)
         .iter()
         .map(|p| json!({"uid": p.uid, "name": p.name, "cuts": HostedCut::of(p).word()}))
@@ -358,7 +371,7 @@ pub(in crate::live) fn adopt(
     let p = if migration {
         detail_for(t, &fill_class, &host_class, true, true)
     } else {
-        chosen(t, named_detail(&hosted)?.as_deref(), &fill_class, &host_class)
+        chosen(t, named_detail(&hosted)?.as_deref().or(t.rows.get(&uid).and_then(|j| j.joint.detail["uid"].as_str())), &fill_class, &host_class)
             .filter(|p| HostedCut::of(p) != HostedCut::Nothing)
             .or_else(|| detail_for(t, &fill_class, &host_class, false, true))
     }
