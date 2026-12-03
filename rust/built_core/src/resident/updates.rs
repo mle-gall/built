@@ -1555,7 +1555,21 @@ impl InstanceUpdates {
         let mut anchors_moved: Vec<(usize, [f64; 3], [f64; 3])> = Vec::new();
         let uint8 = np.getattr("uint8")?;
         let flat = |array: &Obj<'py>| -> Reply<'py> { array.call_method1("view", (&uint8,))?.call_method1("reshape", (-1,)) };
-        let patched = if any_changed && prepared.is_none() && !packed.hasattr("_range_plan")? {
+        let mut tagged_edit=false;
+        if any_changed && prepared.is_none() {
+            if let Some(filters) = packed
+                .getattr_opt("_element_filters")?
+                .filter(|f| !f.is_none() && f.len().unwrap_or(0) > 0)
+            {
+                for entry in changed.try_iter()? {
+                    if filters.contains(entry?.get_item(2)?)? {
+                        tagged_edit = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let patched = if any_changed && prepared.is_none() && !tagged_edit {
             let mut cache = slf.borrow_mut().plain.take();
             let applied = super::plain_edit::apply(s, &changed, renderer.as_ref(), &mut cache)?;
             slf.borrow_mut().plain = cache;

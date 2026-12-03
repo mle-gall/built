@@ -298,7 +298,7 @@ const DEFAULT_COLOR: [u8; 4] = [210, 210, 210, 0];
 /// geometry revision to invalidate the colour in the previous draw.
 fn opaque_color(attrs: &Obj<'_>) -> PyResult<Option<[u8; 4]>> {
     let attrs = attrs.cast::<PyDict>()?;
-    for key in ["back", "pbr", "texture", "opacity", "hidden"] {
+    for key in ["back", "pbr", "texture", "opacity", "hidden", "layer"] {
         if attrs.get_item(key)?.is_some_and(|v| !v.is_none()) {
             return Ok(None);
         }
@@ -338,6 +338,7 @@ fn plain_store<'p>(
     let native = &store.inner;
     let st = &native.state;
     if st.slots[2].live < 32768
+        || !st.layers.is_empty()
         || st.exact.native.is_some()
         || st.exact.curved.is_some()
         || st.exact.arcs.is_some()
