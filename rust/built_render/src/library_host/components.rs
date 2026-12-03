@@ -248,7 +248,9 @@ fn family_info(scene: &Bound<'_, PyAny>, groups: &[Bound<'_, PyAny>]) -> PyResul
     let type_name: String = groups[0].getattr("name")?.extract::<Option<String>>()?.unwrap_or_default();
     let owners: Vec<String> = groups.iter().map(|g| g.getattr("uid").and_then(|u| u.extract())).collect::<PyResult<_>>()?;
     let source = rfa["geometry_source"].as_str().unwrap_or("as_saved");
-    let facet = crate::library_collections::geometry_facet(&[source], false);
+    // Stretch planes saved with the family moved this copy's mesh (board D2).
+    let stretched = ext_of(&groups[0], "rfa_stretched")?.is_some_and(|v| v == true);
+    let facet = crate::library_collections::geometry_facet(&[source], stretched);
     let mut d = json!({"kind": "family", "owners": owners, "name": family, "custom": 0, "geometry": facet,
         "geometry_label": crate::library_collections::geometry_label(facet), "failures": [],
         "readonly": "Values from an .rfa are read-only here: nothing in the geometry would follow them. Another type swaps the definition."});
