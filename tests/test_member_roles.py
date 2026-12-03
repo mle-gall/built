@@ -245,6 +245,11 @@ def test_rotating_200_members_re_derives_roles_within_the_live_budget():
     paths = [((i * 0.5, 0, 3), (i * 0.5, 4, 3)) for i in range(200)]
     beams = place(history, *paths)
     uids = [g.uid for g in beams]
+    # Time the compiled multi-term path as well as record changes and filing.
+    roles = cp.member_roles(scene, [uids[0]])["roles"]
+    for row in roles:
+        row["takes"] += " and length > 1000"
+    apply(history, "member_role_rule", rule={"roles": roles})
     t0 = time.perf_counter()
     apply(history, "rotate_selection", center=[0, 0, 3], axis=[1, 0, 0], angles=[90], placements=uids)
     took = time.perf_counter() - t0
