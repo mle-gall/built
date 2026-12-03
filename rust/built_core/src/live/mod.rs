@@ -501,6 +501,24 @@ fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<(
     Ok(())
 }
 
+/// The placements this step's evaluation moved ride on the command, so the
+/// viewport re-reads them when the step is undone or redone as well.
+fn keep_moved(scene: &Obj<'_>, command: &Obj<'_>) -> PyResult<()> {
+    if let Some(moved) = scene.getattr_opt("_live_moved")?.filter(|m| !m.is_none()) {
+        match command.getattr_opt("_live_moved")?.filter(|m| !m.is_none()) {
+            Some(kept) => {
+                kept.call_method1("update", (moved,))?;
+            }
+            None => {
+                if command.setattr("_live_moved", moved.call_method0("copy")?).is_err() {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn finish(
     scene: &Obj<'_>,
     document: doc::Key,
@@ -508,6 +526,11 @@ pub(crate) fn finish(
     journalled: bool,
 ) -> PyResult<()> {
     let py = scene.py();
+    // What the evaluator moves is this step's alone (the viewport reads it
+    // after the step; a model without a viewport keeps nothing).
+    if scene.getattr_opt("_live_moved")?.is_some_and(|m| !m.is_none()) {
+        scene.setattr("_live_moved", py.None())?;
+    }
     let Some(mut t) = current(py, document) else {
         return Ok(());
     };
@@ -870,6 +893,7 @@ pub(crate) fn finish(
                 }
             }
         }
+        keep_moved(scene, command)?;
         return put(scene, t);
     }
     // Opaque commands own their inverse. Only the evaluator's writes must
@@ -885,6 +909,7 @@ pub(crate) fn finish(
         api.call_method0("rollback")?;
         return Err(error);
     }
+    keep_moved(scene, command)?;
     let (ops, pins) = {
         let d = doc::lock();
         let open = d.open.as_ref().expect("live savepoint");

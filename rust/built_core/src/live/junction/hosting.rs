@@ -219,7 +219,23 @@ pub(in crate::live) fn follow(scene: &Obj<'_>, t: &LiveTable, j: &Row) -> PyResu
     let parent = doc::lock().node(fill_key).and_then(|n| n.owners.first().copied());
     let local = parent.map(reference::frame).unwrap_or(DMat4::IDENTITY).inverse() * target;
     g.setattr("xform", crate::math::Matrix4::from(local))?;
+    note_moved(scene, &g)?;
     Ok(true)
+}
+
+/// A placement the evaluator moved (a hosted copy following its host):
+/// the viewport's resident rows read it with the step (`resident`).
+pub(in crate::live) fn note_moved(scene: &Obj<'_>, g: &Obj<'_>) -> PyResult<()> {
+    let set = match scene.getattr_opt("_live_moved")?.filter(|s| !s.is_none()) {
+        Some(s) => s,
+        None => {
+            let s = pyo3::types::PySet::empty(scene.py())?.into_any();
+            scene.setattr("_live_moved", &s)?;
+            s
+        }
+    };
+    set.call_method1("add", (g,))?;
+    Ok(())
 }
 
 /// The detail the junction linking `fill` to `host` has now, if any.
@@ -467,12 +483,22 @@ pub(in crate::live) fn sync_poses(
     t: &LiveTable,
     moved: &HashSet<doc::Key>,
 ) -> PyResult<bool> {
-    let affected: HashSet<_> = moved
+    let mut affected: HashSet<_> = moved
         .iter()
         .filter_map(|k| t.frames.get(k))
         .flatten()
         .filter(|uid| t.junctions.contains(*uid))
         .collect();
+    // A host bound by its member's row (a swept beam) is not in the frame
+    // index: find its linked copies by the host's placement.
+    for uid in t.junctions.iter() {
+        let Some(j) = t.rows.get(uid) else { continue };
+        if j.joint.meeting.as_deref() == Some("hosted")
+            && placement(&j.joint.roles["host"]).and_then(|h| t.groups.get(h)).is_some_and(|k| moved.contains(k))
+        {
+            affected.insert(uid);
+        }
+    }
     let mut recut = false;
     for uid in affected {
         let j = &t.rows[uid];
@@ -508,6 +534,7 @@ pub(in crate::live) fn sync_poses(
                 * base
                 * DMat4::from_cols_array(&relative);
             fill.setattr("xform", crate::math::Matrix4::from(local))?;
+            note_moved(scene, &fill)?;
         }
     }
     Ok(recut)
@@ -627,6 +654,7 @@ pub(super) fn resize(
         * wall_pose
         * relative;
     fill.setattr("xform", crate::math::Matrix4::from(local))?;
+    note_moved(scene, &fill)?;
     binding["relative"] = json!(relative.to_cols_array());
     let fill_host = fill.getattr("ext")?.get_item("wall_host")?;
     fill_host.set_item("relative", relative.to_cols_array())?;

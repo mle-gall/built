@@ -635,7 +635,25 @@ impl InstanceUpdates {
                     }
                 }
             }
-            let valid = s.getattr("journal_valid")?.is_truthy()? && ran && visit(s, &command, &phase, &step, targets.bind(py))?;
+            let mut valid = s.getattr("journal_valid")?.is_truthy()? && ran && visit(s, &command, &phase, &step, targets.bind(py))?;
+            // Placements the live evaluator moved in this step (hosted
+            // copies following their host): their rows are re-read too.
+            let scene = s.getattr("scene")?;
+            let moved = match command.getattr_opt("_live_moved").ok().flatten().filter(|m| !m.is_none()) {
+                Some(m) => Some(m),
+                None => scene.getattr_opt("_live_moved")?.filter(|m| !m.is_none()),
+            };
+            if let Some(moved) = moved {
+                let (roots, pending) = (set(s, "roots")?, set(s, "pending")?);
+                for g in moved.try_iter()? {
+                    let g = g?;
+                    if roots.contains(&g)? {
+                        pending.add(&g)?;
+                    } else {
+                        valid = false;
+                    }
+                }
+            }
             s.setattr("journal_valid", valid)?;
             s.setattr("version", resident_version(&s.getattr("scene")?)?)
         })?;
