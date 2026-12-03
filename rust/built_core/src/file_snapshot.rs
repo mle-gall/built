@@ -648,7 +648,15 @@ fn resolve_geometry<'p>(payload: &Obj<'p>, sink: &Obj<'p>, encode_meta: &Obj<'p>
     let py = payload.py();
     let mut stack = vec![payload.clone()];
     let mut encoded = HashMap::new();
+    let mut slice = std::time::Instant::now();
     while let Some(node) = stack.pop() {
+        // The recovery writer traverses Python-backed metadata from native
+        // code, outside the interpreter's normal bytecode switching points.
+        // Let pending input acquire the interpreter between geometry records.
+        if slice.elapsed() >= std::time::Duration::from_millis(1) {
+            py.detach(std::thread::yield_now);
+            slice = std::time::Instant::now();
+        }
         if let Ok(d) = node.cast::<PyDict>() {
             if let Some(g) = d.get_item("geom")? {
                 if let Ok(s) = g.cast::<Geometry>() {
