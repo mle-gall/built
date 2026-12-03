@@ -3,8 +3,6 @@
 use crate::math::xyz;
 use crate::store::{
     build::{Block, Points},
-    fillet::maximal_holes,
-    geometry::{Hypot, V3},
     py::PyMeshStore,
     Store, SOFT,
 };
@@ -96,79 +94,124 @@ fn segments(source: &Bound<'_, PyAny>) -> PyResult<Vec<Segment>> {
         .collect()
 }
 
+// A flattened occurrence has its own source namespace. Generated image faces
+// and coordinate-only plugin records lack a source id and use exact positions.
+#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+enum VertexKey {
+    Source(usize, u64),
+    Position([u64; 3]),
+}
+
+#[derive(Default)]
+struct Topology {
+    repairs: usize,
+    faces: std::collections::HashMap<usize, (usize, Vec<u64>)>,
+    loose: std::collections::HashMap<usize, [VertexKey; 2]>,
+    soft: std::collections::HashMap<usize, [VertexKey; 2]>,
+    curves: std::collections::HashMap<usize, Vec<[VertexKey; 2]>>,
+}
+
+impl Topology {
+    fn read(chunks: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        let mut out = Self::default();
+        let Some(chunks) = chunks.filter(|v| !v.is_none()) else { return Ok(out); };
+        for (scope, chunk) in chunks.try_iter()?.enumerate() {
+            let chunk = chunk?;
+            out.repairs += chunk.get_item("repairs")?.extract::<usize>()?;
+            let [face, loose, soft, curve] = chunk.get_item("start")?.extract::<[usize; 4]>()?;
+            for (i, ks) in chunk.get_item("faces")?.try_iter()?.enumerate() {
+                out.faces.insert(face+i, (scope, ks?.extract()?));
+            }
+            let pair = |ids: [u64;2]| ids.map(|id| VertexKey::Source(scope, id));
+            for (key, start, target) in [("loose", loose, &mut out.loose), ("soft", soft, &mut out.soft)] {
+                for (i, ids) in chunk.get_item(key)?.try_iter()?.enumerate() {
+                    target.insert(start+i, pair(ids?.extract()?));
+                }
+            }
+            for (i, rows) in chunk.get_item("curves")?.try_iter()?.enumerate() {
+                let rows = rows?.extract::<Vec<[u64;2]>>()?;
+                out.curves.insert(curve+i, rows.into_iter().map(pair).collect());
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn position(p: Point) -> VertexKey { VertexKey::Position(CoordinateIndex::key(p)) }
+
 fn build(
-    mut store: Store,
-    faces: &[Face],
-    soft: Vec<Segment>,
-    loose: Vec<Segment>,
-    curves: Vec<(i64, Vec<Segment>)>,
-) -> Result<Store, String> {
-    let mut vertices = CoordinateIndex::default();
+    initial: Store, faces: &[Face], soft: Vec<Segment>, loose: Vec<Segment>,
+    curves: Vec<(i64, Vec<Segment>)>, source: Topology,
+) -> Result<(Store, usize), String> {
+    let mut repairs = source.repairs;
+    let mut points = Vec::new();
+    let mut slots = std::collections::HashMap::new();
+    let mut vertex = |key, point| *slots.entry(key).or_insert_with(|| {
+        let slot = points.len() as i64;
+        points.push(point);
+        slot
+    });
     let mut rings = Vec::new();
     let mut sizes = Vec::new();
     let mut counts = Vec::new();
     let mut attrs = Vec::new();
-    for face in faces {
+    for (i, face) in faces.iter().enumerate() {
+        if face.rings.iter().any(|r| r.len() < 3 || !r.iter().flatten().all(|v| v.is_finite())) {
+            repairs += 1;
+            continue;
+        }
+        let ids = source.faces.get(&i);
+        if ids.is_some_and(|(_, ids)| ids.len() != face.rings.iter().map(Vec::len).sum::<usize>()) {
+            return Err("invalid source face references".into());
+        }
         counts.push(face.rings.len() as i64);
         attrs.push(face.attribute);
+        let mut corner = 0;
         for ring in &face.rings {
             sizes.push(ring.len() as i64);
-            rings.extend(ring.iter().map(|&p| vertices.insert(p)));
-        }
-    }
-    let block = Block {
-        pos: Points::Double(&vertices.points),
-        rings: &rings,
-        sizes: &sizes,
-        counts: &counts,
-        face_attr: Some(&attrs),
-        ..Default::default()
-    };
-    store = Store::from_indexed_block(store.state.ns, &block, store.weld)?;
-    for [a, b] in loose {
-        let mut change = crate::store::edit::Change::default();
-        let mut slot = |p| -> Result<u32, String> {
-            if let Some(i) = vertices.get(p) {
-                return Ok(i);
+            for &p in ring {
+                let key = ids.map_or_else(|| position(p), |(scope, keys)| VertexKey::Source(*scope, keys[corner]));
+                rings.push(vertex(key, p));
+                corner += 1;
             }
-            let v = store
-                .shell_vertex(p, &mut change)
-                .map_err(|e| format!("vertex: {e:?}"))?;
-            vertices.insert(p);
-            Ok(v)
-        };
-        let (a, b) = (slot(a)?, slot(b)?);
-        if a != b {
-            store
-                .link_edge(a, b, &mut change)
-                .map_err(|e| format!("edge: {e:?}"))?;
-        }
-        store.finish(change);
-    }
-    for [a, b] in soft {
-        if let Some(e) = vertices
-            .get(a)
-            .zip(vertices.get(b))
-            .and_then(|(a, b)| store.find_edge(a, b))
-        {
-            store.set_edge_flags(e, SOFT);
         }
     }
-    for (id, segments) in curves {
-        for [a, b] in segments {
-            if let Some(e) = vertices
-                .get(a)
-                .zip(vertices.get(b))
-                .and_then(|(a, b)| store.find_edge(a, b))
-            {
+    let mut wires = Vec::new();
+    for (i, edge) in loose.into_iter().enumerate() {
+        let keys = source.loose.get(&i).copied().unwrap_or_else(|| edge.map(position));
+        if keys[0] == keys[1] || !edge.iter().flatten().all(|v| v.is_finite()) {
+            repairs += 1;
+            continue;
+        }
+        wires.push([vertex(keys[0], edge[0]) as u32, vertex(keys[1], edge[1]) as u32]);
+    }
+    let block = Block { pos: Points::Double(&points), rings: &rings, sizes: &sizes,
+        counts: &counts, face_attr: Some(&attrs), ..Default::default() };
+    let mut store = Store::from_indexed_block(initial.state.ns, &block, initial.weld)?;
+    let mut change = crate::store::edit::Change::default();
+    for [a,b] in wires {
+        if store.find_edge(a,b).is_some() { repairs += 1; }
+        else { store.link_edge(a,b,&mut change).map_err(|e| format!("edge: {e:?}"))?; }
+    }
+    store.finish(change);
+    let resolve = |store: &Store, edge: Segment, keys: Option<&[VertexKey;2]>| {
+        let [a,b] = keys.copied().unwrap_or_else(|| edge.map(position));
+        store.find_edge(*slots.get(&a)? as u32, *slots.get(&b)? as u32)
+    };
+    for (i, edge) in soft.into_iter().enumerate() {
+        if let Some(e) = resolve(&store, edge, source.soft.get(&i)) { store.set_edge_flags(e, SOFT); }
+    }
+    for (i, (id, edges)) in curves.into_iter().enumerate() {
+        for (j, edge) in edges.into_iter().enumerate() {
+            if let Some(e) = resolve(&store, edge, source.curves.get(&i).and_then(|v| v.get(j))) {
                 store.set_edge_curve(e, id.into());
             }
         }
     }
-    Ok(store)
+    Ok((store, repairs))
 }
 
-#[pyfunction]
+#[pyfunction(signature=(mesh, faces, soft, loose, curves, sources=None))]
 pub fn skp_definition<'py>(
     py: Python<'py>,
     mesh: Bound<'py, PyAny>,
@@ -176,6 +219,7 @@ pub fn skp_definition<'py>(
     soft: &Bound<'py, PyAny>,
     loose: &Bound<'py, PyAny>,
     curves: &Bound<'py, PyAny>,
+    sources: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let store = mesh.getattr("_store")?.cast_into::<PyMeshStore>()?;
     let initial = {
@@ -199,18 +243,6 @@ pub fn skp_definition<'py>(
                 rings.push(read_ring(&hole?)?);
             }
         }
-        if rings.len() > 2 {
-            if rings[1..].iter().any(|r| r.len() < 3) {
-                continue;
-            }
-            let polygons = rings[1..]
-                .iter()
-                .map(|r| r.iter().map(|&[x, y, z]| V3(x, y, z)).collect())
-                .collect::<Vec<_>>();
-            let mask = py.detach(|| maximal_holes(&polygons, Hypot::LibStdCxx));
-            let mut keep = std::iter::once(true).chain(mask);
-            rings.retain(|_| keep.next().unwrap_or(false));
-        }
         let attribute = if attr.is_truthy()? {
             crate::kernel::store_views::bulk::table_index(table.as_any(), index.as_any(), &attr)?
                 as i64
@@ -230,10 +262,12 @@ pub fn skp_definition<'py>(
             ));
         }
     }
-    let result = py
-        .detach(move || build(initial, &rows, soft, loose, strokes))
+    let source = Topology::read(sources)?;
+    let (result, repairs) = py
+        .detach(move || build(initial, &rows, soft, loose, strokes, source))
         .map_err(PyValueError::new_err)?;
     store.try_borrow_mut()?.inner = result;
+    mesh.setattr("_source_repairs", repairs)?;
     mesh.call_method0("_bump")?;
     Ok(mesh)
 }

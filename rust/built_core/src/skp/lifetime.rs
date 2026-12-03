@@ -25,7 +25,7 @@ fn release(d: &Obj<'_>) -> PyResult<()> {
         .import("built_core.formats.skp_reader")?
         .getattr("_geometry_cache")?
         .call_method0("get")?;
-    for k in ["_geom", "_soft_arr", "_loose_arr", "_face_boxes"] {
+    for k in ["_geom", "_vertex_slots", "_soft_arr", "_loose_arr", "_soft_edge_ids", "_loose_edge_ids", "_face_boxes"] {
         if !cache.is_none() {
             cache.call_method1("forget", (d, k))?;
         }

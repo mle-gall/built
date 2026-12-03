@@ -526,6 +526,7 @@ pub fn skp_apply<'py>(
         }
     }
     let create = py.import("built_core.store_mesh")?.getattr("StoreMesh")?;
+    let mut repairs = 0usize;
     let mut exact_arcs=0;
     let mut strips=0;
     let mut done = 0usize;
@@ -542,7 +543,9 @@ pub fn skp_apply<'py>(
                 &opt(rec, "soft_edges")?,
                 &opt(rec, "loose_edges")?,
                 &opt(rec, "curves")?,
+                rec.cast::<PyDict>()?.get_item("source_topology")?.as_ref(),
             )?;
+            repairs += mesh.getattr("_source_repairs")?.extract::<usize>()?;
             let count=super::arcs::bind(&mesh,&rec)?;
             exact_arcs+=count;
             if count>0{
@@ -555,7 +558,7 @@ pub fn skp_apply<'py>(
                 *count -= 1;
                 if *count == 0 {
                     rec.set_item("faces", PyList::empty(py))?;
-                    for key in ["soft_edges", "loose_edges", "curves"] {
+                    for key in ["soft_edges", "loose_edges", "curves", "source_topology"] {
                         rec.call_method1("pop", (key, py.None()))?;
                     }
                 }
@@ -579,6 +582,9 @@ pub fn skp_apply<'py>(
             Ok(())
         },
     )?;
+    let previous = scene.getattr_opt("load_repairs")?.map(|v| v.extract::<usize>()).transpose()?.unwrap_or(0);
+    scene.setattr("load_repairs", previous + repairs)?;
+    scene.setattr("_indexed_geometry_file", true)?;
     payload.set_item("exact_arc_edges",exact_arcs)?;
     payload.set_item("exact_strip_faces",strips)?;
     finish(scene, payload, consume)

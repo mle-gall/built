@@ -12,6 +12,11 @@ pub fn skp_ring<'py>(
     defn: &Bound<'py, PyAny>,
     coedges: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyList>>> {
+    ring_records(defn, coedges, None)
+}
+
+pub(super) fn ring_records<'py>(defn: &Bound<'py, PyAny>, coedges: &Bound<'py, PyAny>,
+                                mut ids: Option<(&Bound<'py, PyDict>, &mut Vec<u64>)>) -> PyResult<Option<Bound<'py, PyList>>> {
     let table = defn.getattr("edges")?;
     let vertices = defn.getattr("vertices")?;
     let mut ends = Vec::with_capacity(coedges.len()?);
@@ -44,6 +49,7 @@ pub fn skp_ring<'py>(
         if v.is_none() {
             return Ok(None);
         }
+        if let Some((slots, keys)) = &mut ids { keys.push(slots.as_any().get_item(id)?.extract()?); }
         out.append((v.getattr("x")?, v.getattr("y")?, v.getattr("z")?))?;
     }
     Ok(Some(out))

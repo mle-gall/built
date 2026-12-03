@@ -2,11 +2,8 @@
 // Copyright (C) 2026 Marco Sumari Tellez and IngeTrazo contributors.
 //! `built_core.lazy_mesh.weld` — what `Mesh.bulk_weld` makes of a batch of
 //! points on an EMPTY mesh — with a hash map in place of the NumPy sorts:
-//! the same cells (`np.round`, ties to even, of the float32 positions ×
-//! 10⁴), the same "candidate" cells (a neighbouring cell in the batch),
-//! one vertex per lone cell at its first point, and the candidates
-//! replayed point by point with the 26-cell probe and Qt's float32
-//! squared distance.
+//! Isolated cells are emitted first. A cell containing separated points
+//! and cells with neighbours use the ordinary Euclidean radius check.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -22,7 +19,7 @@ pub(crate) struct CoordinateIndex {
 }
 
 impl CoordinateIndex {
-    fn key(p: [f64; 3]) -> [u64; 3] {
+    pub(crate) fn key(p: [f64; 3]) -> [u64; 3] {
         p.map(|x| if x == 0.0 { 0 } else { x.to_bits() })
     }
 
@@ -34,9 +31,7 @@ impl CoordinateIndex {
         })
     }
 
-    pub fn get(&self, p: [f64; 3]) -> Option<u32> {
-        self.slots.get(&Self::key(p)).map(|&i| i as u32)
-    }
+
 }
 
 /// Multiply-and-rotate over the cell's three integers: these maps hold a few

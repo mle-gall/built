@@ -35,6 +35,7 @@ pub fn skp_merge_protos<'p>(protos: &Bound<'p, PyList>) -> PyResult<Bound<'p, Py
                     "loose_edges",
                     "curves",
                     "component",
+                    "source_topology",
                 ];
                 let items = fields
                     .into_iter()

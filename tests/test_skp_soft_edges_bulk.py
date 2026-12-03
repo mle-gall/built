@@ -167,3 +167,18 @@ def test_stored_near_endpoints_remain_distinct():
     assert len(mesh.vertices) == 4 and len(mesh.edges) == 4
     (curve,) = [edge for edge in mesh.edges if edge.curve is not None]
     assert {curve.v0.position.toTuple(), curve.v1.position.toTuple()} == {a, b}
+
+
+def test_import_keeps_separate_source_ids_at_identical_positions():
+    from pathlib import Path
+    from formats import skp_reader
+
+    fixture = Path(__file__).parent / "data" / "skp_instances_2021.skp"
+    payload = skp_reader.parse(fixture)
+    scene = Scene()
+    skp.apply_payload(scene, payload)
+    mesh = scene.groups[0].mesh
+    # Six separate quadrilaterals use 24 ids at the eight corners of a box.
+    assert len({v.position.toTuple() for v in mesh.vertices}) == 8
+    assert (len(mesh.vertices), len(mesh.edges), len(mesh.faces)) == (24, 24, 6)
+    assert scene.load_repairs == 0
