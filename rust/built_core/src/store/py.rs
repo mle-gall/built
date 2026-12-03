@@ -1195,38 +1195,17 @@ impl PyMeshStore {
         Ok(Self::wrap(store))
     }
 
-    /// Format-3 columns in the writer's first-use vertex and edge-tag order.
-    /// Multiple holes need the legacy maximal-hole policy.
+    /// Format-3 columns retain the live slot order and persistent ids, including
+    /// vertices that no edge or ring references.
     fn igz_columns<'py>(
         &self,
         py: Python<'py>,
     ) -> PyResult<Option<(Bound<'py, PyDict>, Vec<String>)>> {
-        let packed = py.detach(|| {
+        let (d, edges, rings, layers, names, ids) = py.detach(|| {
             let mut d = self.inner.dense();
-            if self.inner.state.exact.native.is_none() && d.ring_counts.iter().any(|&n| n > 2) {
-                return None;
-            }
-            let mut vertices = Vec::new();
-            let mut index = vec![-1i32; d.pos.len()];
-            let dense_vids = self.inner.live_pids(Kind::Vertex);
-            let mut vids = Vec::new();
-            let mut vertex = |i: i64| {
-                let k = &mut index[i as usize];
-                if *k < 0 {
-                    *k = vertices.len() as i32;
-                    vertices.push(d.pos[i as usize]);
-                    vids.push(dense_vids[i as usize]);
-                }
-                *k
-            };
-            if self.inner.state.exact.native.is_some() {
-                for i in 0..d.pos.len() {
-                    vertex(i as i64);
-                }
-            }
-            let edges: Vec<i32> = d.edges.iter().flatten().copied().map(&mut vertex).collect();
-            let rings: Vec<i32> = d.corners.iter().copied().map(vertex).collect();
-            let ids = [vids, self.inner.live_pids(Kind::Edge), self.inner.live_pids(Kind::Face)];
+            let edges = d.edges.iter().flatten().map(|&v| v as i32).collect::<Vec<_>>();
+            let rings = d.corners.iter().map(|&v| v as i32).collect::<Vec<_>>();
+            let ids = Kind::ALL.map(|kind| self.inner.live_pids(kind));
             let mut names = Vec::new();
             let mut name_index = std::collections::HashMap::new();
             let layers: Vec<i32> = d
@@ -1246,15 +1225,12 @@ impl PyMeshStore {
             for f in &mut d.flags {
                 *f &= if *f & 1 != 0 { 7 } else { 3 };
             }
-            Some((d, vertices, edges, rings, layers, names, ids))
+            (d, edges, rings, layers, names, ids)
         });
-        let Some((d, vertices, edges, rings, layers, names, ids)) = packed else {
-            return Ok(None);
-        };
         let [vids, eids, fids] = ids;
 
         let out = PyDict::new(py);
-        out.set_item("pos", rows3(py, &vertices))?;
+        out.set_item("pos", rows3(py, &d.pos))?;
         out.set_item(
             "edges",
             Array2::from_shape_vec((edges.len() / 2, 2), edges)

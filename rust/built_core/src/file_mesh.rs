@@ -833,6 +833,9 @@ fn igz_pack_geometry<'py>(mesh: &Obj<'py>, sink: &Obj<'py>) -> PyResult<Obj<'py>
         );
     }
     let mut vertices = Vertices::new(precise);
+    for vertex in mesh.getattr("vertices")?.try_iter()? {
+        vertices.index(&vertex?)?;
+    }
     let mut edges = Vec::new();
     let mut flags = Vec::new();
     let mut curves = Vec::new();
