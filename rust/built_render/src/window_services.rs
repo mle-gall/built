@@ -1,6 +1,5 @@
 //! Native-window services over the active document, timer and plugin backends.
 use pyo3::{prelude::*, types::PyDict};
-use std::time::{Duration, Instant};
 
 fn attrs<'py>(win: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
     Ok(win.getattr("__dict__")?.cast_into::<PyDict>()?)
@@ -29,8 +28,8 @@ fn configure_recovery(win: &Bound<'_, PyAny>, timer: &Bound<'_, PyAny>) -> PyRes
     Ok(())
 }
 
-/// Avoid collecting during a drag or when a previous full collection took
-/// too long. The background writer itself owns the recovery slots and jobs.
+/// Enqueue recovery without traversing the Python heap on the event loop.
+/// The document lifecycle already settles and reclaims the heap.
 #[pyfunction]
 fn request_recovery(win: &Bound<'_, PyAny>) -> PyResult<()> {
     let d = attrs(win)?;
@@ -40,27 +39,6 @@ fn request_recovery(win: &Bound<'_, PyAny>) -> PyResult<()> {
         return Ok(());
     }
     let py = win.py();
-    let blocks: u64 = py
-        .import("sys")?
-        .call_method0("getallocatedblocks")?
-        .extract()?;
-    if blocks > 40_000_000 {
-        d.set_item("_gc_too_slow", true)?;
-    }
-    let dragging = win
-        .getattr("viewport")?
-        .getattr("_last_pos")
-        .is_ok_and(|v| !v.is_none());
-    let slow = d
-        .get_item("_gc_too_slow")?
-        .is_some_and(|v| v.is_truthy().unwrap_or(false));
-    if !dragging && !slow {
-        let started = Instant::now();
-        py.import("gc")?.call_method0("collect")?;
-        if started.elapsed() > Duration::from_millis(500) {
-            d.set_item("_gc_too_slow", true)?;
-        }
-    }
     let manager = match d.get_item("_background_autosave")?.filter(|v| !v.is_none()) {
         Some(manager) => manager,
         None => {

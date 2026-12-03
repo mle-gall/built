@@ -6,7 +6,7 @@ use numpy::{ndarray::Array2, IntoPyArray};
 use pyo3::{
     exceptions::{PyRecursionError, PyStopIteration, PyValueError},
     prelude::*,
-    types::{PyDict, PyIterator, PyList, PySlice, PyTuple},
+    types::{PyBytes, PyDict, PyIterator, PyList, PySlice, PyTuple},
 };
 use std::{
     collections::HashMap,
@@ -154,6 +154,22 @@ fn copy(value: Owned, depth: usize) -> Job {
         match kind {
             CopyKind::Scalar => Ok(value),
             CopyKind::Array => {
+                // A deferred archive often exposes views over immutable bytes.
+                // Keep their storage, but give the worker private shape/stride
+                // metadata. A readonly view over writable memory still copies.
+                let immutable = Python::attach(|py| -> PyResult<Option<Owned>> {
+                    let array = value.bind(py);
+                    let ndarray = py.import("numpy")?.getattr("ndarray")?;
+                    let mut base = array.clone();
+                    while base.get_type().is(&ndarray) {
+                        base = base.getattr("base")?;
+                    }
+                    if base.is_exact_instance_of::<PyBytes>() {
+                        return Ok(Some(array.call_method0("view")?.unbind()));
+                    }
+                    Ok(None)
+                })?;
+                if let Some(view) = immutable { return Ok(view); }
                 let (array, length, stride) = Python::attach(|py| -> PyResult<_> {
                     let v = value.bind(py);
                     let a = py

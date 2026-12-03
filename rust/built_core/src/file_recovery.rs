@@ -73,7 +73,11 @@ pub(super) fn update(
     if !zip.call_method1("is_zipfile", (&clone,))?.is_truthy()? {
         return Ok(false);
     }
-    let archive = zip.call_method1("ZipFile", (&clone, "a"))?;
+    let archive = match zip.call_method1("ZipFile", (&clone, "a")) {
+        Ok(archive) => archive,
+        Err(e) if e.is_instance(py, &zip.getattr("BadZipFile")?) => return Ok(false),
+        Err(e) => return Err(e),
+    };
     let change = (|| -> PyResult<bool> {
         let old = archive
             .getattr("NameToInfo")?
