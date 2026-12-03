@@ -82,6 +82,11 @@ pub(super) struct ResidentInference {
     packed: Py<PyAny>,
     weak_scene: Py<PyAny>,
     #[pyo3(get)]
+    tag_inputs: Py<PyDict>,
+    masks: Py<crate::resident::element_ranges::PickMasks>,
+    range_codes: std::collections::HashSet<usize>,
+    range_dirty: std::collections::HashSet<usize>,
+    #[pyo3(get)]
     features: Py<CurveFeatures>,
     #[pyo3(get, set)]
     screen_cache: Py<PyAny>,
@@ -109,6 +114,8 @@ impl ResidentInference {
     fn __traverse__(&self, visit: pyo3::PyVisit) -> Result<(), pyo3::PyTraverseError> {
         visit.call(&self.packed)?;
         visit.call(&self.weak_scene)?;
+        visit.call(&self.tag_inputs)?;
+        visit.call(&self.masks)?;
         visit.call(&self.features)?;
         visit.call(&self.screen_cache)?;
         visit.call(&self.screen_dirty)?;
@@ -141,9 +148,19 @@ impl ResidentInference {
         for b in packed.getattr("bounds")?.try_iter()? {
             bounds.append(b?.call_method0("copy")?)?;
         }
+        let tag_inputs = packed
+            .getattr_opt("_snap_tag_inputs")?
+            .map(|v| v.cast_into::<PyDict>())
+            .transpose()?
+            .unwrap_or_else(|| PyDict::new(py));
+        let dirty = tag_inputs.keys().iter().map(|k| k.extract()).collect::<PyResult<_>>()?;
         Ok(Self {
             packed: packed.clone().unbind(),
             weak_scene,
+            range_codes: Default::default(),
+            range_dirty: dirty,
+            tag_inputs: tag_inputs.copy()?.unbind(),
+            masks: Py::new(py, crate::resident::element_ranges::PickMasks::default())?,
             features: Py::new(py, CurveFeatures::create(curves)?)?,
             screen_cache: py.None(),
             screen_dirty: PySet::empty(py)?.unbind(),
@@ -171,9 +188,21 @@ impl ResidentInference {
     }
     /// Eligibility is read from the resident flags at query time. Keep the
     /// existing placement acceleration and invalidate cached query results.
-    fn visibility_changed(&mut self, packed: Py<PyAny>) {
+    fn visibility_changed(&mut self, py: Python<'_>, packed: Py<PyAny>) -> PyResult<()> {
+        if let Some(changes) = packed.bind(py).getattr_opt("_range_changes")? {
+            for &code in changes.extract::<PyReadonlyArray1<u32>>()?.as_slice()? {
+                if !self.tag_inputs.bind(py).contains(code)? {
+                    self.range_codes.insert(code as usize);
+                }
+                self.range_dirty.insert(code as usize);
+            }
+            if !changes.is_empty()? {
+                self.local.bind(py).clear();
+            }
+        }
         self.packed = packed;
         self.epoch += 1;
+        Ok(())
     }
     #[pyo3(signature=(ids,packed,changed_codes=None,*,code_rows=None))]
     fn update<'p>(
@@ -225,8 +254,19 @@ impl ResidentInference {
                     -1
                 };
                 let previous = protos.get_item(k)?;
+                if let Some(inputs) = packed.getattr_opt("_snap_tag_inputs")? {
+                    inputs.call_method1("pop", (k, py.None()))?;
+                }
                 let pair = resident_prototype(packed, k, &self.scene(py)?, first, Some(&previous))?;
                 protos.set_item(k, pair.get_item(0)?)?;
+                self.tag_inputs.bind(py).call_method1("pop", (k, py.None()))?;
+                if let Some(inputs) = packed.getattr_opt("_snap_tag_inputs")? {
+                    if let Some(tags) = inputs.cast::<PyDict>()?.get_item(k)? {
+                        self.tag_inputs.bind(py).set_item(k, tags)?;
+                        self.range_dirty.insert(k);
+                    }
+                }
+                self.masks.bind(py).borrow_mut().0.remove(&k);
                 bounds.set_item(
                     k,
                     packed
@@ -280,7 +320,7 @@ impl ResidentInference {
     }
     #[pyo3(signature=(rows,*args))]
     fn ray_cands<'p>(
-        &self,
+        &mut self,
         py: Python<'p>,
         rows: &Obj<'p>,
         args: &Bound<'p, PyTuple>,
@@ -289,7 +329,7 @@ impl ResidentInference {
     }
     #[pyo3(signature=(rows,*args))]
     fn edges_near<'p>(
-        &self,
+        &mut self,
         py: Python<'p>,
         rows: &Obj<'p>,
         args: &Bound<'p, PyTuple>,
@@ -349,7 +389,7 @@ impl ResidentInference {
         Ok(index)
     }
     fn query<'p>(
-        &self,
+        &mut self,
         py: Python<'p>,
         name: &str,
         rows: &Obj<'p>,
@@ -361,34 +401,67 @@ impl ResidentInference {
             py.import("numpy")?
                 .call_method1("asarray", (rows, "int64"))?
         };
-        let call = |obj: &Obj<'p>, r: &Obj<'p>| -> PyResult<Obj<'p>> {
+        let masks = self.masks.bind(py);
+        let call = |obj: &Obj<'p>, r: &Obj<'p>, single_code: Option<usize>| -> PyResult<Obj<'p>> {
             let mut params = Vec::with_capacity(args.len() + 1);
             params.push(r.clone());
             params.extend(args.iter());
+            if !masks.borrow().0.is_empty() && obj.is_instance_of::<crate::InstanceSet>() {
+                params.push(masks.clone().into_any());
+                params.push(single_code.into_pyobject(py)?.into_any());
+            }
             obj.call_method1(name, PyTuple::new(py, params)?)
         };
         let base = self.base.bind(py);
-        if self.rows.bind(py).is_empty() && self.changed.bind(py).is_empty() {
-            return call(base, &rows);
+        if self.rows.bind(py).is_empty()
+            && self.changed.bind(py).is_empty()
+            && self.range_codes.is_empty()
+            && self.range_dirty.is_empty()
+        {
+            return call(base, &rows, None);
         }
         let replaced = self.replaced.bind(py).extract::<PyReadonlyArray1<bool>>()?;
         let flags = replaced.as_array();
         let query_rows = rows.extract::<PyReadonlyArray1<i64>>()?;
         let mut untouched = Vec::new();
         let mut edited = Vec::new();
+        let data = self
+            .packed
+            .bind(py)
+            .getattr("instances")?
+            .get_item("info")?
+            .extract::<PyReadonlyArray2<u32>>()?;
+        let data = data.as_array();
         for &r in query_rows.as_array() {
             let i = if r < 0 { flags.len() as i64 + r } else { r };
-            if *flags
-                .get(i as usize)
-                .ok_or_else(|| PyIndexError::new_err(r))?
-            {
+            let replaced = *flags.get(i as usize).ok_or_else(|| PyIndexError::new_err(r))?;
+            let code = data[[i as usize, 0]] as usize;
+            if self.range_dirty.contains(&code) {
+                if let Some(tags) = self.tag_inputs.bind(py).get_item(code)? {
+                    let plan = self.packed.bind(py).getattr("_range_plan")?;
+                    let plan = plan.cast::<crate::resident::element_ranges::ElementRanges>()?.borrow();
+                    let tags = tags.extract::<PyReadonlyArray1<u32>>()?;
+                    let mut masks = masks.borrow_mut();
+                    if let Some(mask) = plan.mask_for(code, tags.as_slice()?) {
+                        masks.0.insert(code, mask);
+                    } else {
+                        masks.0.remove(&code);
+                    }
+                } else {
+                    let pair = resident_prototype(self.packed.bind(py), code, &self.scene(py)?, i as isize, None)?;
+                    self.protos.bind(py).set_item(code, pair.get_item(0)?)?;
+                    self.features.bind(py).borrow().replace(py, code, pair.get_item(1)?)?;
+                }
+                self.range_dirty.remove(&code);
+            }
+            if replaced || self.range_codes.contains(&code) {
                 edited.push(r)
             } else {
                 untouched.push(r)
             }
         }
         if edited.is_empty() {
-            let result = call(base, &rows)?;
+            let result = call(base, &rows, None)?;
             // A multi-row incremental edge query orders distance ties by row
             // key. The base BVH uses input order, which can differ here.
             if name == "edges_near" && untouched.len() > 1 {
@@ -402,7 +475,7 @@ impl ResidentInference {
         }
         let mut parts = Vec::new();
         if rows.len()? != 1 {
-            parts.push(call(base, untouched.into_pyarray(py).as_any())?);
+            parts.push(call(base, untouched.into_pyarray(py).as_any(), None)?);
         }
         let zero = vec![0i64].into_pyarray(py);
         for row in edited {
@@ -414,7 +487,7 @@ impl ResidentInference {
                     self.local_index(py, row, code, &world)?
                 }
             };
-            let res = call(&ix, zero.as_any())?;
+            let res = call(&ix, zero.as_any(),Some(data[[row as usize,0]] as usize))?;
             let mut cols = vec![vec![row; res.get_item(0)?.len()?]
                 .into_pyarray(py)
                 .into_any()];

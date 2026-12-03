@@ -172,6 +172,7 @@ fn visibility_rows<'p>(py: Python<'p>, packed: &Obj<'p>, scene: &Obj<'p>, hidden
     let info = info.as_array();
     let mut ids = Vec::new();
     let mut flags = Vec::new();
+    let ranges = packed.hasattr("_range_plan")?;
     let mut mismatched = std::collections::HashSet::new();
     let mut masked = std::collections::HashSet::new();
     if let Some(filters) = packed.getattr_opt("_element_filters")?.filter(|f| !f.is_none()) {
@@ -182,20 +183,29 @@ fn visibility_rows<'p>(py: Python<'p>, packed: &Obj<'p>, scene: &Obj<'p>, hidden
                 if !fields.call_method1("isdisjoint", (changed,))?.is_truthy()? { return Ok(None); }
             } else if !fields.get_item(2)?.is_none() {
                 if hidden.contains(fields.get_item(2)?)? { masked.insert(code as u32); }
-            } else if !fields.get_item(0)?.call_method1("intersection", (hidden,))?.eq(fields.get_item(1)?)? {
+            } else if !ranges && !fields.get_item(0)?.call_method1("intersection", (hidden,))?.eq(fields.get_item(1)?)? {
                 mismatched.insert(code as u32);
             }
         }
     }
+    let mut active = if ranges {
+        vec![false; packed.getattr("commands")?.len()?]
+    } else {
+        Vec::new()
+    };
     for (row, group) in groups.iter().enumerate() {
         let old = info[[row, 2]];
         let mut new = current.get(&id(&group)).map_or(old, |state| (old & !49) | state);
         if masked.contains(&info[[row, 0]]) { new |= 33; }
         if new & 32 == 0 && mismatched.contains(&info[[row, 0]]) { return Ok(None); }
+        if ranges && new & 160 == 0 {active[info[[row,0]] as usize]=true;}
         if old != new {
             ids.push(row as i64);
             flags.push(new);
         }
+    }
+    if ranges {
+        packed.setattr("_range_active", PyArray1::from_vec(py, active))?;
     }
     let ids = PyArray1::from_vec(py, ids);
     let rows = instances.get_item(&ids)?;
@@ -967,6 +977,10 @@ impl InstanceUpdates {
             && set(s, "pending_removed")?.is_empty()
         {
             if let Some(delta) = visibility_rows(py, &packed, scene, &hidden)? {
+                if let Some(plan) = packed.getattr_opt("_range_plan")? {
+                    let changes = plan.call_method1("apply", (&packed, &hidden))?;
+                    packed.setattr("_range_changes", changes)?;
+                }
                 s.setattr("_hidden_tags", &hidden)?;
                 set(s, "pending")?.clear();
                 s.setattr("last_local", true)?;
@@ -1523,6 +1537,13 @@ impl InstanceUpdates {
         let np = py.import("numpy")?;
         let renderer = renderer.filter(|r| !r.is_none());
         let packed = s.getattr("packed")?;
+        if attr(s, "visibility_delta")?.is_truthy()? {
+            if let (Some(renderer), Some(changes)) = (&renderer, packed.getattr_opt("_range_changes")?) {
+                if !changes.is_empty()? {
+                    packed.call_method1("filter_draws", (renderer, &changes))?;
+                }
+            }
+        }
         let resident = s.getattr("resident")?;
         let changed = match &prepared {
             Some(batch) => batch.get_item(0)?,
@@ -1534,7 +1555,21 @@ impl InstanceUpdates {
         let mut anchors_moved: Vec<(usize, [f64; 3], [f64; 3])> = Vec::new();
         let uint8 = np.getattr("uint8")?;
         let flat = |array: &Obj<'py>| -> Reply<'py> { array.call_method1("view", (&uint8,))?.call_method1("reshape", (-1,)) };
-        let patched = if any_changed && prepared.is_none() {
+        let mut tagged_edit=false;
+        if any_changed && prepared.is_none() {
+            if let Some(filters) = packed
+                .getattr_opt("_element_filters")?
+                .filter(|f| !f.is_none() && f.len().unwrap_or(0) > 0)
+            {
+                for entry in changed.try_iter()? {
+                    if filters.contains(entry?.get_item(2)?)? {
+                        tagged_edit = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let patched = if any_changed && prepared.is_none() && !tagged_edit {
             let mut cache = slf.borrow_mut().plain.take();
             let applied = super::plain_edit::apply(s, &changed, renderer.as_ref(), &mut cache)?;
             slf.borrow_mut().plain = cache;
@@ -1589,7 +1624,6 @@ impl InstanceUpdates {
                 }
             };
             if let (Some(used), Some(added)) = (packed.getattr_opt("_element_tags")?, baked.getattr_opt("_element_tags")?) {
-                if added.is_truthy()? || used.is_truthy()? { packed.setattr("_element_filters", py.None())?; }
                 used.call_method1("update", (added,))?;
             }
             let baked_origins = baked.getattr("prototype_origins")?;
@@ -1644,6 +1678,40 @@ impl InstanceUpdates {
                     Some(row) => Some(u32_at(&baked_instances, row.extract::<usize>()? * INSTANCE_BYTES + 64) as usize),
                     None => None,
                 };
+                // A geometry replacement owns a new set of index runs. Adopt
+                // them at the resident code before the next visibility edit.
+                use super::element_ranges::ElementRanges;
+                let staged = baked.getattr_opt("_range_plan")?;
+                let parent = match packed.getattr_opt("_range_plan")? {
+                    Some(plan) => Some(plan.cast_into::<ElementRanges>()?),
+                    None if staged.is_some() => {
+                        let new = Bound::new(py, ElementRanges::default())?;
+                        packed.setattr("_range_plan", &new)?;
+                        packed.setattr("_sprite_codes", PySet::empty(py)?)?;
+                        Some(new)
+                    }
+                    None => None,
+                };
+                if let Some(plan) = parent {
+                    let staged = staged.map(|p| p.cast_into::<ElementRanges>()).transpose()?;
+                    let staged = staged.as_ref().map(|p| p.borrow());
+                    plan.borrow_mut().replace_part(at, staged.as_deref().zip(prototype));
+                    let sprites = packed.getattr("_sprite_codes")?;
+                    if prototypes.get_item(i)?.getattr("billboard")?.is_truthy()? {
+                        sprites.call_method1("add", (at,))?;
+                    } else {
+                        sprites.call_method1("discard", (at,))?;
+                    }
+                }
+                if let Some(filters) = packed.getattr_opt("_element_filters")?.filter(|v| !v.is_none()) {
+                    filters.call_method1("pop", (at, py.None()))?;
+                    if let Some(p) = prototype {
+                        let fields = baked.getattr("_element_filters")?.call_method1("get", (p,))?;
+                        if !fields.is_none() {
+                            filters.set_item(at, fields)?;
+                        }
+                    }
+                }
                 // count, first, base of the four draws; zeros when nothing bakes.
                 let entry_of = |table: usize| -> [u32; 3] {
                     match prototype {
@@ -1738,6 +1806,15 @@ impl InstanceUpdates {
                         anchors_moved.push((at, old, new));
                     }
                 }
+            }
+            if let Some(plan) = packed.getattr_opt("_range_plan")? {
+                let changes = plan.call_method1("apply", (&packed, s.getattr("_hidden_tags")?))?;
+                if !changes.is_empty()? {
+                    if let Some(renderer) = &renderer {
+                        packed.call_method1("filter_draws", (renderer, &changes))?;
+                    }
+                }
+                packed.setattr("_range_changes", changes)?;
             }
             let kept = PyList::empty(py);
             for (code, points) in exclusions.iter() {

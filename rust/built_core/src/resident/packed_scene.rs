@@ -221,15 +221,24 @@ impl PackedScene {
         })
     }
 
-    fn upload_arrays<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyTuple>, Obj<'py>)> {
+    fn upload_arrays<'py>(&self, py: Python<'py>, packed: &Obj<'py>) -> PyResult<(Bound<'py, PyTuple>, Obj<'py>)> {
         let np = py.import("numpy")?;
         let raw = |array: &Obj<'py>| -> PyResult<Obj<'py>> {
             array.call_method1("view", (np.getattr("uint8")?,))?.call_method1("reshape", (-1,))
         };
         let commands = np.call_method1("concatenate", ((self.commands.bind(py), self.edge_commands.bind(py)),))?;
+        let ix = match packed.getattr_opt("_range_plan")? {
+            Some(plan) => plan.call_method1("full_upload", (packed, &commands))?,
+            None => self.indices.bind(py).clone(),
+        };
         let prototypes = PyTuple::new(
             py,
-            [raw(self.vertices.bind(py))?, raw(self.indices.bind(py))?, raw(self.bounds.bind(py))?, raw(&commands)?],
+            [
+                raw(self.vertices.bind(py))?,
+                raw(&ix)?,
+                raw(self.bounds.bind(py))?,
+                raw(&commands)?,
+            ],
         )?;
         Ok((prototypes, raw(self.instances.bind(py))?))
     }
@@ -644,8 +653,41 @@ impl PackedScene {
         Ok(used)
     }
 
-    fn _upload_arrays<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyTuple>, Obj<'py>)> {
-        self.upload_arrays(py)
+    fn _upload_arrays<'py>(slf: &Bound<'py, Self>, py: Python<'py>) -> PyResult<(Bound<'py, PyTuple>, Obj<'py>)> {
+        slf.borrow().upload_arrays(py, slf.as_any())
+    }
+
+    #[pyo3(signature=(renderer,changes=None))]
+    fn filter_draws<'py>(slf: &Bound<'py, Self>, renderer: &Obj<'py>, changes: Option<&Obj<'py>>) -> PyResult<()> {
+        let py = slf.py();
+        let Some(plan) = slf.getattr_opt("_range_plan")? else {
+            return Ok(());
+        };
+        let draws = plan.call_method1("draws", (slf, changes))?;
+        if draws.is_empty()? {
+            return Ok(());
+        }
+        let vertices = slf
+            .getattr("vertices")?
+            .call_method1("view", ("uint8",))?
+            .call_method1("reshape", (-1,))?;
+        renderer.call_method1("filter_draws", (vertices, slf.getattr("indices")?, &draws))?;
+        let exclusions = slf.getattr("profile_exclusions")?;
+        if !exclusions.is_empty()? && renderer.hasattr("set_profile_exclusions")? {
+            let rows = draws.extract::<numpy::PyReadonlyArray2<u32>>()?;
+            let codes: std::collections::HashSet<_> = rows.as_array().column(0).iter().copied().collect();
+            let pairs = PyList::empty(py);
+            for item in exclusions.try_iter()? {
+                let item = item?;
+                if codes.contains(&item.get_item(0)?.extract::<u32>()?) {
+                    pairs.append(item)?;
+                }
+            }
+            if !pairs.is_empty() {
+                renderer.call_method1("set_profile_exclusions", (pairs,))?;
+            }
+        }
+        Ok(())
     }
 
     /// Validate and stage the geometry off the frame that installs it.
@@ -656,7 +698,7 @@ impl PackedScene {
             if this.instances.bind(py).len()? == 0 {
                 return Ok(());
             }
-            this.upload_arrays(py)?
+            this.upload_arrays(py, slf.as_any())?
         };
         let prepared = py.import("built_render")?.getattr("SceneUpload")?.call1((prototypes, instances))?;
         slf.as_any().setattr("_prepared_upload", prepared)
@@ -666,9 +708,9 @@ impl PackedScene {
         let py = slf.py();
         let own = slf.as_any().getattr("__dict__")?;
         let prepared = own.call_method1("pop", ("_prepared_upload", py.None()))?;
-        let (prototypes, instances) = slf.borrow().upload_arrays(py)?;
+        let (prototypes, instances) = slf.borrow().upload_arrays(py, slf.as_any())?;
         if prepared.is_none() {
-            renderer.call_method1("set_scene", (prototypes, instances))?;
+            renderer.call_method1("set_scene", (&prototypes, instances))?;
         } else {
             renderer.call_method1("set_prepared_scene", (prepared, instances))?;
         }
@@ -679,6 +721,16 @@ impl PackedScene {
         if renderer.hasattr("set_profile_exclusions")? {
             renderer.call_method1("set_profile_exclusions", (slf.borrow().profile_exclusions.bind(py),))?;
         }
+        if let Some(plan) = slf.getattr_opt("_range_plan")? {
+            renderer.call_method1(
+                "set_tag_layout",
+                (
+                    prototypes.get_item(0)?,
+                    plan.call_method1("draws", (slf, py.None(), true))?,
+                ),
+            )?;
+        }
+        Self::filter_draws(slf, renderer, None)?;
         let parity = py.import("views.wgpu_parity")?;
         if renderer.hasattr("set_material_transparency")? {
             renderer.call_method1("set_material_transparency", (parity.call_method1("has_transparency", (slf,))?,))?;
@@ -720,9 +772,18 @@ impl Room {
     }
 }
 
-/// The first `count` vertices and indices of `room`, as the record's arrays.
-fn room_views<'py>(room: &Bound<'py, Room>, count: usize) -> PyResult<(Obj<'py>, Obj<'py>)> {
-    let py = room.py();
+/// The packed scene and its NumPy arrays share one allocation, with a
+/// bounded tail for editing. A tag change can write indices in place
+/// without racing a background copy of those indices.
+pub(crate) fn baked_room<'py>(
+    py: Python<'py>, vertices: Vec<u8>, indices: Vec<u32>, count: usize,
+) -> PyResult<(Bound<'py, Room>, Bound<'py, PyArray1<u8>>, Bound<'py, PyArray1<u32>>)> {
+    let room = Bound::new(py, Room { vertices: vertices.into_boxed_slice(), indices: indices.into_boxed_slice() })?;
+    let (vertices, indices) = room_arrays(&room, count)?;
+    Ok((room, vertices, indices))
+}
+
+fn room_arrays<'py>(room: &Bound<'py, Room>, count: usize) -> PyResult<(Bound<'py, PyArray1<u8>>, Bound<'py, PyArray1<u32>>)> {
     let (vertices, indices) = {
         let r = room.borrow();
         if count > r.capacity() {
@@ -731,14 +792,17 @@ fn room_views<'py>(room: &Bound<'py, Room>, count: usize) -> PyResult<(Obj<'py>,
         (r.vertices.as_ptr(), r.indices.as_ptr())
     };
     // SAFETY: the room's allocations never move or shrink, each array
-    // keeps the room alive as its base, and `count` is within capacity.
-    let (vertices, indices) = unsafe {
-        (
-            PyArray1::<u8>::borrow_from_array(&ArrayView1::from_shape_ptr(count * VERTEX_BYTES, vertices), room.clone().into_any()),
-            PyArray1::<u32>::borrow_from_array(&ArrayView1::from_shape_ptr(count, indices), room.clone().into_any()),
-        )
-    };
-    Ok((vertices.call_method1("view", (dtype(py, "VERTEX")?,))?, indices.into_any()))
+    // keeps the room alive as its base, and count is within capacity.
+    unsafe { Ok((
+        PyArray1::<u8>::borrow_from_array(&ArrayView1::from_shape_ptr(count * VERTEX_BYTES, vertices), room.clone().into_any()),
+        PyArray1::<u32>::borrow_from_array(&ArrayView1::from_shape_ptr(count, indices), room.clone().into_any()),
+    )) }
+}
+
+/// The first count vertices and indices as the record's structured arrays.
+fn room_views<'py>(room: &Bound<'py, Room>, count: usize) -> PyResult<(Obj<'py>, Obj<'py>)> {
+    let (vertices, indices) = room_arrays(room, count)?;
+    Ok((vertices.call_method1("view", (dtype(room.py(), "VERTEX")?,))?, indices.into_any()))
 }
 
 /// A structured array over `bytes` (`INSTANCE` or `COMMAND`).

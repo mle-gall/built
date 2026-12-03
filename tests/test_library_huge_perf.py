@@ -15,7 +15,7 @@ BUDGET_MS = {"open": 200, "components": 100, "materials": 100, "close": 50,
              "first_press": 50, "line_commit": 150, "erase_commit": 150}
 
 
-def large_document(folder, *, survey=False):
+def large_document(folder, *, survey=False, face_tags=0):
     """3,000 distinct, painted 26x26 grids in four-deep assemblies, plus two links."""
     from built_core import Matrix4, Vec3 as V, links
     from built_core.group import Group
@@ -42,12 +42,18 @@ def large_document(folder, *, survey=False):
         elif not survey and i % 150 == 0:
             mat.texture = {"path": str(texture), "sw": 1., "sh": 1.}
         seed.materials[name] = mat
+    if face_tags:
+        from built_core.layers import Layer
+        for i in range(face_tags):
+            seed.layers.append(Layer(f"Surface {i:02}"))
     grid = Group(name="Grid")
     grid.xform = Matrix4()
     for y in range(26):
         for x in range(26):
             f = grid.mesh.add_face([V(x,y,0), V(x+1,y,0), V(x+1,y+1,0), V(x,y+1,0)])
             f.attrs["mat"] = "Finish 0000"
+            if face_tags:
+                f.attrs["layer"] = f"Surface {(26*y + x) % face_tags:02}"
     seed.groups.append(grid)
     for i in range(2):
         linked = Scene()
@@ -78,7 +84,8 @@ def large_document(folder, *, survey=False):
         for i in range(3000):
             proto = json.loads(json.dumps(template).replace("Finish 0000", f"Finish {i:04}"))
             if survey and i < 200:
-                proto["geom"]["face_attrs"][0]["texture"] = scene["materials"][i]["texture"]
+                for attrs in proto["geom"]["face_attrs"]:
+                    attrs["texture"] = scene["materials"][i]["texture"]
             member = f"geom/grid-{i}.bin"
             proto["geom"]["member"] = member
             dst.writestr(member, block)
@@ -427,3 +434,40 @@ def test_visibility_masks_for_large_placement_sets(native_host):
             assert view.packed is packed
             assert (packed.instances["info"][:, 2] & 1).sum() == (0 if visible else count)
             print(f"{count:,} placements, visible={visible}, {elapsed:.2f} ms")
+
+
+@pytest.mark.perf
+def test_tag_on_faces_of_ten_thousand_prototypes(native_host):
+    from time import perf_counter
+    from built_core import Vec3
+    from built_core.group import Group
+    from built_core.layers import Layer
+    from built_core.protocol import commands
+    from tests.shell_isolation import attach_test_renderer
+
+    attach_test_renderer(native_host)
+    scene = native_host.viewport.scene
+    scene.clear()
+    scene.layers.append(Layer("Panels"))
+    groups = []
+    for i in range(10_000):
+        group = Group()
+        for x in (0, 3):
+            face = group.mesh.add_face([Vec3(x, 0, 0), Vec3(x + 1, 0, 0), Vec3(x, 1 + i * .0001, 0)])
+            if x == 0:
+                face.attrs["layer"] = "Panels"
+        groups.append(group)
+    scene.groups = groups
+    view = native_host.view
+    view.set_scene(scene, focus=(0., 0., 0.))
+    packed, packs = view.packed, view.full_packs
+    assert len(packed.commands) == 10_000
+    for visible in (False, True):
+        start = perf_counter()
+        commands.set_tag_state(native_host.viewport.history, tags=["Panels"], visible=visible)
+        view.set_scene(scene)
+        elapsed = (perf_counter() - start) * 1000
+        assert view.full_packs == packs and view.packed is packed
+        assert (packed.commands["count"] == (6 if visible else 3)).all()
+        print(f"10,000 mixed prototypes, visible={visible}, {elapsed:.2f} ms")
+        assert elapsed < 50

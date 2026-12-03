@@ -1566,8 +1566,9 @@ impl InstanceSet {
     /// the bake stores them, the distance as ``segment_distances`` gives
     /// it, bit for bit.
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    #[pyo3(signature=(cand,mvp,w,h,px,py_,radius,cap,masks=None,single_code=None))]
     fn edges_near<'py>(&self, py: Python<'py>, cand: PyReadonlyArray1<'py, i64>, mvp: Vec<f64>,
-                       w: f64, h: f64, px: f64, py_: f64, radius: f64, cap: usize)
+                       w: f64, h: f64, px: f64, py_: f64, radius: f64, cap: usize, masks: Option<&resident::element_ranges::PickMasks>,single_code:Option<usize>)
         -> PyResult<(Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<i64>>,
                      Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<f64>>,
                      Bound<'py, PyArray1<f64>>)> {
@@ -1603,7 +1604,20 @@ impl InstanceSet {
                 for &(gap, order, row) in &gaps {
                     if !heap.may_take(gap) { break; }
                     let p = &self.places[row as usize];
-                    self.protos[p.proto].edges_near(&p.m, &a, w, h, px, py_, order, row, &mut heap);
+                    self.protos[p.proto].edges_near(
+                        masks
+                            .and_then(|m| m.0.get(&single_code.unwrap_or(p.proto)))
+                            .map(|m| m.edges.as_slice()),
+                        &p.m,
+                        &a,
+                        w,
+                        h,
+                        px,
+                        py_,
+                        order,
+                        row,
+                        &mut heap,
+                    );
                 }
                 return heap.into_sorted();
             }
@@ -1626,7 +1640,7 @@ impl InstanceSet {
                         let mut own = instances::NearHeap::bounded(cap, radius, bound);
                         if own.may_take(g) {
                             let p = &self.places[i as usize];
-                            self.protos[p.proto].edges_near(&p.m, &a, w, h, px, py_, k, i,
+                            self.protos[p.proto].edges_near(masks.and_then(|m|m.0.get(&single_code.unwrap_or(p.proto))).map(|m|m.edges.as_slice()),&p.m, &a, w, h, px, py_, k, i,
                                                             &mut own);
                         }
                         own.into_sorted()
@@ -1818,8 +1832,9 @@ impl InstanceSet {
     /// to, ordered by placement then prototype triangle — a superset of
     /// what the exact test accepts, for the caller to decide on.
     #[allow(clippy::type_complexity)]
+    #[pyo3(signature=(cand,origin,d,limit,masks=None,single_code=None))]
     fn ray_cands<'py>(&self, py: Python<'py>, cand: PyReadonlyArray1<'py, i64>,
-                      origin: (f64, f64, f64), d: (f64, f64, f64), limit: f64)
+                      origin: (f64, f64, f64), d: (f64, f64, f64), limit: f64, masks:Option<&resident::element_ranges::PickMasks>, single_code:Option<usize>)
         -> PyResult<(Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<i64>>,
                      Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<f64>>,
                      Bound<'py, PyArray2<f64>>)> {
@@ -1857,7 +1872,11 @@ impl InstanceSet {
             }
             rows.sort_unstable();
             rows.dedup();
+            let mask = masks.and_then(|m| m.0.get(&single_code.unwrap_or(p.proto)));
             for r in rows {
+                if mask.is_some_and(|m| m.triangles.get(r) == Some(&false)) {
+                    continue;
+                }
                 let (x, y, z) = pr.world_tri(&p.m, r);
                 pl.push(i as i64);
                 tr.push(r as i64);

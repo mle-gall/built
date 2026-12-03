@@ -617,6 +617,10 @@ pub(super) fn apply(
         return Ok(false);
     }
     let rows = rows(&mesh, st, &s.getattr("_hidden_tags")?)?;
+    // A newly assigned primitive tag needs new resident index runs.
+    if !st.layers.is_empty() || rows.rows.iter().any(|r| r.contains("layer").unwrap_or(false)) {
+        return Ok(false);
+    }
     let mut dirty = Set::default();
     if st.frame != l.state.frame {
         // Drawing can publish the edit from a temporary model frame. UV

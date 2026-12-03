@@ -387,7 +387,7 @@ fn fill(p: &[V3], prepared: &Prepared, bytes: &mut [u8], indices: &mut [u32]) {
 }
 
 #[pyfunction]
-#[pyo3(signature = (pos, corners, sizes, counts, colors, hidden, edges, flags, offsets, attributes, hypot, material_maps, material_paints, retain_hidden=false, corner_normals=None, edit_room=false, geometry_cache=None))]
+#[pyo3(signature = (pos, corners, sizes, counts, colors, hidden, edges, flags, offsets, attributes, hypot, material_maps, material_paints, retain_hidden=false, corner_normals=None, edit_room=false, geometry_cache=None, element_ranges=None))]
 pub fn bake_scene<'py>(
     py: Python<'py>,
     pos: PyReadonlyArray2<'_, f32>,
@@ -407,6 +407,7 @@ pub fn bake_scene<'py>(
     corner_normals: Option<PyReadonlyArray2<'_, f32>>,
     edit_room: bool,
     geometry_cache: Option<&GeometryCache>,
+    element_ranges: Option<&Bound<'py, pyo3::types::PyDict>>,
 ) -> PyResult<(
     Bound<'py, PyArray1<u8>>,
     Bound<'py, PyArray1<u32>>,
@@ -514,7 +515,23 @@ pub fn bake_scene<'py>(
     };
     let exact = exact.as_deref();
     // Borrowed read-only NumPy slices stay alive throughout this synchronous call.
-    let (bytes, indices, bounds, table, materials) = py.detach(|| {
+    use crate::resident::element_ranges::{read_inputs, ElementRanges, Part};
+    let resident = element_ranges.is_some();
+    let tags = element_ranges.map(read_inputs).transpose()?.unwrap_or_default();
+    for (&code, source) in &tags {
+        let pair = offsets.get(code..=code.saturating_add(1)).ok_or_else(invalid)?;
+        if source.faces.len() != pair[1][3] - pair[0][3]
+            || source.edges.len() != pair[1][4] - pair[0][4]
+            || source
+                .faces
+                .iter()
+                .chain(&source.edges)
+                .any(|&tag| tag as usize > source.names.len())
+        {
+            return Err(invalid());
+        }
+    }
+    let (bytes, indices, used, bounds, table, materials, parts) = py.detach(|| {
         // One prototype (a rebake) runs here, not on a pool thread: under a
         // busy machine each hand-off cost more than the work it moved.
         let one = offsets.len() == 2;
@@ -553,8 +570,14 @@ pub fn bake_scene<'py>(
             .iter()
             .map(|p| span(p.triangles.len() * 3 + p.edges.len() * 2))
             .sum();
-        let mut bytes = vec![0u8; total * 28];
-        let mut indices = vec![0u32; total];
+        // Keep a modest append tail in the original allocation. A first
+        // small edit on a large model must not copy the full scene. Tagged
+        // scenes also need stable writable indices throughout reservation.
+        let spare = if resident && (total >= 196608 || !tags.is_empty()) {
+            (total / 32).clamp(32, 4096)
+        } else { 0 };
+        let mut bytes = vec![0u8; (total + spare) * 28];
+        let mut indices = vec![0u32; total + spare];
         let mut bounds = Vec::with_capacity(prepared.len() * 8);
         let stride = if retain_hidden { 5 } else { 3 };
         let mut table = Vec::with_capacity(prepared.len() * stride);
@@ -701,16 +724,53 @@ pub fn bake_scene<'py>(
                     rows: materials[start..end].to_vec() });
             }
         }
+        let parts = tags
+            .par_iter()
+            .map(|(&code, source)| {
+                let (a, b) = (offsets[code], offsets[code + 1]);
+                let p = &prepared[code];
+                (
+                    code,
+                    Part::build(
+                        source,
+                        &p.faces,
+                        p.visible_triangles,
+                        &p.edges,
+                        p.visible_edges,
+                        &edges[a[4]..b[4]],
+                        &pts[a[0]..b[0]],
+                        &corners[a[1]..b[1]],
+                        &s[a[2]..b[2]],
+                        &f[a[3]..b[3]],
+                    ),
+                )
+            })
+            .collect::<HashMap<_, _>>();
         if let Some(cache) = geometry_cache {
             if let Some(retained) = prepared.into_iter().find_map(|p| p.retained) {
                 *cache.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(retained.next);
             }
         }
-        (bytes, indices, bounds, table, materials)
+        (bytes, indices, total, bounds, table, materials, parts)
     });
+    if !parts.is_empty() {
+        let mut plan = ElementRanges::default();
+        plan.parts = parts
+            .into_iter()
+            .map(|(code, part)| (code, std::sync::Arc::new(part)))
+            .collect();
+        element_ranges.unwrap().set_item("plan", Bound::new(py, plan)?)?;
+    }
+    let (vertices, indices) = if indices.len() > used {
+        let (room, vertices, indices) = crate::resident::packed_scene::baked_room(py, bytes, indices, used)?;
+        element_ranges.unwrap().set_item("room", room)?;
+        (vertices, indices)
+    } else {
+        (PyArray1::from_vec(py, bytes), PyArray1::from_vec(py, indices))
+    };
     Ok((
-        PyArray1::from_vec(py, bytes),
-        PyArray1::from_vec(py, indices),
+        vertices,
+        indices,
         PyArray1::from_vec(py, bounds),
         PyArray1::from_vec(py, table),
         PyArray1::from_vec(py, materials),

@@ -150,6 +150,9 @@ mod backend;
 mod align;
 mod edge_memo;
 mod edges;
+mod tag_draws;
+mod tag_draws_topology;
+mod drawable;
 mod faces;
 mod scene_upload;
 use scene_upload::{SceneUpload, PrototypeArrays};
@@ -179,6 +182,8 @@ struct TimingSlot {
     pending: Option<std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>>,
 }
 struct Scene {
+    tag_edge_slots: std::collections::HashMap<usize, (usize, usize)>,
+    tag_topology: std::collections::HashMap<usize, std::sync::Arc<tag_draws_topology::Topology>>,
     material_shifts: Vec<i64>,
     material_data: Vec<u8>,
     material_layout_dirty: bool,
@@ -242,7 +247,8 @@ impl PickRead {
 /// sun's depth map) stays single in the Renderer; ``bind_target`` swaps one
 /// of these into the live fields, so every existing pass keeps working.
 struct Target {
-    surface: Option<wgpu::Surface<'static>>,
+    surface: Option<std::sync::Arc<wgpu::Surface<'static>>>,
+    acquisition: Option<drawable::Acquisition>,
     config: wgpu::SurfaceConfiguration,
     depth: wgpu::Texture,
     offscreen: wgpu::Texture,
@@ -318,7 +324,9 @@ struct Renderer {
     ghost_objects: preview::Preview,
     /// The rows a Move or Rotate carries, drawn translucent (see_through.rs).
     see_through: see_through::SeeThrough,
-    surface: Option<wgpu::Surface<'static>>,
+    surface: Option<std::sync::Arc<wgpu::Surface<'static>>>,
+    acquisition: Option<drawable::Acquisition>,
+    ready_drawable: Option<wgpu::SurfaceTexture>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -966,7 +974,9 @@ impl Renderer {
             last_cpu: 0.,
             last_acquire: 0.,
             frame_stages: [0.; 5],
-            surface,
+            surface: surface.map(std::sync::Arc::new),
+            acquisition: None,
+            ready_drawable: None,
             device,
             queue,
             config,
@@ -1211,6 +1221,8 @@ impl Renderer {
                 face.first as usize, nf + edit_slack(nf), edge.first as usize / 6, ne + if keep_edge_slack { edit_slack(ne) } else { 0 }]);
         }
         self.scene = Some(Scene {
+            tag_edge_slots: Default::default(),
+            tag_topology: Default::default(),
             edge_data: expanded_v,
             edge_records,
             viewpoints,
@@ -1269,12 +1281,60 @@ impl Renderer {
         Ok(())
     }
     /// Append compact replacement ranges while preserving placement identities.
+    #[getter]
+    fn tag_topology_bytes(&self) -> usize {
+        self.scene.as_ref().map_or(0, |s| {
+            let mut seen = std::collections::HashSet::new();
+            s.tag_topology
+                .values()
+                .filter(|t| seen.insert(std::sync::Arc::as_ptr(t)))
+                .map(|t| t.bytes())
+                .sum()
+        })
+    }
+
+    fn set_tag_layout(
+        &mut self,
+        vertices: PyReadonlyArray1<'_, u8>,
+        draws: numpy::PyReadonlyArray2<'_, u32>,
+    ) -> PyResult<()> {
+        use numpy::PyUntypedArrayMethods;
+        if draws.shape()[1] != 10 {
+            return Err(PyValueError::new_err("invalid tagged draw table"));
+        }
+        let scene = self
+            .scene
+            .as_mut()
+            .ok_or_else(|| PyValueError::new_err("set_scene first"))?;
+        tag_draws::install(scene, vertices.as_slice()?, draws.as_slice()?.as_chunks::<10>().0)
+    }
+
+    fn filter_draws(
+        &mut self,
+        vertices: PyReadonlyArray1<'_, u8>,
+        indices: PyReadonlyArray1<'_, u32>,
+        draws: numpy::PyReadonlyArray2<'_, u32>,
+    ) -> PyResult<()> {
+        use numpy::PyUntypedArrayMethods;
+        if draws.shape()[1] != 10 {
+            return Err(PyValueError::new_err("invalid tagged draw table"));
+        }
+        tag_draws::apply(
+            self,
+            vertices.as_slice()?,
+            indices.as_slice()?,
+            draws.as_slice()?.as_chunks::<10>().0,
+        )
+    }
+
     fn replace_prototype(&mut self, id: usize, vertices: PyReadonlyArray1<'_, u8>,
         indices: PyReadonlyArray1<'_, u8>, bounds: PyReadonlyArray1<'_, u8>, faces: u32) -> PyResult<()> {
         self.end_tool_geometry();
         self.sun.invalidate();
         let (v, ix, bounds) = (vertices.as_slice()?, indices.as_slice()?, bounds.as_slice()?);
         let s = self.scene.as_mut().ok_or_else(|| PyValueError::new_err("set_scene first"))?;
+        s.tag_edge_slots.remove(&id);
+        s.tag_topology.remove(&id);
         if id > s.p as usize || v.len()%28 != 0 || ix.len()%4 != 0 || bounds.len()!=32 || faces as usize > ix.len()/4 {
             return Err(PyValueError::new_err("invalid prototype"));
         }
@@ -2281,6 +2341,7 @@ impl Renderer {
         self.config.width = ((w as f64 * scale) as u32).max(1);
         self.config.height = ((h as f64 * scale) as u32).max(1);
         if let Some(ui) = &mut self.ui { ui.release_model_texture(self.active); }
+        if let Some(acquisition)=self.acquisition.as_mut(){drop(acquisition.finish());}
         if let Some(surface) = &self.surface { surface.configure(&self.device, &self.config); }
         self.transparency.resize(&self.device, self.config.width, self.config.height);
         self.aa.resize(&self.device, self.config.width, self.config.height);
@@ -2298,12 +2359,44 @@ impl Renderer {
             wgpu::TextureFormat::R32Uint,
         );
     }
+    fn render_navigation(&mut self) -> PyResult<Option<(f64, Option<f64>)>> {
+        let Some(surface) = &self.surface else {
+            return self.render(true).map(Some);
+        };
+        if self.capture_next || self.pick_pending {
+            return self.render(true).map(Some);
+        }
+        if self.acquisition.is_none() {
+            self.acquisition = Some(drawable::Acquisition::new(surface.clone(), self.device.clone())?);
+        }
+        let Some(frame) = self.acquisition.as_mut().unwrap().poll() else {
+            return Ok(None);
+        };
+        let frame = frame.map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.ready_drawable = Some(frame);
+        self.render(true).map(Some)
+    }
+
     #[pyo3(signature = (present=true))]
     fn render(&mut self, present: bool) -> PyResult<(f64, Option<f64>)> {
+        let ready = self.ready_drawable.take();
+        let navigating = ready.is_some();
+        let ready = if present && ready.is_none() {
+            self.acquisition
+                .as_mut()
+                .and_then(|a| a.finish())
+                .transpose()
+                .map_err(|e| PyValueError::new_err(e.to_string()))?
+        } else {
+            ready
+        };
         self.pick_read.pixel = None;
         let start = Instant::now();
-        // Poll completion only; never wait for a timestamp in the render path.
-        self.device.poll(wgpu::Maintain::Poll);
+        // An interactive drawable arrives after the worker has polled its
+        // device. Poll on this thread for synchronous and offscreen frames.
+        if !navigating {
+            self.device.poll(wgpu::Maintain::Poll);
+        }
         for slot in &mut self.timings {
             let ready = slot.pending.as_ref().and_then(|rx| rx.try_recv().ok());
             if let Some(result) = ready {
@@ -2346,7 +2439,7 @@ impl Renderer {
         let polled = Instant::now();
         // Metal can wait for the compositor here. The document adapter can
         // continue populating the private scene during that wait.
-        let frame = if let Some(surface) = self.surface.as_ref().filter(|_| present) { Some(Python::attach(|py| py.detach(|| surface.get_current_texture()))
+        let frame = if ready.is_some(){ready} else if let Some(surface) = self.surface.as_ref().filter(|_| present) { Some(Python::attach(|py| py.detach(|| surface.get_current_texture()))
             .map_err(|e| PyValueError::new_err(e.to_string()))?) } else { None };
         let target = frame.as_ref().map(|f| &f.texture).unwrap_or(&self.offscreen);
         let acquired = Instant::now();
@@ -2617,7 +2710,14 @@ impl Renderer {
         let command = e.finish();
         let encoded = Instant::now();
         let queue = &self.queue;
-        Python::attach(|py| py.detach(|| queue.submit([command])));
+        if navigating {
+            // The drawable worker already handles compositor backpressure.
+            // Releasing the GIL for this short submission can leave input
+            // waiting on the inference or recovery worker after Metal returns.
+            queue.submit([command]);
+        } else {
+            Python::attach(|py| py.detach(|| queue.submit([command])));
+        }
         let submitted = Instant::now();
         if let Some(read) = capture {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -2677,6 +2777,7 @@ impl Renderer {
         self.last_cpu = cpu;
         Ok((cpu, self.last_gpu))
     }
+
     /// Poll/readback, acquire, encode, submit, present, in milliseconds.
     fn frame_stage_timings(&self) -> Vec<f64> { self.frame_stages.to_vec() }
     fn request_capture(&mut self) {
@@ -3673,7 +3774,9 @@ impl Renderer {
             transparency.bind_scene(d, &self.camera, &s.inst, &s.survivors, &self.look.buffer);
         }
         let target = Target {
-            surface, config,
+            surface: surface.map(std::sync::Arc::new),
+            acquisition: None,
+            config,
             depth: texture(d, w, h, wgpu::TextureFormat::Depth32Float),
             offscreen: texture(d, w, h, self.config.format),
             ids: texture(d, w, h, wgpu::TextureFormat::R32Uint),
@@ -3735,6 +3838,7 @@ impl Renderer {
     fn swap_live(&mut self, t: &mut Target) {
         use std::mem::swap;
         swap(&mut self.surface, &mut t.surface);
+        swap(&mut self.acquisition, &mut t.acquisition);
         swap(&mut self.config, &mut t.config);
         swap(&mut self.depth, &mut t.depth);
         swap(&mut self.offscreen, &mut t.offscreen);

@@ -263,7 +263,16 @@ fn present_frame<'py>(a: &Args<'py>) -> Reply<'py> {
     // End R3c-2a section widgets.
     let ui = py.import("views.wgpu_ui")?;
     ui.call_method1("before_frame", (&view,))?;
-    let timing = renderer.call_method0("render")?;
+    let timing = if !pick_only && truthy(&view, "_drag_nav")? && renderer.hasattr("render_navigation")? {
+        let frame = renderer.call_method0("render_navigation")?;
+        if frame.is_none() {
+            view.call_method0("update")?;
+            return Ok(none(py));
+        }
+        frame
+    } else {
+        renderer.call_method0("render")?
+    };
     let (cpu, gpu) = (timing.get_item(0)?, timing.get_item(1)?);
     if attr(&renderer, "needs_shadow_fit")?.is(&pyo3::types::PyBool::new(py, true)) && !settle.call_method0("isActive")?.is_truthy()? {
         settle.call_method1("start", (80,))?;

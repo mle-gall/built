@@ -1353,9 +1353,12 @@ impl Proto {
     /// gives them (the part in front of the eye) — but those in BVH branches whose
     /// screen box lies farther than what the heap can still take.
     #[allow(clippy::too_many_arguments)]
-    pub fn edges_near(&self, m: &[f64; 16], mvp: &[f64; 16], w: f64, h: f64, px: f64,
+    pub fn edges_near(&self, keep:Option<&[bool]>, m: &[f64; 16], mvp: &[f64; 16], w: f64, h: f64, px: f64,
                       py: f64, k: usize, place: i64, heap: &mut NearHeap) {
         let one = |i: usize, heap: &mut NearHeap| {
+            if keep.is_some_and(|mask| mask.get(i) == Some(&false)) {
+                return;
+            }
             let e = &self.edges[i];
             let a = corner(m, e[0]);
             let b = corner(m, e[1]);
