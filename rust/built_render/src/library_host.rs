@@ -1234,7 +1234,12 @@ impl ComponentsProvider {
             out.append(loads(py,&s(py,&entry.to_string()))?)?;
         }
         let manifests = collections::manifests()?;
-        for entry in collections::family_items(&manifests) {
+        // An imported family's copies, counted by its types' keys (as
+        // its components' by template).
+        let family_uses = components::copy_counts(&scene)?.1;
+        for mut entry in collections::family_items(&manifests) {
+            let n: u64 = entry["family_rows"].as_object().into_iter().flatten().map(|(k, _)| family_uses.get(k).copied().unwrap_or(0)).sum();
+            entry["uses"] = serde_json::json!(n);
             out.append(loads(py,&s(py,&entry.to_string()))?)?;
         }
         ctx.getattr("view")?.setattr("_library_collections", Bound::new(py, FamilyCollections(manifests))?)?;

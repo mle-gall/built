@@ -52,25 +52,71 @@ pub(crate) fn library_items(ctx: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
     let py = ctx.py();
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let scene = ctx.getattr_opt("scene")?.filter(|s| !s.is_none() && s.hasattr("_root").unwrap_or(false));
+    let counts = match &scene {
+        Some(s) => copy_counts(s)?.0,
+        None => Default::default(),
+    };
+    let uses = |t: &Value| counts.get(t["uid"].as_str().unwrap_or("")).copied().unwrap_or(0);
     for f in super::types::found(ctx)? {
         if !is_template(&f.row) {
             continue;
         }
         let row = super::types::merged_row(&f);
         seen.insert(row["uid"].as_str().unwrap_or("").to_owned());
-        out.push(item(&row, &f.source, &f.label));
+        let mut it = item(&row, &f.source, &f.label);
+        it["uses"] = json!(uses(&row));
+        out.push(it);
     }
     // The model's own (made here with Make parametric…, or placed from a
     // Library that is not on this machine).
-    if let Some(scene) = ctx.getattr_opt("scene")?.filter(|s| !s.is_none() && s.hasattr("_root").unwrap_or(false)) {
-        for t in proto(py)?.call_method1("component_templates", (&scene,))?.try_iter()? {
+    if let Some(scene) = &scene {
+        for t in proto(py)?.call_method1("component_templates", (scene,))?.try_iter()? {
             let t = val(py, &t?)?;
             if seen.insert(t["uid"].as_str().unwrap_or("").to_owned()) {
-                out.push(item(&t, "model", "In this model"));
+                let mut it = item(&t, "model", "In this model");
+                it["uses"] = json!(uses(&t));
+                out.push(it);
             }
         }
     }
     Ok(out)
+}
+
+/// How many placed copies each component template and each imported
+/// family type has in the model: by template uid (`built.component`) and
+/// by family type key (`library_family_type`). One walk per model version;
+/// the Library's table and its usage facet read the same counts.
+pub(crate) fn copy_counts(scene: &Bound<'_, PyAny>) -> PyResult<(std::collections::HashMap<String, u64>, std::collections::HashMap<String, u64>)> {
+    let py = scene.py();
+    let version = scene.getattr("version")?;
+    if let Some(cached) = scene.getattr_opt("_component_copy_counts")?.filter(|c| !c.is_none()) {
+        if cached.get_item(0)?.eq(&version)? {
+            let v = val(py, &cached.get_item(1)?)?;
+            return Ok((serde_json::from_value(v[0].clone()).unwrap_or_default(), serde_json::from_value(v[1].clone()).unwrap_or_default()));
+        }
+    }
+    let mut templates: std::collections::HashMap<String, u64> = Default::default();
+    let mut families: std::collections::HashMap<String, u64> = Default::default();
+    for g in py.import("built_core")?.call_method1("purge_iter_groups", (scene.getattr("groups")?,))?.try_iter()? {
+        let g = g?;
+        let ext = g.getattr("ext")?;
+        if ext.is_none() {
+            continue;
+        }
+        let c = ext.call_method1("get", ("built.component",))?;
+        if !c.is_none() {
+            if let Ok(Some(uid)) = c.call_method1("get", ("preset",)).and_then(|u| u.extract::<Option<String>>()) {
+                *templates.entry(uid).or_default() += 1;
+            }
+            continue;
+        }
+        if let Ok(Some(key)) = ext.call_method1("get", ("library_family_type",)).and_then(|k| k.extract::<Option<String>>()) {
+            *families.entry(key).or_default() += 1;
+        }
+    }
+    scene.setattr("_component_copy_counts", (version, obj(py, &json!([templates, families]))?))?;
+    Ok((templates, families))
 }
 
 /// Templates by their thumbnail key (`template:<uid>:<rev>`), filled as
@@ -218,6 +264,7 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
             let swap = val(py, &swap)?;
             if swap["owners"] == json!(uids) {
                 d["swap"] = swap["choices"].clone();
+                d["swap_whole"] = swap["whole"].clone();
             }
         }
         if let Some(tried) = scene.getattr_opt("_component_tried")?.filter(|v| !v.is_none()) {
@@ -427,19 +474,35 @@ fn family_info(scene: &Bound<'_, PyAny>, groups: &[Bound<'_, PyAny>]) -> PyResul
             }
             _ => Vec::new(),
         };
-        let custom = ext_of(&groups[0], "rfa_custom")?.unwrap_or_default();
-        let mut n_custom = 0;
-        let values: Vec<Value> = rfa["parameters"].as_array().into_iter().flatten().take(8).map(|p| {
+        // Each selected copy's own overrides: a value that differs across
+        // them reads mixed (and an edit patches that field on each copy).
+        let customs: Vec<Value> = groups.iter().map(|g| ext_of(g, "rfa_custom").map(|c| c.unwrap_or_default())).collect::<PyResult<_>>()?;
+        let count = |c: &Value| c.as_object().map_or(0, |m| m.values().filter(|v| !v.is_null()).count());
+        // Every override counts and stays reachable (with its Revert),
+        // wherever it sits in the family's order: the followed and edited
+        // values first, the rest of the data behind "more". Several copies
+        // count the copies that have one.
+        let n_custom = if groups.len() == 1 { count(&customs[0]) } else { customs.iter().filter(|c| count(c) > 0).count() };
+        let mut values: Vec<Value> = rfa["parameters"].as_array().into_iter().flatten().map(|p| {
             let length = p["kind"].as_str().is_some_and(|k| k.eq_ignore_ascii_case("length"));
             let name = p["name"].as_str().unwrap_or("");
-            let edited = custom.get(name).and_then(Value::as_f64);
-            if edited.is_some() {
-                n_custom += 1;
+            let given = p["value"].as_str().map(String::from).unwrap_or_else(|| p["value"].to_string());
+            let mut shown: Vec<String> = Vec::new();
+            for c in &customs {
+                let v = c.get(name).and_then(Value::as_f64).map(built_types::show_number).unwrap_or_else(|| given.clone());
+                if !shown.contains(&v) {
+                    shown.push(v);
+                }
             }
-            let value = edited.map(built_types::show_number).unwrap_or_else(|| p["value"].as_str().map(String::from).unwrap_or_else(|| p["value"].to_string()));
+            let edited = customs.iter().any(|c| c.get(name).and_then(Value::as_f64).is_some());
             json!({"key": p["name"], "label": p["name"], "kind": if length { "length" } else { "text" }, "unit": if length { "mm" } else { "" },
-                   "value": value, "editable": length && followed.iter().any(|f| f == name), "custom": edited.is_some()})
+                   "value": shown.join(" · "), "mixed": shown.len() > 1, "editable": length && followed.iter().any(|f| f == name), "custom": edited})
         }).collect();
+        values.sort_by_key(|v| !(v["editable"] == true || v["custom"] == true));
+        let lead = values.iter().filter(|v| v["editable"] == true || v["custom"] == true).count().max(8);
+        for (i, v) in values.iter_mut().enumerate() {
+            v["more"] = json!(i >= lead);
+        }
         d["type_values"] = json!(values);
         d["custom"] = json!(n_custom);
         if !followed.is_empty() {
@@ -449,6 +512,54 @@ fn family_info(scene: &Bound<'_, PyAny>, groups: &[Bound<'_, PyAny>]) -> PyResul
     }
     let _ = py;
     Ok(d)
+}
+
+/// Open the Swap preview for parametric copies (the inspector's Swap
+/// component… and the viewport's Replace component…, decision E16): each
+/// other component item with what its parameters carry and lose, and the
+/// explicit choice to replace the whole definition.
+pub(crate) fn open_swap(win: &Bound<'_, PyAny>, owners: &[String]) -> PyResult<()> {
+    let py = win.py();
+    let scene = win.getattr("viewport")?.getattr("scene")?;
+    let p = proto(py)?;
+    let Some(first) = owners.first() else { return Ok(()) };
+    let g = scene.call_method1("resolve_occurrence", (vec![first.clone()],))?;
+    if g.is_none() {
+        return Ok(());
+    }
+    let c = ext_of(&g, "built.component")?.unwrap_or_default();
+    let ctx = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
+    ctx.setattr("scene", &scene)?;
+    let mut choices = Vec::new();
+    for it in library_items(&ctx)? {
+        if it["template"]["uid"] == c["preset"] {
+            continue;
+        }
+        let pre = p.call_method1("component_swap_preview", (&scene, first.clone(), obj(py, &it["template"])?))?;
+        if pre.is_none() {
+            continue;
+        }
+        let pre = val(py, &pre)?;
+        choices.push(json!({"key": it["key"], "name": it["name"], "category": it["category"], "type_label": pre["type_label"],
+            "carry": pre["carry"], "lose": pre["lose"]}));
+    }
+    scene.setattr("_component_swap", obj(py, &json!({"owners": owners, "choices": choices, "whole": true}))?)?;
+    win.getattr("view")?.setattr("_panel_selection_sig", py.None())?;
+    Ok(())
+}
+
+/// Whether every selected placement is a parametric copy (Replace
+/// component… then opens the Swap preview).
+pub(crate) fn parametric_owners(groups: &Bound<'_, PyAny>) -> PyResult<Option<Vec<String>>> {
+    let mut out = Vec::new();
+    for g in groups.try_iter()? {
+        let g = g?;
+        if ext_of(&g, "built.component")?.is_none() {
+            return Ok(None);
+        }
+        out.push(g.getattr("uid")?.extract()?);
+    }
+    Ok((!out.is_empty()).then_some(out))
 }
 
 /// A placement's box in its own frame: its mesh and its children's.
@@ -489,23 +600,39 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
     let p = proto(py)?;
     match verb {
         "set" | "revert" if family => {
-            // A stretched family's Custom values (decision 4): the copies
-            // move onto a definition stretched to them, in one step.
-            let mut custom = if verb == "revert" { serde_json::Map::new() } else { ext_of(&groups[0], "rfa_custom")?.and_then(|c| c.as_object().cloned()).unwrap_or_default() };
-            for (k, val) in v["values"].as_object().into_iter().flatten() {
-                if val.is_null() { custom.remove(k); } else { custom.insert(k.clone(), val.clone()); }
+            // A stretched family's Custom values (decision 4): each copy's
+            // own values with the edited field patched (a bulk edit of Width
+            // keeps every copy's Travel), onto a definition stretched to
+            // them; copies with equal results share one. One step.
+            let mut built: std::collections::HashMap<String, Bound<'_, PyAny>> = std::collections::HashMap::new();
+            let mut sources = Vec::new();
+            for g in &groups {
+                let mut custom = if verb == "revert" { serde_json::Map::new() } else { ext_of(g, "rfa_custom")?.and_then(|c| c.as_object().cloned()).unwrap_or_default() };
+                for (k, val) in v["values"].as_object().into_iter().flatten() {
+                    if val.is_null() { custom.remove(k); } else { custom.insert(k.clone(), val.clone()); }
+                }
+                let key = ext_of(g, "library_family_type")?.and_then(|k| k.as_str().map(String::from)).unwrap_or_default();
+                let rfa = ext_of(g, "rfa")?.unwrap_or_default();
+                let type_name: String = g.getattr("name")?.extract::<Option<String>>()?.unwrap_or_default();
+                let Some((it, id)) = library_family(&key, rfa["source"]["file_name"].as_str().unwrap_or(""), &type_name)? else {
+                    win.call_method1("notify", ("info", "The family's folder is needed to change its stretched values")).ok();
+                    return Ok(());
+                };
+                let custom = Value::Object(custom);
+                let at = format!("{}\0{id}\0{custom}", it["key"]);
+                let source = match built.get(&at) {
+                    Some(s) => s.clone(),
+                    None => {
+                        let row = obj(py, &it["family_rows"][&id])?;
+                        let class = it["family_rows"][&id]["class"].as_str().map(String::from);
+                        let s = super::family_template_with(&scene, &row, class.as_deref(), None, None, Some(&custom))?;
+                        built.insert(at, s.clone());
+                        s
+                    }
+                };
+                sources.push(source);
             }
-            let key = ext_of(&groups[0], "library_family_type")?.and_then(|k| k.as_str().map(String::from)).unwrap_or_default();
-            let rfa = ext_of(&groups[0], "rfa")?.unwrap_or_default();
-            let type_name: String = groups[0].getattr("name")?.extract::<Option<String>>()?.unwrap_or_default();
-            let Some((it, id)) = library_family(&key, rfa["source"]["file_name"].as_str().unwrap_or(""), &type_name)? else {
-                win.call_method1("notify", ("info", "The family's folder is needed to change its stretched values")).ok();
-                return Ok(());
-            };
-            let row = obj(py, &it["family_rows"][&id])?;
-            let class = it["family_rows"][&id]["class"].as_str().map(String::from);
-            let source = super::family_template_with(&scene, &row, class.as_deref(), None, None, Some(&Value::Object(custom)))?;
-            p.call_method1("family_swap", (&history, owners.clone(), source))?;
+            p.call_method1("family_swap", (&history, owners.clone(), PyList::new(py, sources)?))?;
         }
         "set" => {
             p.call_method1("component_set", (&history, owners.clone(), obj(py, &v["values"])?))?;
@@ -575,28 +702,24 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
         "swap_item" => {
             // Swap component… (board C3): every other component item, with
             // what its parameters carry and lose, listed before the swap.
-            let c = ext_of(&groups[0], "built.component")?.unwrap_or_default();
-            let ctx = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
-            ctx.setattr("scene", &scene)?;
-            let mut choices = Vec::new();
-            for it in library_items(&ctx)? {
-                if it["template"]["uid"] == c["preset"] {
-                    continue;
-                }
-                let pre = p.call_method1("component_swap_preview", (&scene, owners[0].clone(), obj(py, &it["template"])?))?;
-                if pre.is_none() {
-                    continue;
-                }
-                let pre = val(py, &pre)?;
-                choices.push(json!({"key": it["key"], "name": it["name"], "category": it["category"], "type_label": pre["type_label"],
-                    "carry": pre["carry"], "lose": pre["lose"]}));
-            }
             let open = scene.getattr_opt("_component_swap")?.filter(|v| !v.is_none()).map(|v| val(py, &v)).transpose()?
                 .is_some_and(|v| v["owners"] == json!(owners));
             // A second click closes the list.
-            let next = if open { py.None().into_bound(py) } else { obj(py, &json!({"owners": owners, "choices": choices}))? };
-            scene.setattr("_component_swap", next)?;
+            if open {
+                scene.setattr("_component_swap", py.None())?;
+                win.getattr("view")?.setattr("_panel_selection_sig", py.None())?;
+            } else {
+                open_swap(win, &owners)?;
+            }
+        }
+        "replace_definition" => {
+            // The explicit other choice (decision E16): every copy of the
+            // definition takes another component's whole definition, its
+            // record and data included; nothing is carried by key.
+            scene.setattr("_component_swap", py.None())?;
             win.getattr("view")?.setattr("_panel_selection_sig", py.None())?;
+            crate::component_replacement::ask_replacement(win)?;
+            return Ok(());
         }
         "swap_to" => {
             let ctx = py.import("types")?.getattr("SimpleNamespace")?.call0()?;
@@ -682,31 +805,12 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             return Ok(());
         }
         "save_type" => {
-            // The copy's current column values as a new row of its table.
-            let c = ext_of(&groups[0], "built.component")?.unwrap_or_default();
-            let raw = p.call_method1("component_template", (&scene, c["preset"].as_str().unwrap_or("")))?;
-            if raw.is_none() {
-                return Ok(());
-            }
-            let mut t = val(py, &raw)?;
-            let info = val(py, &p.call_method1("component_info", (&scene, owners.clone()))?)?;
-            let mut table = built_types::Table::from_value(&t["types"]).unwrap_or_default();
-            let mut values = std::collections::BTreeMap::new();
-            for tv in info["type_values"].as_array().into_iter().flatten() {
-                let n: Option<f64> = tv["value"].as_str().and_then(|s| s.replace('\u{2009}', "").parse().ok());
-                values.insert(tv["key"].as_str().unwrap_or("").to_owned(), n.map(|n| json!(n)).unwrap_or_else(|| tv["value"].clone()));
-            }
-            let mut row = built_types::TypeRow { values, ..Default::default() };
-            let mut id = table.key_label(&row);
-            while table.find(&id).is_some() {
-                id.push('′');
-            }
-            row.id = id.clone();
-            table.rows.push(row);
-            t["types"] = table.to_value();
-            // One History step: the new row and the copy moved onto it.
-            p.call_method1("component_template_set", (&history, obj(py, &t)?, owners.clone(), id.clone()))?;
-            win.call_method1("notify", ("info", format!("Saved as type {id}"))).ok();
+            // The copy's exact values as a new row of its table, cloned from
+            // its type's (data columns kept), by the columns that drive each
+            // parameter; the copy moved onto it in one History step.
+            let reply = p.call_method1("component_save_type", (&history, owners[0].clone()))?;
+            let name = reply.get_item("name").and_then(|n| n.extract::<String>()).unwrap_or_default();
+            win.call_method1("notify", ("info", format!("Saved as type {name}"))).ok();
         }
         "make" => {
             let reply = p.call_method1("component_make_parametric", (&history, owners[0].clone()))?;

@@ -13,12 +13,13 @@ fn place_group_host_init<'py>(a: &Args<'py>) -> Reply<'py> {
         .call1((module.getattr("PlaceGroupHost")?, &tool))?
         .call_method0("__init__")?;
     tool.setattr("_group", &group)?;
-    let placement_template = py.import("built_core")?.getattr("placement_template")?;
     {
-        let [part0, part1] =
-            unpack::<2>(&placement_template.call1((&group, &align_to_face, &anchor))?)?;
-        tool.setattr("_anchor", part0)?;
-        tool.setattr("_segments", part1)?;
+        let anchor_at = if anchor.is_none() { None } else { Some(&anchor) };
+        let (at, lines, boxed) = crate::tools::transform_queries::placement_wire(&group, align_to_face.is_truthy()?, anchor_at)?;
+        tool.setattr("_anchor", at)?;
+        tool.setattr("_segments", lines)?;
+        // Past the preview budget its box is drawn: the window says so.
+        tool.setattr("_preview_boxed", boxed)?;
     }
     tool.setattr("_align", &align_to_face)?;
     tool.setattr("_attachment", none(py))?;

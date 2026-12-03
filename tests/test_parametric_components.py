@@ -149,7 +149,7 @@ def test_a_value_outside_the_range_is_clamped_and_said():
     a = place(h, bench(), "1800")
     live.component_set(h, [a.uid], {"W": 9000})
     assert size(a)[0] == pytest.approx(2.4)
-    assert live.component_info(scene, [a.uid])["failures"] == ["W at its limit"]
+    assert live.component_info(scene, [a.uid])["failures"] == ["Width held at 2400 mm, its maximum (9000 mm asked)"]
 
 
 def test_try_values_names_failures():

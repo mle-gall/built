@@ -286,7 +286,8 @@ fn import_file(
             json!({"key":format!("family:rel:{}",digest(py, &format!("{relative}\0{name}"))?),
             "name": name, "label": name, "category": family, "family": family, "relative": relative, "source":source, "defaults":defaults,
             "thumb":image,"file":file,"index":index,"family_category":placement_category,"class":class,"verbs":["apply"],
-            "geometry_source": ty["geometry_source"].as_str().unwrap_or("as_saved"), "parameters": ty["parameters"]}),
+            "geometry_source": ty["geometry_source"].as_str().unwrap_or("as_saved"), "parameters": ty["parameters"],
+            "type_columns": data["family"]["type_columns"]}),
         );
     }
     Ok((rows, warnings))
@@ -614,12 +615,21 @@ pub(crate) fn family_items(manifests: &[Value]) -> Vec<Value> {
                 placements.insert(id.clone(), placing);
                 table_rows.push(TypeRow { id, values, ..Default::default() });
             }
-            // The main columns: lengths first (Width, Height…), then data;
-            // more than three wait behind Show all columns.
+            // The main columns: the ones the catalogue's author names as
+            // identifying its types (`type_columns`), in that order; else
+            // the lengths, then the data, each in the family's own order.
+            // More than three wait behind Show all columns.
             let mut params: Vec<Column> = columns.drain(1..).collect();
-            params.sort_by_key(|c| (c.kind != Kind::Length, !matches!(c.label.as_str(), "Width" | "Height" | "Depth" | "Thickness")));
+            let named: Vec<String> = first["type_columns"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(str::to_owned)).collect();
+            let main = if named.is_empty() {
+                params.sort_by_key(|c| c.kind != Kind::Length);
+                3
+            } else {
+                params.sort_by_key(|c| named.iter().position(|n| *n == c.label).unwrap_or(usize::MAX));
+                params.iter().filter(|c| named.contains(&c.label)).count()
+            };
             for (i, c) in params.iter_mut().enumerate() {
-                c.more = i >= 3;
+                c.more = i >= main;
             }
             columns.extend(params);
             columns.push(Column { key: "geometry".into(), label: "Geometry".into(), computed: true, ..Default::default() });
@@ -686,6 +696,33 @@ mod family_tests {
         assert!(door["family_rows"]["family:collection:abc:2"]["index"] == 2);
         assert_eq!(items[1]["geometry"], "same");
         assert_eq!(items[1]["defaults"][2][1], "Same geometry for every type");
+    }
+
+    #[test]
+    fn type_columns_follow_the_authors_metadata_or_the_familys_order() {
+        // Council G12: Travel and Pitch before Width stay first; no English
+        // label is promoted. The author's `type_columns` choose otherwise.
+        let row = |i: usize, extra: Value| {
+            let parameters: Vec<Value> = ["Travel", "Pitch", "Width", "Depth", "Height"].iter().map(|n| json!({"name": n, "kind": "Length", "units": "mm", "value": format!("{}", 100 + i)})).collect();
+            let mut r = json!({"key": format!("family:collection:abc:{i}"), "name": format!("T{i}"), "family": "Actuator", "file": "/x/a.json",
+                "index": i, "source": "collection:abc", "geometry_source": "as_saved", "parameters": parameters});
+            if let Some(o) = extra.as_object() {
+                for (k, v) in o {
+                    r[k] = v.clone();
+                }
+            }
+            r
+        };
+        let labels = |m: Value| -> Vec<(String, bool)> {
+            let items = family_items(&[m]);
+            let t = built_types::Table::from_value(&items[0]["types"]).unwrap();
+            t.columns[1..t.columns.len() - 1].iter().map(|c| (c.label.clone(), c.more)).collect()
+        };
+        let plain = json!({"name": "Set", "source": "collection:abc", "items": [row(0, json!({})), row(1, json!({}))]});
+        let want = |v: &[(&str, bool)]| v.iter().map(|(l, m)| (l.to_string(), *m)).collect::<Vec<_>>();
+        assert_eq!(labels(plain), want(&[("Travel", false), ("Pitch", false), ("Width", false), ("Depth", true), ("Height", true)]));
+        let meta = json!({"name": "Set", "source": "collection:abc", "items": [row(0, json!({"type_columns": ["Pitch", "Height"]})), row(1, json!({}))]});
+        assert_eq!(labels(meta), want(&[("Pitch", false), ("Height", false), ("Travel", true), ("Width", true), ("Depth", true)]));
     }
 
     #[test]

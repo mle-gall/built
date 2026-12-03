@@ -233,9 +233,12 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
         None if t.rows.is_empty() => buttons.push(verb("apply", &format!("Place custom {}…", e.shown()), "↩", PRIMARY)),
         None => {}
     }
-    if let Some(r) = cursor_row {
+    // Only an item whose provider can arm Cut with it offers Use in Cut
+    // (a profile series does; a component's or a family's table does not).
+    let cuts = e.verbs.iter().any(|v| v == "typecut");
+    if let Some(r) = cursor_row.filter(|_| cuts) {
         buttons.push(verb(&format!("typecut|{}", r.id), "Use in Cut", "", 0));
-    } else if t.rows.is_empty() {
+    } else if cuts && t.rows.is_empty() {
         buttons.push(verb("typecut", "Use in Cut", "", 0));
     }
     out.push(block("buttons", json!({"buttons": buttons, "align": "fill"})));

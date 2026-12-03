@@ -74,6 +74,13 @@ pub(crate) fn include_file(query: &str, path: &str, files: &[String]) -> String 
     join_words(tokens)
 }
 
+/// Whether an item's copies in the model are counted (`uses`): the model's
+/// own definitions, and component templates and imported families wherever
+/// they come from (counted by template identity).
+pub(super) fn counted(e: &Item) -> bool {
+    matches!(e.source.as_str(), "linked" | "model") || e.key.starts_with("component:") || e.key.starts_with("family:item:")
+}
+
 fn classes(e: &Item) -> impl Iterator<Item = &str> {
     e.classes
         .iter()
@@ -184,10 +191,7 @@ impl Term {
             "collection" => collection(e).eq_ignore_ascii_case(&self.value),
             // Stretched families follow their Width and Height too.
             "geometry" => geometry(e).eq_ignore_ascii_case(&self.value) || (self.value == "follows" && geometry(e) == "stretched"),
-            "usage" => {
-                matches!(e.source.as_str(), "linked" | "model")
-                    && (e.uses > 0) == (self.value == "used")
-            }
+            "usage" => counted(e) && (e.uses > 0) == (self.value == "used"),
             _ => e.shown().to_lowercase().contains(&self.value),
         }
     }
@@ -246,7 +250,7 @@ pub(super) fn index<'a>(items: &'a [Item], st: &Browse) -> Index<'a> {
                 *counts.entry(("class", c)).or_default() += 1;
             }
         }
-        if src && cls && matches!(e.source.as_str(), "model" | "linked") {
+        if src && cls && counted(e) {
             *counts
                 .entry(("usage", if e.uses > 0 { "used" } else { "unused" }))
                 .or_default() += 1;

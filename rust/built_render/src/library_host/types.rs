@@ -215,6 +215,10 @@ pub(crate) fn library_items(py: Python<'_>, ctx: &Bound<'_, PyAny>) -> PyResult<
             .collect::<Vec<_>>()
             .join(" · ");
         let mut verbs = vec!["typeplace"];
+        // A section arms Cut as well as Sweep (`run`'s typecut).
+        if f.row["values"]["profile"].is_object() {
+            verbs.push("typecut");
+        }
         if f.writable {
             verbs.push("typeedit");
         } else {

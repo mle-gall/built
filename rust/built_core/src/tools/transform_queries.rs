@@ -393,8 +393,8 @@ impl CopyWire {
     }
 }
 
-/// Pending component template. Deferred meshes and large assemblies display
-/// their bounds; a single materialized mesh keeps its first 2,000 edges.
+/// Pending component template: its own edges for the place tool's preview,
+/// its box past the measured budget (`placement_wire`).
 #[pyfunction]
 #[pyo3(signature=(group, aligned, anchor=None))]
 pub fn placement_template(
@@ -402,49 +402,64 @@ pub fn placement_template(
     aligned: bool,
     anchor: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<(Vec3, Vec<[[f64; 3]; 2]>)> {
-    const MAX_EDGES: usize = 2000;
+    let (a, lines, _) = placement_wire(group, aligned, anchor)?;
+    Ok((a, lines))
+}
+
+/// The place tool's preview draws the component's own edges, every frame
+/// it moves (they reach the renderer through Python, about 0.14 µs per
+/// segment per redraw measured on an M5 with a synthetic grid of boxes:
+/// 1,200 segments 0.17 ms). Up to this many it draws the component; past
+/// it, its box (`placement_wire` says so).
+pub const PREVIEW_EDGES: usize = 24_000;
+
+/// The preview's anchor and segments for a placement, and whether it fell
+/// back to the box (more than `PREVIEW_EDGES` edges). Geometry a file
+/// keeps deferred is read now: placing it reads it anyway.
+pub fn placement_wire(
+    group: &Bound<'_, PyAny>,
+    aligned: bool,
+    anchor: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Vec3, Vec<[[f64; 3]; 2]>, bool)> {
     let bounds = super::host_geometry::ToolBounds::placement_bounds(group)?;
     let a = anchor
         .map(xyz)
         .transpose()?
         .unwrap_or_else(|| bounds.anchor(aligned));
     let py = group.py();
-    let lazy = py.import("built_core.mesh")?.getattr("DeferredMesh")?;
     let is_tree = group
         .getattr_opt("children")?
         .map(|v| v.is_truthy())
         .transpose()?
         .unwrap_or(false);
     let mut wire = CopyWire::default();
+    let mut over = false;
     if is_tree {
         let mut total = 0;
-        let mut draw = true;
         for place in py
             .import("built_core.group")?
             .call_method1("iter_placements", (group,))?
             .try_iter()?
         {
             let mesh = place?.get_item(0)?.getattr("mesh")?;
-            if mesh.get_type().is(&lazy) {
-                draw = false;
-                break;
-            }
             total += mesh.getattr("edges")?.len()?;
-            if total > MAX_EDGES {
-                draw = false;
+            if total > PREVIEW_EDGES {
+                over = true;
                 break;
             }
         }
-        if draw {
+        if !over {
             wire.add_group(group)?;
         }
     } else {
         let mesh = group.getattr("mesh")?;
-        if !mesh.get_type().is(&lazy) {
-            wire.append_mesh(&mesh, None, MAX_EDGES)?;
+        over = mesh.getattr("edges")?.len()? > PREVIEW_EDGES;
+        if !over {
+            wire.append_mesh(&mesh, None, PREVIEW_EDGES)?;
         }
     }
-    let lines = if wire.placements.is_empty() {
+    let boxed = wire.placements.is_empty();
+    let lines = if boxed {
         bounds.box_outline(a)
     } else {
         wire.placements
@@ -452,7 +467,7 @@ pub fn placement_template(
             .map(|segment| segment.map(|p| (p - a).to_array()))
             .collect()
     };
-    Ok((a.into(), lines))
+    Ok((a.into(), lines, boxed && over))
 }
 
 /// Resolve all parts of one grab once. Annotation priority is significant

@@ -84,8 +84,27 @@ fn replacement_choices<'py>(
     Ok(choices)
 }
 
+/// Replace component… (the viewport's context menu, Edit menu): for
+/// parametric copies, the inspector's Swap preview (what each other item
+/// carries and loses, decision E16), whose separate choice replaces the
+/// whole definition; for other components, the list of definitions.
 #[pyfunction]
 fn choose_replacement(win: &Bound<'_, PyAny>) -> PyResult<()> {
+    let py = win.py();
+    let vp = win.getattr("viewport")?;
+    let scene = vp.getattr("scene")?;
+    let targets = PyList::new(py, component_groups(&scene.getattr("selection")?)?)?;
+    if let Some(owners) = crate::library_host::components::parametric_owners(targets.as_any())? {
+        crate::library_host::components::open_swap(win, &owners)?;
+        win.call_method1("notify", ("info", translated(py, "Swap component: pick what it becomes in the inspector · Replace the whole definition is the last choice", None)?)).ok();
+        return Ok(());
+    }
+    ask_replacement(win)
+}
+
+/// The list of the model's other definitions to replace the selected
+/// components' with (the whole definition, record and data included).
+pub(crate) fn ask_replacement(win: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = win.py();
     let vp = win.getattr("viewport")?;
     let scene = vp.getattr("scene")?;

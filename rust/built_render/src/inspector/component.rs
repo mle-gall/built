@@ -31,6 +31,20 @@ pub(super) struct Component {
     drive: Option<(String, String, String)>,
 }
 
+/// A value row shows as text only when it cannot be edited here or is a
+/// formula; a value that differs across the selection stays editable.
+pub(super) fn read_only(v: &Value, editable: bool) -> bool {
+    let kind = v["kind"].as_str().unwrap_or("");
+    !editable || (v["computed"] == true && !matches!(kind, "choice" | "material" | "text"))
+}
+
+/// The number typed into a mixed field ("1 150 mm", "1150,5").
+pub(super) fn typed_number(text: &str, unit: &str) -> Option<f64> {
+    let t = text.trim();
+    let t = if unit.is_empty() { t } else { t.trim_end_matches(unit).trim() };
+    t.replace(['\u{2009}', ' '], "").replace(',', ".").parse().ok()
+}
+
 /// "IfcBuildingElementProxy" → "Building element proxy".
 pub(crate) fn class_words(name: &str) -> String {
     let mut words = String::new();
@@ -305,11 +319,22 @@ impl Component {
             }
             let type_values = d["type_values"].as_array().cloned().unwrap_or_default();
             if !type_values.is_empty() {
-                let sub = if family { "from the .rfa · data".to_owned() } else if n == 1 && custom > 0 { "edited here".into() } else { format!("from {}", label(&d["shown"])) };
+                let mixed_types = d["ids"].as_array().is_some_and(|a| a.len() > 1);
+                let sub = if family { "from the .rfa · data".to_owned() } else if n == 1 && custom > 0 { "edited here".into() } else if mixed_types { "mixed types".into() } else { format!("from {}", label(&d["shown"])) };
                 kit::disclosure(ui, "component type values", &format!("Type values · {sub}"), true, |ui| {
-                    for v in &type_values {
+                    // Every value it follows or that was edited is listed;
+                    // the rest of an imported family's data folds away.
+                    let (main, more): (Vec<&Value>, Vec<&Value>) = type_values.iter().partition(|v| v["more"] != true);
+                    for v in main {
                         // A family's stretched values are editable (decision 4).
                         self.value_row(ui, out, &owners, v, (!family && n >= 1) || v["editable"] == true);
+                    }
+                    if !more.is_empty() {
+                        kit::disclosure(ui, "component more values", &format!("{} more value{}", more.len(), if more.len() == 1 { "" } else { "s" }), false, |ui| {
+                            for v in more {
+                                self.value_row(ui, out, &owners, v, (!family && n >= 1) || v["editable"] == true);
+                            }
+                        });
                     }
                     if family {
                         ui.label(egui::RichText::new(label(&d["readonly"])).font(tokens::meta()).color(tokens::FAINT));
@@ -333,12 +358,15 @@ impl Component {
                 ui.label(egui::RichText::new(label(f)).font(tokens::meta()).color(tokens::WARN));
             }
             ui.horizontal_wrapped(|ui| {
-                if n == 1 && custom > 0 {
+                if custom > 0 {
+                    // One copy reverts to its type; several each to their own.
+                    let one_type = d["ids"].as_array().is_some_and(|a| a.len() == 1);
                     let to = if family { label(&d["shown"]).to_owned() } else { label(&d["type_label"]).to_owned() };
-                    if kit::quiet(ui, &format!("Revert to {to}")).clicked() {
+                    let words = if n == 1 || (one_type && !to.is_empty()) { format!("Revert to {to}") } else { format!("Revert {custom} copies to their types") };
+                    if kit::quiet(ui, &words).clicked() {
                         send(out, "component.revert", json!({"owners": owners}));
                     }
-                    if !family && kit::quiet(ui, "Save as type…").clicked() {
+                    if n == 1 && !family && kit::quiet(ui, "Save as type…").clicked() {
                         send(out, "component.save_type", json!({"owners": owners}));
                     }
                 }
@@ -379,6 +407,15 @@ impl Component {
                             send(out, "component.swap_to", json!({"owners": owners, "key": c["key"]}));
                         }
                     }
+                    // The other choice, named for what it does (decision
+                    // E16): nothing carries, the definition is replaced.
+                    if d["swap_whole"] == true {
+                        kit::menu_separator(ui);
+                        let sub = "Every copy of this definition takes another component's whole definition, record and data included · nothing carries";
+                        if kit::task_row(ui, "Replace the whole definition…", sub, "nothing carries", "warn", false).on_hover_text(sub).clicked() {
+                            send(out, "component.replace_definition", json!({"owners": owners}));
+                        }
+                    }
                 });
             }
             if let Some(cases) = d["tried"].as_array().filter(|c| !c.is_empty()) {
@@ -411,19 +448,30 @@ impl Component {
             for part in d["parts"].as_array().into_iter().flatten() {
                 let key = label(&part["key"]).to_owned();
                 kit::caption_plain(ui, label(&part["name"]));
+                // A part whose recipe would lose a cut is not driven: why, said.
+                if let Some(why) = part["refused"].as_str() {
+                    ui.label(egui::RichText::new(format!("{why} · Drive from… would lose it")).font(tokens::meta()).color(tokens::DIM));
+                }
                 for f in part["fields"].as_array().into_iter().flatten() {
                     let field = label(&f["field"]).to_owned();
                     let value = f["value"].as_f64().unwrap_or(0.);
-                    let unit = if field == "rotation" { "°" } else { "mm" };
+                    // The field's own unit (a slope in %, a turn in °).
+                    let unit = f["unit"].as_str().unwrap_or(if field == "rotation" { "°" } else { "mm" }).to_owned();
+                    let unit = unit.as_str();
+                    let with_unit = |n: f64| match unit {
+                        "" => built_types::show_number(n),
+                        "°" | "%" => format!("{}{unit}", built_types::show_number(n)),
+                        u => format!("{} {u}", built_types::show_number(n)),
+                    };
                     let shown = match f["expr"].as_str().map(str::to_owned).or_else(|| f["expr"].as_f64().map(|n| n.to_string())) {
-                        Some(e) => format!("{} {unit} · from {e}", built_types::show_number(value)),
-                        None => format!("{} {unit}", built_types::show_number(value)),
+                        Some(e) => format!("{} · from {e}", with_unit(value)),
+                        None => with_unit(value),
                     };
                     let open = self.drive.as_ref().is_some_and(|(p, k, _)| *p == key && *k == field);
                     kit::property_control(ui, label(&f["label"]), |ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(egui::RichText::new(&shown).font(tokens::meta()).color(if f["expr"].is_null() { tokens::INK_2 } else { tokens::ACCENT }));
-                            if kit::row_link(ui, "Drive from…").clicked() {
+                            if part["refused"].is_null() && kit::row_link(ui, "Drive from…").clicked() {
                                 self.drive = if open { None } else { Some((key.clone(), field.clone(), f["expr"].as_str().unwrap_or("").to_owned())) };
                             }
                         });
@@ -434,6 +482,18 @@ impl Component {
                     let Some((_, _, draft)) = self.drive.as_mut() else { continue };
                     let r = ui.add(kit::search(draft, "= an expression of the parameters, e.g. W - 100"));
                     r.request_focus();
+                    // What the number may be, in its unit (a zero fillet is valid).
+                    let dom = &f["domain"];
+                    let mut range = Vec::new();
+                    if let Some(lo) = dom["min"].as_f64() {
+                        range.push(format!("{} {}", if dom["min_ok"] == true { "from" } else { "above" }, with_unit(lo)));
+                    }
+                    if let Some(hi) = dom["below"].as_f64() {
+                        range.push(format!("below {}", with_unit(hi)));
+                    }
+                    if !range.is_empty() {
+                        ui.label(egui::RichText::new(format!("{} · {}", label(&f["label"]), range.join(", "))).font(tokens::meta()).color(tokens::FAINT));
+                    }
                     // The parameters as chips; ready rules for a length.
                     ui.horizontal_wrapped(|ui| {
                         for (k, name, _) in &params {
@@ -493,7 +553,10 @@ impl Component {
         let kind = label(&v["kind"]).to_owned();
         // Only a number can be a formula; a choice's or a text's default is a value.
         let computed = v["computed"] == true && !matches!(kind.as_str(), "choice" | "material" | "text");
-        if !editable || computed || v["mixed"] == true {
+        // Different values across the selection stay editable: the field
+        // shows them as its hint and one value is sent once typed.
+        let mixed = v["mixed"] == true;
+        if read_only(v, editable) {
             let value = label(&v["value"]);
             let shown = if unit.is_empty() || unit == "count" || value.is_empty() { value.to_owned() } else { format!("{value} {unit}") };
             kit::prop_row(ui, &title, &if computed { format!("{shown}  = formula") } else { shown });
@@ -502,7 +565,8 @@ impl Component {
         let choices: Vec<String> = v["choices"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect();
         if kind == "choice" && !choices.is_empty() && choices.len() <= 5 {
             kit::property_control(ui, &title, |ui| {
-                let at = choices.iter().position(|c| c == label(&v["value"])).unwrap_or(0);
+                // Mixed: no segment is on until one is picked.
+                let at = if mixed { choices.len() } else { choices.iter().position(|c| c == label(&v["value"])).unwrap_or(0) };
                 let names: Vec<&str> = choices.iter().map(String::as_str).collect();
                 let w = ui.available_width().min(220.);
                 if let Some(i) = kit::segmented(ui, &names, at, w) {
@@ -514,15 +578,35 @@ impl Component {
         if matches!(kind.as_str(), "choice" | "material" | "text") {
             kit::property_control(ui, &title, |ui| {
                 let id = ui.make_persistent_id(("component text", &key));
-                let mut text = ui.data(|m| m.get_temp::<String>(id)).unwrap_or_else(|| label(&v["value"]).to_owned());
-                let r = ui.add(kit::field(&mut text));
+                let start = if mixed { String::new() } else { label(&v["value"]).to_owned() };
+                let mut text = ui.data(|m| m.get_temp::<String>(id)).unwrap_or_else(|| start.clone());
+                let hint = format!("Mixed · {}", label(&v["value"]));
+                let r = ui.add(if mixed { kit::search(&mut text, &hint) } else { kit::field(&mut text) });
                 if r.changed() {
                     ui.data_mut(|m| m.insert_temp(id, text.clone()));
                 }
                 if r.lost_focus() {
                     ui.data_mut(|m| m.remove::<String>(id));
-                    if text.trim() != label(&v["value"]) && !text.trim().is_empty() {
+                    if text.trim() != start && !text.trim().is_empty() {
                         send(out, "component.set", json!({"owners": owners, "values": {key.clone(): text.trim()}}));
+                    }
+                }
+            });
+            return;
+        }
+        if mixed {
+            kit::property_control(ui, &title, |ui| {
+                let id = ui.make_persistent_id(("component mixed", &key));
+                let mut text = ui.data(|m| m.get_temp::<String>(id)).unwrap_or_default();
+                let hint = format!("Mixed · {}{}", label(&v["value"]), if unit.is_empty() || unit == "count" { String::new() } else { format!(" {unit}") });
+                let r = ui.add(kit::search(&mut text, &hint));
+                if r.changed() {
+                    ui.data_mut(|m| m.insert_temp(id, text.clone()));
+                }
+                if r.lost_focus() {
+                    ui.data_mut(|m| m.remove::<String>(id));
+                    if let Some(n) = typed_number(&text, &unit) {
+                        send(out, "component.set", json!({"owners": owners, "values": {key.clone(): n}}));
                     }
                 }
             });
@@ -594,5 +678,45 @@ impl Component {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_that_differs_across_the_selection_stays_editable() {
+        // Council E5: two workbenches of different widths take one Width.
+        let mixed = json!({"key": "W", "label": "Width", "kind": "length", "unit": "mm", "value": "1200 · 1800", "mixed": true});
+        assert!(!read_only(&mixed, true));
+        assert!(read_only(&mixed, false), "a family's unfollowed value stays data");
+        let formula = json!({"key": "slats", "kind": "", "computed": true, "mixed": true});
+        assert!(read_only(&formula, true), "a formula is never typed");
+        let choice = json!({"key": "drawer", "kind": "choice", "computed": true, "mixed": true});
+        assert!(!read_only(&choice, true));
+        assert_eq!(typed_number("1 150 mm", "mm"), Some(1150.));
+        assert_eq!(typed_number("1150,5", "mm"), Some(1150.5));
+        assert_eq!(typed_number("", "mm"), None);
+        // Drawn headless: the mixed row is a field, nothing is sent until typed.
+        let ctx = egui::Context::default();
+        let inter = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/fonts/inter/Inter-Regular.ttf")).expect("resources/fonts/inter");
+        let mut fonts = egui::FontDefinitions::empty();
+        fonts.font_data.insert("inter".into(), std::sync::Arc::new(egui::FontData::from_owned(inter)));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace,
+                       egui::FontFamily::Name("medium".into()), egui::FontFamily::Name("semibold".into())] {
+            fonts.families.insert(family, vec!["inter".into()]);
+        }
+        ctx.set_fonts(fonts);
+        let mut c = Component::default();
+        c.set(&json!({"owners": ["a", "b"], "template": "t", "name": "Workbench", "shown": "Mixed · 1200, 1800", "custom": 0,
+                      "ids": ["1200", "1800"], "kind": "component", "type_values": [mixed], "copy_values": []}));
+        let mut out = Vec::new();
+        for _ in 0..2 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| c.draw(ui, &mut out, &mut Vec::new()));
+            });
+        }
+        assert!(out.is_empty());
     }
 }
