@@ -416,11 +416,17 @@ pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, vocabulary: &Value, schema:
             ui.add(kit::field(&mut row.label).desired_width(ui.available_width()));
         });
         let mut changed = false;
+        let completion_id = id.with(("takes completions", i));
+        let over_completions = ui.data(|m| m.get_temp::<egui::Rect>(completion_id))
+            .zip(ui.input(|input| input.pointer.hover_pos()))
+            .is_some_and(|(rect, pointer)| rect.contains(pointer));
         kit::property_control(ui, "Takes", |ui| {
             let field = kit::field(&mut row.takes).desired_width(ui.available_width()).show(ui);
             changed = field.response.changed();
             if field.response.has_focus() {
                 row.cursor = field.cursor_range.map(|c| c.primary.ccursor.index);
+            } else if !over_completions {
+                row.cursor = None;
             }
         });
         if let Some(cursor) = row.cursor {
@@ -433,11 +439,12 @@ pub(super) fn assembly(ui: &mut egui::Ui, d: &Value, vocabulary: &Value, schema:
             };
             if let Some(classes) = vocabulary["classes"].as_object() { vocab.values.extend(classes.keys().cloned()); }
             for key in ["tag", "tag_label"] { if let Some(s) = d[key].as_str() { vocab.values.push(s.into()); } }
-            ui.horizontal_wrapped(|ui| {
+            let suggestions = ui.horizontal_wrapped(|ui| {
                 for c in built_types::completion::complete(&row.takes, byte, &vocab).into_iter().take(6) {
                     if kit::quiet(ui, &c.label).clicked() { row.takes.replace_range(c.replace, &c.insert); changed = true; row.cursor = None; }
                 }
             });
+            ui.data_mut(|m| m.insert_temp(completion_id, suggestions.response.rect));
         }
         if changed {
             row.error = Python::attach(|py| -> PyResult<Option<String>> {
