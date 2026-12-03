@@ -46,9 +46,31 @@ fn rows(ctx: &Bound<'_, PyAny>) -> PyResult<Vec<(Value, String)>> {
     }
     Ok(items)
 }
+/// The Cut tool's own letter keys (core tools/cut.rs `event`): a preset
+/// shortcut on one of them never binds; the detail names what owns it.
+const CUT_TOOL_KEYS: [(&str, &str); 3] = [
+    ("a", "Cut's anchor pick"),
+    ("d", "Cut's Draw section"),
+    ("l", "Cut's profiles list"),
+];
+
+/// Why a preset's shortcut does not bind, as the Library details row says
+/// it (council E9): (title, message). Unsupported input, a key the Cut
+/// tool keeps, and another preset with the same key read differently.
+fn shortcut_problem(key: &str, presets: &[&str]) -> Option<(&'static str, String)> {
+    let shown = key.to_uppercase();
+    if !(key.chars().count() == 1 && key.as_bytes()[0].is_ascii_alphabetic()) {
+        return Some(("Shortcut not used", format!("{shown} · a shortcut is one letter, A to Z")));
+    }
+    if let Some((_, what)) = CUT_TOOL_KEYS.iter().find(|(k, _)| *k == key) {
+        return Some(("Shortcut reserved", format!("{shown} · {what}")));
+    }
+    (presets.len() > 1).then(|| ("Shortcut conflict", format!("{shown} · {}", presets.join(", "))))
+}
+
 // A model may carry a copy of the same preset as a Library destination.
 // Count distinct presets, with the model's revision taking precedence.
-fn shortcut_index<'a>(presets: impl Iterator<Item = &'a Value>) -> (Value, std::collections::BTreeMap<String, String>) {
+fn shortcut_index<'a>(presets: impl Iterator<Item = &'a Value>) -> (Value, std::collections::BTreeMap<String, (&'static str, String)>) {
     let mut keys = json!({});
     let mut conflicts = std::collections::BTreeMap::new();
     let mut owners = std::collections::BTreeMap::new();
@@ -62,11 +84,12 @@ fn shortcut_index<'a>(presets: impl Iterator<Item = &'a Value>) -> (Value, std::
             .entry(p["uid"].as_str().unwrap_or("")).or_insert(p);
     }
     for (key, presets) in owners {
-        if presets.len() == 1 && key.len() == 1 && key.as_bytes()[0].is_ascii_alphabetic() && !matches!(key.as_str(), "a" | "d" | "l") {
-            keys[&key] = (*presets.values().next().unwrap()).clone();
-        } else {
-            let names: Vec<_> = presets.values().filter_map(|p| p["name"].as_str()).collect();
-            conflicts.insert(key.clone(), format!("{} · {}", key.to_uppercase(), names.join(", ")));
+        let names: Vec<_> = presets.values().filter_map(|p| p["name"].as_str()).collect();
+        match shortcut_problem(&key, &names) {
+            Some(problem) => {
+                conflicts.insert(key.clone(), problem);
+            }
+            None => keys[&key] = (*presets.values().next().unwrap()).clone(),
         }
     }
     (json!({"keys":keys,"flush_clearance":flush}), conflicts)
@@ -157,12 +180,18 @@ fn edit(ctx: &Bound<'_, PyAny>, mut preset: Value, title: &str, lib: Option<Stri
     }
     for section in ["values", "record"] {
         for (key, v) in preset[section].as_object().into_iter().flatten() {
+            // A Cut preset's key is its shortcut in the Cut tool: named so,
+            // and nothing an item fixes.
+            let shortcut = section == "values" && key == "key" && preset["primitive"] == "cut";
             fields.append(field.call1((
                 format!("{section}.{key}"),
                 "edit",
-                key,
+                if shortcut { "Shortcut" } else { key.as_str() },
                 shown(v),
             ))?)?;
+            if shortcut {
+                continue;
+            }
             fields.append(field.call1((
                 format!("lock.{key}"),
                 "check",
@@ -190,6 +219,9 @@ fn edit(ctx: &Bound<'_, PyAny>, mut preset: Value, title: &str, lib: Option<Stri
                         serde_json::from_str(&raw)
                             .map_err(|e| PyValueError::new_err(e.to_string()))?
                     };
+                    if !vals.contains(format!("lock.{key}"))? {
+                        continue;
+                    }
                     p["locks"][key] =
                         json!(if vals.get_item(format!("lock.{key}"))?.is_truthy()? {
                             "fixed"
@@ -262,6 +294,13 @@ fn details(p: &Value) -> Vec<(String, String, String)> {
     let mut details = Vec::new();
     for section in ["values", "record"] {
         for (key, v) in p[section].as_object().into_iter().flatten() {
+            // A Cut preset's key is its shortcut: no lock to show.
+            if section == "values" && key == "key" && p["primitive"] == "cut" {
+                if let Some(k) = v.as_str().map(str::trim).filter(|k| !k.is_empty()) {
+                    details.push(("Shortcut".into(), k.to_uppercase(), String::new()));
+                }
+                continue;
+            }
             details.push((
                 format!(
                     "{} · {}",
@@ -455,9 +494,9 @@ impl PresetsProvider {
         let (_, conflicts) = shortcut_index(items.iter().map(|r| &r["preset"]));
         for row in &mut items {
             let key = row["preset"]["values"]["key"].as_str().unwrap_or("").trim().to_ascii_lowercase();
-            if let Some(message) = conflicts.get(&key) {
+            if let Some((title, message)) = conflicts.get(&key) {
                 if let Some(details) = row["defaults"].as_array_mut() {
-                    details.insert(0, json!(["Shortcut conflict", message, ""]));
+                    details.insert(0, json!([title, message, ""]));
                 }
             }
         }
@@ -707,6 +746,20 @@ mod shortcut_tests {
         let (bindings, conflicts) = shortcut_index(catalog.iter().chain(catalog.iter()));
         assert!(bindings["keys"]["x"].is_null());
         assert_eq!(bindings["keys"]["q"]["uid"], "three");
-        assert_eq!(conflicts["x"], "X · First, Second");
+        assert_eq!(conflicts["x"], ("Shortcut conflict", "X · First, Second".to_owned()));
+    }
+
+    #[test]
+    fn unsupported_reserved_and_shared_shortcuts_read_differently() {
+        let catalog = [
+            json!({"uid":"one","name":"Notch","primitive":"cut","values":{"key":"L"}}),
+            json!({"uid":"two","name":"Slot","primitive":"cut","values":{"key":"F1"}}),
+            json!({"uid":"three","name":"Cope","primitive":"cut","values":{"key":"7"}}),
+        ];
+        let (bindings, conflicts) = shortcut_index(catalog.iter());
+        assert_eq!(bindings["keys"], json!({}));
+        assert_eq!(conflicts["l"], ("Shortcut reserved", "L · Cut's profiles list".to_owned()));
+        assert_eq!(conflicts["f1"], ("Shortcut not used", "F1 · a shortcut is one letter, A to Z".to_owned()));
+        assert_eq!(conflicts["7"].0, "Shortcut not used");
     }
 }
