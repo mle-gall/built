@@ -265,7 +265,13 @@ impl ComponentCatalogue {
                             .any(|k| field(r, k).to_lowercase().contains(&query)))
             })
             .collect();
-        rows.sort_by_cached_key(|(_, r)| name(r, lang).to_lowercase());
+        // A hit in the shown name above one only in the other language's
+        // name or the id (council FL10), then by name.
+        rows.sort_by_cached_key(|(_, r)| {
+            let shown = name(r, lang);
+            let rest = ["nombre", "nombre_en", "id"].iter().map(|k| field(r, k)).collect::<Vec<_>>().join(" ");
+            (built_types::search_rank(&shown, &rest, &query).unwrap_or(4), shown.to_lowercase())
+        });
         self.shown = rows.iter().map(|(id, _)| (*id).clone()).collect();
         if !self.shown.contains(&self.focus) {
             self.focus = rows

@@ -314,6 +314,36 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     natural(a).cmp(&natural(b)).then_with(|| a.cmp(b))
 }
 
+/// Where a search hit ranks in any searched list (presets, profiles,
+/// details, components, the Library): a hit in the name above a hit only
+/// in the rest (pack, material, class, description). Lower is better; None
+/// when neither holds every typed word.
+///
+/// 0 the name is what was typed, 1 the name starts with it, 2 every word
+/// starts a word of the name, 3 the name holds every word, 4 the words are
+/// found only with the rest's help. An empty query ranks every row 4.
+pub fn search_rank(name: &str, rest: &str, query: &str) -> Option<u8> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Some(4);
+    }
+    let n = name.trim().to_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let name_words: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    if n == q {
+        Some(0)
+    } else if n.starts_with(&q) {
+        Some(1)
+    } else if words.iter().all(|w| name_words.iter().any(|nw| nw.starts_with(w))) {
+        Some(2)
+    } else if words.iter().all(|w| n.contains(w)) {
+        Some(3)
+    } else {
+        let all = format!("{n} {}", rest.to_lowercase());
+        words.iter().all(|w| all.contains(w)).then_some(4)
+    }
+}
+
 // ---------------------------------------------------------------- filters
 
 /// What a filter field takes: a value, a range (200–300), or a bound.
@@ -1148,6 +1178,21 @@ pub fn item_hit(item: &str, aliases: &[String], table: Option<&Table>, query: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_hit_ranks_above_a_description_hit() {
+        // `timb` armed a moulding whose material is Timber (council FL10).
+        let moulding = search_rank("Rebated trim 30 × 20", "Moulding · Timber", "timb");
+        let stud = search_rank("Timber stud", "Timber", "timb");
+        assert_eq!(moulding, Some(4));
+        assert_eq!(stud, Some(1));
+        assert_eq!(search_rank("Timber stud", "", "timber stud"), Some(0));
+        assert_eq!(search_rank("Glulam timber beam", "", "timb"), Some(2));
+        assert_eq!(search_rank("Stud, timber", "", "tim st"), Some(2));
+        assert_eq!(search_rank("Substructure", "", "struct"), Some(3));
+        assert_eq!(search_rank("Joist", "Timber", "steel"), None);
+        assert_eq!(search_rank("Joist", "", " "), Some(4));
+    }
 
     fn hea() -> Table {
         let mut rows = Vec::new();
