@@ -172,6 +172,9 @@ impl Columns {
     pub fn has(&self, col: Col) -> bool {
         self.shown & col.bit() != 0
     }
+    pub fn name_only(self) -> Self {
+        Self { shown: self.shown & Col::Eye.bit(), ..self }
+    }
     pub fn toggle(&mut self, col: Col) {
         self.shown ^= col.bit();
     }

@@ -834,7 +834,13 @@ pub(crate) fn filing_rows<'py>(
             // §6.3), as a placement row does; it has no item count.
             let role = if key.starts_with("g:") { 3 } else { 0 };
             let mut r = row(key.clone(), name, kind, "", depth, role, count, 0);
-            r.0[2] = label;
+            if kind == "junction-failure" {
+                r.0[2].clear();
+                r.0[3] = label;
+                r.0[4] = kind.into();
+            } else {
+                r.0[2] = label;
+            }
             r.1[7] = i64::from(expandable);
             r.1[8] = i64::from(c.expanded.contains(&key));
             rows.push(r);

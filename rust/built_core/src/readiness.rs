@@ -10,6 +10,19 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 type Failures = BTreeMap<String, (String, Vec<Value>)>;
 
+/// Count the placements needing filing or record fixes once per owning detail.
+#[pyfunction]
+pub(crate) fn filing_problem_count(scene: &Bound<'_, PyAny>, unfiled: &Bound<'_, PyAny>, fixes: &Bound<'_, PyAny>) -> PyResult<usize> {
+    let parts = crate::live::detail_parts(scene)?;
+    let mut owners = HashSet::new();
+    for group in unfiled.try_iter()?.chain(fixes.try_iter()?) {
+        let group = group?;
+        let key = group.as_ptr() as usize;
+        owners.insert(parts.get(&key).map_or(key, |owner| owner.as_ptr() as usize));
+    }
+    Ok(owners.len())
+}
+
 #[pyfunction]
 pub(crate) fn export_readiness(
     scene: &Bound<'_, PyAny>,
@@ -131,7 +144,9 @@ pub(crate) fn export_readiness(
         || config
             .call_method1("get", ("include_links", false))?
             .is_truthy()?;
+    let parts = crate::live::detail_parts(scene)?;
     for g in candidates {
+        let g = parts.get(&(g.as_ptr() as usize)).cloned().unwrap_or(g);
         let id = g.as_ptr() as usize;
         if allowed.as_ref().is_some_and(|ids| !ids.contains(&id)) {
             continue;

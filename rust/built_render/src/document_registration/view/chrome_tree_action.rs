@@ -717,6 +717,14 @@ impl<'a, 'py> Row<'a, 'py> {
             }
         } else if self.verb == "capturecut" && rk.starts_with("cut:") {
             crate::junction_capture::action(win, &format!("open:{}", &rk[4..]))?;
+        } else if matches!(self.verb.as_str(), "jpselect" | "jpisolate") && rk.starts_with("jp:") {
+            let picks = empty(py);
+            let groups = scene.call_method0("groups_by_uid")?;
+            for uid in py.import("built_core.command_protocol")?.call_method1("junction_problem_owners", (&scene,&rk[3..]))?.try_iter()? {
+                if let Ok(g) = groups.get_item(uid?) { picks.append(g)?; }
+            }
+            if self.verb == "jpisolate" { super::calls::isolate(win,picks.as_any())?; } else { self.select(picks)?; }
+            self.rebuild()?;
         } else if matches!(self.verb.as_str(), "jdselect" | "jdreview") && rk.starts_with("jd:") {
             crate::junction_capture::record_action(win, if self.verb == "jdselect" { "select_all" } else { "review" }, pyo3::types::PyString::new(py, &rk[3..]).as_any())?;
             self.rebuild()?;
