@@ -31,6 +31,21 @@ def slots(tmp_path, monkeypatch):
     monkeypatch.setattr(autosave,'autosave_dir',lambda:d)
 
 
+def test_recovery_keeps_order_and_repairs_duplicate_material_ids_across_chunks():
+    from built_core.materials import Material
+
+    scene = Scene()
+    names = [f"Finish {i:02}" for i in range(40)]
+    for name in names:
+        scene.materials[name] = Material(name, color=(.2, .4, .6))
+    scene.materials[names[-1]].uid = scene.materials[names[0]].uid
+    records = drain(snapshot_steps(scene))[0]["materials"]
+    assert [row["name"] for row in records] == names
+    ids = [row["uid"] for row in records]
+    assert len(set(ids)) == len(names)
+    assert ids == [scene.materials[name].uid for name in names]
+
+
 def test_snapshot_roundtrip_and_detachment(tmp_path):
     from tests.test_igz_format3 import _scene
     scene=_scene(tmp_path)
