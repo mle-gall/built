@@ -15,7 +15,7 @@ BUDGET_MS = {"open": 200, "components": 100, "materials": 100, "close": 50,
              "first_press": 50, "line_commit": 150, "erase_commit": 150}
 
 
-def large_document(folder):
+def large_document(folder, *, survey=False):
     """3,000 distinct, painted 26x26 grids in four-deep assemblies, plus two links."""
     from built_core import Matrix4, Vec3 as V, links
     from built_core.group import Group
@@ -28,12 +28,18 @@ def large_document(folder):
     result = folder / "assembly.built"
     seed = Scene()
     seed.mesh.add_face([V(-6,-6,0), V(-4,-6,0), V(-4,-4,0), V(-6,-4,0)])
+    if survey:
+        seed.mesh.add_face([V(1e6+x, y, 0) for x, y in ((0, 0), (1, 0), (0, 1))])
     texture = folder / "grid.png"
     solid_raster(4, 4, (45, 55, 65)).save(str(texture))
     for i in range(3000):
         name = f"Finish {i:04}"
         mat = Material(name, color=(.3, .4, .5))
-        if i % 150 == 0:
+        if survey and i < 200:
+            texture = folder / f"grid-{i}.png"
+            solid_raster(8, 8, (i, 55, 65)).save(str(texture))
+            mat.texture = {"path": str(texture), "sw": 1., "sh": 1.}
+        elif not survey and i % 150 == 0:
             mat.texture = {"path": str(texture), "sw": 1., "sh": 1.}
         seed.materials[name] = mat
     grid = Group(name="Grid")
@@ -51,7 +57,12 @@ def large_document(folder):
         linked.groups[0].mesh.add_face([V(0,0,0), V(1,0,0), V(0,1,0)]).attrs["mat"] = name
         source = folder / f"source-{i}.built"
         igz.save_scene(linked, source)
-        seed.groups.append(links.make_link(seed, source, host_path=result))
+        placement = links.make_link(seed, source, host_path=result)
+        if survey:
+            world = Matrix4()
+            world.translate((i + 1) * 500000., 0., 0.)
+            placement.xform = world
+        seed.groups.append(placement)
     path = folder / "seed.built"
     igz.save_scene(seed, path)
     with zipfile.ZipFile(path) as src, zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as dst:
@@ -66,6 +77,8 @@ def large_document(folder):
         # Reuse the encoded array layout. Each definition loads its own mesh.
         for i in range(3000):
             proto = json.loads(json.dumps(template).replace("Finish 0000", f"Finish {i:04}"))
+            if survey and i < 200:
+                proto["geom"]["face_attrs"][0]["texture"] = scene["materials"][i]["texture"]
             member = f"geom/grid-{i}.bin"
             proto["geom"]["member"] = member
             dst.writestr(member, block)
@@ -77,6 +90,8 @@ def large_document(folder):
                 scene["groups"].append(placement)
                 placement["xform"] = list(placement["xform"])
                 placement["xform"][12:15] = [40 + 28*(i//4%30), 40 + 28*(i//120), 0]
+                if survey:
+                    placement["xform"][12] += (i // 4 % 3) * 500000.
             parent = placement
         dst.writestr("document.json", json.dumps(doc))
     return result
@@ -188,3 +203,80 @@ def test_large_document_interaction_budgets(tmp_path):
         if not overruns:
             return
     pytest.fail("\n".join(overruns))
+
+
+def navigation_setup(app):
+    import json
+    from pathlib import Path
+    from time import perf_counter, sleep
+    from built_core import Input, Vec3
+
+    host = app.window._host
+    report = Path(__file__).with_suffix(".json")
+    frames = []
+
+    def frame(action, *args):
+        start = perf_counter()
+        action(*args)
+        host.frame()
+        frames.append((perf_counter() - start) * 1000)
+
+    def travel():
+        view = host.view
+        start = view.full_packs
+        for site in (0., 500000., 1000000.):
+            # Visit each linked site and navigate within it using host input.
+            frame(setattr, app.viewport.camera, "target", Vec3(site, 30., 0.))
+            for modifiers in (Input.ShiftModifier, 0):
+                frame(host.pointer, "press", 310, 285, 4, 4, modifiers)
+                for x in range(330, 571, 20):
+                    frame(host.pointer, "move", x, 285, 0, 4, modifiers)
+                frame(host.pointer, "release", 570, 285, 4, 0, modifiers)
+            for notch in (-120, 120):
+                frame(host.wheel, 430, 290, 0, 0, 0, notch)
+        # Include the handoff after the last gesture releases the camera.
+        until = perf_counter() + 5
+        while getattr(view, "_precision_request", None) is not None:
+            sleep(.008)
+            frame(host.timers.run_due)
+            assert perf_counter() < until, "the settled frame never landed"
+        report.write_text(json.dumps(dict(frames=frames, packs=view.full_packs-start,
+                                          rows=len(view.packed.uids), textures=len(view.packed.texture_paths),
+                                          wide=view.packed.bake_focus is not None)))
+
+    app.add_menu_action("Navigate survey sites", travel)
+
+
+@pytest.mark.perf
+@pytest.mark.window
+@pytest.mark.skipif(os.environ.get("BUILT_WINDOW_TESTS") != "1", reason="requires a native window")
+def test_survey_navigation_budget(tmp_path):
+    import math
+    binary = Path(os.environ.get("BUILT_BINARY", ROOT / "rust/built_app/target/release/built"))
+    source = large_document(tmp_path, survey=True)
+    profile = tmp_path / "profile"
+    plugin = profile / "data/built/plugins/navigation_budget.py"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text(inspect.getsource(navigation_setup).replace("def navigation_setup(", "def setup("))
+    settings = profile / "Built/Built.ini"
+    settings.parent.mkdir()
+    recents = []
+    for i in range(24):
+        path = tmp_path / f"recent-{i}.built"
+        if i % 3:
+            os.link(tmp_path / "source-0.built", path)
+        recents.append({"path": str(path), "pinned": i < 4})
+    settings.write_text("[home]\nrecent_files=" + json.dumps(json.dumps(recents)) + "\n")
+    script = tmp_path / "navigation.txt"
+    script.write_text("wait-open\nwait 800\nmenu extension:navigation_budget:0\nwait 300\nstate\nquit\n")
+    result = run([binary, "--new-instance", "--root", ROOT, "--venv", ROOT / ".venv",
+                  "--size", "900x650", "--script", script, source],
+                 settings=profile, capture_output=True, text=True, timeout=300)
+    report = plugin.with_suffix(".json")
+    assert result.returncode == 0 and report.exists(), result.stderr
+    data = json.loads(report.read_text())
+    assert data["wide"] and data["rows"] >= 3000 and data["textures"] >= 200
+    assert data["packs"] == 0, data["packs"]
+    frames = sorted(data["frames"])
+    p95 = frames[math.ceil(.95 * len(frames)) - 1]
+    assert p95 < 33 and max(frames) < 100, (p95, max(frames), data["frames"])

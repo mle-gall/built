@@ -127,21 +127,43 @@ def test_mixed_scene_metal_frame_and_id_buffer(native, view, tmp_path):
     assert image.save(str(tmp_path / 'lambert-prism.png'))
 
 
-def test_zoom_selection_across_one_wide_mesh(view):
+def test_zoom_selection_across_one_wide_mesh(view, tmp_path):
+    import time
+    from formats import igz
     mesh = view.scene.mesh
     near = mesh.add_face(CORNERS)
     far = mesh.add_face(BASE + CORNERS)
     refresh(view)
     window = view._host.window
+    full_packs = view.full_packs
+    original = [v.position_tuple() for v in far.loop]
     for face, origin in ((far, BASE), (near, np.zeros(3)), (far, BASE)):
         view.scene.selection.clear()
         view.scene.selection.add(face)
         window._on_zoom_selection()
         view._sync_scene_camera()
         np.testing.assert_array_equal(view.packed.origin, origin)
+        until = time.monotonic() + 5
+        while getattr(view, "_precision_request", None) is not None:
+            view._host.timers.run_due()
+            assert time.monotonic() < until, "the settled precision bake did not land"
+            time.sleep(.005)
+        assert view.full_packs == full_packs
         positions = view.packed.vertices['pos']
         for corner in CORNERS:
             assert np.min(np.linalg.norm(positions - corner, axis=1)) < 2e-8
+    np.testing.assert_array_equal([v.position_tuple() for v in far.loop], original)
+    vertex = far.loop[0]
+    mesh.move_vertex(vertex, V(0., 0., .012345))
+    wanted = vertex.position_tuple()
+    assert wanted[2] == pytest.approx(.012345)
+    path = tmp_path / "remote-edit.built"
+    igz.save_scene(view.scene, path)
+    from built_core.scene import Scene
+    loaded = Scene()
+    igz.load_into(loaded, path)
+    assert min(np.linalg.norm(np.asarray(v.position_tuple()) - wanted)
+               for v in loaded.mesh.vertices) < 2e-8
 
 
 def test_nested_built_placement_framed_in_model_coordinates(view):
