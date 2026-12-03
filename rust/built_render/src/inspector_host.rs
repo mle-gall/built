@@ -247,6 +247,12 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
         [one] if !focused => py.import("built_core.command_protocol")?.call_method1("assembly_roles", (&scene, one.getattr("uid")?))?,
         _ => py.None().into_bound(py),
     };
+    if let Some(uid) = opt(view, "_add_assembly_role").filter(|uid| !uid.is_none()) {
+        if !assembly.is_none() && assembly.get_item("group")?.eq(uid)? {
+            assembly.set_item("add_role", stamp.str()?.to_string())?;
+            view.setattr("_add_assembly_role", py.None())?;
+        }
+    }
     out.set_item("assembly", assembly)?;
     out.set_item("records", records)?;
     out.set_item("parts", parts)?;
