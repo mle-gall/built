@@ -830,12 +830,13 @@ pub(super) fn build_with_master<'p>(scene:&Obj<'p>,t:&presets::Preset,r:&Resolve
         let copy = py.import("built_core.group")?.getattr("copy_group")?.call1((&source, py.None(), true, py.None(), true))?;
         copy.setattr("xform", crate::math::Matrix4::from(DMat4::IDENTITY))?;
         copy.setattr("component", false)?;
-        // Parts lifted into recipe parts are remade below, in place.
-        find_replaced(&copy, &source, &replaced(t), &mut in_place)?;
         if planes.iter().any(|plane| plane.delta.abs() > 1e-6) {
             copy.call_method0("make_unique")?;
             stretch_tree(&copy, &planes, DMat4::IDENTITY)?;
         }
+        // Making the stretched mesh unique can replace child placements.
+        // Match driven parts against the children the final preview owns.
+        find_replaced(&copy, &source, &replaced(t), &mut in_place)?;
         // Its own top-level children come up one level: the copy is the body.
         children.append(copy)?;
     }
