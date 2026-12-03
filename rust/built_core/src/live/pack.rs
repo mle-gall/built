@@ -210,6 +210,30 @@ fn expression_names(v: &Value, out: &mut BTreeSet<String>) -> Result<(), String>
         }
         Value::Object(m) => {
             for (k, x) in m {
+                // A Show when is a condition: its names are the identifiers
+                // outside quoted choices, less the operators' words.
+                if k == "when" {
+                    if let Some(text) = x.as_str() {
+                        let mut plain = String::new();
+                        let mut quoted = false;
+                        for c in text.chars() {
+                            if c == '\'' {
+                                quoted = !quoted;
+                                plain.push(' ');
+                            } else {
+                                plain.push(if quoted { ' ' } else { c });
+                            }
+                        }
+                        for word in plain.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')) {
+                            if word.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                                && !matches!(word, "and" | "or" | "not")
+                            {
+                                out.insert(word.to_owned());
+                            }
+                        }
+                    }
+                    continue;
+                }
                 // Free text and keys are not expressions.
                 if matches!(
                     k.as_str(),

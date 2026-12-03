@@ -526,7 +526,7 @@ def test_a_stretched_family_takes_custom_values_for_what_its_planes_follow(win, 
         time.sleep(.025)
     manifest = json.loads(paths[0].read_text())
     stem = Path(manifest["items"][0]["file"]).stem
-    manifest["stretch"] = {stem: {"master": 0, "planes": [{"param": "Width", "at": [0, 0, 0], "normal": [1, 0, 0], "saved": 1000, "side": "far"}]}}
+    manifest["stretch"] = {stem: {"master": 0, "planes": [{"param": "Width", "at": [1500, 0, 0], "normal": [1, 0, 0], "saved": 1000, "side": "far"}]}}
     paths[0].write_text(json.dumps(manifest))
     assert L.open_library(win, "families")
     sh = frame(win)
@@ -545,6 +545,7 @@ def test_a_stretched_family_takes_custom_values_for_what_its_planes_follow(win, 
         return size(g)[0]
 
     wide = width()
+    assert wide == pytest.approx(1.6), "the saved mesh (1 m) stretched to the catalog row's 1600"
     depth = len(h.undo_stack)
     built_render.inspector_action(win, win.view, json.dumps(["component.set", {"owners": [g.uid], "values": {"Width": 1800}}]))
     assert len(h.undo_stack) == depth + 1
@@ -727,7 +728,7 @@ def test_invalid_hosted_preview_stays_red_and_click_warns(occupied):
     host = ViewportToolHost(view, None, tool)
     machine = ToolMachine("place_group")
     machine.set("load", ["family", [0,0,0], True, [[[-.1,0,0],[.1,0,.4]]]])
-    machine.set("wall_family", "door")
+    machine.set("host_role", {"symbol": "swing"})
     event = {"type": "hover", "px": (12,15)}
     machine.event(event, host)
     assert len(machine.preview_lines()) >= 4 and not notices
