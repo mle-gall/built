@@ -289,6 +289,12 @@ impl Preset {
                 .collect();
             expr::validate(&numbers)?;
         }
+        if self.primitive == "sweep" {
+            if let Some(raw) = self.values.get("roles") {
+                let rule: roles::Rule = serde_json::from_value(raw.clone()).map_err(|e| e.to_string())?;
+                rule.validate()?;
+            }
+        }
         if self.primitive == "repeat"
             && self
                 .values

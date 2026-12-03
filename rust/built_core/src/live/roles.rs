@@ -339,7 +339,7 @@ pub(crate) struct Member {
     pub axis: Option<DVec3>,
     length: f64,
     tags: Vec<String>,
-    profile: Option<profile::Profile>,
+    row: Option<Arc<Row>>,
     template: Option<String>,
     // Before and after filing, for conditions that read a field the role writes.
     source_record: Option<[Option<String>; 3]>,
@@ -477,7 +477,7 @@ pub(crate) fn members(t: &LiveTable, owners: &[String]) -> Vec<Member> {
             unassigned: marker.and_then(|m| field(m, "unassigned")).and_then(text),
             stock: t.stock.get(&row.uid).cloned(),
             template: presets::follower(row).map(str::to_owned),
-            profile: row.sweep.as_ref().map(|s| s.profile.clone()),
+            row: Some(Arc::clone(row)),
             section: Default::default(),
         });
     }
@@ -556,6 +556,10 @@ fn write_as(py: Python<'_>, g: &Obj<'_>, role: Option<&Role>, manual: Option<Opt
 }
 
 impl Member {
+    fn profile(&self) -> Option<&profile::Profile> {
+        Some(&self.row.as_ref()?.sweep.as_ref()?.profile)
+    }
+
     fn record_inputs(&self) -> [Option<&str>; 3] {
         let now = [self.class.as_deref(), self.predefined.as_deref(), self.object_type.as_deref()];
         std::array::from_fn(|i| match (&self.source_record, &self.previous_output) {

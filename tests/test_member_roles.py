@@ -300,6 +300,7 @@ def test_ordered_stud_wall_roles_and_no_role_round_trip(tmp_path):
     layer = Layer("Framing")
     scene.layers.append(layer)
     apply(history, "set_tag", placements=[group], tag=layer.key)
+    geometry = [(p.mesh, p.xform, len(p.mesh.faces)) for p in make.container.children]
     rules = [
         {"key": "stud", "label": "Stud", "class": "IfcMember", "when": "vertical"},
         {"key": "plate", "label": "Plate", "class": "IfcMember",
@@ -319,6 +320,8 @@ def test_ordered_stud_wall_roles_and_no_role_round_trip(tmp_path):
         assert cp.junction_problem_owners(model, "no_role") == [sloped]
 
     check(scene)
+    for p, (mesh, frame, face_count) in zip(make.container.children, geometry, strict=True):
+        assert p.mesh is mesh and p.xform == frame and len(p.mesh.faces) == face_count
     apply(history, "member_role", owners=[top], role="nogging")
     assert set(cp.template_roles(scene, group)["roles"][2]["members"]) == {top, nogging}
     apply(history, "undo")

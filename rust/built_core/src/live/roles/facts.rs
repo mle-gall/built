@@ -21,7 +21,7 @@ impl expr::Facts for MemberFacts<'_> {
             return Some(*value);
         }
         let dims = m.section.get_or_init(|| {
-            let profile = m.profile.as_ref()?;
+            let profile = m.profile()?;
             let mut dims = profile.params.clone();
             types::dims(profile, &mut dims);
             if let Ok(o) = profile.outline(24) {
@@ -66,15 +66,15 @@ impl expr::Facts for MemberFacts<'_> {
             "object_type" => m.record_inputs()[2]?,
             "role" => m.manual.as_deref()?,
             "profile" => {
-                let p = m.profile.as_ref()?;
+                let p = m.profile()?;
                 if p.library.is_empty() {
                     &p.family
                 } else {
                     &p.library
                 }
             }
-            "type" => &m.profile.as_ref()?.type_ref.as_ref()?.id,
-            "item" => &m.profile.as_ref()?.type_ref.as_ref()?.item,
+            "type" => &m.profile()?.type_ref.as_ref()?.id,
+            "item" => &m.profile()?.type_ref.as_ref()?.item,
             "template" => m.template.as_deref()?,
             _ => return None,
         };
