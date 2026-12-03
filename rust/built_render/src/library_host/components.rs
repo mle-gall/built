@@ -499,7 +499,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             let rfa = ext_of(&groups[0], "rfa")?.unwrap_or_default();
             let type_name: String = groups[0].getattr("name")?.extract::<Option<String>>()?.unwrap_or_default();
             let Some((it, id)) = library_family(&key, rfa["source"]["file_name"].as_str().unwrap_or(""), &type_name)? else {
-                win.call_method1("notify", ("The family's folder is needed to change its stretched values",)).ok();
+                win.call_method1("notify", ("info", "The family's folder is needed to change its stretched values")).ok();
                 return Ok(());
             };
             let row = obj(py, &it["family_rows"][&id])?;
@@ -560,7 +560,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             for g in &picked {
                 sel.call_method1("add", (g,))?;
             }
-            win.call_method1("notify", (format!("{} cop{} of the same type", picked.len(), if picked.len() == 1 { "y" } else { "ies" }),)).ok();
+            win.call_method1("notify", ("info", format!("{} cop{} of the same type", picked.len(), if picked.len() == 1 { "y" } else { "ies" }))).ok();
         }
         "try" => {
             let c = ext_of(&groups[0], "built.component")?.unwrap_or_default();
@@ -605,7 +605,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             scene.setattr("_component_swap", py.None())?;
             let reply = p.call_method1("component_swap", (&history, owners.clone(), obj(py, &it["template"])?))?;
             if reply.get_item("ok")?.is_truthy()? {
-                win.call_method1("notify", (format!("Swapped to {}", it["name"].as_str().unwrap_or("")),)).ok();
+                win.call_method1("notify", ("info", format!("Swapped to {}", it["name"].as_str().unwrap_or("")))).ok();
             }
         }
         "host" => {
@@ -636,15 +636,15 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             p.call_method1("component_template_set", (&history, obj(py, &t)?))?;
             let names: Vec<String> = hosts.iter().filter(|h| *h != "IfcWallStandardCase").map(|h| crate::inspector::class_words(h).to_lowercase()).collect();
             let word = if names.is_empty() { "placed freely".to_owned() } else { format!("hosted in: {}", names.join(", ")) };
-            win.call_method1("notify", (format!("{} is {word} · place it from Library › Components", t["name"].as_str().unwrap_or("The component")),)).ok();
+            win.call_method1("notify", ("info", format!("{} is {word} · place it from Library › Components", t["name"].as_str().unwrap_or("The component")))).ok();
         }
         "drive" => {
             // Drive from… (board B3): one step, every copy re-evaluated.
             let expr = obj(py, &v["expr"])?;
             let reply = p.call_method1("component_drive", (&history, &groups[0], v["part"].as_str().unwrap_or(""), v["field"].as_str().unwrap_or(""), expr));
             match reply {
-                Ok(_) if v["expr"].is_null() => { win.call_method1("notify", ("A plain number again",)).ok(); }
-                Ok(_) => { win.call_method1("notify", (format!("Driven from {}", v["expr"].as_str().unwrap_or("")),)).ok(); }
+                Ok(_) if v["expr"].is_null() => { win.call_method1("notify", ("info", "A plain number again")).ok(); }
+                Ok(_) => { win.call_method1("notify", ("info", format!("Driven from {}", v["expr"].as_str().unwrap_or("")))).ok(); }
                 Err(e) => { win.call_method1("notify", ("warning", e.value(py).str()?.to_string())).ok(); }
             }
         }
@@ -652,6 +652,8 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             // Another hosted detail for this copy: what it cuts in its host
             // (an opening, a recess, nothing) is the detail's.
             let reply = p.call_method1("set_hosted_detail", (&history, &groups[0], v["detail"].as_str().unwrap_or("")));
+            // The panel reads the copy's new detail at once.
+            win.getattr("view")?.setattr("_panel_selection_sig", py.None())?;
             if let Err(e) = reply {
                 win.call_method1("notify", ("warning", e.value(py).str()?.to_string())).ok();
             }
@@ -676,7 +678,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             tool.setattr("vcb_label", "Offset")?;
             tool.getattr("_machine")?.call_method1("set", ("stretch", obj(py, &json!({"placement": owners[0], "axes": axes, "corners": corners}))?))?;
             crate::file_placement::activate(win, &tool, "Stretch plane")?;
-            win.call_method1("notify", ("Click a face of the copy, then click or type how far in the plane goes · Tab: which side moves · S: symmetric",)).ok();
+            win.call_method1("notify", ("info", "Click a face of the copy, then click or type how far in the plane goes · Tab: which side moves · S: symmetric")).ok();
             return Ok(());
         }
         "save_type" => {
@@ -704,12 +706,12 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             t["types"] = table.to_value();
             // One History step: the new row and the copy moved onto it.
             p.call_method1("component_template_set", (&history, obj(py, &t)?, owners.clone(), id.clone()))?;
-            win.call_method1("notify", (format!("Saved as type {id}"),)).ok();
+            win.call_method1("notify", ("info", format!("Saved as type {id}"))).ok();
         }
         "make" => {
             let reply = p.call_method1("component_make_parametric", (&history, owners[0].clone()))?;
             if reply.get_item("ok")?.is_truthy()? {
-                win.call_method1("notify", ("Parametric: Width, Depth and Height with a stretch plane each · its size is the first type",)).ok();
+                win.call_method1("notify", ("info", "Parametric: Width, Depth and Height with a stretch plane each · its size is the first type")).ok();
             }
         }
         "find_folder" => {
@@ -863,7 +865,7 @@ pub(crate) fn stretch_form(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> P
         }
         let win = w.bind(py);
         if !failures.is_empty() {
-            win.call_method1("notify", (format!("Not saved · {}", failures.join(" · ")),))?;
+            win.call_method1("notify", ("info", format!("Not saved · {}", failures.join(" · "))))?;
             return Ok(none(py));
         }
         crate::library_collections::set_stretch(&source, &stem, Some(json!({"planes": planes, "master": index})))?;
@@ -871,7 +873,7 @@ pub(crate) fn stretch_form(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> P
         if let Ok(scene) = win.getattr("viewport").and_then(|v| v.getattr("scene")) {
             scene.getattr("__dict__")?.call_method1("pop", ("_library_family_templates", py.None()))?;
         }
-        win.call_method1("notify", (format!("{n} types tried · stretch planes saved with the family"),))?;
+        win.call_method1("notify", ("info", format!("{n} types tried · stretch planes saved with the family")))?;
         Ok(none(py))
     })?;
     let fkw = PyDict::new(py);

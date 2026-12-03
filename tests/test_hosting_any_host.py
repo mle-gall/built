@@ -74,6 +74,7 @@ def test_a_fitting_on_a_beam_cuts_nothing_and_follows_its_beam():
     assert world_min(g) == pytest.approx(moved)
     (j,) = junctions(scene)
     assert j["state"] == "lost" and j["reason"]["role"] == "host"
+    assert live.hosted_details(scene, g.uid)["gone"] is True, "the inspector says the host is gone"
     # Moving the orphan does not fail and does not bind it to anything else.
     apply(h, "move_placements", placements=[g.uid], delta=[1, 0, 0])
     apply(h, "undo")

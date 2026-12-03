@@ -428,7 +428,8 @@ fn hosted_details<'py>(scene: &Obj<'py>, placement: &Obj<'py>) -> PyResult<Obj<'
     let Some(link) = link else { return Ok(py.None().into_bound(py)) };
     let host = scene.call_method1("resolve_occurrence", (vec![link.get_item("uid")?.extract::<String>()?],))?;
     if host.is_none() {
-        return Ok(py.None().into_bound(py));
+        // Its host was deleted: said so; the copy stays where it is.
+        return py.import("json")?.call_method1("loads", (r#"{"details": [], "detail": null, "gone": true}"#,));
     }
     let mut v = crate::live::hosted_choices(scene, &host, &g)?;
     v["host"] = serde_json::json!(host.getattr("name")?.extract::<Option<String>>()?.unwrap_or_default());

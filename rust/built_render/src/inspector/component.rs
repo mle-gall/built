@@ -25,6 +25,8 @@ pub(super) struct Component {
     /// The Hosted in class picker: open, and its search.
     host_picker: bool,
     host_search: String,
+    /// The Hosted detail menu is open.
+    detail_picker: bool,
     /// Drive from… open on a part's number: (part, field, draft).
     drive: Option<(String, String, String)>,
 }
@@ -50,29 +52,6 @@ pub(super) fn cuts_words(cuts: &str) -> &'static str {
         "none" => "cuts nothing",
         _ => "cuts an opening",
     }
-}
-
-/// The Hosted detail row of a hosted copy: the details its host's class
-/// and its own take, each with what it cuts; picking one is one step.
-fn hosted_detail(ui: &mut egui::Ui, out: &mut Vec<String>, h: &Value, owners: &Value, layers: &mut Vec<egui::Id>) {
-    let details = h["details"].as_array().cloned().unwrap_or_default();
-    if details.is_empty() {
-        return;
-    }
-    let now = details.iter().position(|d| d["uid"] == h["detail"]).unwrap_or(0);
-    let names: Vec<String> = details.iter().map(|d| label(&d["name"]).to_owned()).collect();
-    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    kit::property_control(ui, "Hosted detail", |ui| {
-        let (choice, popup) = kit::select(ui, ("hosted detail", label(&owners[0])), refs[now], &refs);
-        layers.extend(popup);
-        if let Some(i) = choice.filter(|i| *i != now) {
-            send(out, "component.hosted_detail", json!({"owners": owners, "detail": details[i]["uid"]}));
-        }
-    });
-    let host = label(&h["host"]);
-    let words = cuts_words(details[now]["cuts"].as_str().unwrap_or(""));
-    let line = if host.is_empty() { words.to_owned() } else { format!("In {host} · {words}") };
-    ui.label(egui::RichText::new(line).font(tokens::meta()).color(tokens::DIM));
 }
 
 /// The classes the Hosted in picker lists: the model's, most used first
@@ -112,6 +91,54 @@ impl Component {
 
     pub fn asking(&self) -> bool {
         self.asking.is_some()
+    }
+
+    /// The Hosted detail row of a hosted copy: the details its host's class
+    /// and its own take, each with what it cuts; picking one is one step.
+    fn hosted_detail(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, h: &Value, owners: &Value, layers: &mut Vec<egui::Id>) {
+        if h["gone"] == true {
+            ui.label(egui::RichText::new("Its host is gone · it stays where it is, linked to nothing (Undo brings the host back)").font(tokens::meta()).color(tokens::WARN));
+            return;
+        }
+        let details = h["details"].as_array().cloned().unwrap_or_default();
+        if details.is_empty() {
+            return;
+        }
+        let now = details.iter().position(|d| d["uid"] == h["detail"]).unwrap_or(0);
+        kit::property_control(ui, "Hosted detail", |ui| {
+            let resp = kit::dropdown(ui, "", label(&details[now]["name"]), self.detail_picker, ui.available_width());
+            if resp.clicked() {
+                self.detail_picker = !self.detail_picker;
+            }
+            if !self.detail_picker {
+                return;
+            }
+            let area = egui::Area::new(resp.id.with("details"))
+                .order(egui::Order::Foreground)
+                .pivot(egui::Align2::RIGHT_TOP)
+                .fixed_pos(resp.rect.right_bottom())
+                .show(ui.ctx(), |ui| {
+                    kit::menu(ui, tokens::DOCK_W * 0.8, |ui| {
+                        layers.push(ui.layer_id().id);
+                        for (i, d) in details.iter().enumerate() {
+                            let item: crate::ui::Item = (label(&d["uid"]).to_owned(), label(&d["name"]).to_owned(), cuts_words(d["cuts"].as_str().unwrap_or("")).to_owned(), "check".into(), i8::from(i == now), true);
+                            if kit::menu_row(ui, &item) {
+                                self.detail_picker = false;
+                                if i != now {
+                                    send(out, "component.hosted_detail", json!({"owners": owners, "detail": d["uid"]}));
+                                }
+                            }
+                        }
+                    })
+                });
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || (area.response.clicked_elsewhere() && !resp.clicked()) {
+                self.detail_picker = false;
+            }
+        });
+        let host = label(&h["host"]);
+        let words = cuts_words(details[now]["cuts"].as_str().unwrap_or(""));
+        let line = if host.is_empty() { words.to_owned() } else { format!("In {host} · {words}") };
+        ui.label(egui::RichText::new(line).font(tokens::meta()).color(tokens::DIM));
     }
 
     /// Hosted in: a class picker over every class in the model and the IFC
@@ -274,7 +301,7 @@ impl Component {
             // What a placed copy does to its host is its hosted detail's:
             // an opening, a recess or nothing; another detail is a choice.
             if d["hosted"].is_object() {
-                hosted_detail(ui, out, &d["hosted"], &owners, layers);
+                self.hosted_detail(ui, out, &d["hosted"], &owners, layers);
             }
             let type_values = d["type_values"].as_array().cloned().unwrap_or_default();
             if !type_values.is_empty() {
