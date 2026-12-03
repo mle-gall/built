@@ -81,7 +81,13 @@ fn start_placement(
         win,
         &tool,
         if hosted { "Place hosted component" } else { "Place component" },
-    )
+    )?;
+    // The preview draws the component itself; past its measured budget it
+    // draws the box, and says so.
+    if tool.getattr_opt("_preview_boxed")?.is_some_and(|b| b.is_truthy().unwrap_or(false)) {
+        win.call_method1("notify", ("info", "A large component: its box shows while you place it")).ok();
+    }
+    Ok(())
 }
 #[pyfunction]
 #[pyo3(signature=(win,path,at=None))]

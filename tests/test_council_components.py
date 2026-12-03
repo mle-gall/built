@@ -452,3 +452,73 @@ def test_a_slope_is_a_percentage_that_may_be_zero():
     from built_core.protocol import commands
     with pytest.raises(ValueError, match="slope 120%: must be less than 100%"):
         commands.run(h, "component_drive", placement=g.uid, part=part["key"], field="profile.params.slope", expr="120")
+
+
+# ---- E16 (decided) · Replace component… opens the Swap preview for parametric copies -------------
+
+def test_replace_component_on_a_parametric_copy_opens_the_swap_preview(sheet, monkeypatch):
+    import built_render
+    from tests.test_components_followups import table
+    win = sheet
+    h = win.viewport.history
+    g = place(h, bench(), "1800")
+    place(h, table(), "1600", at=(0, 3, 0))
+    scene = win.viewport.scene
+    scene.select([g])
+    asked = []
+    monkeypatch.setattr("built_render.chrome_forms.ask_choice", lambda *a, **k: asked.append(a))
+    built_render.choose_replacement(win)
+    assert not asked, "not the bare list of definitions"
+    d = inspector(win, [g.uid], {})
+    (choice,) = [c for c in d["swap"] if c["name"] == "Table"]
+    assert "Width" in " ".join(choice["carry"]) and choice["lose"], "carried inputs and losses shown"
+    assert d["swap_whole"] is True, "the whole-definition replace is its own choice"
+    act_inspector(win, "component.swap_to", {"owners": [g.uid], "key": choice["key"]})
+    assert state(g)["preset"] == table()["uid"] and size(g)[0] == pytest.approx(1.8), "Width carried"
+    # The explicit other choice: the classic list of definitions.
+    scene.select([g])
+    built_render.choose_replacement(win)
+    act_inspector(win, "component.replace_definition", {"owners": [g.uid]})
+    assert asked, "replacing the whole definition asks which"
+
+
+# ---- Owner report · the place preview draws the component, its box only past a measured budget ---
+
+def grid(n):
+    """n small boxes in a component: 12 edges each (synthetic)."""
+    from built_core import Vec3
+    from built_core.group import Group
+    g = Group(name="Grid")
+    g.component = True
+    kids = []
+    for i in range(n):
+        c = Group(name=f"b{i}")
+        x = i * .02
+        pts = [Vec3(x + dx, dy, dz) for dz in (0, .01) for dy in (0, .01) for dx in (0, .01)]
+        for f in ([0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]):
+            c.mesh.add_face([pts[k] for k in f])
+        kids.append(c)
+    g.children = kids
+    return g
+
+
+def test_the_place_preview_draws_the_component_itself():
+    import time
+    import built_core
+    from tools.place_group import PlaceGroupTool
+    # A Library component: its own edges, not its box.
+    g = live.component_copy(Scene(), bench(), "1800")
+    tool = PlaceGroupTool(g, False, None)
+    assert len(tool._segments) == 180 and not tool._preview_boxed
+    # 3,600 edges (over the old 2,000 cap): still the component.
+    tool = PlaceGroupTool(grid(300), False, None)
+    assert len(tool._segments) == 3600 and not tool._preview_boxed
+    t0 = time.perf_counter()
+    for _ in range(10):
+        tool._machine.preview()
+    per_frame = (time.perf_counter() - t0) / 10
+    assert per_frame < .004, f"{per_frame * 1000:.2f} ms a redraw"
+    # Past the measured budget (24,000 edges): its box, and the tool says so.
+    big = PlaceGroupTool(grid(2100), False, None)
+    assert len(big._segments) == 12 and big._preview_boxed
+    assert built_core.placement_template(grid(2100), False, None)[1] == big._segments
