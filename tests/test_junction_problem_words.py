@@ -33,6 +33,7 @@ def test_problem_headings_are_words_and_rows_tell_members_apart():
     rows = [r for r in problems(scene, key) if r[3] == "junction-failure"]
     assert len(rows) == 2, rows
     labels = [r[1] for r in rows]
+    assert labels == sorted(labels), "rows keep one order"
     # Distinct, by member, never by section sizes.
     assert len(set(labels)) == 2, labels
     sections = {g.name for g in [*cols, *beams]}

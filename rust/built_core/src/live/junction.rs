@@ -2134,10 +2134,16 @@ pub(crate) fn view_rows(scene: &Obj<'_>, expanded: &HashSet<String>) -> PyResult
                     |uid| format!("No role · {}", element_name(py, &t, uid, None).unwrap_or_else(|| capture::name_of(py, &t, uid))));
                 out.push((key, title, format!("{} to fix",rows.len()), "junction-problem",1,rows.len(),true));
                 if open {
+                    // In a stable order, by what each row reads.
+                    let mut shown = Vec::new();
                     for (j,words) in rows {
                         if let Some((key,name)) = link(j)? {
-                            out.push((key, member_names(j,name), words,"junction-failure",2,0,false));
+                            shown.push((member_names(j,name), words, key));
                         }
+                    }
+                    shown.sort();
+                    for (name, words, key) in shown {
+                        out.push((key, name, words,"junction-failure",2,0,false));
                     }
                 }
             }
