@@ -317,6 +317,7 @@ def visibility_setup(app):
         win = app.window
         data = toggle("source-0")
         frames = []
+        slowest = {}
         doc = win.active_document()
         host.pointer("press", 310, 285, 4, 4, Input.ShiftModifier)
         start = perf_counter()
@@ -329,13 +330,20 @@ def visibility_setup(app):
         while save.busy and perf_counter() < deadline:
             start = perf_counter()
             host.pointer("move", 315 + len(frames) % 40, 285, 0, 4, Input.ShiftModifier)
+            moved = perf_counter()
             host.timers.run_due()
+            advanced = perf_counter()
             host.frame()
-            frames.append((perf_counter() - start) * 1000)
+            done = perf_counter()
+            frames.append((done - start) * 1000)
+            if frames[-1] > slowest.get("total", 0):
+                slowest = dict(total=frames[-1], input=(moved - start) * 1000,
+                               timers=(advanced - moved) * 1000, render=(done - advanced) * 1000,
+                               writing=save.writing)
             writing |= save.writing
             sleep(.002)
         host.pointer("release", 330, 285, 4, 0, Input.ShiftModifier)
-        data.update(frames=frames, saved=bool(autosave.pending(doc.path, doc.untitled_no)),
+        data.update(frames=frames, slowest=slowest, saved=bool(autosave.pending(doc.path, doc.untitled_no)),
                     writing=writing, error=save.last_error, slice_ms=save.max_slice_seconds * 1000)
         report.write_text(json.dumps(data))
 
@@ -382,7 +390,7 @@ def test_survey_link_visibility_and_recovery_budget(tmp_path):
     run_document(composite, 1, 3000)
     data = run_document(source, 0, 1)
     assert data["saved"] and data["writing"] and data["error"] is None, data["error"]
-    assert data["frames"] and max(data["frames"]) < 33, (max(data["frames"]), data["slice_ms"])
+    assert data["frames"] and max(data["frames"]) < 33, (max(data["frames"]), data["slowest"], data["slice_ms"])
 
 
 @pytest.mark.perf
