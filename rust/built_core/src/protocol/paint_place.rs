@@ -219,7 +219,14 @@ fn place_group<'py>(
     };
     let link = if let Some(host) = wall_host {
         let link = py.get_type::<PyDict>().call1((host,))?;
+        let scene = history.getattr("scene")?;
         let wall = one(history, &host.get_item("uid")?)?;
+        let path: Vec<String> = scene.call_method1("occurrence_path", (&wall,))?.extract()?;
+        let address = crate::live::copy_reference(&scene, &path, |p| serde_json::json!({"placement":p.last()}))?;
+        link.set_item("path", path)?;
+        if address.get("repeat").is_some() {
+            link.set_item("address", crate::tools::py::json_to_py(py, &address)?)?;
+        }
         // The copy's hosted role names the classes it may sit in (walls
         // when it names none, as every older copy did).
         let role = crate::hosted_openings::HostRole::of(&g)?.unwrap_or_else(|| {
@@ -419,14 +426,14 @@ fn set_opening_position<'py>(
 #[pyfunction]
 fn hosted_details<'py>(scene: &Obj<'py>, placement: &Obj<'py>) -> PyResult<Obj<'py>> {
     let py = scene.py();
-    let g = if placement.hasattr("uid")? { placement.clone() } else { scene.call_method1("resolve_occurrence", (vec![placement.extract::<String>()?],))? };
+    let g = if placement.hasattr("uid")? { placement.clone() } else if let Ok(uid) = placement.extract::<String>() { scene.call_method0("groups_by_uid")?.call_method1("get", (uid,))? } else { scene.call_method1("resolve_occurrence", (placement,))? };
     if g.is_none() {
         return Ok(py.None().into_bound(py));
     }
     let ext = g.getattr("ext")?;
     let link = if ext.is_none() { None } else { Some(ext.call_method1("get", ("wall_host",))?).filter(|l| !l.is_none()) };
     let Some(link) = link else { return Ok(py.None().into_bound(py)) };
-    let host = scene.call_method1("resolve_occurrence", (vec![link.get_item("uid")?.extract::<String>()?],))?;
+    let host = crate::hosted_openings::resolve_host(scene, &link)?;
     if host.is_none() {
         // Its host was deleted: said so; the copy stays where it is.
         return py.import("json")?.call_method1("loads", (r#"{"details": [], "detail": null, "gone": true}"#,));

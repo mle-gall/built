@@ -809,21 +809,7 @@ fn rehost(scene: &Obj<'_>, g: &Obj<'_>) -> PyResult<()> {
     let Some(host) = ext.call_method1("get", ("wall_host",))?.extract::<Option<Bound<'_, PyDict>>>()? else { return Ok(()) };
     let Some(old) = host.get_item("profile")?.and_then(|p| p.extract::<[[f64; 3]; 4]>().ok()) else { return Ok(()) };
     let Some((lo, hi)) = extent(g, DMat4::IDENTITY)? else { return Ok(()) };
-    let mut size = [hi.x - lo.x, hi.z - lo.z];
-    // A family's own opening size wins over its drawn extent (as placing).
-    let record = g.getattr("ifc")?;
-    if !record.is_none() {
-        if let Ok(params) = record.call_method1("get", ("psets",)).and_then(|p| p.get_item(".rfa parameters")) {
-            for (axis, names) in [["Opening Width", "Rough Width"], ["Opening Height", "Rough Height"]].iter().enumerate() {
-                if let Some(v) = names.iter().find_map(|n| params.get_item(*n).and_then(|p| p.get_item("value")).and_then(|v| v.extract::<f64>()).ok()) {
-                    if v.is_finite() && v > 0. {
-                        size[axis] = v;
-                    }
-                }
-            }
-        }
-    }
-    let [w, h] = size;
+    let [w, h] = crate::hosted_openings::aperture_size(g, [hi.x - lo.x, hi.z - lo.z])?;
     // The opening stays in its plane, centred on the copy, from its base.
     let cx = (lo.x + hi.x) / 2.;
     let dir = if old[1][0] >= old[0][0] { 1. } else { -1. };

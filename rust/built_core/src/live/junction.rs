@@ -1000,7 +1000,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
     let mut row = (*t.rows[uid]).clone();
     if matches!(
         row.joint.reason["criterion"].as_str(),
-        Some("opening_overlap" | "wall_faces")
+        Some("opening_overlap" | "wall_edge" | "wall_faces")
     ) {
         return Ok(false);
     }
@@ -1014,7 +1014,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
         // A linked copy rides on its host's path as on its placement.
         fields_changed |= hosting::follow(scene, t, &row)?;
         match hosting::resize(scene, t, &mut row)? {
-            Ok(changed) => fields_changed = changed,
+            Ok(changed) => fields_changed |= changed,
             Err(reason) => {
                 set_reason(
                     &mut row,

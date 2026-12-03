@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Resolve stable references into the local coordinates of the generator.
 use super::*;
-pub(super) fn frame(mut k: doc::Key) -> DMat4 {
+pub(crate) fn frame(mut k: doc::Key) -> DMat4 {
     let d = doc::lock();
     let mut m = DMat4::IDENTITY;
     while let Some(n) = d.node(k) {

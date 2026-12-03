@@ -123,7 +123,7 @@ fn value_label<'py>(a: &Args<'py>) -> Reply<'py> {
     let cuts: String = values.get_item(5).and_then(|c| c.extract()).unwrap_or_default();
     let word = match cuts.as_str() { "none" => "Fitting", "recess" => "Recess", _ => "Opening" };
     tool.setattr("vcb_label", tr.call_method1("tr", (word,))?)?;
-    let text = format!("{width} × {height} · {} {sill} · {} {offset}", tr.call_method1("tr", ("Sill",))?, tr.call_method1("tr", ("Offset",))?);
+    let text = format!("{width} × {height} · {} {sill} · {} {offset}", tr.call_method1("tr", ("Along face from base",))?, tr.call_method1("tr", ("Offset from face",))?);
     let at = py.import("built_core")?.getattr("Vec3")?.call(positional(&values.get_item(0)?)?, None)?;
     (text, at).into_bound_py_any(py)
 }

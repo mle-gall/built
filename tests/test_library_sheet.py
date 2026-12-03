@@ -436,6 +436,9 @@ def test_family_collection_import_reopen_and_partial_report(win, tmp_path, monke
     for name in ("cabinet.RFA", "invalid.rfa"):
         (folder / name).touch()
 
+    role = {"hosts": ["IfcDuctSegment"], "offset": 25}
+    (folder / "import-defaults.json").write_text(json.dumps({"electrical equipment": {"role": role}}))
+
     def read(path):
         from pathlib import Path
         if Path(path).name == "invalid.rfa":
@@ -454,6 +457,7 @@ def test_family_collection_import_reopen_and_partial_report(win, tmp_path, monke
     assert paths
     manifest = json.loads(paths[0].read_text())
     assert manifest["name"] == "Sample set"
+    assert all(row["host_role"] == role for row in manifest["items"])
     assert any("invalid.rfa" in s for s in manifest["reports"])
     assert [r["name"] for r in manifest["items"]] == ["Standard", "Empty", "Wide"]
     # Keyed by the path inside the folder and the type name (decision 9).
@@ -482,6 +486,7 @@ def test_family_collection_import_reopen_and_partial_report(win, tmp_path, monke
     wide = next(r["id"] for r in types["rows"] if r["cells"][0] == "Wide")
     act(win, "typeplace", wide)
     assert [g.name for g in armed] == ["Wide"]
+    assert armed[0].ext["host_role"] == role
     assert [c.name for c in armed[0].children] == ["Placeholder"], "a catalog row: a box until stretched"
     # Stretch planes saved with the item (board D2): the catalog row gets
     # the saved mesh, stretched to its Width, not a box.
@@ -667,12 +672,12 @@ def test_hosted_window_through_cut_history_and_ifc(win, tmp_path):
     history.redo()
     door = place("Door", 5, 0)
     assert face_set_volume(wall.mesh.faces) == pytest.approx(5.5)
-    for dx in (3.1, -2.5):
+    for dx, criterion in [(3.1, "opening_overlap"), (-2.5, "wall_edge")]:
         mesh = wall.mesh
         assert run(history, "move_placements", placements=[window.uid], delta=[dx,0,0])["ok"]
         from built_core.protocol import queries
         joint = next(r for r in queries.live_rows(scene) if r.get("roles", {}).get("hosted", {}).get("placement") == window.uid)
-        assert joint["state"] == "failed" and joint["reason"]["criterion"] == "opening_overlap"
+        assert joint["state"] == "failed" and joint["reason"]["criterion"] == criterion
         assert wall.mesh is mesh and window.xform.data()[12] == pytest.approx(2)
     assert run(history, "move_placements", placements=[window.uid], delta=[1,.03,.2])["ok"]
     assert window.ext["wall_host"]["offset"] == pytest.approx(.03)
@@ -734,7 +739,7 @@ def test_invalid_hosted_preview_stays_red_and_click_warns(occupied):
     assert len(machine.preview_lines()) >= 4 and not notices
     assert tool.wireframe_color[0] > tool.wireframe_color[1] * 3
     assert not machine.event(dict(event, type="click"), host)["committed"]
-    assert notices == [("warning", "Opening overlaps another opening or the host's edge.")]
+    assert notices == [("warning", "Opening overlaps another opening." if occupied else "Opening extends beyond the host face.")]
 
 
 def test_component_navigation_reuses_native_rows_until_document_edits(native_host):

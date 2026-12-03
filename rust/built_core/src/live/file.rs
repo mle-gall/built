@@ -293,6 +293,9 @@ fn load_rows(scene: &Obj<'_>, ext: &Bound<'_, PyDict>, rows: Vec<Row>) -> PyResu
             cut::bind_placements(scene, &t, &t.rows[&uid])?;
         }
         super::reference::bind_frames(&mut t, &uid);
+        if t.rows[&uid].joint.meeting.as_deref() == Some("hosted") {
+            junction::hosting::migrate_anchor(&mut t, &uid);
+        }
     }
     if let Some(pack) = ext.get_item("built.presets")? {
         if pack.get_item("v").is_ok_and(|v| v.eq(1).unwrap_or(false)) {
@@ -319,6 +322,22 @@ fn load_rows(scene: &Obj<'_>, ext: &Bound<'_, PyDict>, rows: Vec<Row>) -> PyResu
                 ext.del_item("built.presets")?;
             }
         }
+    }
+    // Files with one frame on the host still carry each recess's exact
+    // extent on its live cutter. Restore that extent to the opening record.
+    for target in t.rows.values().filter(|row| !row.cuts.is_empty()) {
+        let Some(host) = group(py, &t, &target.owner) else { continue };
+        if host.getattr("ext")?.get_item("opening_frame").is_err() { continue; }
+        let Ok(entries) = host.getattr("ifc")?.get_item("openings") else { continue };
+        for entry in entries.try_iter()? {
+            let entry = entry?;
+            let Some(id) = entry.get_item("cut").ok().and_then(|v| v.extract::<String>().ok()) else { continue };
+            if let Some(cut::Cutter::Opening(o)) = t.rows.get(&id).and_then(|r| r.cutter.as_ref()) {
+                entry.set_item("frame", o.frame)?;
+                entry.set_item("depth", o.depth.unwrap_or([0., 1.]))?;
+            }
+        }
+        host.getattr("ext")?.del_item("opening_frame")?;
     }
     let openings: Vec<_> = t
         .rows
