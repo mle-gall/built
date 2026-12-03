@@ -279,3 +279,35 @@ def test_the_generic_door_pack_hosts_follows_w_and_maps_its_hand_to_ifc(tmp_path
     assert ty.OperationType == "SINGLE_SWING_LEFT", "the type keeps its listed (default) hand"
     props = {p.Name: p.NominalValue.wrappedValue for ps in ty.HasPropertySets for p in ps.HasProperties}
     assert props["FireRating"] == "EI60"
+
+
+def test_a_copy_named_after_its_type_takes_the_new_types_name():
+    scene = Scene()
+    h = History(scene)
+    a = place(h, bench(), "1800")
+    b = place(h, bench(), "1800", at=(3, 0, 0))
+    assert a.name == "Workbench 1800"
+    b.name = "WB-2"
+    live.component_set(h, [a.uid, b.uid], None, "1200", True)
+    assert (a.name, b.name) == ("Workbench 1200", "WB-2"), "a name given by hand is kept"
+    apply(h, "undo")
+    assert a.name == "Workbench 1800"
+
+
+def test_stretch_planes_move_an_imported_definition_and_refuse_a_type_that_inverts_it():
+    """Board D2: planes over a family's saved mesh (opt-in), proposed from
+    its Width and Height; a type smaller than what lies beyond a plane is
+    refused before saving."""
+    from built_core import rfa_library_definitions as defs_of
+    from tests.test_rfa_import import payload
+    data = payload()
+    data["types"] = data["types"][:1]
+    data["geometries"]["g"]["parts"] = data["geometries"]["g"]["parts"][:1]
+    data["types"][0]["components"][0]["transform"] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    definition = defs_of(data)[0]
+    assert size(definition) == pytest.approx([1, 1, 0])
+    planes = [{"param": "Width", "at": [500, 500, 0], "normal": [1, 0, 0], "saved": 1000, "side": "both"}]
+    assert live.stretch_check(definition, planes, {"Width": 600}) == ""
+    assert "smaller than the part beyond its plane" in live.stretch_check(definition, planes, {"Width": -20})
+    assert live.stretch_definition(definition, planes, {"Width": 1400}) == 1
+    assert size(definition) == pytest.approx([1.4, 1, 0])

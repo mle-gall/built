@@ -171,7 +171,8 @@ impl Component {
         let key = label(&v["key"]).to_owned();
         let unit = label(&v["unit"]).to_owned();
         let kind = label(&v["kind"]).to_owned();
-        let computed = v["computed"] == true;
+        // Only a number can be a formula; a choice's or a text's default is a value.
+        let computed = v["computed"] == true && !matches!(kind.as_str(), "choice" | "material" | "text");
         if !editable || computed || v["mixed"] == true {
             let value = label(&v["value"]);
             let shown = if unit.is_empty() || unit == "count" || value.is_empty() { value.to_owned() } else { format!("{value} {unit}") };

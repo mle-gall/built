@@ -1559,8 +1559,13 @@ pub(crate) fn family_template<'py>(scene: &Bound<'py, PyAny>, item: &Bound<'py, 
     if let Some(stretch) = collections::stretch_of(&source, &stem)? {
         let values = components::family_values(&template)?;
         if template.getattr("ext")?.get_item("rfa")?.get_item("geometry_source")?.eq("none")? {
+            // The saved mesh's parts, taken out of the (throwaway) master
+            // first: a placement has one parent.
             let master = one(stretch["master"].as_u64().unwrap_or(0) as usize)?;
-            template.setattr("children", master.getattr("children")?)?;
+            let parts = PyList::new(py, master.getattr("children")?.try_iter()?.collect::<PyResult<Vec<_>>>()?)?;
+            master.setattr("children", PyList::empty(py))?;
+            template.setattr("children", PyList::empty(py))?;
+            template.call_method1("adopt", (parts,))?;
         }
         py.import("built_core.command_protocol")?.call_method1("stretch_definition", (&template, json(py)?.call_method1("loads", (stretch["planes"].to_string(),))?, json(py)?.call_method1("loads", (values.to_string(),))?))?;
         template.getattr("ext")?.set_item("rfa_stretched", true)?;
@@ -2606,7 +2611,7 @@ impl LibrarySheet {
             sheet.call_method1("verb",("typeact:save","Save view as template…"))?;
         }else if prov_id=="title_blocks" {
             sheet.call_method1("verb",("typeact:save","Save title block…"))?;
-        }else if !has_target {
+        }else if !has_target && prov_id=="components" {
             sheet.call_method1("verb", ("import-collection", "Import .rfa folder…"))?;
         }
         if catalogue_available {

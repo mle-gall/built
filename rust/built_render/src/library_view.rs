@@ -657,16 +657,21 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
     let host = e.defaults.iter().find(|r| r.0 == "Host").map(|r| &r.1);
     SheetItem {
         id: e.key.clone(), right: if t=="components" {if matches!(e.source.as_str(),"model"|"linked") {e.uses.to_string()} else {"—".into()}} else {host.cloned().unwrap_or_default()}, label: shown, sub: if t=="components" && e.types.is_some() {
-            // An item with types: how many, and whether its geometry follows them.
+            // The class column keeps the class; whether the geometry follows
+            // the types is said beside it (board A2), the count in the tip.
             let facet = if e.geometry.is_empty() { "follows" } else { e.geometry.as_str() };
-            format!("{} · {}", e.sub, crate::library_collections::geometry_label(facet))
+            let short = match facet { "swaps" => "Parts swap", "same" => "Same geometry", "box" => "Box", "stretched" => "Stretched", _ => "Follows values" };
+            format!("{} · {short}", facets::class(e))
         } else if t=="components"{facets::class(e).into()}else{sub},
         component_source: if t=="components" {facets::source(e).into()} else {String::new()},
         // A typed item: a click shows its types; double-click, Enter or a drag places.
         kind: if t == "components" || e.types.is_some() { "placeable".into() } else { "library".into() },
         icon: icon(e, thumbs), hex: e.hex.clone().unwrap_or_default(), menu,
         place: if t == "components" { String::new() } else { e.place() },
-        on: current.is_some_and(|c| c == e.name), tip: e.name.clone(), fold: -1, ..Default::default()
+        on: current.is_some_and(|c| c == e.name), tip: if t == "components" && e.types.is_some() {
+            let facet = if e.geometry.is_empty() { "follows" } else { e.geometry.as_str() };
+            format!("{} · {} · {}", e.name, e.sub, crate::library_collections::geometry_label(facet))
+        } else { e.name.clone() }, fold: -1, ..Default::default()
     }
 }
 

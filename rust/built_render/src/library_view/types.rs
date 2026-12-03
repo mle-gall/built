@@ -428,14 +428,18 @@ pub(crate) fn component_detail(inp: &Input, e: &Item, out: Vec<Value>) -> Vec<Va
     for b in out.iter_mut().filter(|b| b["kind"] == "buttons") {
         for v in b["buttons"].as_array_mut().into_iter().flatten() {
             let id = v["id"].as_str().unwrap_or("");
-            if id.starts_with("typeplace|") && hosted {
-                if let Some(l) = v["label"].as_str().map(|l| format!("{l} in a wall")) {
-                    v["label"] = json!(l);
+            if let Some(tid) = id.strip_prefix("typeplace|") {
+                // "Place 900 × 2100 in a wall": the type's key, not the item's
+                // name again (it is the heading).
+                if let Some((_, r)) = e.types.as_ref().and_then(|t| t.find(tid)) {
+                    let key = e.types.as_ref().map(|t| t.key_label(r)).unwrap_or_default();
+                    v["label"] = json!(format!("Place {key}{}", if hosted { " in a wall" } else { "" }));
                 }
             }
         }
-        // A family's table comes from its file: no Duplicate to edit.
-        if e.key.starts_with("family:") {
+        // A family's table comes from its file; a component's is edited in
+        // the model (Save as type…): no Duplicate to edit or Edit table here.
+        if e.key.starts_with("family:") || e.key.starts_with("component:") {
             if let Some(list) = b["buttons"].as_array_mut() {
                 list.retain(|v| v["id"] != "typedup" && v["id"] != "typeedit");
             }
@@ -447,7 +451,7 @@ pub(crate) fn component_detail(inp: &Input, e: &Item, out: Vec<Value>) -> Vec<Va
         let at = out.iter().position(|b| b["kind"] == "caption").unwrap_or(out.len());
         let kv: Vec<Value> = rows.iter().map(|r| json!([r[0], if r[2].as_str().unwrap_or("").is_empty() { r[1].as_str().unwrap_or("").to_owned() } else { format!("{} · {}", r[1].as_str().unwrap_or(""), r[2].as_str().unwrap_or("")) }, ""])).collect();
         out.insert(at, block("kv", json!({"rows": kv})));
-        out.insert(at, block("caption", json!({"text": "Parameters", "right": "a column of the table is set by the type"})));
+        out.insert(at, block("caption", json!({"text": "Parameters · set by the type or each copy"})));
     }
     if e.key.starts_with("family:") {
         let label = if facet == "stretched" { "Edit stretch planes…" } else { "Add stretch planes…" };

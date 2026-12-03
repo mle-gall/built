@@ -704,6 +704,16 @@ struct Change<'p> {
     /// The copy's whole `ext` after the step.
     ext: Py<PyAny>,
     record: Py<PyAny>,
+    /// A new name when the copy was still named after its old type.
+    name: Option<String>,
+}
+
+/// A type's display name ("Door single leaf 900 × 2100"), or the template's.
+fn type_label(t: &presets::Preset, type_id: Option<&str>) -> String {
+    match (type_id, t.table()) {
+        (Some(id), Some(tb)) => tb.find(id).map(|(_, row)| tb.type_name(&t.name, row)).unwrap_or_else(|| t.name.clone()),
+        _ => t.name.clone(),
+    }
 }
 
 /// A copy's `ext` with its component state replaced.
@@ -773,7 +783,11 @@ fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, set_type: 
         };
         let state = json!({"preset": t.uid, "rev": t.rev, "type": type_id, "values": own, "key": key});
         let record = write_record(py, t, type_id.as_deref(), &r, &g.getattr("ifc")?, registry)?;
-        out.push(Change { group: g.clone(), source, ext: with_state(py, g, &state)?, record });
+        let old_type = old.get("type").and_then(Value::as_str);
+        let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
+        let name = (current.as_deref() == Some(type_label(t, old_type).as_str()) && old_type != type_id.as_deref())
+            .then(|| type_label(t, type_id.as_deref()));
+        out.push(Change { group: g.clone(), source, ext: with_state(py, g, &state)?, record, name });
     }
     Ok(out)
 }
@@ -802,6 +816,7 @@ impl ComponentStep {
         let groups = me.getattr("_groups")?;
         let sources = me.getattr("_sources")?;
         let exts = me.getattr("_exts")?;
+        let names = me.getattr("_names")?;
         let records = me.getattr("_records")?;
         let copy = py.import("built_core.group")?.getattr("copy_group")?;
         let kw = PyDict::new(py);
@@ -821,6 +836,10 @@ impl ComponentStep {
                 g.setattr("children", kids)?;
             }
             g.setattr("ext", exts.get_item(i)?)?;
+            let name = names.get_item(i)?;
+            if !name.is_none() {
+                g.setattr("name", name)?;
+            }
             g.setattr("ifc", records.get_item(i)?)?;
             rehost(scene, &g)?;
         }
@@ -851,6 +870,7 @@ fn run_step<'p>(history: &Obj<'p>, changes: Vec<Change<'p>>, registry: &Obj<'p>)
     s.setattr("_groups", pyo3::types::PyList::new(py, changes.iter().map(|c| c.group.clone()))?)?;
     s.setattr("_sources", pyo3::types::PyList::new(py, changes.iter().map(|c| c.source.clone()))?)?;
     s.setattr("_exts", pyo3::types::PyList::new(py, changes.iter().map(|c| c.ext.bind(py).clone()))?)?;
+    s.setattr("_names", pyo3::types::PyList::new(py, changes.iter().map(|c| c.name.clone()))?)?;
     s.setattr("_records", pyo3::types::PyList::new(py, changes.iter().map(|c| c.record.bind(py).clone()))?)?;
     let api = py.import("built_core.history")?;
     let cmd = api.call_method1("CompoundCommand", (vec![api.call_method1("SetRegistryCommand", (registry,))?, s.clone()],))?;
@@ -1037,7 +1057,7 @@ fn component_info<'p>(scene: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Obj<'p>
         let custom = resolved.iter().any(|(_, r)| r.custom.contains(&key));
         let entry = json!({"key": key, "label": d["name"].as_str().unwrap_or(&key), "kind": kind, "unit": d["unit"],
             "value": distinct.join(" · "), "mixed": distinct.len() > 1, "custom": custom, "choices": d["choices"],
-            "range": d["limits"]["range"], "computed": d["expr"].as_str().is_some_and(|e| e.chars().any(|c| c.is_ascii_alphabetic())) && !numeric_literal(&d["expr"])});
+            "range": d["limits"]["range"], "computed": numeric(&kind) && d["expr"].as_str().is_some_and(|e| e.chars().any(|c| c.is_ascii_alphabetic())) && !numeric_literal(&d["expr"])});
         if cols.contains_key(&key) {
             type_values.push(entry);
         } else {
@@ -1174,12 +1194,37 @@ fn component_make_parametric<'p>(history: &Obj<'p>, placement: &Obj<'p>, templat
     s.setattr("_groups", pyo3::types::PyList::new(py, changes.iter().map(|c| c.group.clone()))?)?;
     s.setattr("_sources", pyo3::types::PyList::new(py, changes.iter().map(|c| c.source.clone()))?)?;
     s.setattr("_exts", pyo3::types::PyList::new(py, changes.iter().map(|c| c.ext.bind(py).clone()))?)?;
+    s.setattr("_names", pyo3::types::PyList::new(py, changes.iter().map(|c| c.name.clone()))?)?;
     s.setattr("_records", pyo3::types::PyList::new(py, changes.iter().map(|c| c.record.bind(py).clone()))?)?;
     let api = py.import("built_core.history")?;
     let cmd = api.call_method1("CompoundCommand", (vec![keep, api.call_method1("SetRegistryCommand", (&registry,))?, s.clone()],))?;
     let out = crate::protocol::execute(history, &cmd)?;
     out.set_item("template", super::to_py(py, &t)?)?;
     Ok(out)
+}
+
+/// The type name a family copy was placed with: its definition's registry
+/// type name, else the `.rfa` type the record names.
+fn old_type_name(g: &Obj<'_>) -> PyResult<Option<String>> {
+    let py = g.py();
+    let record = g.getattr("ifc")?;
+    if record.is_none() {
+        return Ok(None);
+    }
+    let key = record.call_method1("get", ("type",))?;
+    if key.is_none() {
+        return Ok(None);
+    }
+    let _ = py;
+    let ext = g.getattr("ext")?;
+    if ext.is_none() {
+        return Ok(None);
+    }
+    let rfa = ext.call_method1("get", ("rfa",))?;
+    if rfa.is_none() {
+        return Ok(None);
+    }
+    Ok(rfa.call_method1("get", ("type_name",))?.extract::<Option<String>>().ok().flatten())
 }
 
 /// Another type of an imported family (boards D1, E3): each copy shows the
@@ -1231,7 +1276,11 @@ fn family_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, source: &Obj<'p>) ->
         if record.get_item("class")?.is_none() {
             record.set_item("class", src_record.call_method1("get", ("class",))?)?;
         }
-        changes.push(Change { group: g, source: source.clone(), ext: ext.unbind(), record: record.into_any().unbind() });
+        // A copy still named after its old type takes the new type's name.
+        let old_name = old_type_name(&g)?;
+        let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
+        let name = (current.is_some() && current == old_name).then(|| source.getattr("name").ok()?.extract::<String>().ok()).flatten();
+        changes.push(Change { group: g, source: source.clone(), ext: ext.unbind(), record: record.into_any().unbind(), name });
     }
     run_step(history, changes, &registry)
 }

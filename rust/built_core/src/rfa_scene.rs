@@ -352,6 +352,9 @@ fn build_family<'p>(
         meta.set_item("source", &source)?;
         meta.set_item("parameters", &params)?;
         meta.set_item("geometry_source", &source_type)?;
+        // The name a copy is placed with: a type swap renames a copy still
+        // named after its type (live/component.rs `family_swap`).
+        meta.set_item("type_name", &name)?;
         meta.set_item("preview_png_base64", val(payload, "preview_png_base64")?)?;
         let ext = PyDict::new(py);
         ext.set_item("rfa", copy.call1((meta,))?)?;

@@ -368,6 +368,8 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             if !t.is_none() {
                 let cases = p.call_method1("component_try", (t, c["type"].as_str(), obj(py, &c["values"])?))?;
                 scene.setattr("_component_tried", obj(py, &json!({"owners": owners, "cases": val(py, &cases)?}))?)?;
+                // The result is not a document change: refresh the inspector.
+                win.getattr("view")?.setattr("_panel_selection_sig", py.None())?;
             }
         }
         "save_type" => {
@@ -488,8 +490,8 @@ pub(crate) fn stretch_form(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> P
     let h_at = h_choices.iter().position(|c| *c == height).unwrap_or(0);
     let kw = |options: Bound<'_, PyList>| -> PyResult<Bound<'_, PyDict>> { let d = PyDict::new(py); d.set_item("options", options)?; Ok(d) };
     let fields = PyList::new(py, [
-        field.call(("w", "choice", "Width plane follows", w_at), Some(&kw(opts(&choices)?)?))?,
-        field.call(("h", "choice", "Height plane follows", h_at), Some(&kw(opts(&h_choices)?)?))?,
+        field.call(("w", "choice", "Width plane follows", choices[w_at].as_str()), Some(&kw(opts(&choices)?)?))?,
+        field.call(("h", "choice", "Height plane follows", h_choices[h_at].as_str()), Some(&kw(opts(&h_choices)?)?))?,
     ])?;
     let saved_name = master_row["name"].as_str().unwrap_or("").to_owned();
     let n = rows.len();
@@ -532,10 +534,9 @@ pub(crate) fn stretch_form(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>) -> P
             return Ok(none(py));
         }
         let vals = args.get_item(1)?;
-        let wi: usize = vals.get_item("w")?.extract().unwrap_or(0);
-        let hi_: usize = vals.get_item("h")?.extract().unwrap_or(0);
-        let wname = choices.get(wi).cloned().unwrap_or_default();
-        let hname = if hi_ == 0 { String::new() } else { h_choices.get(hi_).cloned().unwrap_or_default() };
+        // A choice field answers with its option's key: the parameter's name.
+        let wname: String = vals.get_item("w")?.extract().unwrap_or_else(|_| choices[0].clone());
+        let hname: String = vals.get_item("h")?.extract::<String>().ok().filter(|h| h != "None" && h_choices.contains(h)).unwrap_or_default();
         let saved = |k: &str| values[k].as_f64().unwrap_or(1000.);
         let planes = propose(&all_rows, ext, &wname, &hname, saved(&wname), if hname.is_empty() { 0. } else { saved(&hname) });
         // Tried on every type: a type smaller than what lies beyond a plane fails.

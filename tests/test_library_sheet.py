@@ -424,6 +424,7 @@ def test_failed_or_abandoned_catalogue_download_never_places(win, monkeypatch):
 
 def test_family_collection_import_reopen_and_partial_report(win, tmp_path, monkeypatch):
     import json
+    from pathlib import Path
     import sys
     import time
     from types import SimpleNamespace
@@ -465,7 +466,8 @@ def test_family_collection_import_reopen_and_partial_report(win, tmp_path, monke
     assert L._state(win.view)["type"] == "components"
     assert [t["label"] for t in tiles(sh)] == ["Cabinet"]
     item = tiles(sh)[0]
-    assert item["sub"] == "3 types · 2 catalog-only · Parts swap per type"
+    assert item["sub"] == "Unclassified · Parts swap"
+    assert item["tip"] == "Cabinet · 3 types · 2 catalog-only · Parts swap per type"
     act(win, "focus", item["id"])
     blocks = detail(frame(win))
     types = next(b for b in blocks if b["kind"] == "types")["types"]
@@ -474,6 +476,27 @@ def test_family_collection_import_reopen_and_partial_report(win, tmp_path, monke
     side = {r["label"]: r for r in sh["side"] if r.get("label")}
     assert side["Imported .rfa"]["right"] == "1" and side["Sample set"]["depth"] == 1
     assert "Parts swap per type" in side
+    # A double-click on a type row places that type (Wide: a catalog row).
+    armed = []
+    monkeypatch.setattr(win, "_start_place", lambda g, align=False: armed.append(g))
+    wide = next(r["id"] for r in types["rows"] if r["cells"][0] == "Wide")
+    act(win, "typeplace", wide)
+    assert [g.name for g in armed] == ["Wide"]
+    assert [c.name for c in armed[0].children] == ["Placeholder"], "a catalog row: a box until stretched"
+    # Stretch planes saved with the item (board D2): the catalog row gets
+    # the saved mesh, stretched to its Width, not a box.
+    stem = Path(manifest["items"][0]["file"]).stem
+    manifest["stretch"] = {stem: {"master": 0, "planes": [{"param": "Width", "at": [0, 0, 0], "normal": [1, 0, 0], "saved": 1000, "side": "far"}]}}
+    paths[0].write_text(json.dumps(manifest))
+    win.viewport.scene.__dict__.pop("_library_family_templates", None)
+    assert L.open_library(win, "families")
+    frame(win)
+    act(win, "focus", item["id"])
+    frame(win)
+    act(win, "typeplace", wide)
+    assert len(armed) == 2
+    placed = armed[-1]
+    assert "Placeholder" not in [c.name for c in placed.children] and placed.ext["rfa_stretched"]
 
 
 def test_a_family_type_places_from_its_item(win, tmp_path, monkeypatch):
