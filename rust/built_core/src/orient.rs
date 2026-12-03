@@ -901,7 +901,7 @@ fn incoherent(scan: &MeshScan, faces: &[u32], flipped: &[bool]) -> usize {
     uses.values().filter(|(c, d)| *c == 2 && d.0 != u32::MAX).count()
 }
 
-/// Axis-aligned probes whose jitter cones can reach nonplanar geometry.
+/// Projected bounds of the jitter cones that can reach nonplanar geometry.
 type Slab = (usize, [f64; 3], [f64; 3]);
 fn sheet_queries(g: &Geom, scope: &[u32], probes: &[V3], jitter: f64) -> Option<(Vec<bool>, Vec<Slab>)> {
     let seed = *scope.first()? as usize;
@@ -947,11 +947,21 @@ fn sheet_queries(g: &Geom, scope: &[u32], probes: &[V3], jitter: f64) -> Option<
         if uncertain > scope.len() / 32 {
             return None;
         }
-        let n = f64s(g.normal[f]);
-        let k = (0..3).find(|&k| n[k].abs() == 1. && n[(k + 1) % 3] == 0. && n[(k + 2) % 3] == 0.)?;
+        let n = f64s(facegeom::normalized(g.normal[f], g.h));
         let p = f64s(probes[f]);
-        let spread = (p[k].abs() + magnitude + 1.) * (2. * jitter.abs() + 1e-12) + 1e-4 * (1. + magnitude);
+        if !n.iter().chain(&p).all(|x| x.is_finite()) { return None; }
+        let k = (0..3).max_by(|&a, &b| n[a].abs().total_cmp(&n[b].abs()))?;
+        // Before normalization, each jittered ray adds two unit tangents
+        // scaled by at most |jitter|. Normalization preserves its slope.
+        // Bound both ray directions in the projection along the dominant
+        // axis. A single tilted face can then use the same spatial filter.
+        let deviation = 2. * jitter.abs() + 1e-12;
+        let axial = n[k].abs() - deviation;
+        if !(axial > 0.) { return None; }
+        let travel = p[k].abs() + magnitude + 1.;
         for j in 0..3 {
+            let slope = (n[j].abs() + deviation) / axial;
+            let spread = travel * slope + 1e-4 * (1. + magnitude) * (1. + slope);
             slabs[k].0[j] = slabs[k].0[j].min(p[j] - spread);
             slabs[k].1[j] = slabs[k].1[j].max(p[j] + spread);
         }
@@ -1437,6 +1447,9 @@ mod sheet_votes {
             tstart: (0..=n as u32).collect(),
             tris: faces.iter().map(|&i| [3 * i, 3 * i + 1, 3 * i + 2]).collect(),
         };
+        // Even a slight tilt used to discard the whole query window.
+        let mut geom = geom;
+        geom.normal[n - 1] = facegeom::normalized(V3(0.01, 0.02, 1.), geom.h);
         let (mask, slabs) = sheet_queries(&geom, &faces, &probe, 3e-4).unwrap();
         let candidates: Vec<_> = faces
             .iter()
