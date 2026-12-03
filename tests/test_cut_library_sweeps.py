@@ -113,7 +113,8 @@ def launch_window(folder, steps, size="1600x1000"):
 
 
 def library_placement(profile, start, finish, start_view, end_view, size):
-    tab, search, row = ("515 166", "1200 166", "540 287") if size.startswith("1600") else ("414 128", "1056 128", "416 250")
+    # The Profiles tab: the Families tab before it went in UX pass 8.
+    tab, search, row = ("453 166", "1200 166", "540 287") if size.startswith("1600") else ("352 128", "1056 128", "416 250")
     return ["click-command library", "wait 200", "click "+tab, "wait 150", "click "+search,
             # The search lists dozens of pack sizes now: Enter uses the best match.
             "type " + profile, "wait 600", "key enter", "wait 180",

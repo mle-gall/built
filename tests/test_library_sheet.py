@@ -88,7 +88,7 @@ def test_browse_all_opens_the_sheet_on_the_models_materials(win):
     sh = frame(win)
     assert sh["id"] == "library"
     assert [(t["id"], t["on"], t["enabled"]) for t in sh["tabs"]] == [
-        ("materials", True, True), ("components", False, True), ("families", False, True),
+        ("materials", True, True), ("components", False, True),
         ("profiles", False, True), ("presets", False, True), ("styles", False, True),
         ("scenes", False, True), ("title_blocks", False, True)]
     assert sh["search"]["placeholder"] == "Search all materials"
@@ -424,6 +424,7 @@ def test_failed_or_abandoned_catalogue_download_never_places(win, monkeypatch):
 
 def test_family_collection_import_reopen_and_partial_report(win, tmp_path, monkeypatch):
     import json
+    from pathlib import Path
     import sys
     import time
     from types import SimpleNamespace
@@ -455,10 +456,68 @@ def test_family_collection_import_reopen_and_partial_report(win, tmp_path, monke
     assert manifest["name"] == "Sample set"
     assert any("invalid.rfa" in s for s in manifest["reports"])
     assert [r["name"] for r in manifest["items"]] == ["Standard", "Empty", "Wide"]
+    # Keyed by the path inside the folder and the type name (decision 9).
+    assert all(r["key"].startswith("family:rel:") for r in manifest["items"])
+    assert manifest["items"][1]["geometry_source"] == "none"
+    # The old entry point opens Components on the imported source: one
+    # item for the family, its three types in its table.
     assert L.open_library(win, "families")
     sh = frame(win)
-    act(win, "side", "s:" + manifest["source"])
-    assert {r["label"] for r in tiles(frame(win))} == {"Standard", "Empty", "Wide"}
+    assert L._state(win.view)["type"] == "components"
+    assert [t["label"] for t in tiles(sh)] == ["Cabinet"]
+    item = tiles(sh)[0]
+    assert item["sub"] == "Unclassified · Parts swap"
+    assert item["tip"] == "Cabinet · 3 types · 2 catalog-only · Parts swap per type"
+    act(win, "focus", item["id"])
+    blocks = detail(frame(win))
+    types = next(b for b in blocks if b["kind"] == "types")["types"]
+    assert [r["cells"][0] for r in types["rows"]] == ["Empty", "Standard", "Wide"]
+    assert any(b["kind"] == "text" and "not re-solved" in b.get("text", "") for b in blocks)
+    side = {r["label"]: r for r in sh["side"] if r.get("label")}
+    assert side["Imported .rfa"]["right"] == "1" and side["Sample set"]["depth"] == 1
+    assert "Parts swap per type" in side
+    # A double-click on a type row places that type (Wide: a catalog row).
+    armed = []
+    monkeypatch.setattr(win, "_start_place", lambda g, align=False: armed.append(g))
+    wide = next(r["id"] for r in types["rows"] if r["cells"][0] == "Wide")
+    act(win, "typeplace", wide)
+    assert [g.name for g in armed] == ["Wide"]
+    assert [c.name for c in armed[0].children] == ["Placeholder"], "a catalog row: a box until stretched"
+    # Stretch planes saved with the item (board D2): the catalog row gets
+    # the saved mesh, stretched to its Width, not a box.
+    stem = Path(manifest["items"][0]["file"]).stem
+    manifest["stretch"] = {stem: {"master": 0, "planes": [{"param": "Width", "at": [0, 0, 0], "normal": [1, 0, 0], "saved": 1000, "side": "far"}]}}
+    paths[0].write_text(json.dumps(manifest))
+    win.viewport.scene.__dict__.pop("_library_family_templates", None)
+    assert L.open_library(win, "families")
+    frame(win)
+    act(win, "focus", item["id"])
+    frame(win)
+    act(win, "typeplace", wide)
+    assert len(armed) == 2
+    placed = armed[-1]
+    assert "Placeholder" not in [c.name for c in placed.children] and placed.ext["rfa_stretched"]
+
+
+def test_a_family_type_places_from_its_item(win, tmp_path, monkeypatch):
+    from tests.test_rfa_import import payload
+
+    data = payload()
+    data["family"]["category"] = "Furniture"
+    path = tmp_path / "family.json"
+    path.write_text(json.dumps(data))
+    rows = [{"key": f"family:rel:{i}", "name": t["name"], "family": "Cabinet", "file": str(path), "index": i,
+             "family_category": "Furniture", "class": "IfcFurniture", "source": "collection:x",
+             "geometry_source": t["geometry_source"], "parameters": t["parameters"]} for i, t in enumerate(data["types"])]
+    armed = []
+    monkeypatch.setattr(win, "_start_place", lambda g, align: armed.append((g, align)))
+    ctx = L.Ctx(win, win.view)
+    item = {"key": "family:item:collection:x:family", "types": {"v": 1, "columns": [{"key": "type", "pick": 1}],
+            "rows": [{"id": r["key"], "values": {"type": r["name"]}} for r in rows]},
+            "family_rows": {r["key"]: r for r in rows}}
+    L.provider("components").run(ctx, "typeplace|family:rel:1", item)
+    group, align = armed.pop()
+    assert group.name == "Empty" and group.ext["library_family_type"] == "family:rel:1" and not align
 
 
 @pytest.mark.parametrize(("category", "class_name"), [("Doors", "IfcDoor"), ("Windows", "IfcWindow")])
@@ -478,7 +537,7 @@ def test_family_placement_keeps_type_and_records_wall_in_one_undo(win, tmp_path,
     armed = []
     monkeypatch.setattr(win, "_start_place", lambda g, align: armed.append((g, align)))
     ctx = L.Ctx(win, win.view)
-    L.provider("families").run(ctx, "apply", row)
+    L.provider("components").run(ctx, "apply", row)
     group, align = armed.pop()
     assert align and group.ifc["class"] == class_name and group.name == "Empty"
     history = win.viewport.history
@@ -836,7 +895,7 @@ def test_nested_linked_components_use_their_own_file_and_location(win, tmp_path)
 
 def test_switches_only_request_the_active_provider(win, monkeypatch):
     calls = []
-    for tab in ("materials", "components", "families"):
+    for tab in ("materials", "components"):
         provider = L.provider(tab)
         original = provider.items
 
@@ -850,10 +909,10 @@ def test_switches_only_request_the_active_provider(win, monkeypatch):
     frame(win)
     assert set(calls) == {"materials"}
     calls.clear()
-    for tab in ("components", "families", "materials", "components", "families"):
+    for tab in ("components", "materials", "components"):
         act(win, "tab", tab)
         frame(win)
-    assert calls == ["components", "families"]
+    assert calls == ["components"]
 
 
 def test_open_and_edit_with_outstanding_usage_survey(win, monkeypatch):

@@ -164,6 +164,30 @@ def test_portable_addon_installs_into_my_library(win, tmp_path, pack):
     from tests.junction_starter_cases import arrangement
 
     ctx = L.Ctx(win, win.view)
+    if pack == "doors-windows-generic":
+        # Components with types (docs/components.md), not presets.
+        assert not any(r["preset"].get("primitive") == "component" for r in L.PresetsProvider().items(ctx) if r.get("preset"))
+        item = next(row for row in L.provider("components").items(ctx) if row["name"] == "Door single leaf")
+        assert item["source"] == "mine" and len(item["types"]["rows"]) == 5
+        assert item["sub"] == "5 types · W × H" and item["geometry"] == "follows"
+        armed = []
+        win._start_place, start = (lambda g, align=False: armed.append((g, align))), win._start_place
+        try:
+            L.provider("components").run(ctx, "typeplace|1000x2100", item)
+        finally:
+            win._start_place = start
+        group, hosted = armed.pop()
+        assert hosted and group.ext["built.component"]["type"] == "1000x2100"
+        from built_core.protocol import commands
+        commands.run(win.viewport.history, "place_group", template=group.uid, _pending=group,
+                     basis=[[1, 0, 0], [0, 1, 0], [0, 0, 1]], offset=[0, 0, 0])
+        saved = tmp_path / "installed.built"
+        igz.save_scene(scene, saved)
+        reopened = Scene()
+        igz.load_into(reopened, saved)
+        info = live.component_info(reopened, [group.uid])
+        assert info["shown"] == "1000 × 2100" and info["name"] == "Door single leaf"
+        return
     if pack.startswith("steel-profiles-"):
         provider = L.ProfilesProvider()
         # Every type of every series draws (one member per series, its middle type).

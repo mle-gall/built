@@ -3,6 +3,7 @@
 import datetime
 import json
 import math
+import re
 import uuid
 from collections import defaultdict
 from pathlib import Path
@@ -35,6 +36,24 @@ class ExportReport(int):
         result.linked_skipped = linked_skipped
         return result
 
+
+
+def _mapped_attributes(values, available):
+    """Entity attributes a component maps its parameters to: an enumeration
+    as written in the schema (SINGLE_SWING_LEFT), a number, or a label."""
+    out = {}
+    for name, value in (values or {}).items() if isinstance(values, dict) else ():
+        if name not in available or value is None or isinstance(value, (dict, list)):
+            continue
+        if isinstance(value, bool):
+            out[name] = '.T.' if value else '.F.'
+        elif isinstance(value, (int, float)):
+            out[name] = _f(value)
+        elif re.fullmatch(r'[A-Z][A-Z0-9_]*', str(value)):
+            out[name] = '.' + str(value) + '.'
+        else:
+            out[name] = _s(str(value))
+    return out
 
 def ref(value):
     return f'#{value}'
@@ -432,6 +451,9 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
                 attrs.update(NominalDiameter=_f(d), CrossSectionArea=_f(math.pi*d*d/4))
             if dims.get('Length', 0) > 0:
                 attrs['BarLength'] = _f(dims['Length'])
+        # A component's mapped values (docs/components.md): mapping data
+        # names the attribute (IfcDoor.OperationType for a door pack's hand).
+        attrs.update(_mapped_attributes(r.get('attributes'), available))
         attrs = {k: v for k, v in attrs.items() if k in available}
         generated = None
         if assembly:
@@ -648,6 +670,7 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
         if cls in ('IfcDoorType', 'IfcWindowType'):
             attrs.update(ParameterTakesPrecedence='.F.')
             attrs['OperationType' if cls == 'IfcDoorType' else 'PartitioningType'] = '.NOTDEFINED.'
+        attrs.update(_mapped_attributes(data.get('attributes'), w.attributes(cls)))
         ps = psets(data.get('psets', {}), 'type:' + key)
         if ps:
             attrs['HasPropertySets'] = refs([node for _, node in ps])

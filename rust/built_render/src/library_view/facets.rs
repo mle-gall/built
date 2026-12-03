@@ -111,7 +111,7 @@ fn collection(e: &Item) -> &str {
 }
 fn bucket(e: &Item) -> &str {
     if e.source.starts_with("collection:") {
-        "mine"
+        "imported"
     } else {
         &e.source
     }
@@ -131,7 +131,20 @@ pub(super) fn source(e: &Item) -> &str {
             .and_then(|p| p.rsplit(['/', '\\']).next())
             .unwrap_or("Linked files"),
         "bundled" => "Bundled",
+        s if s.starts_with("collection:") => "Imported .rfa",
         _ => "My library",
+    }
+}
+
+/// Whether an item's geometry follows its values (board A2), for the
+/// Geometry filter: `follows`, `swaps`, `same`, `box`, `stretched`.
+fn geometry(e: &Item) -> &str {
+    if !e.geometry.is_empty() {
+        &e.geometry
+    } else if e.types.is_some() {
+        "follows"
+    } else {
+        ""
     }
 }
 
@@ -149,6 +162,7 @@ impl Term {
             Some(("source", v)) => ("source", v),
             Some(("file", v)) => ("file", v),
             Some(("collection", v)) => ("collection", v),
+            Some(("geometry", v)) => ("geometry", v),
             Some(("is", v @ ("used" | "unused"))) => ("usage", v),
             _ if matches!(raw.as_str(), "used" | "unused") => ("usage", raw.as_str()),
             _ => ("name", raw.as_str()),
@@ -164,10 +178,12 @@ impl Term {
             "class" => classes(e).any(|c| c.eq_ignore_ascii_case(&self.value)),
             "source" => {
                 e.source.eq_ignore_ascii_case(&self.value)
-                    || (self.value == "mine" && e.source.starts_with("collection:"))
+                    || (self.value == "imported" && e.source.starts_with("collection:"))
             }
             "file" => files(e).any(|f| f.to_lowercase().contains(&self.value)),
             "collection" => collection(e).eq_ignore_ascii_case(&self.value),
+            // Stretched families follow their Width and Height too.
+            "geometry" => geometry(e).eq_ignore_ascii_case(&self.value) || (self.value == "follows" && geometry(e) == "stretched"),
             "usage" => {
                 matches!(e.source.as_str(), "linked" | "model")
                     && (e.uses > 0) == (self.value == "used")
@@ -215,10 +231,10 @@ pub(super) fn index<'a>(items: &'a [Item], st: &Browse) -> Index<'a> {
         if !passes("name") {
             continue;
         }
-        let src = passes("source") && passes("file") && passes("collection");
+        let src = passes("source") && passes("file") && passes("collection") && passes("geometry");
         let cls = passes("class");
         let usage = passes("usage");
-        if cls && usage {
+        if cls && usage && passes("geometry") {
             *counts.entry(("source", bucket(e))).or_default() += 1;
             for f in files(e) {
                 *counts.entry(("file", f)).or_default() += 1;
@@ -237,6 +253,13 @@ pub(super) fn index<'a>(items: &'a [Item], st: &Browse) -> Index<'a> {
         }
         if src && cls && usage {
             found.push(e);
+        }
+        let shaped = passes("source") && passes("file") && passes("collection");
+        if shaped && cls && usage && !geometry(e).is_empty() {
+            *counts.entry(("geometry", geometry(e))).or_default() += 1;
+            if geometry(e) == "stretched" {
+                *counts.entry(("geometry", "follows")).or_default() += 1;
+            }
         }
     }
     let rank: HashMap<_, _> = st
@@ -296,6 +319,9 @@ pub(super) fn index<'a>(items: &'a [Item], st: &Browse) -> Index<'a> {
         sources.push(("project".into(), "This project".into()));
     }
     sources.push(("mine".into(), "My library".into()));
+    if items.iter().any(|e| e.source.starts_with("collection:")) {
+        sources.push(("imported".into(), "Imported .rfa".into()));
+    }
     for e in items.iter().filter(|e| e.source.starts_with("shared:")) {
         if !sources.iter().any(|s| s.0 == e.source) {
             sources.push((e.source.clone(), source(e).to_owned()));
@@ -345,6 +371,16 @@ pub(super) fn index<'a>(items: &'a [Item], st: &Browse) -> Index<'a> {
         }
         for (_, c) in collections.iter().filter(|(src, _)| *src == id) {
             side.push(row("collection", c, c, 1));
+        }
+    }
+    // Geometry: what really follows values (board A, decision: honesty is
+    // an attribute of every item and type).
+    if items.iter().any(|e| !geometry(e).is_empty()) {
+        side.push(caption("Geometry"));
+        for (value, label) in [("follows", "Follows values"), ("swaps", "Parts swap per type"), ("same", "Same for every type"), ("box", "Box placeholder")] {
+            if value == "follows" || counts.get(&("geometry", value)).is_some_and(|n| *n > 0) {
+                side.push(row("geometry", value, label, 0));
+            }
         }
     }
     side.push(caption("IFC class"));
@@ -408,6 +444,30 @@ mod tests {
         }
         let text = toggle("used", "-file:Stairs East");
         assert_eq!(toggle(&text, "-file:Stairs East"), "used");
+    }
+
+    #[test]
+    fn imported_families_are_a_source_with_a_geometry_filter() {
+        let fam = |name: &str, geometry: &str| Item {
+            key: format!("family:item:collection:abc:{name}"),
+            name: name.into(),
+            source: "collection:abc".into(),
+            collection: "Interior doors".into(),
+            geometry: geometry.into(),
+            ..Default::default()
+        };
+        let rows = [fam("Door", "swaps"), fam("Basin", "same"), fam("Stretchy", "stretched"),
+                    Item { key: "cm:0".into(), name: "Bench".into(), source: "model".into(), ..Default::default() }];
+        let view = index(&rows, &Browse { filter: "geometry:follows".into(), ..Default::default() });
+        // A stretched family follows its Width and Height.
+        assert_eq!(view.groups.iter().flat_map(|g| g.2.iter()).map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Stretchy"]);
+        let view = index(&rows, &Browse { filter: "source:imported".into(), ..Default::default() });
+        assert_eq!(view.groups.iter().map(|g| g.2.len()).sum::<usize>(), 3);
+        let label = |l: &str| view.side.iter().find(|r| r["label"] == l).cloned();
+        assert_eq!(label("Imported .rfa").unwrap()["right"], "3");
+        assert_eq!(label("Interior doors").unwrap()["depth"], 1);
+        assert_eq!(label("Parts swap per type").unwrap()["right"], "1");
+        assert!(label("Box placeholder").is_none(), "an empty honesty row is not offered");
     }
 
     #[test]

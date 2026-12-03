@@ -365,8 +365,9 @@ impl PresetsProvider {
         let model = super::packs::model_presets(py, scene.as_ref())?;
         let typed = super::types::found(ctx)?;
         for (p, source) in rows(ctx)? {
-            // Pack sizes live only in Profiles, as the types of their item.
-            if is_profile_size(&p) {
+            // Pack sizes live only in Profiles, as the types of their item;
+            // component templates in Components.
+            if is_profile_size(&p) || super::components::is_template(&p) {
                 continue;
             }
             let junction = p["primitive"] == "junction";
@@ -417,7 +418,7 @@ impl PresetsProvider {
         }
         // Presets saved to a project, My library or a shared library.
         for mut row in super::destinations::items(py, scene.as_ref(), &["presets"])? {
-            if is_profile_size(&row["preset"]) {
+            if is_profile_size(&row["preset"]) || super::components::is_template(&row["preset"]) {
                 continue;
             }
             row["base"] = row["preset"]["primitive"].clone();

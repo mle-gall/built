@@ -174,9 +174,9 @@ impl Expr {
         }
     }
 }
-pub(super) type Values = BTreeMap<String, f64>;
+pub(crate) type Values = BTreeMap<String, f64>;
 /// Every name an expression reads: parameters and `role.dim` dimensions.
-pub(super) fn names(v: &Value) -> Result<BTreeSet<String>, String> {
+pub(crate) fn names(v: &Value) -> Result<BTreeSet<String>, String> {
     fn walk(e: &Expr, out: &mut BTreeSet<String>) {
         match e {
             Expr::Name(n) => {
@@ -194,7 +194,7 @@ pub(super) fn names(v: &Value) -> Result<BTreeSet<String>, String> {
     walk(&parse(v)?, &mut out);
     Ok(out)
 }
-pub(super) fn field(v: &Value, params: &Values, dims: &Values) -> Result<f64, String> {
+pub(crate) fn field(v: &Value, params: &Values, dims: &Values) -> Result<f64, String> {
     parse(v)?.eval(
         &mut |k| {
             params
@@ -206,7 +206,7 @@ pub(super) fn field(v: &Value, params: &Values, dims: &Values) -> Result<f64, St
         dims,
     )
 }
-pub(super) fn resolve(
+pub(crate) fn resolve(
     defs: &[Value],
     overrides: &Value,
     dims: &Values,
@@ -318,7 +318,7 @@ mod tests {
 
 // Validate the parameter dependency graph before a preset enters a model.
 // Role dimensions are symbolic at this point.
-pub(super) fn validate(defs: &[Value]) -> Result<(), String> {
+pub(crate) fn validate(defs: &[Value]) -> Result<(), String> {
     fn names(e: &Expr, out: &mut BTreeSet<String>) {
         match e {
             Expr::Name(n) if !n.contains('.') => {
@@ -367,4 +367,210 @@ pub(super) fn validate(defs: &[Value]) -> Result<(), String> {
         resolved.insert(k);
     }
     Ok(())
+}
+
+/// A `when` condition (Show when, junction contents, component parts):
+/// comparisons joined by `and`, `or`, `not` and parentheses. A side is a
+/// quoted text (`"Left"`) compared with a choice parameter by name, or a
+/// number expression of this grammar. A bare expression is true when it is
+/// not zero (the junction's on/off parameter). Texts compare without case.
+pub(crate) fn condition(text: &str, numbers: &Values, texts: &BTreeMap<String, String>) -> Result<bool, String> {
+    if text.len() > 512 {
+        return Err("Condition too long".into());
+    }
+    struct C<'a> {
+        s: &'a str,
+        numbers: &'a Values,
+        texts: &'a BTreeMap<String, String>,
+    }
+    impl C<'_> {
+        fn ws(&mut self) {
+            self.s = self.s.trim_start();
+        }
+        fn word(&mut self, w: &str) -> bool {
+            self.ws();
+            let n = w.len();
+            if self.s.len() >= n
+                && self.s[..n].eq_ignore_ascii_case(w)
+                && !self.s[n..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+            {
+                self.s = &self.s[n..];
+                true
+            } else {
+                false
+            }
+        }
+        fn or(&mut self) -> Result<bool, String> {
+            let mut v = self.and()?;
+            while self.word("or") || self.sym("||") {
+                let r = self.and()?;
+                v = v || r;
+            }
+            Ok(v)
+        }
+        fn and(&mut self) -> Result<bool, String> {
+            let mut v = self.not()?;
+            while self.word("and") || self.sym("&&") {
+                let r = self.not()?;
+                v = v && r;
+            }
+            Ok(v)
+        }
+        fn sym(&mut self, w: &str) -> bool {
+            self.ws();
+            if self.s.starts_with(w) {
+                self.s = &self.s[w.len()..];
+                true
+            } else {
+                false
+            }
+        }
+        fn not(&mut self) -> Result<bool, String> {
+            if self.word("not") || (self.s.trim_start().starts_with('!') && !self.s.trim_start().starts_with("!=") && self.sym("!")) {
+                return Ok(!self.not()?);
+            }
+            // A parenthesised condition (an arithmetic group is handled by
+            // the number grammar when a comparison follows).
+            let save = self.s;
+            if self.sym("(") {
+                if let Ok(v) = self.or() {
+                    if self.sym(")") {
+                        let rest = self.s.trim_start();
+                        if !rest.starts_with(['=', '!', '<', '>', '+', '-', '*', '/', '×', '÷']) {
+                            return Ok(v);
+                        }
+                    }
+                }
+                self.s = save;
+            }
+            self.compare()
+        }
+        /// One side: a quoted text, or the text up to an operator.
+        fn side(&mut self) -> Result<Side, String> {
+            self.ws();
+            if let Some(q) = self.s.chars().next().filter(|c| *c == '"' || *c == '\'') {
+                let rest = &self.s[1..];
+                let end = rest.find(q).ok_or("Unclosed text")?;
+                let text = rest[..end].to_owned();
+                self.s = &rest[end + 1..];
+                return Ok(Side::Text(text));
+            }
+            // The number expression ends at a comparison, `and`, `or` or an
+            // unmatched `)`.
+            let mut depth = 0i32;
+            let mut end = self.s.len();
+            let b = self.s.as_bytes();
+            let mut i = 0;
+            while i < b.len() {
+                let c = b[i];
+                match c {
+                    b'(' | b'[' => depth += 1,
+                    b')' | b']' => {
+                        if depth == 0 {
+                            end = i;
+                            break;
+                        }
+                        depth -= 1
+                    }
+                    b'=' | b'<' | b'>' | b'!' | b'&' | b'|' if depth == 0 => {
+                        end = i;
+                        break;
+                    }
+                    _ if depth == 0 && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) => {
+                        let tail = &self.s[i..];
+                        let kw = ["and", "or"].iter().any(|w| {
+                            tail.len() >= w.len()
+                                && tail[..w.len()].eq_ignore_ascii_case(w)
+                                && !tail[w.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                        });
+                        if kw {
+                            end = i;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            let raw = self.s[..end].trim();
+            self.s = &self.s[end..];
+            if raw.is_empty() {
+                return Err("Expected a value".into());
+            }
+            if let Some(t) = self.texts.get(raw) {
+                return Ok(Side::Choice(t.clone()));
+            }
+            let n = field(&Value::String(raw.to_owned()), self.numbers, &Values::new())?;
+            Ok(Side::Number(n))
+        }
+        fn compare(&mut self) -> Result<bool, String> {
+            let a = self.side()?;
+            self.ws();
+            let op = ["==", "!=", "<=", ">=", "=", "<", ">"].into_iter().find(|o| self.s.starts_with(o));
+            let Some(op) = op else {
+                return match a {
+                    Side::Number(n) => Ok(n != 0.),
+                    Side::Choice(t) | Side::Text(t) => Ok(!t.is_empty()),
+                };
+            };
+            self.s = &self.s[op.len()..];
+            let b = self.side()?;
+            let text = |s: &Side| match s {
+                Side::Text(t) | Side::Choice(t) => Some(t.to_lowercase()),
+                Side::Number(_) => None,
+            };
+            match (&a, &b) {
+                (Side::Number(x), Side::Number(y)) => Ok(match op {
+                    "==" | "=" => (x - y).abs() < 1e-9,
+                    "!=" => (x - y).abs() >= 1e-9,
+                    "<" => x < y,
+                    ">" => x > y,
+                    "<=" => x <= y,
+                    _ => x >= y,
+                }),
+                _ => {
+                    let (Some(x), Some(y)) = (text(&a), text(&b)) else {
+                        return Err("A text compares with a choice".into());
+                    };
+                    match op {
+                        "==" | "=" => Ok(x == y),
+                        "!=" => Ok(x != y),
+                        _ => Err("Texts compare with == or !=".into()),
+                    }
+                }
+            }
+        }
+    }
+    enum Side {
+        Number(f64),
+        Text(String),
+        Choice(String),
+    }
+    let mut c = C { s: text, numbers, texts };
+    let v = c.or()?;
+    if !c.s.trim().is_empty() {
+        return Err(format!("Unexpected text in condition: {}", c.s.trim()));
+    }
+    Ok(v)
+}
+
+#[cfg(test)]
+mod condition_tests {
+    use super::*;
+    #[test]
+    fn choices_numbers_and_words() {
+        let n = Values::from([("w".into(), 1800.), ("plate".into(), 1.), ("lights".into(), 3.)]);
+        let t = BTreeMap::from([("drawer".to_owned(), "Left".to_owned())]);
+        let c = |s: &str| condition(s, &n, &t).unwrap();
+        assert!(c("drawer == \"Left\" or drawer == 'Both'"));
+        assert!(!c("drawer == 'right'"));
+        assert!(c("drawer != 'None' and w >= 1500"));
+        assert!(c("plate"), "a bare on/off parameter, as junction contents use");
+        assert!(!c("not plate"));
+        assert!(c("(w - 100) / 150 > 10 and (lights > 2 or drawer == 'None')"));
+        assert!(c("min(w, 2000) == 1800"));
+        assert!(condition("drawer < 'x'", &n, &t).is_err());
+        assert!(condition("w == ", &n, &t).is_err());
+        assert!(condition("nope == 1", &n, &t).is_err());
+    }
 }

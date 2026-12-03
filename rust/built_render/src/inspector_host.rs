@@ -231,6 +231,8 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
     out.set_item("rule", rule)?;
     // The selected members' type (docs/general-base.md, Types).
     out.set_item("types", if focused { py.None().into_bound(py) } else { crate::library_host::types::selection(&scene, &groups)? })?;
+    // A parametric component's or an imported family's copies (pass 8).
+    out.set_item("component", if focused { py.None().into_bound(py) } else { crate::library_host::components::selection(&scene, &groups)? })?;
     // The selected members' role (built_core live/roles.rs).
     let role = if focused || groups.is_empty() {
         py.None().into_bound(py)
@@ -797,6 +799,7 @@ fn inspector_action(win: &Bound<'_, PyAny>, view: &Bound<'_, PyAny>, payload: &s
         }
         "junction" => crate::junction_capture::record_action(win, verb, &v),
         "types" => crate::library_host::types::inspector_action(win, verb, &v),
+        "component" => crate::library_host::components::action(win, verb, &v),
         "role" => {
             // Set by hand (a key) or back to its direction (null).
             let kw = PyDict::new(py);

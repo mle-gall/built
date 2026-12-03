@@ -18,6 +18,8 @@ pub const FEATURES: &[&str] = &[
     "weld.v1",
     "glue.v1",
     "hosted.v1",
+    // Parametric components (docs/components.md).
+    "component.v1",
 ];
 const MAX_FILES: usize = 4096;
 const MAX_FILE: u64 = 16 << 20;
@@ -918,6 +920,9 @@ fn pack_meta(meta: &Value, features: &BTreeSet<&'static str>) -> Result<Value, S
 fn features_of(p: &Value, out: &mut BTreeSet<&'static str>) {
     if p["primitive"] == "junction" {
         out.insert("junction.v1");
+    }
+    if p["primitive"] == "component" {
+        out.insert("component.v1");
     }
     let text = p["values"].to_string();
     for (needle, feature) in [

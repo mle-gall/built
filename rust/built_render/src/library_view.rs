@@ -79,6 +79,14 @@ pub struct Item {
     /// A junction detail's roles with the types its rule ticks (board E3).
     #[serde(skip_serializing_if = "Value::is_null")]
     pub rule_roles: Value,
+    /// How the item's geometry follows its values (pass 8): `follows`,
+    /// `swaps`, `same`, `box`, `stretched`; empty for plain components.
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "String::is_empty")]
+    pub geometry: String,
+    /// A component's parameters as the detail lists them: `[name, set by,
+    /// range or choices]` (board A3).
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub params: Value,
 }
 
 impl Item {
@@ -98,7 +106,7 @@ impl Item {
             "bundled" => "Bundled".into(),
             "linked" => base_name(self.file.as_deref().unwrap_or("Linked file")),
             s if s.starts_with("shared:") => s["shared:".len()..].to_owned(),
-            s if s.starts_with("collection:") => "My library".into(),
+            s if s.starts_with("collection:") => "Imported .rfa".into(),
             _ => String::new(),
         }
     }
@@ -185,12 +193,11 @@ pub const REVEAL: &str = "Show in folder";
 
 
 /// What differs per resource type: (id, apply label, empty text).
-const TYPES: [(&str, &str, &str); 8] = [
+const TYPES: [(&str, &str, &str); 7] = [
     ("styles", "Use this style", "Save a style from the Display panel: Save style…"),
     ("presets","Use in Sweep","No presets in this collection."),
     ("materials", "Paint with it", "No materials yet."),
     ("components", "Place a copy", "No components yet."),
-    ("families", "Place type", "Import a collection folder to browse its family types."),
     ("profiles", "Use in Sweep", "No profiles in this collection."),
     ("scenes", "Apply to this view", "No view templates yet: Save view as template… keeps this view's camera kind, style, tags and section."),
     ("title_blocks", "Use on this sheet", "No title blocks yet: on a sheet, right-click its title block › Save to Library…"),
@@ -642,8 +649,6 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
         s
     } else if t == "presets" {
         e.defaults.iter().find(|d|d.0.starts_with("IFC class") || d.0 == "Meeting").map(|d|d.1.clone()).unwrap_or_default()
-    } else if t == "families" {
-        e.category.clone()
     } else if e.uses != 0 {
         format!("{} cop{}", e.uses, if e.uses != 1 { "ies" } else { "y" })
     } else {
@@ -651,13 +656,22 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
     };
     let host = e.defaults.iter().find(|r| r.0 == "Host").map(|r| &r.1);
     SheetItem {
-        id: e.key.clone(), right: if t=="components" {if matches!(e.source.as_str(),"model"|"linked") {e.uses.to_string()} else {"—".into()}} else {host.cloned().unwrap_or_default()}, label: shown, sub: if t=="components"{facets::class(e).into()}else{sub},
+        id: e.key.clone(), right: if t=="components" {if matches!(e.source.as_str(),"model"|"linked") {e.uses.to_string()} else {"—".into()}} else {host.cloned().unwrap_or_default()}, label: shown, sub: if t=="components" && e.types.is_some() {
+            // The class column keeps the class; whether the geometry follows
+            // the types is said beside it (board A2), the count in the tip.
+            let facet = if e.geometry.is_empty() { "follows" } else { e.geometry.as_str() };
+            let short = match facet { "swaps" => "Parts swap", "same" => "Same geometry", "box" => "Box", "stretched" => "Stretched", _ => "Follows values" };
+            format!("{} · {short}", facets::class(e))
+        } else if t=="components"{facets::class(e).into()}else{sub},
         component_source: if t=="components" {facets::source(e).into()} else {String::new()},
         // A typed item: a click shows its types; double-click, Enter or a drag places.
-        kind: if matches!(t, "components" | "families") || e.types.is_some() { "placeable".into() } else { "library".into() },
+        kind: if t == "components" || e.types.is_some() { "placeable".into() } else { "library".into() },
         icon: icon(e, thumbs), hex: e.hex.clone().unwrap_or_default(), menu,
         place: if t == "components" { String::new() } else { e.place() },
-        on: current.is_some_and(|c| c == e.name), tip: e.name.clone(), fold: -1, ..Default::default()
+        on: current.is_some_and(|c| c == e.name), tip: if t == "components" && e.types.is_some() {
+            let facet = if e.geometry.is_empty() { "follows" } else { e.geometry.as_str() };
+            format!("{} · {} · {}", e.name, e.sub, crate::library_collections::geometry_label(facet))
+        } else { e.name.clone() }, fold: -1, ..Default::default()
     }
 }
 
@@ -691,12 +705,8 @@ pub(crate) fn detail(inp: &Input, e: &Item, thumbs: &mut Vec<String>) -> Vec<Val
         out.push(block("kv",json!({"rows":e.defaults})));
         return out;
     }
-    if inp.kind == "families" {
-        // Hosted by a wall (a door, a window): said by the item's Host row.
-        let action = if e.defaults.iter().any(|r| r.0 == "Host" && r.1 == "Wall") { "Place in a wall" } else { "Place type" };
-        out.push(block("buttons", json!({"buttons": [verb("apply", action, "↩", PRIMARY)], "align": "fill"})));
-        out.push(block("kv", json!({"rows": e.defaults})));
-        return out;
+    if inp.kind == "components" && e.types.is_some() {
+        return types::component_detail(inp, e, out);
     }
     if inp.kind == "components" {
         out.push(block("kv", json!({"rows":[["IFC class", facets::class(e), ""],["Source", facets::source(e), ""]]})));
@@ -829,12 +839,11 @@ pub(crate) fn sheet_rows(inp: &Input, mut native: Option<&mut RowGroups>) -> Val
     let sort = json!({"id": "sort", "label": format!("Sort: {label}"), "on": st.sort, "options": options});
     let faceted = t == "components" && st.scope != "s:online";
     let index = faceted.then(|| facets::index(&inp.items, st));
-    let mut sides = if faceted {Vec::new()} else {side_rows(&inp.items, st)};
-    if t == "families" { sides.retain(|r| matches!(r.0.as_str(), "s:all" | "s:mine")); }
+    let sides = if faceted {Vec::new()} else {side_rows(&inp.items, st)};
     let mut scope = if st.scope.is_empty() { "s:model".to_owned() } else { st.scope.clone() };
     let online = t == "components" && scope == "s:online";
     if !online && !scope.starts_with("s:collection:") && !sides.iter().any(|r| !r.0.is_empty() && r.0 == scope) {
-        scope = if t == "families" { "s:all" } else { "s:model" }.into();
+        scope = "s:model".into();
     }
     let search = searching(st);
     let side: Vec<Value> = sides.iter().map(|(id, label, n, depth, kind, fold)| {
@@ -864,7 +873,7 @@ pub(crate) fn sheet_rows(inp: &Input, mut native: Option<&mut RowGroups>) -> Val
         let typed: usize = listed.iter().filter_map(|e| e.types.as_ref()).map(|t| t.rows.len()).sum();
         let count = if typed > 0 { format!("{n} items · {} types", types::thousands(typed)) } else { n.to_string() };
         let sub = [where_.to_owned(), count].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
-        json!({"title": scope_title(&scope), "sub": sub, "empty": if matches!(t, "families" | "scenes" | "title_blocks") { kind(t).2.into() } else { empty_text(t, &scope) }})
+        json!({"title": scope_title(&scope), "sub": sub, "empty": if matches!(t, "scenes" | "title_blocks") { kind(t).2.into() } else { empty_text(t, &scope) }})
     };
     let current = inp.current.as_deref();
     let labels = verbs_of(t).into_iter().collect();

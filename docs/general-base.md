@@ -982,6 +982,10 @@ Not done in this lane (left for a follow-up):
   *along* a Repeat that cut the copies, such as the Joist hanger, apply
   since feat/member-roles; see below.)
 
+**Components (pass 8).** A component template's type table sets its
+parameters the same way: a column (by `drives`, else by key) is set by the
+type, every other parameter per copy (docs/components.md).
+
 ## Member roles (feat/member-roles)
 
 A profile (HEA 200) says nothing about use: a swept member's **role**

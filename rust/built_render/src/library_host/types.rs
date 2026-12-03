@@ -188,6 +188,10 @@ fn group_of(row: &Value) -> String {
 pub(crate) fn library_items(py: Python<'_>, ctx: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
     let mut out = Vec::new();
     for f in found(ctx)? {
+        // Component templates are Components (library_host/components.rs).
+        if super::components::is_template(&f.row) {
+            continue;
+        }
         let uid = f.row["uid"].as_str().unwrap_or("").to_owned();
         let name = f.row["name"].as_str().unwrap_or("").to_owned();
         let pack = f.row["source"]["name"].as_str().or_else(|| f.row["pack"].as_str()).unwrap_or("").to_owned();

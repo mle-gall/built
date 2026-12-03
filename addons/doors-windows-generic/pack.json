@@ -1,0 +1,32 @@
+{
+  "format": "built.presets",
+  "v": 2,
+  "pack": {
+    "id": "5c2e8a91d7f346b0a18e6c4f2d9b7e13",
+    "name": "Doors and windows · generic",
+    "version": "1.0.0",
+    "author": {
+      "name": "Built"
+    },
+    "licence": "CC0-1.0",
+    "description": "Generic parametric doors and windows: frame, leaf, mullions and glass drawn from their values, with their IFC mapping (Pset_DoorCommon, Pset_WindowCommon, operation and partitioning types). A starting point, not a product range.",
+    "units": {
+      "length": "mm",
+      "angle": "deg"
+    },
+    "requires": {
+      "built": ">= 1.0",
+      "features": [
+        "component.v1"
+      ]
+    },
+    "files": {
+      "rows/d0a1c6e2f4b83057.builtpreset": "sha256:527e9fd910476ae3355457f6bc7e2c494fc2867faededb4e8a7d73fdde7323e1",
+      "rows/a7e3b9c2d1f04e68.builtpreset": "sha256:b945f156d7072ef0c64eb89dce2280f45d80b9acd214d6d0b49425f659aeb622"
+    }
+  },
+  "rows": [
+    "rows/d0a1c6e2f4b83057.builtpreset",
+    "rows/a7e3b9c2d1f04e68.builtpreset"
+  ]
+}
