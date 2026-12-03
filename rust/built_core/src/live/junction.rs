@@ -1250,7 +1250,8 @@ pub(super) fn remove_cut(t: &mut LiveTable, uid: &str) -> PyResult<()> {
 /// A content item with a Show when condition (`"when"`, the components'
 /// grammar, `expr::condition`: `stiffeners != 0`, `n >= 2 and gap > 10`)
 /// is expanded only while it holds, from this use's own values (its
-/// overrides), else its last resolved ones, else the detail's. Older
+/// overrides), else the detail's numbers, else (formulas) the values last
+/// resolved. Older
 /// details' bare `"<parameter>"` reads the same (true when not zero); a
 /// condition that cannot be read keeps the item.
 pub(super) fn switched_on(row: &Row, p: &presets::Preset, when: &Value) -> bool {
@@ -1259,9 +1260,11 @@ pub(super) fn switched_on(row: &Row, p: &presets::Preset, when: &Value) -> bool 
     let mut numbers = expr::Values::new();
     for d in p.values.get("params").and_then(Value::as_array).into_iter().flatten() {
         let Some(key) = d["key"].as_str() else { continue };
+        // The use's override, else the detail's own number, else (a
+        // formula) the value it last resolved to.
         let value = row.joint.overrides.get(key).and_then(number)
-            .or_else(|| row.joint.params.get(key).and_then(number))
-            .or_else(|| number(&d["expr"]));
+            .or_else(|| number(&d["expr"]))
+            .or_else(|| row.joint.params.get(key).and_then(number));
         if let Some(v) = value {
             numbers.insert(key.to_owned(), v);
         }
