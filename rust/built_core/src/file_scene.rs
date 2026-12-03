@@ -341,8 +341,28 @@ fn archive_settings(scene: &Obj<'_>, out: &Dict<'_>, stream: &Obj<'_>) -> PyResu
     Ok(())
 }
 
-#[pyfunction(signature=(scene,out,stream,recovery=false))]
-pub fn igz_archive_scene_fields(scene: &Obj<'_>, out: &Dict<'_>, stream: &Obj<'_>, recovery: bool) -> PyResult<()> {
+pub(crate) fn unique_material_uid(row: &Obj<'_>, material: &Obj<'_>, seen: &mut std::collections::HashSet<String>) -> PyResult<()> {
+    let Ok(row) = row.cast::<PyDict>() else { return Ok(()) };
+    let Some(uid) = row.get_item("uid")?.and_then(|u| u.extract::<String>().ok()) else { return Ok(()) };
+    if !seen.insert(uid) {
+        let fresh = crate::element_ids::new_uid();
+        let _ = material.setattr("uid", &fresh);
+        row.set_item("uid", &fresh)?;
+        seen.insert(fresh);
+    }
+    Ok(())
+}
+
+pub(crate) fn material_record<'p>(material: &Obj<'p>, class: &Obj<'p>) -> PyResult<Obj<'p>> {
+    if material.get_type().is(class) {
+        Ok(crate::file_styles::igz_archive_material(material)?.into_any())
+    } else {
+        record(material)
+    }
+}
+
+#[pyfunction(signature=(scene,out,stream,recovery=false,material_records=None))]
+pub fn igz_archive_scene_fields(scene: &Obj<'_>, out: &Dict<'_>, stream: &Obj<'_>, recovery: bool, material_records: Option<&Bound<'_, PyList>>) -> PyResult<()> {
     let py = scene.py();
     // Persistent ids go to format-2 files only (an .igz copy keeps none).
     let built = recovery || flag(stream, "built", false)?;
@@ -389,19 +409,14 @@ pub fn igz_archive_scene_fields(scene: &Obj<'_>, out: &Dict<'_>, stream: &Obj<'_
             crate::file_annotations::igz_archive_annotations(py, &dims, false)?,
         )?;
     }
-    let mats = attr(scene, "materials")?;
-    if mats.is_truthy()? {
-        let class = py.import("built_core.materials")?.getattr("Material")?;
-        out.set_item(
-            "materials",
-            rows(&mats.call_method0("values")?, |m| {
-                if m.get_type().is(&class) {
-                    Ok(crate::file_styles::igz_archive_material(m)?.into_any())
-                } else {
-                    record(m)
-                }
-            })?,
-        )?;
+    if let Some(materials) = material_records {
+        if !materials.is_empty() { out.set_item("materials", materials)?; }
+    } else {
+        let mats = attr(scene, "materials")?;
+        if mats.is_truthy()? {
+            let class = py.import("built_core.materials")?.getattr("Material")?;
+            out.set_item("materials", rows(&mats.call_method0("values")?, |m| material_record(m, &class))?)?;
+        }
     }
     archive_settings(scene, out, stream)?;
     if built { crate::live::save(scene,out)?; }
@@ -481,16 +496,12 @@ pub fn igz_archive_scene_fields(scene: &Obj<'_>, out: &Dict<'_>, stream: &Obj<'_
     if built {
         // Material uids unique in the file: a material made under a name a
         // renamed one had takes a new uid.
-        if let (Some(rows), Ok(objs)) = (out.get_item("materials")?.and_then(|m| m.cast_into::<PyList>().ok()), mats.call_method0("values")) {
-            let mut seen = std::collections::HashSet::new();
-            for (row, m) in rows.iter().zip(objs.try_iter()?) {
-                let (Ok(row), m) = (row.cast_into::<PyDict>(), m?) else { continue };
-                let Some(uid) = row.get_item("uid")?.and_then(|u| u.extract::<String>().ok()) else { continue };
-                if !seen.insert(uid) {
-                    let fresh = crate::element_ids::new_uid();
-                    let _ = m.setattr("uid", &fresh);
-                    row.set_item("uid", &fresh)?;
-                    seen.insert(fresh);
+        if material_records.is_none() {
+            if let Some(rows) = out.get_item("materials")?.and_then(|m| m.cast_into::<PyList>().ok()) {
+                let materials = attr(scene, "materials")?.call_method0("values")?;
+                let mut seen = std::collections::HashSet::new();
+                for (row, material) in rows.iter().zip(materials.try_iter()?) {
+                    unique_material_uid(&row, &material?, &mut seen)?;
                 }
             }
         }

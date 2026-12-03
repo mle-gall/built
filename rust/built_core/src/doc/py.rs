@@ -2552,6 +2552,15 @@ pub struct Registry {
 }
 
 impl Registry {
+    pub(crate) fn material_chunk(&self, py: Python<'_>, offset: usize, count: usize) -> PyResult<Vec<Py<PyAny>>> {
+        let doc = lock();
+        let root = doc.need(self.owner).map_err(err)?;
+        let end = offset.saturating_add(count).min(root.mats.len());
+        root.mats.get(offset..end).unwrap_or_default().iter().map(|&key| {
+            doc.handle_ref(py, key).ok_or_else(|| PyRuntimeError::new_err("a registered material lost its handle"))
+        }).collect()
+    }
+
     fn pairs(&self) -> PyResult<Vec<(String, Key)>> {
         lock().registry(self.owner).map_err(err)
     }

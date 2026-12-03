@@ -74,6 +74,35 @@ impl FileBlock {
         Ok(block)
     }
 }
+/// Capture a large native material registry in bounded timer steps. The
+/// document version guard discards a recovery capture if an edit intervenes.
+async fn recovery_materials(scene: &Owned) -> PyResult<Option<Py<PyList>>> {
+    use crate::doc::py::Registry;
+    let native = Python::attach(|py| -> PyResult<_> {
+        let Some(mats) = scene.bind(py).getattr_opt("materials")? else { return Ok(None) };
+        let Ok(mats) = mats.cast_into::<Registry>() else { return Ok(None) };
+        Ok(Some((mats.unbind(), py.import("built_core.materials")?.getattr("Material")?.unbind(), PyList::empty(py).unbind())))
+    })?;
+    let Some((registry, class, records)) = native else { return Ok(None) };
+    let mut seen = std::collections::HashSet::new();
+    loop {
+        let count = Python::attach(|py| -> PyResult<_> {
+            let rows = records.bind(py);
+            let batch = registry.bind(py).borrow().material_chunk(py, rows.len(), 16)?;
+            for material in &batch {
+                let material = material.bind(py);
+                let row = crate::file_scene::material_record(material, class.bind(py))?;
+                crate::file_scene::unique_material_uid(&row, material, &mut seen)?;
+                rows.append(row)?;
+            }
+            Ok(batch.len())
+        })?;
+        if count < 16 { break; }
+        pause().await;
+    }
+    Ok(Some(records))
+}
+
 struct Prepare {
     scene: Owned,
     capture: Option<Owned>,
@@ -412,12 +441,15 @@ fn igz_prepare_scene_steps(
                 Ok(())
             })?;
         }
+        let materials = if state.capture.is_some() { recovery_materials(&scene).await? } else { None };
         let survey = Python::attach(|py| -> PyResult<_> {
             let scene = scene.bind(py);
-            api(py)?.call_method1(
-                "igz_archive_scene_fields",
-                (scene, payload.bind(py), &state.stream, state.capture.is_some()),
-            )?;
+            let fields = api(py)?.getattr("igz_archive_scene_fields")?;
+            if let Some(materials) = materials {
+                fields.call1((scene, payload.bind(py), &state.stream, true, materials))?;
+            } else {
+                fields.call1((scene, payload.bind(py), &state.stream, state.capture.is_some()))?;
+            }
             let s = attr(scene, "photo_mesh")?;
             Ok((!s.is_none() && attr(&s, "triangle_count")?.is_truthy()?).then(|| s.unbind()))
         })?;
