@@ -20,7 +20,7 @@ const BADGE: (f64, f64) = (14., 9.);
 pub struct Item {
     pub key: String,
     pub fit: String,
-    pub at: [f64; 3],
+    pub at: Option<[f64; 3]>,
     pub label: String,
     pub why: Vec<String>,
     pub roles: Value,
@@ -68,6 +68,7 @@ fn items(reply: &Value, keep: &HashMap<String, (String, bool)>) -> Vec<Item> {
         .into_iter()
         .flatten()
         .filter(|s| s["fit"] != "applied")
+        .chain(reply["outside"].as_array().into_iter().flatten())
         .map(|s| {
             let key = s["key"].as_str().unwrap_or_default().to_string();
             let fit = s["fit"].as_str().unwrap_or_default().to_string();
@@ -88,7 +89,7 @@ fn items(reply: &Value, keep: &HashMap<String, (String, bool)>) -> Vec<Item> {
         .collect();
     let rank = |f: &str| match f {
         "match" => 0,
-        "near" => 1,
+        "near" | "outside" => 1,
         "detailed" => 2,
         _ => 3,
     };
@@ -353,7 +354,8 @@ pub fn press(view: &Obj<'_>, x: f64, y: f64, alt: bool) -> PyResult<bool> {
         let r = review.borrow();
         let mut hit = None;
         for (i, item) in r.items.iter().enumerate() {
-            if let Some((bx, by)) = badge_at(view, item.at)? {
+            let Some(at) = item.at else { continue };
+            if let Some((bx, by)) = badge_at(view, at)? {
                 if (x - bx).abs() <= BADGE.0 && (y - by).abs() <= BADGE.1 {
                     hit = Some(i);
                     break;
@@ -409,11 +411,12 @@ pub fn primitives<'p>(view: &Obj<'p>, scene: &Obj<'p>, out: &Bound<'p, PyList>) 
         }
     }
     for item in &r.items {
-        let Some((x, y)) = badge_at(view, item.at)? else { continue };
+        let Some(at) = item.at else { continue };
+        let Some((x, y)) = badge_at(view, at)? else { continue };
         let (fill, edge) = match (item.fit.as_str(), item.ticked) {
             ("match", true) => (ACCENT, ACCENT),
             ("match", false) => (egui::Color32::from_gray(40), ACCENT),
-            ("near", _) => (egui::Color32::from_gray(40), WARN),
+            ("near" | "outside", _) => (egui::Color32::from_gray(40), WARN),
             ("skipped", _) => (egui::Color32::from_gray(40), OFF),
             _ => (egui::Color32::from_gray(40), DIM),
         };
@@ -446,6 +449,7 @@ pub fn panel(py: Python<'_>, scene: &Obj<'_>) -> PyResult<Option<(String, String
     for (i, item) in r.items.iter().enumerate() {
         let (status, tone, tickable, actions) = match item.fit.as_str() {
             "match" => (tr(py, "fits")?, "ok", true, vec![("skip".into(), tr(py, "Skip")?)]),
+            "outside" => (tr(py, "outside the rule")?, "warn", false, vec![]),
             "near" => {
                 let n = &item.near;
                 let status = format!("{} · {}", n["value"].as_f64().map(|v| format!("{v}")).unwrap_or_else(|| n["value"].to_string()), tr(py, "outside")?);
@@ -474,7 +478,7 @@ pub fn panel(py: Python<'_>, scene: &Obj<'_>) -> PyResult<Option<(String, String
         rows.push((i, item.label.clone(), meta, status, tone.to_string(), item.ticked, tickable, actions));
     }
     let title = tr(py, "Apply {name}")?.replace("{name}", &r.name);
-    let near = r.items.iter().filter(|i| i.fit == "near").count();
+    let near = r.items.iter().filter(|i| matches!(i.fit.as_str(), "near" | "outside")).count();
     let count = tr(py, "Fits {fits} · Near misses {near}")?.replace("{fits}", &shown.to_string()).replace("{near}", &near.to_string());
     Ok(Some((title, count, rows, r.ticked())))
 }

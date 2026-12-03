@@ -437,3 +437,6 @@ def test_applied_copy_rereads_source_sketch_and_uses_review_words():
     assert after["reason"]["criterion"] == "size"
     assert after["reason"]["words"] == review["near"]["words"]
     assert "100 mm" in after["reason"]["words"]
+    outside, = cp.junction_suggest(scene, detail["uid"])["outside"]
+    assert outside["key"] == use and outside["near"] == after["reason"]
+    assert cp.junction_counts(scene)["details"][detail["uid"]]["outside"] == 1

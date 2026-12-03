@@ -394,7 +394,8 @@ impl PresetsProvider {
             let open_matches = &counts["details"][p["uid"].as_str().unwrap_or_default()];
             if open_matches.is_object() {
                 let open = open_matches["counts"]["match"].as_u64().unwrap_or(0);
-                let near = open_matches["counts"]["near"].as_u64().unwrap_or(0);
+                let near = open_matches["counts"]["near"].as_u64().unwrap_or(0)
+                    + open_matches["outside"].as_u64().unwrap_or(0);
                 if open + near > 0 {
                     verbs.insert(0, "review");
                 }

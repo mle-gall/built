@@ -342,6 +342,20 @@ def test_lap_rule_names_the_shortfall_and_applies_at_the_contact():
     assert moved["reason"]["criterion"] == "meeting"
     assert moved["reason"]["value"] == pytest.approx(300)
     assert moved["frames"] == junction["frames"]
+    review = live.junction_suggest(scene, detail["uid"])
+    assert not review["suggestions"]
+    assert review["outside"][0]["near"] == moved["reason"]
+    entry = next(r for r in PresetsProvider().items(SimpleNamespace(scene=scene)) if r["key"] == detail["uid"])
+    assert "review" in entry["verbs"]
+    assert ("Similar meetings", "Fits 0 · Near misses 1", "free") in map(tuple, entry["defaults"])
+
+    import built_render
+    window = SimpleNamespace(viewport=SimpleNamespace(scene=scene, history=history), view=SimpleNamespace(update=lambda: None))
+    built_render.junction_review(window, detail["uid"])
+    built_render.junction_review_action(window, "tick:0")
+    diagnostic, = built_render.junction_review_state(scene)["items"]
+    assert diagnostic["fit"] == "outside" and not diagnostic["ticked"]
+
 
 
 def test_garage_meetings_are_found_with_no_false_positives():

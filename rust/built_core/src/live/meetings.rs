@@ -1525,6 +1525,14 @@ fn suggest(t: &LiveTable, ix: &DocIndex, p: &presets::Preset) -> Vec<Suggestion>
     out
 }
 
+/// A placed detail can stop fitting even when its members no longer produce
+/// an indexed meeting. Keep these diagnostics separate from placements to apply.
+fn outside_uses<'a>(t: &'a LiveTable, uid: &'a str) -> impl Iterator<Item = &'a Row> {
+    t.junctions.iter().filter_map(|id| t.rows.get(id).map(Arc::as_ref)).filter(move |r| {
+        r.joint.parent.is_none() && r.state == "outside" && r.joint.detail["uid"] == uid
+    })
+}
+
 /// Meetings that fit a detail, its near misses, skipped and detailed ones.
 #[pyfunction]
 pub(super) fn junction_suggest<'p>(scene: &Obj<'p>, detail: &Obj<'p>) -> PyResult<Obj<'p>> {
@@ -1536,10 +1544,21 @@ pub(super) fn junction_suggest<'p>(scene: &Obj<'p>, detail: &Obj<'p>) -> PyResul
         for s in &list {
             *counts.entry(s.fit).or_default() += 1;
         }
+        let outside: Vec<_> = outside_uses(t, &p.uid).map(|row| {
+            let at = row.frames.get("meet").and_then(|frame| {
+                let owner = reference::frame(*t.groups.get(&row.owner)?);
+                Some(owner.transform_point3(DMat4::from_cols_array(frame).w_axis.truncate()).to_array())
+            });
+            let names: Vec<_> = row.joint.roles.as_object().into_iter().flat_map(|roles| roles.values())
+                .filter_map(|b| bound_member(t, b).and_then(|uid| ix.names.get(&uid).cloned())
+                    .or_else(|| b["member_name"].as_str().map(str::to_owned))).collect();
+            json!({"key":row.uid,"at":at,"fit":"outside","label":names.join(" × "),"near":row.joint.reason})
+        }).collect();
         Ok(json!({
             "detail": {"uid": p.uid, "rev": p.rev, "name": p.name},
             "follow": t.prefs.follow.contains(&p.uid),
             "suggestions": list,
+            "outside": outside,
             "counts": counts,
         }))
     })?;
@@ -1562,7 +1581,7 @@ pub(super) fn junction_counts<'p>(scene: &Obj<'p>) -> PyResult<Obj<'p>> {
             let follow = t.prefs.follow.contains(&p.uid);
             out.insert(
                 p.uid.clone(),
-                json!({"name": p.name, "counts": counts, "follow": follow,
+                json!({"name": p.name, "counts": counts, "outside": outside_uses(t, &p.uid).count(), "follow": follow,
                        "new": if follow { counts.get("match").copied().unwrap_or(0) } else { 0 }}),
             );
         }
