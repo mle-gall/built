@@ -291,7 +291,8 @@ replaces them with references to the junction's frames and its derived uids.
 | `class` | the role's record class is in the list (empty: any) |
 | `profile` | the role's profile library key, or family, is in the list; a drawn profile matches only by `size` |
 | `size` | every listed dimension is inside its range (mm) |
-| `face` | the contact face role on Main (`flange_outer`, `web`…); a Main binding on a flange names it, so bolt grips measure through it |
+| `overlap.min` | minimum length of contact in mm for a lap. The review shows the measured length when the overlap is short. |
+| `face` | the contact face role on both members of a lap, or on Main (`flange_outer`, `web`…); a Main binding on a flange names it, so bolt grips measure through it |
 | `end` | which end meets (`start`, `end`, `any`), checked only with `direction: "exact"`: a member drawn the other way binds its other end |
 | `angle` | the angle between Joining and Main (or the rule's `about` pair) is within `value ± tol`; default tol 2° (owner decision 4) |
 | `mirror` | `allow` (default) or `exact`; with `exact`, the meeting's hand must equal `hand` |
@@ -557,6 +558,7 @@ gives candidate pairs. A classifier labels each pair:
 
 | Kind | Test |
 |---|---|
+| `lap` | two members less than 10° apart touch on opposing section faces over a length. The meeting frame is at the centre of their shared contact, with Z normal to the main face. Either member can be main. |
 | `end_face` | an end of B lies within tolerance of A's envelope surface, B's axis is at ≥ 10° to A's; main = A. No orientation is assumed (docs/audit/modelling.md, J-rows): an end **resting on a side face** (on A's surface, along its span or over its end by up to B's own radius, B coming from outside) is this kind even where the ends are together, so a beam seated on a column's top, a hanger under a joist, a post on a beam and a strut on a column's flange all read the same way; an end **inside A's body**, away from A's ends, frames into it before ends-together is tried (a column's top inside a beam drawn through it) |
 | `end_end` | two ends within the larger envelope radius, neither inside the other's body nor resting on its face; mitre or apex when the axes are at < 175°, splice when nearly collinear. A beam whose axis is drawn through a column's top point, centre to centre, meets it end to end |
 | `crossing` | the axes' closest points are interior to both (outside their end zones) and within the sum of half depths + tolerance: purlin on rafter (stacked), half-lap (interpenetrating). A **seated end** (a purlin end bearing on a rafter's top flange, its axis along the face) is a crossing with the end named, because `end_face`'s frame needs the axis to pierce the face; two ends that both sit on one member meet that member, not each other |

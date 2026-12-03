@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Members as capsules, a uniform grid over them, and the meeting classifier.
 //! Pure geometry: no document, no faces.
+use super::super::profile_faces::{faces, Face};
 use glam::DVec3;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -148,14 +149,33 @@ pub struct Found {
     /// Mirror class relative to the main member's section: ±1, or 0 when
     /// the meeting has no hand.
     pub hand: i8,
+    pub overlap: f64,
+    pub joining_face: (&'static str, i8),
     /// The main member's end nearest the meeting (what its binding names).
     pub main_end: &'static str,
 }
 
 /// Every name a [`Found`] uses, so a stored meeting keeps one byte each.
-const NAMES: [&str; 15] = [
-    "end_face", "end_end", "crossing", "corner", "base", "hosted", "start", "end", "side", "mid",
-    "top", "bottom", "host", "flange_outer", "web",
+const NAMES: &[&str] = &[
+    "end_face",
+    "end_end",
+    "crossing",
+    "corner",
+    "base",
+    "hosted",
+    "start",
+    "end",
+    "side",
+    "mid",
+    "top",
+    "bottom",
+    "host",
+    "flange_outer",
+    "web",
+    "flange_inner",
+    "toe",
+    "underside",
+    "lap",
 ];
 fn code(name: &str) -> u8 {
     NAMES.iter().position(|n| *n == name).expect("a meeting name") as u8
@@ -166,6 +186,8 @@ pub(crate) struct Stored {
     names: [u8; 5],
     main: u8,
     hand: i8,
+    joining_face: (u8, i8),
+    overlap: f32,
     angle: f32,
     offset: f32,
     at: [f64; 3],
@@ -176,6 +198,8 @@ impl Stored {
             names: [code(f.kind), code(f.tags[0]), code(f.tags[1]), code(f.face), code(f.main_end)],
             main: f.main as u8,
             hand: f.hand,
+            joining_face: (code(f.joining_face.0), f.joining_face.1),
+            overlap: f.overlap as f32,
             angle: f.angle as f32,
             offset: f.offset as f32,
             at: f.at.to_array(),
@@ -188,6 +212,8 @@ impl Stored {
             main: self.main as usize,
             tags: [n(1), n(2)],
             at: DVec3::from(self.at),
+            joining_face: (NAMES[self.joining_face.0 as usize], self.joining_face.1),
+            overlap: f64::from(self.overlap),
             angle: f64::from(self.angle),
             offset: f64::from(self.offset),
             face: n(3),
@@ -252,9 +278,12 @@ fn face(main: &Member, other: &Member, end: usize) -> (&'static str, i8, DVec3) 
         (wx.abs() >= wy.abs(), if wx.abs() >= wy.abs() { wx } else { wy })
     };
     let hand = if sign >= 0. { 1 } else { -1 };
-    let name = face_name(across, &main.family);
     let normal = if across { main.across } else { main.up } * f64::from(hand);
-    (name, hand, normal)
+    let (_, x, y) = main.local(p);
+    let extent = if across { main.half[0] } else { main.half[1] };
+    let coord = if across { x } else { y };
+    let surface = p + normal * (extent - coord * f64::from(hand));
+    (main.face_name(across, hand, surface), hand, normal)
 }
 
 fn segment_closest(x: &Member, y: &Member) -> (f64, f64, f64) {
@@ -338,6 +367,17 @@ fn bears(m: &Member, o: &Member, ro: f64) -> Option<(usize, &'static str, i8, DV
         if t < -reach || t > m.len() + reach {
             return None;
         }
+        let inward = if j == 0 { o.dir() } else { -o.dir() };
+        for flat in m.faces() {
+            let (centre, normal, tangent, half) = m.flat(flat);
+            let delta = o.end(j) - centre;
+            if (-1e-7..=TOL).contains(&delta.dot(normal))
+                && delta.dot(tangent).abs() <= half
+                && inward.dot(normal) >= MIN_ANGLE.to_radians().sin()
+            {
+                return Some((j, flat.name, flat.sign, normal));
+            }
+        }
         let on_up = (y.abs() - m.half[1]).abs() <= TOL && x.abs() <= m.half[0] + reach;
         let on_across = (x.abs() - m.half[0]).abs() <= TOL && y.abs() <= m.half[1] + reach;
         let across = if on_up { false } else if on_across { true } else { return None };
@@ -349,19 +389,90 @@ fn bears(m: &Member, o: &Member, ro: f64) -> Option<(usize, &'static str, i8, DV
         if inward.dot(normal) < MIN_ANGLE.to_radians().sin() {
             return None;
         }
-        Some((j, face_name(across, &m.family), hand, normal))
+        Some((j, m.face_name(across, hand, o.end(j)), hand, normal))
     })
 }
 
-/// A face by the section axis it faces along: an I section's flanges and
-/// web, any other section's top and side.
-fn face_name(across: bool, family: &str) -> &'static str {
-    match (across, family) {
-        (false, "i") => "flange_outer",
-        (true, "i") => "web",
-        (false, _) => "top",
-        (true, _) => "side",
+impl Member {
+    fn faces(&self) -> impl Iterator<Item = Face> {
+        faces(
+            &self.family,
+            self.half[0] * 2000.,
+            self.half[1] * 2000.,
+            self.dims.get("web").unwrap_or(0.),
+            self.dims.get("flange").unwrap_or(0.),
+        )
     }
+
+    fn flat(&self, face: Face) -> (DVec3, DVec3, DVec3, f64) {
+        let (axis, tangent, i) = if face.across {
+            (self.across, self.up, 0)
+        } else {
+            (self.up, self.across, 1)
+        };
+        let centre = self.a
+            + axis * (face.level / 1000. - self.half[i])
+            + tangent * ((face.span[0] + face.span[1]) / 2000. - self.half[1 - i]);
+        (
+            centre,
+            axis * f64::from(face.sign),
+            tangent,
+            (face.span[1] - face.span[0]) / 2000.,
+        )
+    }
+
+    fn face_name(&self, across: bool, hand: i8, p: DVec3) -> &'static str {
+        self.faces()
+            .filter(|f| f.across == across && f.sign == hand)
+            .min_by(|a, b| {
+                let distance = |f| {
+                    let (c, n, t, h) = self.flat(f);
+                    (((p - c).dot(t).abs() - h).max(0.), (p - c).dot(n).abs())
+                };
+                let (ga, da) = distance(*a);
+                let (gb, db) = distance(*b);
+                ga.total_cmp(&gb).then_with(|| da.total_cmp(&db))
+            })
+            .map_or("side", |f| f.name)
+    }
+}
+
+/// Clip the projected overlap of two finite flats to the portion where
+/// the planes touch and their widths overlap (including skewed axes).
+fn lap(m: &Member, o: &Member) -> Option<(Face, Face, DVec3, f64)> {
+    if [m, o]
+        .iter()
+        .any(|m| matches!(m.family.as_str(), "round" | "chs"))
+    {
+        return None;
+    }
+    let dir = m.dir();
+    let start = (o.a - m.a).dot(dir);
+    let end = (o.b - m.a).dot(dir);
+    if end.max(start) < 0.
+        || end.min(start) > m.len()
+        || segment_closest(m, o).2 > m.radius() + o.radius() + TOL
+    {
+        return None;
+    }
+    let mut best = None;
+    for a in m.faces() {
+        for b in o.faces() {
+            if let Some((at, len)) = super::super::profile_faces::contact(
+                m.flat(a),
+                o.flat(b),
+                dir,
+                m.len(),
+                o.b - o.a,
+                TOL,
+            ) {
+                if best.is_none_or(|(_, _, _, length)| len > length) {
+                    best = Some((a, b, at, len));
+                }
+            }
+        }
+    }
+    best
 }
 
 fn hosted(host: &Member, fill: &Member) -> Option<DVec3> {
@@ -379,6 +490,8 @@ pub fn classify(x: &Member, y: &Member) -> Option<Found> {
         main,
         tags,
         at,
+        overlap: 0.,
+        joining_face: ("end", 0),
         angle: angle(x, y),
         offset: line_distance(x, y),
         face,
@@ -414,6 +527,23 @@ pub fn classify(x: &Member, y: &Member) -> Option<Found> {
             return Some(f);
         }
         _ => (),
+    }
+    if x.shape == Bar && y.shape == Bar && angle(x, y) < MIN_ANGLE {
+        let (m, o, i) = if x.uid <= y.uid { (x, y, 0) } else { (y, x, 1) };
+        if let Some((face, joining_face, at, length)) = lap(m, o) {
+            let mut f = found(
+                "lap",
+                i,
+                ["side", "side"],
+                at,
+                face.name,
+                face.sign,
+                nearest_end(m, at),
+            );
+            f.joining_face = (joining_face.name, joining_face.sign);
+            f.overlap = length * 1000.;
+            return Some(f);
+        }
     }
     let walls = x.shape == Wall && y.shape == Wall;
     let (rx, ry) = (x.radius(), y.radius());
@@ -898,6 +1028,68 @@ pub(crate) mod tests {
         assert_eq!((f.kind, f.tags[0]), ("base", "bottom"));
         let flat = bar("f", [1., 1., 0.05], [4., 1., 0.05], 100., 100., [0., 0., 1.]);
         assert!(classify(&slab, &flat).is_none());
+    }
+
+    #[test]
+    fn flats_read_in_section_coordinates() {
+        let cases = [
+            ("i", 30., 100., 1., "flange_outer"),
+            ("channel", 30., 90., -1., "flange_inner"),
+            ("angle", 30., -94., 1., "flange_inner"),
+            ("tee", 30., 90., -1., "underside"),
+            ("tee", 0., -100., -1., "toe"),
+            ("rhs", 0., -100., -1., "bottom"),
+            ("rectangle", 0., 100., 1., "top"),
+            ("zed", 30., 100., 1., "flange_outer"),
+        ];
+        for (family, x, y, sign, want) in cases {
+            let mut beam = bar("main", [0., 0., 0.], [3., 0., 0.], 100., 200., [0., 0., 1.]);
+            beam.family = family.into();
+            beam.dims.set("web", 6.);
+            beam.dims.set("flange", 10.);
+            let tip = [1., x / 1000., y / 1000.];
+            let post = bar(
+                "join",
+                tip,
+                [1., x / 1000., y / 1000. + sign],
+                20.,
+                20.,
+                [1., 0., 0.],
+            );
+            let found = classify(&beam, &post).unwrap();
+            assert_eq!((found.face, found.hand), (want, sign as i8), "{family}");
+        }
+    }
+
+    #[test]
+    fn laps_measure_the_contact_in_either_direction() {
+        for dir in [DVec3::X, DVec3::new(1., 2., 3.).normalize()] {
+            let mut m = bar("a", [0.; 3], (dir * 4.).into(), 100., 200., [0., 0., 1.]);
+            m.family = "rectangle".into();
+            let at = m.across * 0.1;
+            let o = Member {
+                uid: "b".into(),
+                a: at + dir * 6.,
+                b: at + dir * 2.,
+                ..m.clone()
+            };
+            for (a, b) in [(&m, &o), (&o, &m)] {
+                let f = classify(a, b).unwrap();
+                assert_eq!((f.kind, f.face), ("lap", "side"));
+                assert!((f.overlap - 2000.).abs() < 1e-6);
+                assert!(f.at.distance(dir * 3. + at * 0.5) < 1e-8);
+            }
+            let shift = m.across * 0.02;
+            assert!(classify(
+                &m,
+                &Member {
+                    a: o.a + shift,
+                    b: o.b + shift,
+                    ..o
+                }
+            )
+            .is_none());
+        }
     }
 
     #[test]

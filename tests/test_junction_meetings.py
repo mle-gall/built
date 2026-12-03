@@ -147,6 +147,34 @@ def first_knee(scene):
                 if scene.groups_by_uid()[m["members"][0]].name == "C-1 · frame 1")
 
 
+def test_lap_rule_names_the_shortfall_and_applies_at_the_contact():
+    scene = Scene()
+    history = History(scene)
+    profile = {"family": "rectangle", "params": {"width": 100, "height": 200}}
+    apply(history, "create_sweeps", sweeps=[
+        member(profile, [[0, 0, 0], [4, 0, 0]]),
+        member(profile, [[6, .1, 0], [2, .1, 0]])])
+    found, = live.meetings(scene)
+    assert (found["kind"], found["face"], found["overlap"]) == ("lap", "side", 2000)
+    detail = cleat_detail(scene)
+    detail["values"].update(meeting="lap", rule={
+        "meeting": "lap", "overlap": {"min": 2200},
+        "roles": {"main": {"face": ["side"]}, "joining": {"face": ["side"]}}})
+    apply(history, "preset_update", rows=[detail])
+    item, = live.junction_suggest(scene, detail["uid"])["suggestions"]
+    assert item["fit"] == "near" and item["near"]["criterion"] == "overlap"
+    assert item["near"]["widen_to"] == {"min": 2000}
+    detail["rev"] += 1
+    detail["values"]["rule"]["overlap"] = item["near"]["widen_to"]
+    apply(history, "preset_update", rows=[detail])
+    item, = live.junction_suggest(scene, detail["uid"])["suggestions"]
+    assert item["fit"] == "match"
+    apply(history, "junction_apply", detail=detail["uid"], bindings=item["roles"])
+    junction, = [r for r in live.live_rows(scene) if r["kind"] == "junction"]
+    assert junction["state"] == "ok", junction
+    assert junction["frames"]["meet"][12:15] == pytest.approx([3., .05, 0.])
+
+
 def test_garage_meetings_are_found_with_no_false_positives():
     scene, _ = garage()
     ride(scene, count=60)

@@ -23,6 +23,7 @@ mod meetings;
 mod pack;
 mod presets;
 pub(crate) mod profile;
+mod profile_faces;
 mod reference;
 mod repeat;
 pub(crate) mod roles;

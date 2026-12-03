@@ -246,6 +246,7 @@ fn widen(scene: &Obj<'_>, history: &Obj<'_>, index: usize) -> PyResult<String> {
     match (near["criterion"].as_str(), near["role"].as_str()) {
         (Some("angle"), _) => rule["angle"] = to,
         (Some("offset"), _) => rule["offset"] = to,
+        (Some("overlap"), _) => rule["overlap"] = to,
         (Some("cover"), _) => rule["cover"] = to,
         (Some("gap"), _) => rule["gap"] = to,
         (Some("mirror"), _) => rule["mirror"] = to,
