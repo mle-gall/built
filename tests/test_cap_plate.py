@@ -18,6 +18,7 @@ from tests.test_live_recipes import apply
 from tests.test_sketch_rows import member
 from tests.shell_isolation import restore_shell_patches  # noqa: F401
 from tests.test_library_destinations import win  # noqa: F401
+from tests.dev_deps import need
 
 CAP = "e3c1a5d07b2f4c96"
 ROWS = addon_cases.rows("steel-connections-en")
@@ -145,7 +146,7 @@ def test_schedules_and_ifc_assemblies_count_it(tmp_path):
     assert plates.get("Cap plate, 4 bolts") == 2, tables["plates"]
     assert len(tables["welds"]) > 1
     assert sum(r[-1] for r in tables["holes"][1:]) == 16
-    ifc = pytest.importorskip("ifcopenshell")
+    ifc = need("ifcopenshell")
     from formats.ifc import save_ifc
     path = tmp_path / "cap.ifc"
     assert not save_ifc(scene, path).problems

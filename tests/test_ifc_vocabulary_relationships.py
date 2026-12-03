@@ -9,6 +9,7 @@ from built_core.mesh import Mesh
 from core.bim import face_set_volume
 from core import record, bim_registry
 from formats.ifc import save_ifc
+from tests.dev_deps import need
 
 
 def cube(offset=0):
@@ -53,7 +54,7 @@ def test_tag_sets():
 
 @pytest.mark.parametrize('schema', ['IFC4', 'IFC4X3_ADD2'])
 def test_relationships_round_trip(tmp_path, schema):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     import ifcopenshell.validate
     scene = Scene()
     wall = Group(mesh_at(0), 'Wall')
@@ -85,7 +86,7 @@ def test_relationships_round_trip(tmp_path, schema):
 
 @pytest.mark.parametrize('schema,count', [('IFC4', 130), ('IFC4X3_ADD2', 150)])
 def test_generated_concrete_elements(schema, count):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     from core.ifc_tables_data import SCHEMA_DATA
     root = ifc.ifcopenshell_wrapper.schema_by_name(schema).declaration_by_name('IfcElement')
     def concrete(entity):
@@ -99,7 +100,7 @@ def test_generated_concrete_elements(schema, count):
 
 
 def test_child_opening_and_material_fallback(tmp_path):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     scene = Scene()
     wall = Group(mesh_at(0), 'Wall')
     child = Group(mesh_at(4), 'Void')
@@ -157,7 +158,7 @@ def test_quantity_library_and_cache_refresh(tmp_path):
 
 
 def test_legacy_quantity_dimensions_without_geometry(tmp_path):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     scene = Scene()
     group = Group(name='Survey wall')
     group.ifc = {'class': 'IfcWall', 'storey': {'name': 'Ground', 'elevation': 1},

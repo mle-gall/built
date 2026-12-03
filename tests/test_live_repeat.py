@@ -3,6 +3,7 @@ from built_core.protocol import queries
 from built_core.scene import Scene
 from formats import igz
 from tests.test_live_recipes import setup_groups, apply, box, all_ids
+from tests.dev_deps import need
 
 
 def repeat(source, **fields):
@@ -94,7 +95,7 @@ def test_polar_stations_keep_the_source_and_its_rotation():
 
 def test_repeat_exports_shared_body_and_stable_occurrences(tmp_path):
     import pytest
-    ifc = pytest.importorskip("ifcopenshell")
+    ifc = need("ifcopenshell")
     from formats.ifc import save_ifc
     scene, history, (source,) = setup_groups(1)
     source.ifc = {"class": "IfcMember", "name": "Strut"}

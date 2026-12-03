@@ -7,6 +7,7 @@ from built_core.group import Group
 from formats.ifc import save_ifc
 from formats.ifc.entities import Builder
 from formats.ifc.step import _s
+from tests.dev_deps import need
 
 
 def rich_scene(schema='IFC4'):
@@ -46,7 +47,7 @@ def rich_scene(schema='IFC4'):
 
 @pytest.mark.parametrize('schema', ['IFC4', 'IFC4X3_ADD2'])
 def test_record_round_trip(tmp_path, schema):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     import ifcopenshell.validate
     import ifcopenshell.util.element
     scene, wall = rich_scene(schema)
@@ -96,7 +97,7 @@ def test_invalid_record_is_reported(tmp_path):
 
 @pytest.mark.parametrize('passes', [True, False])
 def test_ids_check(tmp_path, passes):
-    pytest.importorskip('ifctester')
+    need("ifctester")
     scene, wall = rich_scene()
     scene.plugin_data['bim_registry']['export_profiles']['handover']['ids_files'] = [
         str(Path(__file__).parent / 'fixtures' / 'wall-status.ids')]
@@ -114,7 +115,7 @@ def test_ids_check(tmp_path, passes):
 
 @pytest.mark.parametrize('schema', ['IFC4', 'IFC4X3_ADD2'])
 def test_all_curated_occurrences_validate(tmp_path, schema):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     import ifcopenshell.validate
     from core.ifc_tables import IFC_CLASSES
     scene = Scene()
@@ -131,7 +132,7 @@ def test_all_curated_occurrences_validate(tmp_path, schema):
 
 
 def test_casita_and_legacy_validate_with_express_rules(tmp_path):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     import ifcopenshell.validate
     from tests.test_ifc_bridge import _extrude, _Vp, V
     from core.bim import tag_faces, next_object_id
@@ -155,7 +156,7 @@ def test_casita_and_legacy_validate_with_express_rules(tmp_path):
 
 @pytest.mark.parametrize('schema', ['IFC4', 'IFC4X3_ADD2'])
 def test_curated_types_validate(tmp_path, schema):
-    pytest.importorskip('ifcopenshell')
+    need("ifcopenshell")
     import ifcopenshell.validate
     from core.ifc_tables import IFC_CLASSES
     from core.record import role
@@ -178,7 +179,7 @@ def test_curated_types_validate(tmp_path, schema):
 
 
 def test_generic_manual_area_replaces_the_measured_value(tmp_path):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     scene, wall = rich_scene()
     wall.ifc['quantities'] = {'Area': {'value': 12, 'source': 'manual'}}
     path = tmp_path / 'manual.ifc'
@@ -191,7 +192,7 @@ def test_generic_manual_area_replaces_the_measured_value(tmp_path):
 
 
 def test_junction_products_and_realizers_survive_release(tmp_path):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     import ifcopenshell.validate
     from ifcopenshell.util.element import get_psets
     from tests.test_live_junction import knee_fixture, apply
@@ -307,8 +308,8 @@ def test_garage_junction_schedules():
 
 
 def test_garage_ifc_ids(tmp_path):
-    ifc = pytest.importorskip('ifcopenshell')
-    pytest.importorskip('ifctester')
+    ifc = need("ifcopenshell")
+    need("ifctester")
     scene = garage_junctions()
     path = tmp_path / 'garage.ifc'
     report = save_ifc(scene, path, ids_files=[Path(__file__).parent / 'fixtures' / 'junction-status.ids'])
@@ -323,7 +324,7 @@ def test_garage_ifc_ids(tmp_path):
 
 @pytest.mark.parametrize(('x', 'relating'), [(1, 'ATPATH'), (2, 'ATEND')])
 def test_wall_path_connection_ends(tmp_path, x, relating):
-    ifc = pytest.importorskip('ifcopenshell')
+    ifc = need("ifcopenshell")
     from built_core.history import History
     from tests.test_live_recipes import apply
 

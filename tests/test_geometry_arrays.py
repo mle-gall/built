@@ -9,6 +9,7 @@ from core.bim import (collect_objects, class_quantities, class_quantities_arrays
                       face_set_area, face_set_volume, face_net_area,
                       _tagged_group_faces, tag_faces)
 from built_core.geometry_arrays import arrays_of, world_arrays, merged, quantities
+from tests.dev_deps import need
 
 
 CUBE = [
@@ -100,7 +101,7 @@ def test_legacy_loose_faces():
 @pytest.mark.parametrize('geometry', ['brep', 'polygonal'])
 @pytest.mark.parametrize('closed', [True, False])
 def test_export_readback(tmp_path, schema, geometry, closed):
-    ifcopenshell = pytest.importorskip('ifcopenshell')
+    ifcopenshell = need("ifcopenshell")
     import ifcopenshell.validate
     from formats.ifc import save_ifc
     scene = Scene()
@@ -151,7 +152,7 @@ def test_loaded_takeoff_stays_deferred(tmp_path, monkeypatch):
     assert '_deferred' in mesh.__dict__
     from formats.ifc import save_ifc
     save_ifc(loaded, tmp_path / 'lazy.ifc')
-    ifcopenshell = pytest.importorskip('ifcopenshell')
+    ifcopenshell = need("ifcopenshell")
     model = ifcopenshell.open(str(tmp_path / 'lazy.ifc'))
     assert model.by_type('IfcMaterial')[0].Name == 'Majority'
     assert '_deferred' in mesh.__dict__
@@ -201,7 +202,7 @@ def test_untagged_loose_mesh_stays_deferred(tmp_path, monkeypatch):
 def test_deferred_face_tags_inside_group_and_identity(tmp_path, monkeypatch):
     from formats import igz
     from formats.ifc import save_ifc
-    ifcopenshell = pytest.importorskip('ifcopenshell')
+    ifcopenshell = need("ifcopenshell")
     import core._native as native
     monkeypatch.setattr(igz, '_LARGE_DOCUMENT', 0)
     monkeypatch.setattr(igz, '_BULK_MIN', 1)
@@ -251,7 +252,7 @@ def test_separately_closed_placements_skip_weld(monkeypatch):
 
 @pytest.mark.parametrize('geometry', ['brep', 'polygonal'])
 def test_mapped_instances_world_readback(tmp_path, geometry):
-    ifcopenshell = pytest.importorskip('ifcopenshell')
+    ifcopenshell = need("ifcopenshell")
     import ifcopenshell.geom
     import ifcopenshell.validate
     from formats.ifc import save_ifc
@@ -310,7 +311,7 @@ def test_step_writer_streams_in_order():
 
 
 def test_mapped_ownership_excludes_tagged_and_opening_children(tmp_path):
-    ifcopenshell = pytest.importorskip('ifcopenshell')
+    ifcopenshell = need("ifcopenshell")
     from formats.ifc import save_ifc
     scene = Scene()
     host = cube()
@@ -335,7 +336,7 @@ def test_loose_edges_do_not_open_closed_solid():
 
 
 def test_mapping_tiny_scales_preserve_uniformity_and_scale(tmp_path):
-    ifcopenshell = pytest.importorskip('ifcopenshell')
+    ifcopenshell = need("ifcopenshell")
     from formats.ifc import save_ifc
     scene = Scene()
     prototype = cube()

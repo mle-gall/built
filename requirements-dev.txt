@@ -1,0 +1,10 @@
+# Development dependencies: requirements.txt, then what only the tests use.
+#   .venv/bin/python -m pip install -r requirements-dev.txt
+# Without these, the tests that need them skip and say so (tests/dev_deps.py).
+-r requirements.txt
+
+# A real IFC consumer reads what Built exports (tests/test_ifc_*.py and the
+# member, cut and Repeat export checks); IfcTester runs the IDS checks.
+# LGPL-3.0, wheels for macOS, Linux and Windows, cp310–cp314.
+ifcopenshell>=0.8.4
+ifctester>=0.8.4

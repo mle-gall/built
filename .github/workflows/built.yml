@@ -70,7 +70,9 @@ jobs:
         with:
           python-version: '3.13'
           cache: ${{ runner.os != 'Windows' && 'pip' || '' }}
-          cache-dependency-path: built/requirements.txt
+          cache-dependency-path: |
+            built/requirements.txt
+            built/requirements-dev.txt
 
       - uses: actions/cache@v4
         with:
@@ -167,10 +169,10 @@ jobs:
           if [[ "${{ steps.target.outputs.cache-hit }}" == true ]]; then
             export CARGO_LOG=cargo::core::compiler::fingerprint=info    # say why, if anything compiles
           fi
-          .venv/bin/python -m pip install -r requirements.txt pillow pymupdf ifctester
+          .venv/bin/python -m pip install -r requirements-dev.txt pillow pymupdf
           if [[ "$RUNNER_OS" == macOS ]]; then
             test "$(uname -m)" = arm64
-            .venv/bin/python -m pip install pyinstaller ifcopenshell
+            .venv/bin/python -m pip install pyinstaller
             VENV=.venv scripts/build_native.sh --with-launcher
           else
             VENV=.venv scripts/build_native.sh

@@ -1,9 +1,13 @@
 # Running the tests
 
-A fresh virtual environment created with `python -m venv .venv` and
-`.venv/bin/python -m pip install -r requirements.txt` installs neither
-PySide6 nor shiboken6. Build the Rust extensions with
-`VENV=.venv scripts/build_native.sh` before running the suite.
+Create the virtual environment with `python -m venv .venv` and
+`.venv/bin/python -m pip install -r requirements-dev.txt`: the runtime
+dependencies plus IfcOpenShell and IfcTester, which the IFC readback and IDS
+tests use. With `requirements.txt` alone those tests skip, naming the
+missing module and the install command (`tests/dev_deps.py`); a new test that
+needs a dev-only module imports it with `need("module")` from there. Build
+the Rust extensions with `VENV=.venv scripts/build_native.sh` before running
+the suite.
 
 The suite runs in parallel with [pytest-xdist](https://pypi.org/project/pytest-xdist/)
 (in `requirements.txt`). Give it the number of workers; everything else is set

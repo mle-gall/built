@@ -2,10 +2,11 @@
 """Optional independent oracle for the hand-written interoperability facts."""
 import pytest
 from core.ifc_tables import TABLES
+from tests.dev_deps import need
 
 @pytest.mark.parametrize('schema', ['IFC4', 'IFC4X3_ADD2'])
 def test_predefined_facts_match_schema(schema):
-    ifc = pytest.importorskip('ifcopenshell.ifcopenshell_wrapper')
+    ifc = need("ifcopenshell.ifcopenshell_wrapper")
     oracle = ifc.schema_by_name(schema)
     differences = []
     for name, fact in TABLES.items():
@@ -20,7 +21,7 @@ def test_predefined_facts_match_schema(schema):
 
 
 def test_common_property_names_match_schema():
-    psets = pytest.importorskip('ifcopenshell.util.pset')
+    psets = need("ifcopenshell.util.pset")
     template = psets.get_template('IFC4')
     differences = []
     for name, fact in TABLES.items():

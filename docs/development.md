@@ -9,10 +9,15 @@ Built has three Rust crates and a Python layer:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements-dev.txt
 VENV=.venv scripts/build_native.sh --with-launcher
 rust/built_app/target/release/built
 ```
+
+`requirements-dev.txt` is `requirements.txt` plus what only the tests use:
+IfcOpenShell and IfcTester read back the IFC Built exports. A venv made
+from `requirements.txt` alone runs the app; the tests that need those two
+then skip and say how to install them.
 
 `scripts/build_native.sh` builds both extensions in release mode, installs
 them into the virtual environment, and runs a short engine check. With
