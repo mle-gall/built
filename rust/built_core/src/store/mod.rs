@@ -291,8 +291,7 @@ impl Store {
         Snapshot { revision: self.revision, lineage: self.lineage, state: self.state.clone() }
     }
 
-    /// `restore_state`. Python clears `_displaced` on restore (it is not in
-    /// the snapshot), so this does too. A snapshot of another store (the
+    /// Restore the registry and its same-cell vertices together. A snapshot of another store (the
     /// share-back of an edited instance: `proto.restore_state(local
     /// .capture_state())`) is adopted under `fresh_ns`: two live stores
     /// must never allocate in one namespace.
@@ -312,9 +311,6 @@ impl Store {
             // Elements made after the snapshot stay tombstones a redo can
             // relink (restore_tail.rs).
             self.carry_tombstones(&mut state);
-        }
-        if !state.displaced.is_empty() {
-            state.displaced = Arc::new(FxHashMap::default());
         }
         self.state = state;
         self.revision += 1;

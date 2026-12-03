@@ -6,7 +6,7 @@ use pyo3::{
     prelude::*,
     types::{PyBytes, PyDict, PyList},
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 type Obj<'p> = Bound<'p, PyAny>;
 fn api(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     py.import("built_core.formats.igz")
@@ -168,58 +168,6 @@ fn igz_write_geometry<'p>(
     meta.call_method1("update", (id_meta,))?;
     Ok(meta)
 }
-fn kept_loops<'p>(
-    plan: &Obj<'p>,
-    positions: &Obj<'p>,
-    corners: &[i64],
-    sizes: &[i64],
-    counts: &[i64],
-) -> PyResult<Vec<bool>> {
-    let py = plan.py();
-    let extra = plan.getattr("extra")?;
-    let saved = extra.call_method1("get", ("keep_ring",))?;
-    if !saved.is_none() {
-        return saved.call_method0("tolist")?.extract();
-    }
-    let mut keep = vec![true; sizes.len()];
-    let mut ring = 0;
-    let mut corner = 0;
-    for &nr in counts {
-        if nr > 2 {
-            let holes = PyList::empty(py);
-            let mut offset = corner + sizes[ring] as usize;
-            for j in 1..nr as usize {
-                let n = sizes[ring + j] as usize;
-                let points = PyList::empty(py);
-                for &vi in &corners[offset..offset + n] {
-                    let pt = positions
-                        .get_item(vi)?
-                        .call_method0("tolist")?
-                        .extract::<[f64; 3]>()?;
-                    points.append(crate::math::Vec3::from(glam::DVec3::from_array(pt)))?;
-                }
-                holes.append(points)?;
-                offset += n
-            }
-            let chosen = py
-                .import("built_core.topology")?
-                .call_method1("_maximal_holes", (&holes,))?;
-            let ids = chosen
-                .try_iter()?
-                .map(|h| Ok(h?.as_ptr() as usize))
-                .collect::<PyResult<HashSet<_>>>()?;
-            for (j, h) in holes.iter().enumerate() {
-                keep[ring + 1 + j] = ids.contains(&(h.as_ptr() as usize))
-            }
-        }
-        for &n in &sizes[ring..ring + nr as usize] {
-            corner += n as usize
-        }
-        ring += nr as usize;
-    }
-    extra.set_item("keep_ring", keep.clone().into_pyarray(py))?;
-    Ok(keep)
-}
 #[pyfunction]
 fn igz_pack_plan<'p>(mesh: &Obj<'p>, plan: &Obj<'p>, sink: &Obj<'p>) -> PyResult<Obj<'p>> {
     let py = mesh.py();
@@ -253,16 +201,6 @@ fn igz_pack_plan<'p>(mesh: &Obj<'p>, plan: &Obj<'p>, sink: &Obj<'p>) -> PyResult
         ));
     }
     let indexed = src.call_method1("get", ("indexed", false))?.is_truthy()?;
-    let keep = if !indexed && counts.iter().any(|n| *n > 2) {
-        Some(kept_loops(plan, &points, corners, sizes, counts)?)
-    } else {
-        None
-    };
-    if keep.as_ref().is_some_and(|k| k.len() != sizes.len()) {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "invalid deferred ring mask",
-        ));
-    }
     let mut order: Vec<i64> = if indexed { (0..points.len()? as i64).collect() } else { Vec::new() };
     let mut lookup = HashMap::new();
     let mut index = |id: i64| -> PyResult<i32> {
@@ -282,24 +220,9 @@ fn igz_pack_plan<'p>(mesh: &Obj<'p>, plan: &Obj<'p>, sink: &Obj<'p>) -> PyResult
         .iter()
         .map(|&id| index(id))
         .collect::<PyResult<Vec<_>>>()?;
-    let (mut rings, mut ring_sizes, mut ring_counts) = (vec![], vec![], vec![]);
-    let (mut r, mut c) = (0, 0);
-    for &n in counts {
-        let mut retained = 0;
-        for _ in 0..n {
-            let size = sizes[r] as usize;
-            if keep.as_ref().is_none_or(|k| k[r]) {
-                ring_sizes.push(size as i32);
-                retained += 1;
-                for &v in &corners[c..c + size] {
-                    rings.push(index(v)?)
-                }
-            }
-            c += size;
-            r += 1;
-        }
-        ring_counts.push(retained)
-    }
+    let rings = corners.iter().map(|&id| index(id)).collect::<PyResult<Vec<_>>>()?;
+    let ring_sizes = sizes.iter().map(|&n| n as i32).collect::<Vec<_>>();
+    let ring_counts = counts.iter().map(|&n| n as i32).collect::<Vec<_>>();
     let pos = points
         .get_item(order.clone().into_pyarray(py))?
         .call_method1("reshape", (-1, 3))?;

@@ -1,19 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Turn streamed legacy JSON mesh blocks into the same deferred columns
 //! as binary members, preserving the first use of each layer and paint.
-use crate::math::Vec3;
-use glam::DVec3;
 use numpy::{IntoPyArray, PyReadonlyArray2};
 use pyo3::{
     prelude::*,
-    types::{PyDict, PyList, PySlice},
+    types::{PyDict, PyList},
 };
 type Obj<'p> = Bound<'p, PyAny>;
 fn api(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     py.import("built_core.formats.igz")
-}
-fn slice(py: Python<'_>, lo: usize, hi: usize) -> Bound<'_, PySlice> {
-    PySlice::new(py, lo as isize, hi.min(isize::MAX as usize) as isize, 1)
 }
 #[pyfunction]
 fn igz_native_blocks<'p>(meta: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
@@ -25,10 +20,9 @@ fn igz_native_blocks<'p>(meta: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
     let flags = meta.get_item(1)?;
     let curves = meta.get_item(2)?;
     let mut layers = meta.get_item(3)?;
-    let mut sizes = meta.get_item(5)?;
-    let mut counts = meta.get_item(6)?;
+    let sizes = meta.get_item(5)?;
+    let counts = meta.get_item(6)?;
     let face_attr = meta.get_item(7)?;
-    let multi = meta.get_item(9)?;
     let ne = flags.len()?;
     let first_point = 2 * ne;
     let small = !codec
@@ -55,82 +49,6 @@ fn igz_native_blocks<'p>(meta: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
     kw.set_item("parse_constant", codec.getattr("_note_constant")?)?;
     for text in meta.get_item(8)?.try_iter()? {
         table.append(json.call_method("loads", (text?,), Some(&kw))?)?
-    }
-    if multi.len()? > 0 {
-        let n = sizes.call_method0("tolist")?.extract::<Vec<usize>>()?;
-        let f = counts.call_method0("tolist")?.extract::<Vec<usize>>()?;
-        let index = |lengths: &[usize], start: usize| -> PyResult<Vec<usize>> {
-            let mut offsets = vec![start];
-            let mut at = start;
-            for &n in lengths {
-                at = at.checked_add(n).ok_or_else(|| {
-                    pyo3::exceptions::PyValueError::new_err("invalid mesh block sizes")
-                })?;
-                offsets.push(at)
-            }
-            Ok(offsets)
-        };
-        let corner = index(&n, first_point)?;
-        let face = index(&f, 0)?;
-        if *face.last().unwrap() != n.len() || *corner.last().unwrap() != pos.len()? {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "inconsistent mesh block sizes",
-            ));
-        }
-        let mut keep = vec![true; n.len()];
-        let next_counts = counts.call_method0("copy")?;
-        let next_sizes = sizes.call_method0("copy")?;
-        let pieces = PyList::empty(py);
-        let mut at = 0usize;
-        for i in multi.call_method0("tolist")?.extract::<Vec<usize>>()? {
-            if i >= f.len() || f[i] < 2 {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "invalid mesh block hole index",
-                ));
-            }
-            let start = face[i] + 1;
-            let end = face[i + 1];
-            let holes = PyList::empty(py);
-            for j in start..end {
-                let h = PyList::empty(py);
-                let coords = pos
-                    .get_item(slice(py, corner[j], corner[j + 1]))?
-                    .call_method0("tolist")?;
-                for p in coords.try_iter()? {
-                    h.append(Vec3::from(DVec3::from_array(p?.extract::<[f64; 3]>()?)))?
-                }
-                holes.append(h)?;
-            }
-            let kept = py
-                .import("built_core.topology")?
-                .call_method1("_maximal_holes", (&holes,))?;
-            pieces.append(pos.get_item(slice(py, at, corner[start]))?)?;
-            let mut pts = vec![];
-            let mut lengths = vec![];
-            for h in kept.try_iter()? {
-                let h = h?;
-                lengths.push(h.len()?);
-                for p in h.try_iter()? {
-                    pts.extend(crate::math::xyz(&p?)?.to_array())
-                }
-            }
-            if !pts.is_empty() {
-                pieces.append(
-                    numpy::ndarray::Array2::from_shape_vec((pts.len() / 3, 3), pts)
-                        .unwrap()
-                        .into_pyarray(py),
-                )?
-            }
-            let nr = lengths.len();
-            keep[start + nr..end].fill(false);
-            next_sizes.set_item(slice(py, start, start + nr), lengths)?;
-            next_counts.set_item(i, 1 + nr)?;
-            at = corner[end];
-        }
-        pieces.append(pos.get_item(slice(py, at, pos.len()?))?)?;
-        pos = np.call_method1("concatenate", (pieces,))?;
-        sizes = next_sizes.get_item(keep.into_pyarray(py))?;
-        counts = next_counts;
     }
     // Only allocate a float32 column when every binary64 point survives
     // narrowing, including signed zeros and NaN bit patterns.

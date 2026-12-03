@@ -210,27 +210,7 @@ fn igz_load_mesh_small(mesh: &Obj<'_>, payload: &Dict<'_>) -> PyResult<()> {
 pub(crate) fn rings<'py>(row: &Dict<'py>) -> PyResult<Vec<Obj<'py>>> {
     let mut out = vec![field(row, "vertices")?];
     let holes = records(row, "holes")?;
-    if holes.len()? <= 1 {
-        for h in holes.try_iter()? {
-            out.push(h?);
-        }
-    } else {
-        let py = row.py();
-        let loops = PyList::empty(py);
-        for h in holes.try_iter()? {
-            loops.append(vectors(&h?)?)?;
-        }
-        let kept = py
-            .import("built_core.topology")?
-            .call_method1("_maximal_holes", (loops,))?;
-        for ring in kept.try_iter()? {
-            let coords = PyList::empty(py);
-            for v in ring?.try_iter()? {
-                coords.append(v?.call_method0("toTuple")?)?;
-            }
-            out.push(coords.into_any());
-        }
-    }
+    out.extend(holes.try_iter()?.collect::<PyResult<Vec<_>>>()?);
     Ok(out)
 }
 #[pyfunction]
@@ -783,34 +763,6 @@ pub(crate) fn object_ids<'py>(
     }
     Ok(())
 }
-pub(crate) fn maximal_vertex_holes<'py>(holes: &Obj<'py>) -> PyResult<Vec<Obj<'py>>> {
-    let py = holes.py();
-    let originals: Vec<_> = holes.try_iter()?.collect::<PyResult<_>>()?;
-    if originals.len() < 2 {
-        return Ok(originals);
-    }
-    let positions = PyList::empty(py);
-    for ring in &originals {
-        let vs = PyList::empty(py);
-        for v in ring.try_iter()? {
-            vs.append(v?.getattr("position")?)?;
-        }
-        positions.append(vs)?;
-    }
-    let kept = py
-        .import("built_core.topology")?
-        .call_method1("_maximal_holes", (&positions,))?;
-    let ids = kept
-        .try_iter()?
-        .map(|r| Ok(r?.as_ptr() as usize))
-        .collect::<PyResult<std::collections::HashSet<_>>>()?;
-    Ok(originals
-        .into_iter()
-        .zip(positions.iter())
-        .filter(|(_, r)| ids.contains(&(r.as_ptr() as usize)))
-        .map(|(r, _)| r)
-        .collect())
-}
 #[pyfunction]
 fn igz_pack_geometry<'py>(mesh: &Obj<'py>, sink: &Obj<'py>) -> PyResult<Obj<'py>> {
     let py = mesh.py();
@@ -882,7 +834,7 @@ fn igz_pack_geometry<'py>(mesh: &Obj<'py>, sink: &Obj<'py>) -> PyResult<Obj<'py>
         let mut loops = vec![face.getattr("loop")?];
         let holes = face.getattr("hole_loops")?;
         if holes.is_truthy()? {
-            loops.extend(maximal_vertex_holes(&holes)?);
+            loops.extend(holes.try_iter()?.collect::<PyResult<Vec<_>>>()?);
         }
         counts.push(loops.len() as i32);
         for r in loops {

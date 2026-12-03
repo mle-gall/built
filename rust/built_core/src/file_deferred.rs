@@ -382,7 +382,6 @@ fn igz_load_mesh_json(mesh: &Obj<'_>, payload: &Obj<'_>) -> PyResult<()> {
 struct Builder {
     source: Py<PyAny>,
     precise: bool,
-    json: bool,
     planes: Option<Vec<(u64, crate::exact::Frame)>>,
     arcs: Vec<(u64,crate::store::source_arcs::ArcBinding)>,
     curved: Option<crate::exact::file::CurvedRows>,
@@ -405,13 +404,7 @@ impl Builder {
                 self.id_map.as_deref(),
             );
         }
-        if self.json {
-            codec.call_method1(
-                "_load_mesh_json",
-                (mesh, codec.call_method1("_payload_from_arrays", (s,))?),
-            )?;
-            crate::store::ids_py::apply_source_ids(mesh, s)?;
-        } else {
+        {
             let empty = || -> PyResult<bool> {
                 for k in ["vertices", "edges", "faces"] {
                     if mesh.getattr(k)?.is_truthy()? {
@@ -550,7 +543,6 @@ fn igz_load_mesh(mesh: &Obj<'_>, payload: &Obj<'_>, geom: Option<&Obj<'_>>) -> P
                 Builder {
                     source: src.clone().unbind(),
                     precise: false,
-                    json: true,
                     planes: None,
                     arcs:vec![],
                     curved: None,
@@ -563,15 +555,14 @@ fn igz_load_mesh(mesh: &Obj<'_>, payload: &Obj<'_>, geom: Option<&Obj<'_>>) -> P
                 .getattr("DeferredMesh")?
                 .call_method1(
                     "defer",
-                    (mesh, builder, src.get_item("counts")?.len()?, &src),
+                    (mesh, &builder, src.get_item("counts")?.len()?, &src),
                 )?
                 .is_truthy()?
             {
                 return Ok(());
             }
-            if arrays {
-                p = codec.call_method1("_payload_from_arrays", (&src,))?
-            }
+            builder.call1(py, (mesh,))?;
+            return Ok(());
         }
     }
     codec.call_method1("_load_mesh_json", (mesh, p))?;
@@ -781,7 +772,6 @@ fn igz_load_geometry<'p>(mesh: &Obj<'p>, meta: &Obj<'p>, geom: &Obj<'p>) -> PyRe
         Builder {
             source: s.clone().into_any().unbind(),
             precise,
-            json: false,
             planes: bindings,
             arcs,
             curved,

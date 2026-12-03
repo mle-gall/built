@@ -39,16 +39,20 @@
   },
   "tests/fixtures/nested_rings_0_1.igz": {
     "first_save": {
-      "format": 1,
-      "members": {},
-      "scene": "49c09fafcba469a21e4d054b8f9b1761456aaea474a9418ca36c52d662fa671d"
+      "format": 3,
+      "members": {
+        "geom/0.bin": "1c1c6cbee4ff65b7038b049b05a17379a40d7a4e550de2ca25102521c41f0a32"
+      },
+      "scene": "5f18aba641b9ccb1bd4def39c98528b5cce55ccdfa00063e2a11e4b6744cd944"
     },
     "original_format": 3,
     "original_version": "0.6.2",
     "reopened_save": {
-      "format": 1,
-      "members": {},
-      "scene": "7d8e35cb0c3f5abbd32d6b06c56913c7b494121f1bc699f03ed1a1406f787b0c"
+      "format": 3,
+      "members": {
+        "geom/0.bin": "1c1c6cbee4ff65b7038b049b05a17379a40d7a4e550de2ca25102521c41f0a32"
+      },
+      "scene": "5f18aba641b9ccb1bd4def39c98528b5cce55ccdfa00063e2a11e4b6744cd944"
     }
   }
 }

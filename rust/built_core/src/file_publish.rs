@@ -328,6 +328,11 @@ fn igz_live_element_count(scene: &Obj<'_>) -> PyResult<i64> {
 #[pyfunction]
 fn igz_classify_document(scene: &Obj<'_>) -> PyResult<bool> {
     let api = codec(scene.py())?;
+    // A coordinate-only document cannot express the identity of separate
+    // stored vertices at the same position, or vertices with no incident edge.
+    if scene.getattr_opt("_indexed_geometry_file")?.is_some_and(|v| v.is_truthy().unwrap_or(false)) {
+        return Ok(true);
+    }
     let limit = api.getattr("_LARGE_DOCUMENT")?.extract::<i64>()?;
     if scene.getattr_opt("_root")?.is_some_and(|r| !r.is_none()) {
         if let Some(classify) = api

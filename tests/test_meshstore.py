@@ -57,14 +57,15 @@ def store_of_source(src):
     opt = (lambda a, t: None if a is None
            else np.ascontiguousarray(a, dtype=t))
     return mod.MeshStore.from_block(
-        _ns(), np.ascontiguousarray(src["pos"], dtype=np.float32).reshape(-1, 3),
+        _ns(), np.ascontiguousarray(src["pos"]).reshape(-1, 3),
         edges, opt(src["flags"], np.uint8), opt(src["curves"], np.int64),
         opt(src["layers"], np.int64), list(names),
         np.ascontiguousarray(src["rings"], dtype=np.int64),
         np.ascontiguousarray(src["sizes"], dtype=np.int64),
         np.ascontiguousarray(src["counts"], dtype=np.int64),
         opt(src.get("face_attr"), np.int64),
-        sequential=bool(src.get("sequential", False)), scale=SCALE, tol2=TOL2)
+        sequential=bool(src.get("sequential", False)), indexed=bool(src.get("indexed", False)),
+        scale=SCALE, tol2=TOL2)
 
 
 def compare_plan(plan, store):

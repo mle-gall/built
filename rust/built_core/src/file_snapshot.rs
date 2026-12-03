@@ -278,6 +278,10 @@ async fn capture_geometry(mesh: Owned) -> PyResult<Owned> {
         );
     }
     let mut vertices = crate::file_mesh::Vertices::new(true);
+    let source = Python::attach(|py| iterator(&mesh.bind(py).getattr("vertices")?))?;
+    while let Some(vertex) = next(&source)? {
+        Python::attach(|py| vertices.index(vertex.bind(py)))?;
+    }
     let mut edges = vec![];
     let mut flags = vec![];
     let mut curves = vec![];
@@ -331,9 +335,7 @@ async fn capture_geometry(mesh: Owned) -> PyResult<Owned> {
             let f = f.bind(py);
             face_keys.push(f.getattr("key")?.extract()?);
             let mut loops = vec![f.getattr("loop")?];
-            loops.extend(crate::file_mesh::maximal_vertex_holes(
-                &f.getattr("hole_loops")?,
-            )?);
+            loops.extend(f.getattr("hole_loops")?.try_iter()?.collect::<PyResult<Vec<_>>>()?);
             Ok(loops.into_iter().map(Bound::unbind).collect::<Vec<_>>())
         })?;
         counts.push(loops.len() as i32);

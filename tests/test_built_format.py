@@ -174,7 +174,7 @@ def test_open_and_save_preserve_indexed_vertices(tmp_path, dtype, extension, mat
     assert scene.load_repairs == 0
     if materialize:
         assert len(scene.mesh.vertices) == 3
-    saved = tmp_path / "roundtrip.built"
+    saved = tmp_path / ("roundtrip" + extension)
     igz.save_scene(scene, saved)
     with zipfile.ZipFile(saved) as archive:
         meta = manifest(saved)["scene"]["geom"]
@@ -241,3 +241,41 @@ def test_native_point_columns_match_reference_and_world_displacement(precise, mo
         assert old.dtype == new.dtype
         assert old.tobytes() == new.tobytes()
         assert after == pytest.approx(before, rel=1e-13)
+
+
+def test_legacy_coordinate_records_reuse_only_identical_endpoints(tmp_path):
+    a, b, c = [0., 0, 0], [0.00002, 0, 0], [0.0001, 0, 0]
+    src = tmp_path / "legacy.igz"
+    with zipfile.ZipFile(src, "w") as archive:
+        archive.writestr("document.json", json.dumps({
+            "scene": {"edges": [{"a": a, "b": b}, {"a": b, "b": c}], "faces": []}
+        }))
+    scene = Scene()
+    igz.load_into(scene, src)
+    assert scene.load_repairs == 0
+    assert len(scene.mesh.edges) == 2
+    assert [v.position_tuple() for v in scene.mesh.vertices] == list(map(tuple, [a, b, c]))
+
+
+def test_edit_lookup_keeps_source_vertices_after_undo(tmp_path):
+    points = np.array([[0., 0, 0], [1e-5, 0, 0], [1., 0, 0]], dtype="<f8")
+    src = tmp_path / "near.built"
+    write_indexed_fixture(src, points, np.array([[0, 2], [1, 2]], dtype="<i4"))
+    scene = Scene()
+    igz.load_into(scene, src)
+    mesh = scene.mesh
+    first, second, _ = mesh.vertices
+    snap = mesh.capture_state()
+    mesh.add_edge((4.,0,0), (5.,0,0))
+    mesh.restore_state(snap)
+    assert mesh.vertex_at(points[0]) == first
+    assert mesh.vertex_at(points[1]) == second
+
+
+def test_populated_bulk_checks_distance_in_an_isolated_cell():
+    mesh = Scene().mesh
+    mesh.add_edge((1., 0, 0), (2., 0, 0))
+    p = 0.000012
+    points = np.array([[-p,-p,-p], [p,p,p]])
+    _, ids = mesh.bulk_weld(points)
+    assert ids[0] != ids[1]

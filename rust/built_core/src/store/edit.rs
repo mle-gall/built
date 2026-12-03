@@ -69,6 +69,7 @@ impl Store {
         let holder = self.state.registry.get(&cell)?;
         let other = self.state.displaced.get(&cell);
         let matches = |v: u32| self.alive(Kind::Vertex, v) && self.within(self.state.vpos.get(v as usize), point);
+        if self.alive(Kind::Vertex, holder) && self.state.vpos.get(holder as usize) == point { return Some(holder); }
         if let Some(waiting) = other {
             // Several stored vertices can share a cell. An exact endpoint
             // reference addresses its own vertex when editing after open.
