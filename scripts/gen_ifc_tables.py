@@ -35,7 +35,7 @@ def generate():
             for base, bucket in [('IfcBuiltElement', 'building'), ('IfcBuildingElement', 'building'),
                                  ('IfcCivilElement', 'infrastructure/transport'), ('IfcTransportationDevice', 'infrastructure/transport'),
                                  ('IfcDistributionElement', 'MEP/distribution'), ('IfcReinforcingElement', 'structural'),
-                                 ('IfcSpatialElement', 'spatial'), ('IfcGroup', 'group')]:
+                                 ('IfcFeatureElement', 'feature'), ('IfcSpatialElement', 'spatial'), ('IfcGroup', 'group')]:
                 if base in chain:
                     domain = bucket
             counterpart = next((entities[base + 'Type'] for base in chain

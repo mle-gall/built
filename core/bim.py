@@ -725,21 +725,27 @@ def quantities_csv(scene, schedule=None) -> str:
     IngePresupuestos: model → budget quantities in one export. ``metrado``
     is the per-class budget measure (wall face m², column m³, pile m,
     door und); area/volume stay as the raw shell numbers."""
+    import csv
+    import io
+    from core import bim_registry
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream, lineterminator="\n")
     if schedule:
-        import csv
-        import io
-        stream = io.StringIO()
-        csv.writer(stream, lineterminator="\n").writerows(junction_schedules(scene)[schedule])
+        writer.writerows(junction_schedules(scene)[schedule])
         return stream.getvalue()
-    lines = ["class,name,metrado,unit,area_m2,volume_m3"]
+    types = bim_registry.get(scene).get("types", {})
+    writer.writerow(("class", "name", "metrado", "unit", "area_m2", "volume_m3", "type", "copy_name"))
     for obj in collect_objects(scene):
         _, _, (metrado, unit) = object_quantities(obj)
         met = "" if metrado is None else f"{metrado:.4f}"
         vol = "" if obj["volume"] is None else f"{obj['volume']:.4f}"
-        name = (obj["name"] or "").replace('"', "'")
-        lines.append(f"{obj['class']},\"{name}\",{met},{unit},"
-                     f"{obj['area']:.4f},{vol}")
-    return "\n".join(lines) + "\n"
+        group = obj.get("group")
+        copy_name = group.name if group is not None else ""
+        key = (group.ifc or {}).get("type") if group is not None else None
+        type_name = types.get(key, {}).get("name") or key or ""
+        writer.writerow((obj["class"], obj["name"] or copy_name, met, unit,
+                         f"{obj['area']:.4f}", vol, type_name, copy_name))
+    return stream.getvalue()
 
 
 class JunctionInventory:
