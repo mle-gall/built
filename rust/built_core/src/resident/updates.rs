@@ -126,42 +126,72 @@ fn children_hold(parent: &Obj<'_>, group: &Obj<'_>) -> PyResult<bool> {
 /// walk supplies the inherited tag and object flags, without material,
 /// matrix or mesh columns. A navigator filter can pass through a container
 /// to an isolated descendant while suppressing the container's own geometry.
-fn visibility_rows<'p>(py: Python<'p>, packed: &Obj<'p>, scene: &Obj<'p>) -> PyResult<Option<Obj<'p>>> {
-    let walk = super::pack::placement_columns(py, scene, &scene.getattr("groups")?, true)?;
-    let handles = walk.get_item("handles")?.cast_into::<PyList>()?;
-    let flags = walk.get_item("flags")?.extract::<PyReadonlyArray1<u32>>()?;
-    let parent = walk.get_item("parent")?.extract::<PyReadonlyArray1<i64>>()?;
+fn visibility_rows<'p>(py: Python<'p>, packed: &Obj<'p>, scene: &Obj<'p>, hidden: &Obj<'p>) -> PyResult<Option<Obj<'p>>> {
     let allowed = attr(scene, "_navigator_allowed")?;
-    let through = attr(scene, "_navigator_through")?;
-    let qualified = attr(scene, "_navigator_keys")?;
-    let mut rejected = vec![false; handles.len()];
-    let mut current = std::collections::HashMap::with_capacity(handles.len());
-    for (i, group) in handles.iter().enumerate() {
-        let mut flags = flags.as_slice()?[i];
-        if !allowed.is_none() {
-            let uid = match qualified.cast::<PyDict>().ok().map(|d| d.get_item(&group)).transpose()?.flatten() {
-                Some(key) => key,
-                None => group.getattr("uid")?,
-            };
-            let outside = !allowed.contains(&uid)?;
-            let holder = outside && !through.is_none() && through.contains(&uid)?;
-            let ancestor = usize::try_from(parent.as_slice()?[i]).is_ok_and(|p| rejected[p]);
-            rejected[i] = ancestor || (outside && !holder);
-            if rejected[i] { flags |= 33; }
-            if outside { flags |= 33; }
+    let current = if allowed.is_none() {
+        let mut locked = std::collections::HashSet::new();
+        for layer in scene.getattr("layers")?.try_iter()? {
+            let layer = layer?;
+            if layer.getattr("locked")?.is_truthy()? { locked.insert(layer.getattr("key")?.extract()?); }
         }
-        if current.insert(id(&group), flags).is_some() { return Ok(None); }
-    }
+        let layers = py.import("built_core.layers")?;
+        let Some(flags) = crate::doc::py::resident_visibility(&scene.getattr("_root")?,
+            &hidden.extract()?, &locked, layers.getattr("LINK_UNTAGGED_SUFFIX")?.extract()?,
+            layers.getattr("DEFAULT_LAYER")?.extract()?)? else { return Ok(None) };
+        flags
+    } else {
+        let walk = super::pack::placement_columns(py, scene, &scene.getattr("groups")?, true)?;
+        let handles = walk.get_item("handles")?.cast_into::<PyList>()?;
+        let flags = walk.get_item("flags")?.extract::<PyReadonlyArray1<u32>>()?;
+        let parent = walk.get_item("parent")?.extract::<PyReadonlyArray1<i64>>()?;
+        let through = attr(scene, "_navigator_through")?;
+        let qualified = attr(scene, "_navigator_keys")?;
+        let mut rejected = vec![false; handles.len()];
+        let mut current = crate::doc::FastMap::default();
+        for (i, group) in handles.iter().enumerate() {
+            let mut flags = flags.as_slice()?[i];
+            {
+                let uid = match qualified.cast::<PyDict>().ok().map(|d| d.get_item(&group)).transpose()?.flatten() {
+                    Some(key) => key,
+                    None => group.getattr("uid")?,
+                };
+                let outside = !allowed.contains(&uid)?;
+                let holder = outside && !through.is_none() && through.contains(&uid)?;
+                let ancestor = usize::try_from(parent.as_slice()?[i]).is_ok_and(|p| rejected[p]);
+                rejected[i] = ancestor || (outside && !holder);
+                if rejected[i] { flags |= 33; }
+                if outside { flags |= 33; }
+            }
+            if current.insert(id(&group), flags).is_some() { return Ok(None); }
+        }
+        current
+    };
     let instances = packed.getattr("instances")?;
     let groups = packed.getattr("groups")?.cast_into::<PyList>()?;
     let info = instances.get_item("info")?.extract::<numpy::PyReadonlyArray2<u32>>()?;
     let info = info.as_array();
     let mut ids = Vec::new();
     let mut flags = Vec::new();
+    let mut mismatched = std::collections::HashSet::new();
+    let mut masked = std::collections::HashSet::new();
+    if let Some(filters) = packed.getattr_opt("_element_filters")?.filter(|f| !f.is_none()) {
+        for (code, fields) in filters.cast::<PyDict>()?.iter() {
+            let code: i64 = code.extract()?;
+            if code < 0 {
+                let changed = hidden.call_method1("symmetric_difference", (packed.getattr("_baked_hidden")?,))?;
+                if !fields.call_method1("isdisjoint", (changed,))?.is_truthy()? { return Ok(None); }
+            } else if !fields.get_item(2)?.is_none() {
+                if hidden.contains(fields.get_item(2)?)? { masked.insert(code as u32); }
+            } else if !fields.get_item(0)?.call_method1("intersection", (hidden,))?.eq(fields.get_item(1)?)? {
+                mismatched.insert(code as u32);
+            }
+        }
+    }
     for (row, group) in groups.iter().enumerate() {
-        let Some(&state) = current.get(&id(&group)) else { continue };
         let old = info[[row, 2]];
-        let new = (old & !49) | state;
+        let mut new = current.get(&id(&group)).map_or(old, |state| (old & !49) | state);
+        if masked.contains(&info[[row, 0]]) { new |= 33; }
+        if new & 32 == 0 && mismatched.contains(&info[[row, 0]]) { return Ok(None); }
         if old != new {
             ids.push(row as i64);
             flags.push(new);
@@ -919,15 +949,14 @@ impl InstanceUpdates {
         let pending = slf.borrow_mut().only_visibility.take();
         let hidden = super::pack::invisible_tags(py, scene)?;
         let old_hidden = s.getattr("_hidden_tags")?;
-        if !hidden.eq(&old_hidden)? {
-            let toggled = hidden.call_method1("symmetric_difference", (old_hidden,))?;
-            if let Some(used) = packed.getattr_opt("_element_tags")? {
-                if !used.call_method1("isdisjoint", (toggled,))?.is_truthy()? {
-                    return nothing();
-                }
-            }
-            s.setattr("_hidden_tags", hidden)?;
-        }
+        let filters = packed.getattr_opt("_element_filters")?.filter(|v| !v.is_none());
+        let filter_change = !hidden.eq(&old_hidden)?;
+        let conflicts = |before: &Obj<'py>| -> PyResult<bool> {
+            let changed = hidden.call_method1("symmetric_difference", (before,))?;
+            Ok(packed.getattr_opt("_element_tags")?.is_some_and(|tags|
+                !tags.call_method1("isdisjoint", (changed,)).and_then(|v| v.is_truthy()).unwrap_or(false)))
+        };
+        if filter_change && filters.is_none() && conflicts(&old_hidden)? { return nothing(); }
         s.setattr("visibility_delta", false)?;
         if pending.unwrap_or(filter_only) && s.getattr("journal_valid")?.is_truthy()?
             && resident_version(scene)?.eq(s.getattr("version")?)?
@@ -937,7 +966,8 @@ impl InstanceUpdates {
             && set(s, "pending_materials")?.is_empty()
             && set(s, "pending_removed")?.is_empty()
         {
-            if let Some(delta) = visibility_rows(py, &packed, scene)? {
+            if let Some(delta) = visibility_rows(py, &packed, scene, &hidden)? {
+                s.setattr("_hidden_tags", &hidden)?;
                 set(s, "pending")?.clear();
                 s.setattr("last_local", true)?;
                 s.setattr("visibility_delta", true)?;
@@ -948,6 +978,15 @@ impl InstanceUpdates {
                 return Ok(delta);
             }
         }
+        if filters.is_some() {
+            if let Some(baked) = packed.getattr_opt("_baked_hidden")? {
+                if conflicts(&baked)? || (filter_change && conflicts(&old_hidden)?) { return nothing(); }
+                // A topology/paint edit can expose geometry originally baked
+                // on a fully hidden placement. Re-evaluate those filters.
+                if !hidden.is_empty() && !packed.getattr("_element_tags")?.call_method1("isdisjoint", (&hidden,))?.is_truthy()? { return nothing(); }
+            }
+        }
+        s.setattr("_hidden_tags", &hidden)?;
         if filter_only || pending == Some(true) { s.setattr("journal_valid", false)?; }
         // A model far from the origin (site coordinates) is packed rebased:
         // its rows are written in the view frame, each through its
@@ -1550,6 +1589,7 @@ impl InstanceUpdates {
                 }
             };
             if let (Some(used), Some(added)) = (packed.getattr_opt("_element_tags")?, baked.getattr_opt("_element_tags")?) {
+                if added.is_truthy()? || used.is_truthy()? { packed.setattr("_element_filters", py.None())?; }
                 used.call_method1("update", (added,))?;
             }
             let baked_origins = baked.getattr("prototype_origins")?;
@@ -1748,9 +1788,12 @@ impl InstanceUpdates {
         let instances = packed.getattr("instances")?;
         let mut membership_changed = instances.len()? != resident.getattr("count")?.extract::<usize>()?;
         let written = ids.len()? != 0;
+        let visibility = prepared.is_none() && s.getattr_opt("visibility_delta")?.is_some_and(|v| v.is_truthy().unwrap_or(false));
         if written {
-            let codes = rows.get_item("info")?.get_item((pyo3::types::PySlice::full(py), 0))?.call_method0("tolist")?;
-            membership_changed |= resident.call_method1("set_codes", (ids.call_method0("tolist")?, codes))?.is_truthy()?;
+            if !visibility {
+                let codes = rows.get_item("info")?.get_item((pyo3::types::PySlice::full(py), 0))?.call_method0("tolist")?;
+                membership_changed |= resident.call_method1("set_codes", (ids.call_method0("tolist")?, codes))?.is_truthy()?;
+            }
             if let Some(renderer) = &renderer {
                 renderer.call_method1("update_instances", (ids.call_method0("tolist")?, flat(rows)?))?;
             }
@@ -1786,11 +1829,13 @@ impl InstanceUpdates {
             code_rows.set_item(&code, resident.call_method1("members", (&code,))?)?;
         }
         s.setattr("changed_code_rows", &code_rows)?;
-        let parts = PyList::new(py, [ids.clone(), np.call_method1("asarray", (&removed, np.getattr("int64")?))?])?;
-        for members in code_rows.values().iter() {
-            parts.append(members)?;
-        }
-        let touched = np.call_method1("unique", (np.call_method1("concatenate", (parts,))?,))?;
+        let touched = if visibility {
+            ids.clone()
+        } else {
+            let parts = PyList::new(py, [ids.clone(), np.call_method1("asarray", (&removed, np.getattr("int64")?))?])?;
+            for members in code_rows.values().iter() { parts.append(members)?; }
+            np.call_method1("unique", (np.call_method1("concatenate", (parts,))?,))?
+        };
         if touched.len()? != 0 {
             let float32 = np.getattr("float32")?;
             let bounds = np.call_method1("asarray", (packed.getattr("world_bounds")?, &float32))?;

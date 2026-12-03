@@ -240,13 +240,19 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
         // Existing figures plus rewritten/new rows cover every placement
         // that can face the camera after this delta.
         let previous = attr(&view, "_billboards")?;
-        let candidates = if previous.is_none() { none(py) } else { np.call_method1("union1d", (previous.getattr("ids")?, &ids))? };
-        view.setattr("_billboards", billboards(py)?.call1((&packed, candidates))?)?;
+        let visibility = truthy(&tracker, "visibility_delta")?;
+        if visibility && !previous.is_none() {
+            // restore() reset their matrices above. The same figures face the
+            // camera after a visibility change and their base poses still fit.
+            previous.setattr("key", py.None())?;
+        } else {
+            let candidates = if previous.is_none() { none(py) } else { np.call_method1("union1d", (previous.getattr("ids")?, &ids))? };
+            view.setattr("_billboards", billboards(py)?.call1((&packed, candidates))?)?;
+        }
         if written || changed || removed.is_truthy()? {
             packed.setattr("_linework_rows", py.None())?;
             let mut mapping_changed = removed.is_truthy()?;
             let (uids, uid_rows) = (packed.getattr("uids")?, view.getattr("uid_rows")?);
-            let visibility = truthy(&tracker, "visibility_delta")?;
             if !visibility {
                 for row in ids.try_iter()? {
                     let row = row?;
@@ -360,7 +366,12 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
     let tracker = if prepared.is_none() {
         py.import("built_core")?.getattr("InstanceUpdates")?.call1((&scene, &packed))?
     } else {
-        prepared.get_item(1)?
+        let tracker = prepared.get_item(1)?;
+        // Installing the staged document notifies the viewport and advances
+        // its version. The accepted pack and its journal start at that same
+        // published revision, including the first click after opening a file.
+        tracker.setattr("version", &resident_version)?;
+        tracker
     };
     view.setattr("_instance_updates", &tracker)?;
     view.setattr("uid_rows", tracker.getattr("uid_rows")?)?;

@@ -186,3 +186,30 @@ def test_visibility_change_rebakes_a_face_tag_added_after_upload():
     assert sum(hidden.edge_commands["count"]) == 6
     scene.layers[-1].visible = True
     assert sum(pack_scene(scene).commands["count"]) == 3
+
+
+def test_tag_on_both_a_link_placement_and_its_faces_uses_the_row_mask(native_host):
+    from built_core import Vec3
+    from built_core.group import Group
+
+    view = native_host.view
+    scene = native_host.viewport.scene
+    scene.clear()
+    scene.layers.append(L.Layer("File / Untagged", folder="File"))
+    scene.layer_folders = ["File"]
+    group = Group(name="Linked part")
+    group.layer = "File / Untagged"
+    face = group.mesh.add_face([Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 1, 0)])
+    face.attrs["layer"] = group.layer
+    scene.groups.append(group)
+    scene.folder_visibility = {"File": False}
+    view.set_scene(scene)
+    packed = view.packed
+    row = packed.groups.index(group)
+    assert packed.instances["info"][row, 2] & 1
+    for visible in (True, False, True):
+        commands.set_tag_state(native_host.viewport.history, folders=["File"], visible=visible)
+        view.set_scene(scene)
+        assert view.packed is packed
+        assert bool(packed.instances["info"][row, 2] & 1) != visible
+        assert packed.commands["count"].sum() == 3

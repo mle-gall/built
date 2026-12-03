@@ -446,7 +446,7 @@ pub(super) fn palette(rows: &[Obj<'_>]) -> PyResult<(Array2<u8>, Vec<bool>)> {
 /// frame of its own, appended there as `(origin, box, wide)`.
 #[pyfunction]
 #[pyo3(signature = (mesh, paint = None, texture_ids = None, face_overrides = None, billboard = None, origins = None,
-    previous_origin = None, focus = None, matrix = None, hidden_tags = None, element_tags = None, material_cache = None, texture_stamps = None))]
+    previous_origin = None, focus = None, matrix = None, hidden_tags = None, element_tags = None, material_cache = None, texture_stamps = None, whole_tag = None))]
 #[allow(clippy::too_many_arguments)]
 fn source_arrays<'py>(
     py: Python<'py>,
@@ -463,6 +463,7 @@ fn source_arrays<'py>(
     element_tags: Option<Bound<'py, pyo3::types::PySet>>,
     material_cache: Option<Bound<'py, PyDict>>,
     texture_stamps: Option<Bound<'py, PyDict>>,
+    whole_tag: Option<Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyTuple>> {
     let np = py.import("numpy")?;
     let overrides = face_overrides.filter(|o| o.is_truthy().unwrap_or(false));
@@ -499,7 +500,7 @@ fn source_arrays<'py>(
                 .ok_or_else(|| PyTypeError::new_err("a store mesh has a store"))?
                 .call_method1("display_arrays", (true,))?;
             let field = |key: &str| arrays.get_item(key);
-            if hidden_tags.as_ref().is_some_and(|tags| !tags.is_empty()) {
+            if whole_tag.is_some() || hidden_tags.as_ref().is_some_and(|tags| !tags.is_empty()) {
                 stored_edge_layers = Some(field("layer")?);
             }
             let exact = arrays.contains("face_owner")?;
@@ -540,18 +541,37 @@ fn source_arrays<'py>(
     // Hidden Geometry, then reads the same triangles. Explicit edges have
     // independent tags; retain their suppression even when a ring shares one.
     let (mut corners, mut sizes, mut counts, mut attr, mut flags) = (corners, sizes, counts, attr, flags);
+    let mut uniform = false;
     if let Some(used) = element_tags {
+        let mut tagged_faces = true;
         for row in table.try_iter()? {
             let tag = row?.call_method1("get", ("layer",))?;
-            if !tag.is_none() { used.add(tag)?; }
+            if tag.is_none() { tagged_faces = false; } else { used.add(tag)?; }
         }
         let names = match &source {
             Some(s) => s.get_item("meta")?.call_method1("get", ("edge_layers",))?,
             None => mesh.getattr("_store")?.call_method0("layer_names")?,
         };
-        if !names.is_none() { used.call_method1("update", (names,))?; }
+        if !names.is_none() { used.call_method1("update", (&names,))?; }
+        if let Some(out) = whole_tag.filter(|_| used.len() == 1) {
+            // Linked loose geometry has no placement tag of its own. If all
+            // faces and all independent edges use one tag, mask the row as a
+            // whole. A missing face attribute or edge layer must still draw.
+            let assigned = |ids: &Obj<'py>| -> PyResult<bool> {
+                Ok(!ids.is_none() && ids.len()? > 0 && np.call_method1("min", (ids,))?.ge(0)?)
+            };
+            let edge_ids = match &source {
+                Some(src) => src.call_method1("get", ("layers",))?,
+                None => stored_edge_layers.as_ref().unwrap().clone(),
+            };
+            uniform = (counts.len()? == 0 || (tagged_faces && assigned(&attr)?))
+                && (edges.len()? == 0 || (names.is_truthy()? && assigned(&edge_ids)?));
+            if uniform {
+                if let Some(tag) = used.iter().next() { out.set_item("tag", tag)?; }
+            }
+        }
     }
-    if let Some(tags) = hidden_tags.filter(|tags| !tags.is_empty()) {
+    if let Some(tags) = hidden_tags.filter(|tags| !uniform && !tags.is_empty()) {
         let mut allowed = vec![true]; // attribute -1 is untagged
         for row in table.try_iter()? {
             let tag = row?.call_method1("get", ("layer",))?;

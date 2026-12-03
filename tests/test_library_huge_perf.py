@@ -280,3 +280,142 @@ def test_survey_navigation_budget(tmp_path):
     frames = sorted(data["frames"])
     p95 = frames[math.ceil(.95 * len(frames)) - 1]
     assert p95 < 33 and max(frames) < 100, (p95, max(frames), data["frames"])
+
+
+def visibility_setup(app):
+    import json
+    from pathlib import Path
+    from time import perf_counter, sleep
+    from built_core import Input, autosave
+    import views.wgpu_ui as ui
+
+    host = app.window._host
+    view = host.view
+
+    report = Path(__file__).with_suffix(".json")
+
+    def toggle(filename):
+        win = app.window
+        ui._tree(view, win)
+        node = next(key for key, row in view._ui_tree["nodes"].items()
+                    if row["kind"] == "link" and filename in row["name"])
+        packs = view.full_packs
+        toggles = []
+        hidden = []
+        for _ in range(2):
+            start = perf_counter()
+            ui._tree_action(win, view, ui.SEP.join(("eye", "n:" + node)))
+            host.frame()
+            toggles.append((perf_counter() - start) * 1000)
+            hidden.append(int((view.packed.instances["info"][:, 2] & 1).sum()))
+        return dict(toggles=toggles, hidden=hidden, packs=view.full_packs - packs)
+
+    def toggle_assembly():
+        report.write_text(json.dumps(toggle("assembly")))
+
+    def measure():
+        win = app.window
+        data = toggle("source-0")
+        frames = []
+        doc = win.active_document()
+        host.pointer("press", 310, 285, 4, 4, Input.ShiftModifier)
+        start = perf_counter()
+        win._on_autosave_tick()
+        host.frame()
+        frames.append((perf_counter() - start) * 1000)
+        save = win._background_autosave
+        writing = False
+        deadline = perf_counter() + 150
+        while save.busy and perf_counter() < deadline:
+            start = perf_counter()
+            host.pointer("move", 315 + len(frames) % 40, 285, 0, 4, Input.ShiftModifier)
+            host.timers.run_due()
+            host.frame()
+            frames.append((perf_counter() - start) * 1000)
+            writing |= save.writing
+            sleep(.002)
+        host.pointer("release", 330, 285, 4, 0, Input.ShiftModifier)
+        data.update(frames=frames, saved=bool(autosave.pending(doc.path, doc.untitled_no)),
+                    writing=writing, error=save.last_error, slice_ms=save.max_slice_seconds * 1000)
+        report.write_text(json.dumps(data))
+
+    app.add_menu_action("Measure link visibility and recovery", measure)
+    app.add_menu_action("Measure linked assembly", toggle_assembly)
+
+
+@pytest.mark.perf
+@pytest.mark.window
+@pytest.mark.skipif(os.environ.get("BUILT_WINDOW_TESTS") != "1", reason="requires a native window")
+def test_survey_link_visibility_and_recovery_budget(tmp_path):
+    from built_core import links
+    from built_core.scene import Scene
+    from formats import igz
+
+    source = large_document(tmp_path, survey=True)
+    composite = tmp_path / "linked-survey.built"
+    scene = Scene()
+    scene.groups.append(links.make_link(scene, source, host_path=composite))
+    igz.save_scene(scene, composite)
+    del scene
+    binary = Path(os.environ.get("BUILT_BINARY", ROOT / "rust/built_app/target/release/built"))
+
+    def run_document(path, action, minimum_hidden):
+        profile = tmp_path / f"profile-{action}"
+        plugin = profile / "data/built/plugins/visibility_budget.py"
+        plugin.parent.mkdir(parents=True)
+        plugin.write_text(inspect.getsource(visibility_setup).replace("def visibility_setup(", "def setup("))
+        script = profile / "visibility.txt"
+        script.write_text(f"wait-open\nwait 800\nmenu extension:visibility_budget:{action}\nstate\nquit\n")
+        result = run([binary, "--new-instance", "--root", ROOT, "--venv", ROOT / ".venv",
+                      "--size", "900x650", "--script", script, path],
+                     settings=profile, capture_output=True, text=True, timeout=220)
+        report = plugin.with_suffix(".json")
+        assert result.returncode == 0 and report.exists(), result.stderr
+        data = json.loads(report.read_text())
+        assert data["packs"] == 0, data["packs"]
+        assert data["hidden"][0] - data["hidden"][1] >= minimum_hidden, data["hidden"]
+        assert max(data["toggles"]) < 50, data["toggles"]
+        return data
+
+    # Toggle a mounted file containing the entire survey, then capture the
+    # actual two-million-face document (links save as external references).
+    run_document(composite, 1, 3000)
+    data = run_document(source, 0, 1)
+    assert data["saved"] and data["writing"] and data["error"] is None, data["error"]
+    assert data["frames"] and max(data["frames"]) < 33, (max(data["frames"]), data["slice_ms"])
+
+
+@pytest.mark.perf
+def test_visibility_masks_for_large_placement_sets(native_host):
+    from time import perf_counter
+    from built_core import Vec3
+    from built_core.group import Group
+    from built_core.layers import Layer
+    from built_core.mesh import Mesh
+    from built_core.protocol import commands
+
+    scene = native_host.viewport.scene
+    scene.clear()
+    scene.layer_folders = ["Assembly"]
+    scene.layers.extend([Layer("Brackets", folder="Assembly"), Layer("Panels", folder="Assembly")])
+    mesh = Mesh()
+    mesh.add_face([Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 1, 0)])
+    groups = []
+    for i in range(110_000):
+        group = Group(mesh)
+        group.layer = "Brackets" if i < 10_000 else "Panels"
+        groups.append(group)
+    scene.groups = groups
+    view = native_host.view
+    view.set_scene(scene)
+    packed = view.packed
+    for target, count in [({"tags": ["Brackets"]}, 10_000), ({"tags": ["Panels"]}, 100_000),
+                          ({"folders": ["Assembly"]}, 110_000)]:
+        for visible in (False, True):
+            start = perf_counter()
+            commands.set_tag_state(native_host.viewport.history, visible=visible, **target)
+            view.set_scene(scene)
+            elapsed = (perf_counter() - start) * 1000
+            assert view.packed is packed
+            assert (packed.instances["info"][:, 2] & 1).sum() == (0 if visible else count)
+            print(f"{count:,} placements, visible={visible}, {elapsed:.2f} ms")

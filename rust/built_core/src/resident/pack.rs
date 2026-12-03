@@ -566,6 +566,22 @@ pub fn pack_scene<'py>(
             records
         }
     };
+    // A definition drawn only by filtered placements keeps its full geometry.
+    // Unhiding the file can then restore rows without decoding it again.
+    let mut visible_meshes = std::collections::HashSet::new();
+    if !hidden_tags.is_empty() {
+        for record in records.iter().filter(|r| r.flags & 32 == 0) {
+            let mesh = match &record.columns {
+                Some((mesh, _, _)) => mesh.clone(),
+                None if record.group.is_none() => scene.getattr("loose_mesh")?,
+                None => record.group.getattr("mesh")?,
+            };
+            visible_meshes.insert(mesh.as_ptr() as usize);
+        }
+    }
+    let no_tags = PySet::empty(py)?;
+    let element_filters = PyDict::new(py);
+    let mut masked_codes = std::collections::HashSet::new();
     let mut total = 1usize;
     if let Some(progress) = &progress {
         let count = py.import("built_core")?.call_method1("purge_iter_groups", (scene.getattr("groups")?,))?.try_iter()?.count();
@@ -639,10 +655,34 @@ pub fn pack_scene<'py>(
                 Some(world) => matrix(py, world)?,
                 None => none(py),
             };
+            let used = PySet::empty(py)?;
+            let coverage = PyDict::new(py);
+            if group.is_none() || roots.is_some() {
+                source_kw.set_item("whole_tag", py.None())?;
+            } else {
+                source_kw.set_item("whole_tag", &coverage)?;
+            }
+            let filter = if visible_meshes.contains(&id(&mesh)) { &hidden_tags } else { &no_tags };
             let arrays = py.import("built_core")?.call_method(
                 "source_arrays",
-                (&mesh, &baked, &texture_ids, face_overrides.as_ref(), &billboard, &coordinates, anchor, focus.as_ref(), &world, &hidden_tags, &element_tags, &material_cache), Some(&source_kw),
+                (&mesh, &baked, &texture_ids, face_overrides.as_ref(), &billboard, &coordinates, anchor, focus.as_ref(), &world, filter, &used, &material_cache), Some(&source_kw),
             )?;
+            if !used.is_empty() {
+                element_tags.call_method1("update", (&used,))?;
+                let code = if arrays.get_item(0)?.len()? == 0 { -1 } else { meshes.len() as i64 };
+                let whole = coverage.get_item("tag")?;
+                let applied = if whole.is_some() { PySet::empty(py)?.into_any() } else { used.call_method1("intersection", (filter,))? };
+                if whole.as_ref().is_some_and(|tag| hidden_tags.contains(tag).unwrap_or(false)) {
+                    masked_codes.insert(code);
+                }
+                // Empty prototypes have no rows. A change to one of their
+                // element tags must restore geometry through the bake path.
+                if code < 0 {
+                    element_filters.call_method1("setdefault", (code, PySet::empty(py)?))?.call_method1("update", (&used,))?;
+                } else {
+                    element_filters.set_item(code, (&used, applied, whole))?;
+                }
+            }
             let last = coordinates.get_item(coordinates.len() - 1)?;
             if last.get_item(2)?.is_truthy()? && focus.is_some() && arrays.get_item(0)?.len()? != 0 {
                 wide_variants.add(&variant)?;
@@ -680,7 +720,7 @@ pub fn pack_scene<'py>(
         }
         codes.push(code as usize);
         worlds.push(record.world.unwrap_or_else(|| std::array::from_fn(|r| std::array::from_fn(|c| f64::from(u8::from(r == c))))));
-        flags.push(record.flags | if sprite { 8 } else { 0 });
+        flags.push(record.flags | if sprite { 8 } else { 0 } | if masked_codes.contains(&code) { 33 } else { 0 });
         paints.push(got.get_item(1)?.extract::<u32>()?);
         uids.append(uid)?;
         groups.append(group)?;
@@ -794,6 +834,8 @@ pub fn pack_scene<'py>(
     packed.setattr("_material_cache", material_cache)?;
     packed.setattr("_wide_frames", wide_frames)?;
     packed.setattr("_element_tags", element_tags)?;
+    packed.setattr("_element_filters", element_filters)?;
+    packed.setattr("_baked_hidden", hidden_tags)?;
     if !edit_sources.is_empty() { packed.setattr("_edit_sources", edit_sources)?; }
     Ok(packed)
 }
