@@ -421,6 +421,7 @@ fn built_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tools::edge_runs::ordered_edge_path, m)?)?;
     m.add_function(wrap_pyfunction!(tools::edge_runs::outline_normal, m)?)?;
     m.add_function(wrap_pyfunction!(tools::record_queries::face_plane_world, m)?)?;
+    m.add_function(wrap_pyfunction!(tools::junction_host::offer_along, m)?)?;
     m.add_function(wrap_pyfunction!(tools::record_queries::clicked_back_side, m)?)?;
     m.add_class::<tools::handles::ToolHandles>()?;
     m.add_class::<tools::disc_host::ToolDisc>()?;

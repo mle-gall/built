@@ -11,6 +11,22 @@ pub struct Manual {
     pub position: Option<[f64; 3]>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub review: bool,
+    /// The copy's station (its `k`), so an edit whose copy is gone still
+    /// names which copy it was (council E15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub station: Option<u64>,
+}
+
+/// The station of a Repeat copy, read from its marker.
+fn station_of(scene: &Obj<'_>, k: doc::Key) -> Option<u64> {
+    let g = doc::lock().handle_ref(scene.py(), k)?;
+    g.bind(scene.py()).getattr("ext").ok()?.get_item("built.repeat").ok()?.get_item("k").ok()?.extract().ok()
+}
+
+/// The station of a manual entry: stored, else found from the copy uid
+/// (`built:repeat:v1:R:k`, entries saved before stations were kept).
+pub(crate) fn station(repeat: &str, copy: &str, edit: &Manual) -> Option<u64> {
+    edit.station.or_else(|| (0..=10_000u64).find(|k| eid::derived_uid(&format!("built:repeat:v1:{repeat}:{k}")) == copy))
 }
 
 /// A user command changes exactly one property. The ownership table in an
@@ -44,7 +60,7 @@ pub(super) fn property(row: &Row) -> Option<Property> {
     })
 }
 
-pub(super) fn edited(t: &mut LiveTable, row: &mut Row) {
+pub(super) fn edited(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row) {
     let Some(old) = t.rows.get(&row.uid) else {
         return;
     };
@@ -56,11 +72,13 @@ pub(super) fn edited(t: &mut LiveTable, row: &mut Row) {
         Some(Edit::SetPosition { copy, position })
             if property(row) == Some(Property::CopyPosition) && t.groups.contains_key(&copy) =>
         {
+            let station = station_of(scene, t.groups[&copy]);
             row.manual.insert(
                 copy,
                 Manual {
                     position: Some(position),
                     review: false,
+                    station,
                 },
             );
         }
@@ -155,9 +173,11 @@ pub(super) fn moved_copy(
             .truncate()
             .to_array()
     };
+    let station = marker.get_item("k").ok().and_then(|k| k.extract().ok());
     let edit = Arc::make_mut(row).manual.entry(copy).or_default();
     edit.position = Some(position);
     edit.review = false;
+    edit.station = edit.station.or(station);
     Ok(Some(uid))
 }
 

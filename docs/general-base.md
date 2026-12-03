@@ -568,7 +568,7 @@ A document context like group editing, with its own tool set:
 | Grips | the run grip on the last copy (inference; dropped on an edge it binds the run to that edge), one badge per nest level (×4, ×3) |
 | Record | rule, ends, orientation, Alternate, skips, Adapt (shown when it changes something), "24 copies · 5 distinct parts", a breadcrumb through the nest, Edit the original, Release |
 | Skip | right-click a copy › Skip; stored by position (§2.2) |
-| Edit the original | double-click a copy: edits the original in place, the others follow live (identical: same definition; adaptive: the recipe) |
+| Edit the original | double-click the Repeat enters it like any group (a copy then shows its own position, Follow source); double-click a copy inside it, or Edit the original: edits the original in place, the others follow live (identical: same definition; adaptive: the recipe) |
 | Count change | Revit's question as a field option: keep the spacing or keep the ends (the rule decides by default) |
 | References into copies | anything bound to a copy (a purlin's end on a repeated rafter, a hanger on a repeated joist, a deck over a repeated bay, a cleat on a repeated frame) is bound to "copy k of Repeat R" and the member inside it (`{"repeat", "copy", "part", "of"}`; a junction role `{"row", "station", "part"}`), for a Repeat of one member or of a group, nested included. Copy k keeps its ordinal through count and spacing changes; a copy that is gone is reported (`copy_gone`, the last geometry kept), never replaced by another (docs/audit/modelling.md M16) |
 

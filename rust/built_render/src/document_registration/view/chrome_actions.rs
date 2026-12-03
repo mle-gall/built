@@ -865,18 +865,19 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
             let class=record.call_method1("get",("class",""))?.str()?.to_string();
             let subtype=record.call_method1("get",("predefined_type",""))?.str()?.to_string();
             let detail=format!("{} · {} · {} {}",profile,record.call_method1("get",("material",""))?.str()?,class,subtype);
-            if format!("{name} {pack} {detail}").to_lowercase().contains(&needle) || junction && detail_word_match(&name,&needle) {
+            // What was typed, as a name, comes first: "slab" is Slab before
+            // Raft slab, and "timb" a Timber stud before a trim whose
+            // material is timber (council FL10).
+            let rank=built_types::search_rank(&name,&format!("{pack} {detail}"),&needle)
+                .or_else(||(junction && detail_word_match(&name,&needle)).then_some(4));
+            if let Some(rank)=rank{
                 let id:String=p.get_item("uid")?.extract()?;
                 let source:String=entry.get_item("source")?.extract()?;
                 let at=recent.iter().position(|r|r==&id);
                 let group=if at.is_some(){"Recent".to_string()}else{match source.as_str(){"model"=>"This project".into(),"mine"=>"My presets".into(),_=>pack}};
-                // What was typed, as a name, comes first: "slab" is Slab
-                // before Raft slab.
-                let lower=name.to_lowercase();
-                let rank=if needle.is_empty(){2}else if lower==needle{0}else if lower.starts_with(&needle){1}else{2};
                 let hovered = view.getattr_opt("_junction_picker_kind")?.and_then(|v| v.extract::<String>().ok()).unwrap_or_default();
                 let (rank,group) = if junction && !hovered.is_empty() {
-                    if profile == hovered { (rank, "At this meeting".into()) } else { (rank + 3, "Other details".into()) }
+                    if profile == hovered { (rank, "At this meeting".into()) } else { (rank + 5, "Other details".into()) }
                 } else { (rank,group) };
                 matches.push((rank,at.unwrap_or(usize::MAX),group,name,detail,entry));
             }
@@ -884,9 +885,12 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
         // What was typed first, then recent, the project's own, the user's, packs.
         let place=|group:&str|match group{"Recent"=>0,"This project"=>1,"My presets"=>2,_=>3};
         matches.sort_by(|a,b|(&a.0,&a.1,place(&a.2),&a.2,&a.3).cmp(&(&b.0,&b.1,place(&b.2),&b.2,&b.3)));
-        for (_,_,group,name,detail,entry) in matches{
-            results.append((name,group,detail,true))?;
-            actions.append(entry)?;
+        // Presets and profiles in one ranking: a name hit in either list
+        // above a hit in the other's description (the presets first within
+        // a rank, as before).
+        let mut ranked:Vec<(u8,Bound<'_,PyAny>,Bound<'_,PyAny>)>=Vec::new();
+        for (rank,_,group,name,detail,entry) in matches{
+            ranked.push((rank,(name,group,detail,true).into_bound_py_any(py)?,entry));
         }
         if !junction {
         let mut profiles = provider.call_method1("items", (&ctx,))?.try_iter()?.collect::<PyResult<Vec<_>>>()?;
@@ -899,14 +903,21 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                 let pack:String=profile.get_item("category")?.extract()?;
                 let sub:String=profile.get_item("sub")?.extract().unwrap_or_default();
                 let table:built_types::Table=serde_json::from_str(&py.import("json")?.call_method1("dumps",(profile.get_item("types")?,))?.extract::<String>()?).unwrap_or_default();
-                let item_hit=format!("{name} {pack}").to_lowercase().contains(&needle) || built_types::norm(&name).starts_with(&built_types::norm(&needle));
+                let item_rank=built_types::search_rank(&name,&pack,&needle)
+                    .or_else(||built_types::norm(&name).starts_with(&built_types::norm(&needle)).then_some(1));
+                let item_hit=item_rank.is_some();
                 if !item_hit && !needle.trim().is_empty() {
-                    typed_sizes(py, &profile, &item, &table, &needle, results.as_any(), actions.as_any())?;
+                    // A size of the item ("hea200"): a name hit of its type.
+                    let (rows,picks)=(empty(py),empty(py));
+                    let ranks=typed_sizes(py, &profile, &item, &table, &needle, rows.as_any(), picks.as_any())?;
+                    for ((row,pick),rank) in rows.try_iter()?.zip(picks.try_iter()?).zip(ranks){
+                        ranked.push((rank,row?,pick?));
+                    }
                     continue;
                 }
+                let rank=item_rank.unwrap_or(4);
                 if item_hit && table.rows.is_empty() {
-                    results.append((name,pack,sub,true))?;
-                    actions.append(fields!(py;"profile_preset"=>item))?;
+                    ranked.push((rank,(name,pack,sub,true).into_bound_py_any(py)?,fields!(py;"profile_preset"=>item).into_any()));
                 } else if item_hit {
                     let uid:String=item.get_item("uid")?.extract()?;
                     let item=py.import("builtins")?.getattr("dict")?.call1((&item,))?;
@@ -917,8 +928,7 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
                     if let Some(id)=id{
                         let pick=py.import("json")?.call_method1("loads",(serde_json::json!({"item":serde_json::Value::Null,"id":id}).to_string(),))?;
                         pick.set_item("item",&item)?;
-                        results.append((name,pack,sub,true))?;
-                        actions.append(fields!(py;"type_pick"=>pick))?;
+                        ranked.push((rank,(name,pack,sub,true).into_bound_py_any(py)?,fields!(py;"type_pick"=>pick).into_any()));
                     }
                 }
                 continue;
@@ -932,11 +942,17 @@ pub(super) fn command_query<'py>(a: &Args<'py>) -> Reply<'py> {
             let source:String=profile.get_item("source").ok().and_then(|v|v.extract().ok()).unwrap_or_default();
             let detail=profile.get_item("source_label").ok().and_then(|v|v.extract::<String>().ok()).unwrap_or_else(||match source.as_str(){
                 "bundled"=>"Built".into(),"model"=>"This model".into(),"local"=>"My library".into(),_=>String::new()});
-            if format!("{name} {family}").to_lowercase().contains(&needle){
-                results.append((name,family,detail,true))?;
-                actions.append(profile)?;
+            if let Some(rank)=built_types::search_rank(&name,&family,&needle){
+                ranked.push((rank,(name,family,detail,true).into_bound_py_any(py)?,profile));
             }
         }
+        }
+        ranked.sort_by_key(|r|r.0);
+        for (_,row,action) in ranked{
+            results.append(row)?;
+            actions.append(action)?;
+        }
+        if !junction {
         // How to place: upright (a column, a post, a pile) or two points.
         if !cut && !junction {
             let tool=win.getattr("_tools")?.get_item("sweep")?;
@@ -1016,21 +1032,29 @@ pub(super) const FUNCTIONS: &[Method] = &[
 /// A size typed with its series ("hea2", "ipe 240"): the item's types the
 /// table's search finds, best first, as rows that pick that type.
 fn typed_sizes<'py>(py: Python<'py>, profile: &Bound<'py, PyAny>, item: &Bound<'py, PyAny>, table: &built_types::Table, needle: &str,
-                    results: &Bound<'py, PyAny>, actions: &Bound<'py, PyAny>) -> PyResult<usize> {
+                    results: &Bound<'py, PyAny>, actions: &Bound<'py, PyAny>) -> PyResult<Vec<u8>> {
     let name: String = profile.get_item("name")?.extract()?;
     let pack: String = profile.get_item("category")?.extract()?;
     let sub: String = profile.get_item("sub")?.extract().unwrap_or_default();
     let item = py.import("builtins")?.getattr("dict")?.call1((item,))?;
     item.set_item("types", profile.get_item("types")?)?;
     let hits = table.search(&name, needle);
+    let mut ranks = Vec::new();
     for hit in hits.iter().take(8) {
+        // The type by its name or alias ("HE 200 A") above a key or a part
+        // of another series' name (HEAA 200).
+        ranks.push(match hit.how {
+            built_types::How::Exact | built_types::How::Alias => 1,
+            built_types::How::Prefix => 2,
+            _ => 3,
+        });
         let r = &table.rows[hit.row];
         let pick = py.import("json")?.call_method1("loads", (serde_json::json!({"item": serde_json::Value::Null, "id": r.id}).to_string(),))?;
         pick.set_item("item", &item)?;
         results.call_method1("append", ((table.type_name(&name, r), pack.clone(), sub.clone(), true),))?;
         actions.call_method1("append", (fields!(py; "type_pick" => pick),))?;
     }
-    Ok(hits.len().min(8))
+    Ok(ranks)
 }
 
 /// Upright is the Sweep's placement mode for any profile and preset

@@ -732,6 +732,13 @@ fn inspector_action(win: &Bound<'_, PyAny>, view: &Bound<'_, PyAny>, payload: &s
             }
             Ok(())
         }
+        "repeat" if verb == "along" => {
+            let repeat: String = v.get_item("repeat")?.extract()?;
+            let junction: String = v.get_item("junction")?.extract()?;
+            py.import("built_core")?.call_method1("offer_along", (&vp, repeat, junction))?;
+            vp.call_method0("update")?;
+            Ok(())
+        }
         "repeat" if verb == "run" => {
             win.call_method1("_activate_tool", ("move",))?;
             let tool = win.getattr("_tools")?.get_item("move")?;

@@ -102,6 +102,7 @@ pub(super) fn prepare(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row) -> PyRe
             );
         }
     }
+    keep_extent(t.rows.get(&row.uid).map(|r| r.as_ref()), row);
     let run = &row.repeat.run;
     for edge in run
         .get("edge")
@@ -117,6 +118,73 @@ pub(super) fn prepare(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row) -> PyRe
         row.inputs.push(Reference::Row { row: id.into() });
     }
     Ok(())
+}
+
+/// The extent a rule lays its copies over, in the run's units (metres or
+/// degrees): a count's steps (its `step`, else the run, for rows saved
+/// when a count's run was one step), else the run itself.
+pub(crate) fn extent(rule: &Value, span: f64, polar: bool) -> f64 {
+    let units = if polar { 1. } else { 0.001 };
+    match rule["count"].as_f64() {
+        Some(n) => n * rule["step"].as_f64().map_or(span, |s| s * units),
+        None => span,
+    }
+}
+
+/// The extent the inspector shows (mm, or degrees): the run as laid out.
+pub(crate) fn shown_extent(t: &LiveTable, row: &Row) -> Option<f64> {
+    let polar = row.repeat.run.get("polar").is_some();
+    let span = run_span(&row.repeat.run)
+        .or_else(|| t.stock.get(&row.uid)?.layout.as_ref().map(|l| l.span).filter(|s| *s > 0.))?;
+    Some(extent(&row.repeat.rule, span, polar) * if polar { 1. } else { 1000. })
+}
+
+/// A run whose length is its own data: a straight two-point run (Move
+/// copy) or an angle (Rotate copy); runs along edges or between copies are
+/// as long as what they follow.
+fn run_span(run: &Value) -> Option<f64> {
+    if let Some(angle) = run["polar"]["angle"].as_f64() {
+        return Some(angle.abs());
+    }
+    let [a, b] = run["points"].as_array().filter(|p| p.len() == 2).map(|p| [vector(&p[0]), vector(&p[1])])?;
+    Some(a?.distance(b?))
+}
+
+fn set_run_span(run: &mut Value, span: f64) {
+    if let Some(angle) = run["polar"]["angle"].as_f64() {
+        run["polar"]["angle"] = json!(span.copysign(angle));
+    } else if let (Some(a), Some(b)) = (vector(&run["points"][0]), vector(&run["points"][1])) {
+        if let Some(dir) = (b - a).try_normalize() {
+            run["points"][1] = json!((a + dir * span).to_array());
+        }
+    }
+}
+
+/// A Repeat's run is its extent (council FL4): a count's run is its n
+/// steps, and a new rule keeps the extent the old one had, so Count 9 at
+/// 400 switched to Spacing lays the new spacing over the same 3600 mm.
+fn keep_extent(old: Option<&Row>, row: &mut Row) {
+    let repeat = &mut row.repeat;
+    let Some(span) = run_span(&repeat.run) else { return };
+    let polar = repeat.run.get("polar").is_some();
+    let units = if polar { 1. } else { 0.001 };
+    let kind = |rule: &Value| ["count", "divide", "spacing", "fit_max"].into_iter().find(|k| rule.get(*k).is_some());
+    let mut target = None;
+    if let Some(old) = old.filter(|o| o.repeat.run == repeat.run && kind(&o.repeat.rule) != kind(&repeat.rule)) {
+        // The run as the old rule laid it out.
+        target = Some(extent(&old.repeat.rule, span, polar));
+        if let (Some(n), Some(e)) = (repeat.rule["count"].as_f64(), target) {
+            if repeat.rule["step"].is_null() && n > 0. {
+                repeat.rule["step"] = json!(e / n / units);
+            }
+        }
+    }
+    if let (Some(n), Some(step)) = (repeat.rule["count"].as_f64(), repeat.rule["step"].as_f64()) {
+        target = Some(n * step * units);
+    }
+    if let Some(e) = target.filter(|e| e.is_finite() && *e > 1e-9 && (e - span).abs() > 1e-9) {
+        set_run_span(&mut repeat.run, e);
+    }
 }
 
 fn stations(rule: &Value, span: f64, polar: bool) -> Option<(usize, f64)> {
@@ -260,6 +328,9 @@ pub(super) struct Layout {
     pub base: DMat4,
     pub poses: Vec<(usize, f64, DMat4)>,
     host_count: usize,
+    /// The run's length (metres, or degrees around a polar run); 0 for a
+    /// grid.
+    pub span: f64,
 }
 pub(super) fn layout(
     scene: &Obj<'_>,
@@ -339,6 +410,7 @@ fn source_layout(scene: &Obj<'_>, t: &LiveTable, row: &Row) -> PyResult<Result<L
             base,
             poses,
             host_count: 0,
+            span: 0.,
         }));
     }
     let polar = row.repeat.run.get("polar");
@@ -483,6 +555,7 @@ fn source_layout(scene: &Obj<'_>, t: &LiveTable, row: &Row) -> PyResult<Result<L
         base,
         poses,
         host_count: path.len(),
+        span,
     }))
 }
 fn localize(source: &Obj<'_>, path: &mut sweep::Path) -> PyResult<()> {
@@ -613,10 +686,12 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         .filter(|r| r.kind == "sweep")
         .map(|r| r.as_ref().clone());
     if let Some(recipe) = source_recipe.as_mut() {
-        // A junction applied along this Repeat gives each copy its own
-        // parts and cuts; the source's are its own, never carried over.
+        // A junction's cuts belong to its meeting: the source's are its
+        // own, never carried over. A junction applied along this Repeat
+        // gives each copy its own parts and cuts where its meeting holds;
+        // a copy whose meeting fails has neither (council FL3).
         let before = recipe.cuts.len();
-        recipe.cuts.retain(|id| !along_this(t, id, &row.uid));
+        recipe.cuts.retain(|id| !along_this(t, id, &row.uid) && !from_junction(t, id));
         // Without them the copies are not the source's mesh: each is made
         // from the recipe (a copy past the junction's reach has no holes).
         let without = recipe.cuts.len() != before;
@@ -959,6 +1034,11 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
     ext.set_item(EXT,to_py(py,&json!({"row":row.uid,"stamp":stamp,"copies":copies.len(),"distinct":distinct,"stations":offsets}))?)?;
     owner.setattr("ext", ext)?;
     Ok(if failed { "end_unresolved" } else { "ok" })
+}
+
+/// Whether a cut was made by a junction (any detail, at one meeting).
+fn from_junction(t: &LiveTable, cut: &str) -> bool {
+    t.rows.get(cut).is_some_and(|r| r.junction.is_some())
 }
 
 /// Whether a cut belongs to a junction applied along Repeat `repeat`

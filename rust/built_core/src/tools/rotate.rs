@@ -112,12 +112,14 @@ impl Rotate {
                     (count, increment.copysign(w.angle), json!({(mode): step}))
                 }
                 "/" => (count, w.angle / count as f64, json!({"divide":count})),
-                _ => (count, w.angle, json!({"count":count})),
+                // The run is the whole extent (council FL4).
+                _ => (count, w.angle, json!({"count":count, "step": w.angle.abs()})),
             };
             if !(1..=10000).contains(&count) {
                 return Reply::ignored();
             }
-            rule = Some(field);
+            let extent = if field.get("count").is_some() { w.angle * count as f64 } else { w.angle };
+            rule = Some((field, extent));
             (1..=count).map(|i| increment * i as f64).collect()
         } else if let Some(v) = value {
             vec![w.sign * v]
@@ -134,9 +136,9 @@ impl Rotate {
             return Reply::ignored();
         }
         w.args["angles"] = json!(angles);
-        if let Some(rule) = rule {
+        if let Some((rule, extent)) = rule {
             w.args["repeat_rule"] = rule;
-            w.args["repeat_angle"] = json!(w.angle);
+            w.args["repeat_angle"] = json!(extent);
         } else if let Some(args) = w.args.as_object_mut() {
             args.remove("repeat_rule");
             args.remove("repeat_angle");
@@ -157,6 +159,8 @@ impl Rotate {
         if array.is_some() {
             let count = angles.len();
             host.message("{n} copies", &[("n", count.to_string())]);
+            // The source's details, offered along the Repeat (FL3).
+            host.call("junction_repeat_offer", json!(null));
         } else {
             w.angle = angles[0];
         }

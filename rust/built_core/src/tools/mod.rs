@@ -27,7 +27,7 @@ mod scale_manager;
 mod solid;
 mod cut;
 mod junction;
-mod junction_host;
+pub(crate) mod junction_host;
 mod paste;
 mod paste_host;
 mod flip;

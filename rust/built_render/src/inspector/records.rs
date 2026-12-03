@@ -3,6 +3,25 @@ use crate::ui::{kit, tokens};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+/// The rule a Repeat switches to, laying out what it has now: the same
+/// copies over the same extent (council FL4); Count keeps the step.
+fn switched_rule(row: &Value, rule: &str) -> Value {
+    let copies = row["copies"].as_u64().unwrap_or(0);
+    let extent = row["extent"].as_f64().filter(|e| *e > 0.);
+    match (rule, extent) {
+        (_, Some(e)) if copies > 0 => {
+            let step = (e / copies as f64 * 10.).round() / 10.;
+            match rule {
+                "count" => json!({"count": copies, "step": e / copies as f64}),
+                "divide" => json!({"divide": copies}),
+                _ => json!({(rule): step}),
+            }
+        }
+        ("count" | "divide", _) => json!({(rule): 4}),
+        _ => json!({(rule): 600}),
+    }
+}
+
 /// Keep the draft across frames and commit the complete number as one edit.
 fn number(ui: &mut egui::Ui, title: &str, key: impl std::hash::Hash, old: f64, unit: &str) -> Option<f64> {
     let mut result = None;
@@ -142,9 +161,13 @@ impl Records {
                 }
             }
             if let Some(uid) = row["selected_copy"].as_str() {
+                // This copy's own position, and nothing about the others
+                // (council E15).
                 let manual = &row["manual"][uid];
+                let review = manual["review"] == true;
                 kit::property_control(ui, "Position", |ui| {
-                    ui.label(if manual.is_object() && manual["review"] != true { crate::ui::tr("Your position") } else { crate::ui::tr("From Repeat") });
+                    ui.label(if review { crate::ui::tr("Station changed · review") }
+                        else if manual.is_object() { crate::ui::tr("Your position") } else { crate::ui::tr("From Repeat") });
                 });
                 for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
                     if let Some(metres) = row["copy_position"][i].as_f64() {
@@ -157,26 +180,41 @@ impl Records {
                         }
                     }
                 }
+                if review && kit::quiet(ui, "Use saved position").clicked() {
+                    let mut next = row.clone();
+                    next["driven_edit"] = json!({"use_saved_position": uid});
+                    send(out, "repeat.edit", next);
+                }
                 if manual.is_object() && kit::quiet(ui, "Follow source").clicked() {
                     let mut next = row.clone();
                     next["driven_edit"] = json!({"follow": uid});
                     send(out, "repeat.edit", next);
                 }
-            }
-            if let Some(entries) = row["manual"].as_object() {
-                for (uid, edit) in entries.iter().filter(|(_, e)| e["review"] == true) {
+            } else if let Some(edits) = row["edits"].as_array().filter(|e| !e.is_empty()) {
+                // The Repeat: each copy placed by hand, by its station and
+                // source, so an edit is never cleared for the wrong copy.
+                let source = row["source_name"].as_str().filter(|s| !s.is_empty()).unwrap_or("the source");
+                for edit in edits {
+                    let Some(uid) = edit["copy"].as_str() else { continue };
+                    let name = match edit["station"].as_u64() {
+                        Some(k) => format!("{} {k} · {}", crate::ui::tr("Copy"), source),
+                        None => format!("{} · {}", crate::ui::tr("A copy"), source),
+                    };
                     ui.push_id(uid, |ui| {
-                        ui.label(crate::ui::tr("Station changed · review position"));
-                        if let Some(v) = edit["position"].as_array() {
-                            ui.label(format!("{:.0}, {:.0}, {:.0} mm", v[0].as_f64().unwrap_or_default()*1000., v[1].as_f64().unwrap_or_default()*1000., v[2].as_f64().unwrap_or_default()*1000.));
+                        let review = edit["review"] == true;
+                        kit::property_control(ui, &name, |ui| {
+                            ui.label(if review { crate::ui::tr("Station changed · review") } else { crate::ui::tr("Your position") });
+                        });
+                        if let Some(v) = edit["position"].as_array().filter(|_| review) {
+                            let at = format!("{:.0}, {:.0}, {:.0} mm", v[0].as_f64().unwrap_or_default()*1000., v[1].as_f64().unwrap_or_default()*1000., v[2].as_f64().unwrap_or_default()*1000.);
+                            ui.add(egui::Label::new(egui::RichText::new(at).font(tokens::meta()).color(tokens::DIM)));
                         }
-                        if row["present_edits"].as_array().is_some_and(|ids| ids.iter().any(|v| v == uid))
-                            && kit::quiet(ui, "Use saved position").clicked() {
+                        if review && edit["present"] == true && kit::quiet(ui, "Use saved position").clicked() {
                             let mut next = row.clone();
                             next["driven_edit"] = json!({"use_saved_position": uid});
                             send(out, "repeat.edit", next);
                         }
-                        if kit::quiet(ui, "Clear position edit").clicked() {
+                        if kit::quiet(ui, if review { "Clear position edit" } else { "Follow source" }).clicked() {
                             let mut next = row.clone();
                             next["driven_edit"] = json!({"follow": uid});
                             send(out, "repeat.edit", next);
@@ -238,7 +276,7 @@ impl Records {
                         layers.extend(popup);
                         if let Some(i) = choice {
                             let mut next = row.clone();
-                            next["rule"] = json!({(rules[i]): if i%2==0{4}else{600}});
+                            next["rule"] = switched_rule(row, rules[i]);
                             send(out, "repeat.edit", next);
                         }
                     });
@@ -273,6 +311,23 @@ impl Records {
                             }
                         }
                     });
+                    // What the copies are laid over (council FL4).
+                    if let Some(extent) = row["extent"].as_f64() {
+                        let polar = row["run"]["polar"].is_object();
+                        kit::prop_row(ui, "Extent", &if polar { format!("{extent:.1}°") } else { format!("{} mm", built_types::show_number((extent * 10.).round() / 10.)) });
+                    }
+                    // A detail its source has at one meeting, which its
+                    // copies lack until it goes along the Repeat (FL3).
+                    for d in row["source_details"].as_array().into_iter().flatten() {
+                        let name = d["name"].as_str().unwrap_or("Detail");
+                        ui.push_id(("source detail", d["junction"].as_str()), |ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(format!("{name} {}", crate::ui::tr("is on the source only")))
+                                .font(tokens::meta()).color(tokens::WARN)).wrap());
+                            if kit::quiet(ui, "Apply along…").clicked() {
+                                send(out, "repeat.along", json!({"repeat": row["uid"], "junction": d["junction"]}));
+                            }
+                        });
+                    }
                     for (field, title, options) in [
                         ("adapt", "Copies", &["auto", "identical", "adaptive"][..]),
                         (
@@ -884,6 +939,17 @@ impl Records {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_rule_switch_keeps_the_copies_over_the_extent() {
+        // Joists ×9 at 400 (3600 mm), Rule → Spacing: 400 over the same
+        // run, not 600 over one step (council FL4).
+        let row = json!({"copies": 9, "extent": 3600.0, "rule": {"count": 9, "step": 400.0}});
+        assert_eq!(switched_rule(&row, "spacing"), json!({"spacing": 400.0}));
+        assert_eq!(switched_rule(&row, "divide"), json!({"divide": 9}));
+        assert_eq!(switched_rule(&row, "fit_max"), json!({"fit_max": 400.0}));
+        assert_eq!(switched_rule(&json!({"copies": 4, "extent": 1000.0}), "count"), json!({"count": 4, "step": 250.0}));
+        assert_eq!(switched_rule(&json!({"copies": 0}), "spacing"), json!({"spacing": 600}));
+    }
     #[test]
     fn mixed_patch_excludes_linked_and_absent_fields() {
         let field = |value, editable| json!({"path":["psets","Survey","Checked"],"value":value,"owner":"This object","kind":"boolean","editable":editable});

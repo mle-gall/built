@@ -833,7 +833,79 @@ pub(crate) fn apply_folder_parents(scene: &Obj<'_>, template: &Obj<'_>) -> PyRes
 
 /// File assembly members by their rule's role. Roles sharing an IFC class
 /// remain separate destinations. A model without a structure stays unfiled.
-pub(crate) fn file_assembly_roles(scene: &Obj<'_>, moves: &[(Obj<'_>, String, String, crate::live::roles::Role)]) -> PyResult<()> {
+/// Where an assembly's role nodes go (council G4): the filing node its rule
+/// names by key, else the one node whose recipe gives the assembly's
+/// class. Several such nodes and no key: ambiguous, never picked by order.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum AssemblyParent {
+    /// The node (None: no node gives the class; the roles file at the top).
+    Found(Option<String>),
+    /// The rule names a node the model does not have.
+    Missing(String),
+    /// Several nodes give the class: (key, name) each.
+    Ambiguous(Vec<(String, String)>),
+}
+
+/// The filing nodes whose recipe gives `class` (never a link, role or
+/// imported node): (key, name), by key.
+pub(crate) fn assembly_parent_candidates(nodes: &Obj<'_>, class: &str) -> PyResult<Vec<(String, String)>> {
+    let mut found = Vec::new();
+    if !nodes.is_truthy()? {
+        return Ok(found);
+    }
+    for (key, node) in items(nodes)? {
+        let key: String = key.extract()?;
+        if key.starts_with("link:") || key.starts_with("role:") || node.contains("source")? { continue }
+        let recipe = get(&node, "recipe")?;
+        if recipe.is_truthy()? && get(&recipe, "class")?.eq(class)? {
+            let name = get(&node, "name")?.extract::<String>().unwrap_or_else(|_| key.clone());
+            found.push((key, name));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+pub(crate) fn assembly_parent(nodes: &Obj<'_>, class: &str, named: Option<&str>) -> PyResult<AssemblyParent> {
+    if let Some(key) = named.filter(|k| !k.is_empty()) {
+        let known = nodes.is_truthy()? && !nodes.call_method1("get", (key,))?.is_none();
+        return Ok(if known { AssemblyParent::Found(Some(key.to_owned())) } else { AssemblyParent::Missing(key.to_owned()) });
+    }
+    let mut found = assembly_parent_candidates(nodes, class)?;
+    Ok(match found.len() {
+        0 => AssemblyParent::Found(None),
+        1 => AssemblyParent::Found(Some(found.remove(0).0)),
+        _ => AssemblyParent::Ambiguous(found),
+    })
+}
+
+/// The filing nodes for an inspector (`assembly_roles`): where a rule's
+/// roles file, and the nodes a rule may name.
+pub(crate) fn assembly_filing(scene: &Obj<'_>, class: &str, named: Option<&str>) -> PyResult<serde_json::Value> {
+    let py = scene.py();
+    let registry = py.import("built_core.structure")?.getattr("bim_registry")?.call_method1("get", (scene,))?;
+    let section = get(&registry, "structure")?;
+    let nodes = if section.is_truthy()? { get(&section, "nodes")? } else { py.None().into_bound(py) };
+    let mut all = Vec::new();
+    if nodes.is_truthy()? {
+        for (key, node) in items(&nodes)? {
+            let key: String = key.extract()?;
+            if key.starts_with("link:") || key.starts_with("role:") || node.contains("source")? { continue }
+            let recipe = get(&node, "recipe")?;
+            let class = if recipe.is_truthy()? { get(&recipe, "class")?.extract::<String>().unwrap_or_default() } else { String::new() };
+            let name = get(&node, "name")?.extract::<String>().unwrap_or_else(|_| key.clone());
+            all.push(serde_json::json!([key, name, class]));
+        }
+    }
+    let parent = assembly_parent(&nodes, class, named)?;
+    Ok(match parent {
+        AssemblyParent::Found(key) => serde_json::json!({"node": key, "nodes": all}),
+        AssemblyParent::Missing(key) => serde_json::json!({"missing": key, "nodes": all}),
+        AssemblyParent::Ambiguous(found) => serde_json::json!({"ambiguous": found, "nodes": all}),
+    })
+}
+
+pub(crate) fn file_assembly_roles(scene: &Obj<'_>, moves: &[(Obj<'_>, String, String, Option<String>, crate::live::roles::Role)]) -> PyResult<()> {
     if moves.is_empty() { return Ok(()) }
     let py = scene.py();
     let api = py.import("built_core.structure")?;
@@ -845,20 +917,14 @@ pub(crate) fn file_assembly_roles(scene: &Obj<'_>, moves: &[(Obj<'_>, String, St
     let mut batches = std::collections::BTreeMap::<String, Vec<Obj<'_>>>::new();
     let mut targets = std::collections::HashMap::new();
     let mut edited = false;
-    for (group, assembly, class, role) in moves {
+    for (group, assembly, class, named, role) in moves {
         let identity = (assembly, &role.key);
         let key = if let Some(key) = targets.get(&identity) {
             String::clone(key)
         } else {
-            let mut parents = Vec::new();
-            for (key, node) in items(&nodes)? {
-                let key: String = key.extract()?;
-                if key.starts_with("link:") || key.starts_with("role:") || node.contains("source")? { continue }
-                let recipe = get(&node, "recipe")?;
-                if recipe.is_truthy()? && get(&recipe, "class")?.eq(class)? { parents.push(key); }
-            }
-            parents.sort();
-            let parent = parents.first();
+            // Ambiguous or missing: nothing is filed; the inspector says why.
+            let AssemblyParent::Found(parent) = assembly_parent(&nodes, class, named.as_deref())? else { continue };
+            let parent = parent.as_ref();
             let key = format!("role:{}", crate::element_ids::derived_uid(&serde_json::to_string(&identity).unwrap()));
             let entry = nodes.call_method1("get", (&key,))?;
             if entry.is_none() || !get(&entry, "name")?.eq(&role.label)? ||
