@@ -130,9 +130,19 @@ pub fn clear_texture_cache(py: Python<'_>) -> PyResult<usize> {
     Ok(count)
 }
 
+#[cfg(target_os = "macos")]
+#[path = "texture_watch.rs"]
+mod texture_watch;
+
 pub(crate) fn image_stamp(path: &Obj<'_>) -> Option<(u64, u128)> {
-    let meta = path.extract::<PathBuf>().ok()?.metadata().ok()?;
-    Some((meta.len(), meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos()))
+    let path = path.extract::<PathBuf>().ok()?;
+    #[cfg(target_os = "macos")]
+    { texture_watch::stamp(&path) }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let meta = path.metadata().ok()?;
+        Some((meta.len(), meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos()))
+    }
 }
 
 /// Whether the image carries real transparency (a photo sprite rather than

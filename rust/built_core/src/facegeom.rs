@@ -23,6 +23,7 @@ pub enum Hypot {
     Msvc,
 }
 
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct V3(pub f32, pub f32, pub f32);
 

@@ -5,7 +5,7 @@ use crate::facegeom::{self, Hypot, V3};
 use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
 mod edit_geometry;
 use edit_geometry::{FaceMaterial, GeometryMemo, MaterialMemo};
@@ -461,7 +461,15 @@ pub fn bake_scene<'py>(
             return Err(invalid());
         }
     }
-    let pts: Vec<_> = p.rows().into_iter().map(|r| V3(r[0], r[1], r[2])).collect();
+    let pts: Cow<'_, [V3]> = match p.as_slice() {
+        Some(values) => {
+            // V3 is repr(C) with three adjacent f32 fields and f32 alignment.
+            // The shape check above ensures an integral number of positions.
+            let points = unsafe { std::slice::from_raw_parts(values.as_ptr().cast::<V3>(), p.nrows()) };
+            Cow::Borrowed(points)
+        }
+        None => Cow::Owned(p.rows().into_iter().map(|r| V3(r[0], r[1], r[2])).collect()),
+    };
     let corners: Vec<_> = c.iter().map(|&v| v as u32).collect();
     let edges: Vec<_> = e
         .rows()
@@ -489,11 +497,10 @@ pub fn bake_scene<'py>(
     }
     // Borrow the read-only mapping view throughout the synchronous detached
     // bake; copying 16 floats per source face costs hundreds of MB on imports.
-    let mut paints: Vec<[u32; 3]> = paints
-        .rows()
-        .into_iter()
-        .map(|r| [r[0], r[1], r[2]])
-        .collect();
+    let mut paints: Cow<'_, [[u32; 3]]> = match paints.as_slice() {
+        Some(values) => Cow::Borrowed(values.as_chunks::<3>().0),
+        None => Cow::Owned(paints.rows().into_iter().map(|r| [r[0], r[1], r[2]]).collect()),
+    };
     let h = crate::hypot_of(hypot)?;
     let exact: Option<Vec<[f32; 3]>> = match &corner_normals {
         Some(a) => {
@@ -608,7 +615,7 @@ pub fn bake_scene<'py>(
                     let f = offsets[i][3] + face;
                     let color = u32::from_le_bytes(colors[f]);
                     if paints[f][0] == color && paints[f][1..] == [0, 0] {
-                        paints[f][0] = 0;
+                        paints.to_mut()[f][0] = 0;
                     }
                 }
             }
