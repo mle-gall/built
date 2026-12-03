@@ -2530,7 +2530,7 @@
  "{n} shortcuts imported.": "Імпортовано комбінацій клавіш: {n}.",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "Комбінацій, що належать діям, яких немає в цій інсталяції (наприклад, плагіна), пропущено: {n}.",
  "Document repaired": "Документ відновлено",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "Пошкоджених частин (координата, що не є числом) пропущено: {n}, щоб решта «{name}» могла відкритися. Збережіть, щоб залишити відновлений документ.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "Пошкоджених частин пропущено: {n}, щоб решта «{name}» могла відкритися. Збережіть, щоб залишити відновлений документ.",
  "Put the scale figure in new documents": "Додавати масштабну фігуру в нові документи",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "Архітектор. Приклад розширення Windowizer: параметричні вікна з граней, меню API розширень і дані груп.",
  "Active colour changed — click faces to paint it": "Активний колір змінено — клацайте грані, щоб фарбувати",

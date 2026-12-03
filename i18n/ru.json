@@ -2491,7 +2491,7 @@
  "{n} shortcuts imported.": "Импортировано {n} сочетаний клавиш.",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "{n} относятся к действиям, которых нет в этой установке (например, к плагину), и были пропущены.",
  "Document repaired": "Документ восстановлен",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "{n} поврежденных деталей (с координатой NaN) были пропущены, чтобы остальная часть «{name}» смогла открыться. Сохраните, чтобы оставить исправленный документ.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "{n} поврежденных деталей были пропущены, чтобы остальная часть «{name}» смогла открыться. Сохраните, чтобы оставить исправленный документ.",
  "Put the scale figure in new documents": "Помещать фигуру человека (для масштаба) в новые документы",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "Архитектор. Пример расширения Windowizer: параметрические окна из граней, меню API расширений и данные групп.",
  "Active colour changed — click faces to paint it": "Активный цвет изменен — кликните грани для их окраски",

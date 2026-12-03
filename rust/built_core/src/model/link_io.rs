@@ -195,6 +195,11 @@ pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nest
         kw.set_item("include_links", include_nested)?;
         kw.set_item("link_meshes", link_meshes.map_or_else(|| none(py), |p| p.clone()))?;
         module(py, "built_core.formats.igz")?.getattr("load_into")?.call((&src, path_of(py, path)?), Some(&kw))?;
+        if !include_nested {
+            for group in links::linked_groups(&src, None)? {
+                group.call_method0("_detach")?;
+            }
+        }
         // A cycle further down is this link's failure too; a source of the
         // source that is merely missing is not (its copies show empty).
         if let Some(errors) = src.getattr_opt("link_errors")?.filter(|e| e.is_truthy().unwrap_or(false)) {
@@ -219,6 +224,8 @@ pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nest
         for ly in src.getattr("layers")?.try_iter()? {
             layers.append(ly?.call_method0("to_dict")?)?;
         }
+        let repairs = src.getattr("load_repairs")?.extract::<usize>()?;
+        if repairs > 0 { tags.set_item("_load_repairs", repairs)?; }
         tags.set_item("layers", layers)?;
         let folders = PyList::empty(py);
         if let Some(f) = src.getattr_opt("layer_folders")?.filter(|f| f.is_truthy().unwrap_or(false)) {

@@ -656,7 +656,7 @@ fn finish_open<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, recovered:
     let repaired = scene.getattr("load_repairs").unwrap_or_else(|_| obj(py, 0).expect("int").into_bound(py));
     if truthy(&repaired) {
         win.setattr("_saved_version", -1)?;
-        let text = trf(py, "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.", &[("n", repaired), ("name", path.getattr("name")?)])?;
+        let text = trf(py, "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.", &[("n", repaired), ("name", path.getattr("name")?)])?;
         dialogs.getattr("notify")?.call((win, tr(py, "Document repaired")?, text), Some(&kw(py, &[("tone", s(py, "warning"))])?))?;
     }
     vp.call_method0("notify_scene_changed")?;

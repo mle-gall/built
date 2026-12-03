@@ -2471,7 +2471,7 @@
  "{n} shortcuts imported.": "{n} 個のショートカットを読み込みました。",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "{n} 個はこのインストールにない操作（プラグインなど）のため除外しました。",
  "Document repaired": "ドキュメントを修復しました",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "座標が数値でない {n} 個の破損部分を除外し、「{name}」の残りを開けるようにしました。修復したドキュメントを保存してください。",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "{n} 個の破損部分を除外し、「{name}」の残りを開けるようにしました。修復したドキュメントを保存してください。",
  "Put the scale figure in new documents": "新しいドキュメントに添景の人物を配置",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "建築家。Windowizer 拡張機能の例: 面からパラメトリックな窓を作成し、拡張機能 API のメニューとグループデータを活用。",
  "Active colour changed — click faces to paint it": "現在の色を変更しました — 面をクリックして塗ります",

@@ -2490,7 +2490,7 @@
  "{n} shortcuts imported.": "{n} تم استيراد الاختصارات.",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "{n} تنتمي إلى إجراءات لا يحتوي عليها هذا التثبيت (على سبيل المثال، مكون إضافي) وتم استبعادها.",
  "Document repaired": "تم إصلاح المستند",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "تم استبعاد {n} القطع التالفة (الإحداثي الذي ليس رقمًا) حتى يمكن فتح بقية \"{name}\". احفظه للاحتفاظ بالمستند الذي تم إصلاحه.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "تم استبعاد {n} القطع التالفة حتى يمكن فتح بقية \"{name}\". احفظه للاحتفاظ بالمستند الذي تم إصلاحه.",
  "Put the scale figure in new documents": "ضع رقم المقياس في المستندات الجديدة",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "مهندس معماري. ملحق مثال Windowizer: النوافذ البارامترية من الوجوه، وقوائم واجهة برمجة تطبيقات الامتداد وبيانات المجموعة.",
  "Active colour changed — click faces to paint it": "تم تغيير اللون النشط — انقر على الأوجه لتطبيقه عليها",

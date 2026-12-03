@@ -2289,7 +2289,7 @@
  "{n} shortcuts imported.": "{n} pintasan diimpor.",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "{n} milik tindakan yang tidak ada di instalasi ini (misalnya plugin) dan tidak disertakan.",
  "Document repaired": "Dokumen diperbaiki",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "{n} bagian rusak (koordinat yang bukan angka) dikeluarkan agar sisa “{name}” dapat dibuka. Simpan untuk mempertahankan dokumen yang telah diperbaiki.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "{n} bagian rusak dikeluarkan agar sisa “{name}” dapat dibuka. Simpan untuk mempertahankan dokumen yang telah diperbaiki.",
  "Put the scale figure in new documents": "Letakkan figur skala pada dokumen baru",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "Arsitek. Ekstensi contoh Windowizer: jendela parametrik dari bidang, serta menu dan data grup pada API ekstensi.",
  "Active colour changed — click faces to paint it": "Warna aktif diubah — klik bidang untuk mengecatnya",

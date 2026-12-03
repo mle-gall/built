@@ -2899,7 +2899,7 @@
  "{n} copies",
  "{n} copies selected; {m} more are inside other groups",
  "{n} curves exploded into segments",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.",
  "{n} edges",
  "{n} edges selected",
  "{n} entities moved to '{layer}'",

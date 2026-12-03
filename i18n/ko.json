@@ -2484,7 +2484,7 @@
  "{n} shortcuts imported.": "단축키 {n}개를 가져왔습니다.",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "{n}개는 이 설치본에 없는 동작(예: 플러그인)에 속해 제외되었습니다.",
  "Document repaired": "문서 복구됨",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "손상된 부분 {n}개(숫자가 아닌 좌표)를 빼고 “{name}”의 나머지를 열었습니다. 복구된 문서를 보관하려면 저장하세요.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "손상된 부분 {n}개를 빼고 “{name}”의 나머지를 열었습니다. 복구된 문서를 보관하려면 저장하세요.",
  "Put the scale figure in new documents": "새 문서에 축척 피겨 넣기",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "건축가. Windowizer 예제 확장 기능: 면으로부터 파라메트릭 창 생성, 확장 API의 메뉴와 그룹 데이터.",
  "Active colour changed — click faces to paint it": "활성 색상이 바뀌었습니다 — 면을 클릭해 칠하세요",

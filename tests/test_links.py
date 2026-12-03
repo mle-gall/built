@@ -289,3 +289,17 @@ def test_unresolved_link_survives_scratch_save(tmp_path):
     igz.load_into(restored, copy)
     resolved, = links.linked_groups(restored)
     assert resolved.uid == placed.uid and _faces(resolved) == 1
+
+def test_open_reports_repairs_in_a_linked_definition(tmp_path):
+    import numpy as np
+    from tests.test_built_format import write_indexed_fixture
+
+    source = _source(tmp_path / "source.igz")
+    scene, _ = _host_with_link(tmp_path, source)
+    host = tmp_path / "host.built"
+    igz.save_scene(scene, host)
+    write_indexed_fixture(source, np.array([[0,0,0],[1,1,1]], dtype="<f4"),
+                          np.array([[0,1],[1,0]], dtype="<i4"))
+    reopened = Scene()
+    igz.load_into(reopened, host)
+    assert reopened.load_repairs == 1

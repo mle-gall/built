@@ -2632,7 +2632,7 @@
  "{n} shortcuts imported.": "{n} raccourcis importés.",
  "{n} belong to actions this installation does not have (a plugin, say) and were left out.": "{n} concernent des actions que cette installation n'a pas (un plugin, par exemple) et ont été laissés de côté.",
  "Document repaired": "Document réparé",
- "{n} damaged pieces (a coordinate that is not a number) were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "{n} éléments endommagés (une coordonnée qui n'est pas un nombre) ont été écartés pour que le reste de « {name} » puisse s'ouvrir. Enregistrez-le pour conserver le document réparé.",
+ "{n} damaged pieces were left out so the rest of “{name}” could open. Save it to keep the repaired document.": "{n} éléments endommagés ont été écartés pour que le reste de « {name} » puisse s'ouvrir. Enregistrez-le pour conserver le document réparé.",
  "Put the scale figure in new documents": "Placer la figure d'échelle dans les nouveaux documents",
  "Architect. The Windowizer example extension: parametric windows from faces, and the extension API's menus and group data.": "Architecte. L'extension d'exemple Windowizer : fenêtres paramétriques à partir de faces, et les menus et données de groupe de l'API d'extensions.",
  "Active colour changed — click faces to paint it": "Couleur active modifiée — cliquez sur des faces pour la peindre",
