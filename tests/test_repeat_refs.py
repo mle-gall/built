@@ -329,3 +329,28 @@ def test_purlin_cleats_on_repeated_frames(tmp_path):
     assert not bad(scene), bad(scene)
     back = reopen(scene, tmp_path)
     assert not bad(back), bad(back)
+
+
+def test_cleats_along_repeated_rafters_under_one_purlin_take_the_rafter_as_main():
+    """Along a Repeat the copy may be either member: here the rafters are
+    repeated and one purlin crosses them, resting its ends on the first and
+    last (the hands-on take). The detail's own rule picks main (the rafter);
+    nothing assumes the copy is the joining member."""
+    scene = Scene()
+    h = History(scene)
+    apply(h, "preset_update", rows=addon_cases.rows("purlin-connections-en"))
+    cleat = next(r for r in addon_cases.rows("purlin-connections-en") if r["name"] == "Purlin cleat")
+    rafter, = place(h, (HE, [[0, 0, 0], [4, 0, 0]]))
+    repeat(h, rafter, (0, 1.5, 0), count=3, step=1500)
+    place(h, (addon_cases.profile("en/ipe200"), [[2, 0, 0.195], [2, 4.5, 0.195]]))
+    found = cp.junction_suggest(scene, cleat["uid"])["suggestions"]
+    assert [s["fit"] for s in found] == ["match"] * 4
+    on_copy = next(s for s in found if "station" in s["roles"]["main"])
+    apply(h, "junction_apply", detail=cleat["uid"], bindings=on_copy["roles"], along={"end": "both"})
+    rows = cp.live_rows(scene)
+    children = [r for r in rows if r["kind"] == "junction" and r.get("key", "").endswith((":start", ":end"))]
+    assert len(children) == 4 and all(r["state"] == "ok" for r in rows), bad(scene)  # the source and 3 copies
+    assert sum("station" in r["roles"]["main"] for r in children) == 3
+    set_rule(h, count=2, step=1500)
+    rows = cp.live_rows(scene)
+    assert len([r for r in rows if r["kind"] == "junction" and r.get("key", "").endswith((":start", ":end"))]) == 3

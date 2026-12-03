@@ -831,8 +831,12 @@ fn outside_role(
         Some(json!({"role":name,"criterion":what,"value":value,"limit":rule[what]}))
     };
     if let Some(classes) = rule["class"].as_array() {
-        let class = placement(binding)
-            .and_then(|id| group(scene.py(), t, id))
+        // A copy's own class, not its Repeat assembly's.
+        let member = station_of(binding)
+            .map(|(_, copy, part)| repeat::copies::part_uid(&copy, &part))
+            .or_else(|| placement(binding).map(String::from));
+        let class = member
+            .and_then(|id| group(scene.py(), t, &id))
             .and_then(|g| {
                 g.getattr("ifc")
                     .ok()?

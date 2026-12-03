@@ -146,7 +146,8 @@
             }
           ],
           "face": [
-            "top"
+            "top",
+            "flange_outer"
           ]
         },
         "joining": {
@@ -191,5 +192,5 @@
       "rev": 1
     }
   ],
-  "hash": "sha256:862ab81c429082d438821c5175b28484682595d142b30b63959813f16f2ccf89"
+  "hash": "sha256:4ddce443e48c9e39b97931f5b440d5c9e419cf15fe4216daa778cc04260765ef"
 }

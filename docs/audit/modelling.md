@@ -69,7 +69,7 @@ the question; nothing is built for them.
 | M9 | not built | — | a family face table is M, and it changes which existing rules match channels; left for a junction lane |
 | M10, M11, M14 | decision | — | Q1, Q2, Q3 |
 | M12, M13, M15 | done | beats 3 and 4; refusal by noun | the take |
-| M16 | found, not built | — | beat 5 shows it (below) |
+| M16 | done (refactor/repeat-refs) | `live/repeat/copies.rs` (new: copy uids, addresses, `carry`, picks), `table.rs` `Reference::Copy`, `reference.rs` (`origin`, `element_points`, `bind_frames`, `gone`), `fit.rs` `host_in`, `along.rs` (copy members), `meetings.rs` (station + part bindings), `junction.rs` (`station_of`, `member_binding`, roles, cut targets, assemblies beside the Repeat, `copy_gone`), `cut.rs` (stacks on members of a group's copy), `tools/record_queries.rs`, `tools/sweep.rs` | `tests/test_repeat_refs.py` (purlins anchored to a repeated rafter, of a member and of a group; cap plates on a repeated column pair; hangers on a repeated joist pair; a deck over a repeated bay; purlin cleats on repeated frames; each with spacing and count changes, undo, save and open) |
 
 **The garage take after the fixes** (`frames-audit/take3/`): beat 3 makes
 one footing under the ring with one click; beat 4 sweeps the truss and
@@ -87,10 +87,10 @@ copies. With healthy beams the deck covers both
 
 | Q | Question | Recommendation |
 |---|---|---|
-| Q1 | A beam drawn centre to centre over a column top (on the grid, as people draw): should a seating detail (Cap plate) lengthen it to the column's far face as part of the detail (a fitting on the joining member it seats), or should the near miss offer "Extend the beam 95 mm" as a one-click fix beside Widen? | **A near-miss fix on the model**: the detail stays a detail and the member's length stays the user's, but the fix is one click (and the review's Apply all can apply it). |
+| Q1 | A beam drawn centre to centre over a column top (on the grid, as people draw): should a seating detail (Cap plate) lengthen it to the column's far face as part of the detail (a fitting on the joining member it seats), or should the near miss offer "Extend the beam 95 mm" as a one-click fix beside Widen? | **Settled by the owner rule (2026-12-02): neither.** Built never proposes or applies a fix to the model's geometry; the near miss says which term failed and by how much, Widen changes the detail. See *Junctions without assumed layouts*. |
 | Q2 | Timber presets named by use fix their class (Timber joist is IfcBeam JOIST), so a truss swept with it files its posts and rafters as joists. Add a **Timber member** preset (C24 45 × 145, role from direction: Post · Joist · Rafter) to the timber pack and a built-in **Truss** assembly rule (chord, rafter, post; tag Truss, IfcElementAssembly TRUSS) like Stair? | **Yes to both**; the beat then sweeps "Timber member" and its frames read Post and Rafter. |
 | Q3 | The Start page highlights the newest recent on a lived-in profile, so Enter opens it. Keep Enter = the highlighted row, or always highlight Blank (templates) so Enter makes a new model? | **Keep**; the beat clicks Blank as a person does. |
-| Q4 | Arraying several objects now makes one Repeat of a new group holding them (M4, as general-base.md §5.4 says). Until references reach into Repeat copies (M16), anchors and junctions on the copies fail, which beat 5 shows. Keep M4 and build M16 next, or array several objects as one Repeat per object (each a member source, which junctions along a Repeat already handle, but a later count edit changes one of them)? | **Keep M4, build M16**: one Repeat for what was copied together is what the person did; per-object Repeats drift apart on the first edit. |
+| Q4 | Arraying several objects now makes one Repeat of a new group holding them (M4, as general-base.md §5.4 says). Until references reach into Repeat copies (M16), anchors and junctions on the copies fail, which beat 5 shows. Keep M4 and build M16 next, or array several objects as one Repeat per object (each a member source, which junctions along a Repeat already handle, but a later count edit changes one of them)? | **Keep M4, build M16**: one Repeat for what was copied together is what the person did; per-object Repeats drift apart on the first edit.  Built (refactor/repeat-refs). |
 
 ## For the library lane
 
@@ -161,3 +161,62 @@ the original* (translated); linked files keep *Edit source*.
 No file conflicts besides docs/general-base.md (both lanes appended a
 section; both kept). The library lane's Profiles/Sections merge leaves the
 Sketch workspace's `use` a property, which this lane only reads.
+
+## Junctions without assumed layouts (refactor/repeat-refs)
+
+Owner rule (2026-12-02): Built is not a connection-design program. It does
+not reason about how members are meant to meet and never proposes or
+applies a fix to the model's geometry. Beams beside columns, framing into
+a web or a flange, end to end, skewed or crossing are as normal as a beam
+seated on a column top (a demo layout of an earlier brief, not a
+requirement). A detail declares what it needs (its rule terms); when a
+meeting does not fit, the review says which term failed and by how much.
+
+Audit of meeting detection (`live/meetings/classify.rs`), rule matching
+and near misses (`live/meetings.rs`), junction frames (`live/junction*`)
+and the Junction tool and review (`tools/junction.rs`,
+`junction_review.rs`), on origin/main `49c2b0790`:
+
+| # | Where | What it assumed | Missed or wrong | Change | Status |
+|---|---|---|---|---|---|
+| J1 | `classify.rs` `bearing` | a post within 20° of the vertical under a member at most 45° from level (a beam over a column top): a fixed orientation, checked before every other kind | the same seat in any other orientation: a hanger under a joist, a post standing on a beam, a strut's end on a column's flange, a beam on a raked column; a portal knee read as the column bearing on the rafter | `bears`: an end **resting on a side face** (on its surface, along its span or over its end by up to its own radius, coming from outside, ≥ 10°), any orientation; the face is the one it rests on | done; `an_end_on_a_face_is_found_in_any_orientation` |
+| J2 | `classify.rs` end to end before end on a face | two ends within a radius are "ends together" | a column's top inside a beam drawn through it (100 mm overhang) read as end to end once J1 no longer intercepted it | an end **inside the other's body**, away from its ends, frames into it first | done; the Cap plate cases drawn through the tops |
+| J3 | `classify.rs` `base` | a slab's top facing world +Z, a member within 45° of the vertical | raking struts on a pad, hangers from a slab's soffit, members on a sloped slab | any member at ≥ 10° to the slab, from its top or its underside (`top` / `bottom` tag) | done; `members_stand_on_or_hang_from_a_slab_at_any_angle`. Walls on a slab keep a level slab (a wall stands) |
+| J4 | `junction.rs` crossing frame `main.seat` | the joining member is over the main (its top datum) | a member crossing under the main (a purlin hung under a rafter, a joist under a beam) | the seat is on the main's face toward the joining member | done |
+| J5 | `junction.rs` `seat_member`, Purlin cleat `seat` (EN, AISC) | Apply moved the purlin onto the rafter's top flange | applied a geometry fix on the user's behalf | removed; the Purlin cleat declares a **`gap`** term (0 ± 5 mm between the envelopes, a general rule term for crossings and seated ends); rev 2, rehashed | done; `test_a_purlin_through_a_rafter_is_a_near_miss_and_is_never_moved` |
+| J6 | `tools/junction.rs` prompt, `junction_review.rs` near-miss line | "stops short of the detail: draw it on" (advice to change the beam); other near misses named only the criterion | proposed a model fix; did not say by how much | each near miss carries `words` (core `miss_words`): the term, its value and the rule's ("the beam runs 0 mm past the meeting; the detail needs 70 mm", "the members overlap by 215 mm; the detail needs 0 ± 5 mm"); another kind of meeting says both kinds ("ends together · this detail is for an end on a face") | done; Cap plate and Purlin cleat tests |
+| J7 | near-miss actions (review, Junction tool) | — | — | Widen (changes the detail's rule: angle, size, offset, cover, gap, class, profile, face) and Skip only; no action edits a member. Q1's "Extend the beam" is not built | kept |
+| J8 | `meetings.rs` walk | a member inside a copy of a group bound by placement, sized by its box | junction roles on such copies had no profile dims (M16) | bound as copy and part of its Repeat, sized by its source member's recipe | done (M16) |
+| J9 | `classify.rs` `face_name` | flanges and web named for family `i` only | a channel's or tee's flanges read `top`/`side` | M9 (a family face table): a section property, not an arrangement | left (M9) |
+| J10 | `classify.rs` `MIN_ANGLE` (10°) for an end on a face and a crossing | members meeting at an angle | members lapped side by side, nearly parallel (sister joists, doubled studs, a splice plate along a member) meet nowhere | a lap meeting (side to side over a length) is a new meeting kind with its own frame: M | left; listed |
+| J11 | `junction.rs` dims `skew`, `slope` | world XY and Z | — | measures offered to expressions, never used to match | kept |
+| J12 | `meetings.rs` walls by box: run along the more level extent | walls stand | — | walls are upright by their class | kept |
+| J13 | rule terms `end` (with `direction: exact`), `cover`, `offset`, `angle`, `mirror`, sizes, types, class, profile, face | — | — | all are data a detail declares; none is keyed on a detail's name | kept |
+
+**Overlaps with feat/parametric-components** (runs at the same time,
+possibly sharing the junction template evaluator): this lane changed no
+template or evaluator format. Shared files it touched: `live/junction.rs`
+(role binding, cut targets, assembly parent; `seat` removed),
+`live/meetings.rs` (`gap` term, `words`), `live/table.rs` (a new
+`Reference::Copy` variant: any `match` on `Reference` there must handle it),
+`live/mod.rs` (`Edit::AssemblyRule`), `live/fit.rs` (`host_in` reads copies).
+A component placed by that lane inside a Repeat's copy is addressed the
+same way (`repeat::copies::address`).
+
+### Assembly role rules from the window (item 3)
+
+Before: the model's assembly rules (`structure.assemblies`) were data, but
+only a file or a script could add one; the inspector showed a member's
+role and where it came from. Now a selected group with swept members
+shows *Roles inside* (its rule, built in or the model's, or *From
+direction*); with a tag (or a class of its own) *Give its members roles…*
+opens the rule in place: a name, what finds it (the tag, or the class),
+the class the group is filed as, and a role and a member class for
+upright, level and sloped members. *Save rule* stores it in the model
+(`member_assembly_rule`, one History step); the members re-derive. A group
+with no tag says to tag it. Stair stays the only built-in rule; no Truss
+or timber preset was added (`rust/built_render/src/inspector/role.rs`
+`assembly`; core `live/roles.rs` `assembly_roles`, `member_assembly_rule`;
+tests `an_assembly_rule_is_written_from_the_groups_tag…`,
+`test_a_person_adds_an_assembly_rule_for_a_tagged_group…`).
+
