@@ -361,7 +361,9 @@ fn read_facts_of<'py>(
         }
     }
     if f.components > 0 && groups.len() == sel.len() && !f.linked_part && !f.all_links {
-        f.replaceable = win.call_method1("_replacement_choices", (&selection,))?.is_truthy()?;
+        // Parametric copies always have the Swap preview (decision E16).
+        f.replaceable = crate::library_host::components::parametric_owners(&selection)?.is_some()
+            || win.call_method1("_replacement_choices", (&selection,))?.is_truthy()?;
         let kept = py.import("built_core.kept_components")?;
         f.kept = true;
         for group in groups.iter().filter(|g| is_component(g)) {

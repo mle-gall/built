@@ -230,47 +230,131 @@ pub(crate) fn parts(t: &presets::Preset, r: &Resolved) -> Result<Vec<Part>, Stri
 /// a sweep as data, whose numbers may follow the parameters (`fields`:
 /// `length`, `rotation`, `profile.params.<k>` → an expression). Values are
 /// evaluated per copy *before* the recipe runs, and it runs once per value
-/// set: copies with equal values share the definition it makes.
+/// set: copies with equal values share the definition it makes. Its end
+/// cuts (`ends`, a trim or a mitre) ride with the path's ends, so a longer
+/// part keeps its mitre.
 pub(crate) struct RecipePart {
     pub key: String,
     pub name: String,
     pub sweep: sweep::Sweep,
     pub points: Vec<[f64; 3]>,
-    /// Its placement in the component's frame (the part as it was drawn).
+    /// Its end cuts, posed on this evaluation's path.
+    pub planes: Vec<cut::EndPlane>,
+    /// Its placement in the component's frame (the part as it was drawn,
+    /// through every assembly above it).
     pub xform: DMat4,
+    /// The master's child it stands for: made in its place (its path in
+    /// the assembly and its own placement kept).
+    pub replaces: Option<String>,
     pub material: Option<String>,
 }
 
-/// The numbers of a sweep part that Drive from… offers: its length (mm),
-/// its turn (°) and its profile's numbers.
-pub(crate) fn recipe_fields(item: &Value) -> Vec<(String, String, f64)> {
+/// The frame of a path's span: along it, across it (level), up.
+fn span_frame(points: &[[f64; 3]], span: usize, closed: bool) -> Option<(DVec3, DVec3, DVec3, DVec3, DVec3)> {
+    let a = DVec3::from(*points.get(span)?);
+    let b = DVec3::from(*points.get(if closed { (span + 1) % points.len() } else { span + 1 })?);
+    let along = (b - a).try_normalize()?;
+    let across = DVec3::Z.cross(along).try_normalize().unwrap_or(DVec3::X);
+    Some((a, b, along, across, along.cross(across)))
+}
+
+/// End cuts as recipe data: each plane's point and normal in its span's
+/// frame, the point from the end it trims.
+fn ends_of(planes: &[cut::EndPlane], points: &[[f64; 3]], closed: bool) -> Vec<Value> {
+    planes
+        .iter()
+        .filter_map(|p| {
+            let (a, b, along, across, up) = span_frame(points, p.span, closed)?;
+            let tip = if p.end { b } else { a };
+            let local = |v: DVec3| [v.dot(along), v.dot(across), v.dot(up)];
+            Some(json!({"end": p.end, "span": p.span, "at": local(p.origin - tip), "normal": local(p.normal)}))
+        })
+        .collect()
+}
+
+/// A recipe part's end cuts posed on its (evaluated) path.
+fn planes_of(item: &Value, points: &[[f64; 3]]) -> Vec<cut::EndPlane> {
+    let closed = item["path"]["closed"] == true;
+    let v3 = |v: &Value| DVec3::new(v[0].as_f64().unwrap_or(0.), v[1].as_f64().unwrap_or(0.), v[2].as_f64().unwrap_or(0.));
+    item["ends"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            let end = e["end"] != false;
+            let count = if closed { points.len() } else { points.len().saturating_sub(1) };
+            let span = e["span"].as_u64().map(|s| s as usize).unwrap_or(if end { count.saturating_sub(1) } else { 0 }).min(count.saturating_sub(1));
+            let (a, b, along, across, up) = span_frame(points, span, closed)?;
+            let tip = if end { b } else { a };
+            let (at, n) = (v3(&e["at"]), v3(&e["normal"]));
+            Some(cut::EndPlane {
+                uid: format!("recipe:{i}"),
+                end,
+                span,
+                origin: tip + along * at.x + across * at.y + up * at.z,
+                normal: (along * n.x + across * n.y + up * n.z).try_normalize().unwrap_or(along),
+            })
+        })
+        .collect()
+}
+
+/// A recipe field's unit and admissible range (its geometry definition's:
+/// a section's own numbers by `profile::param_domain`).
+pub(crate) fn field_domain(field: &str) -> Option<profile::Domain> {
+    match field {
+        "length" => Some(profile::Domain::positive("mm")),
+        "rotation" => Some(profile::Domain::any("°")),
+        f => f.strip_prefix("profile.params.").filter(|k| !k.is_empty() && !k.contains('/')).map(profile::param_domain),
+    }
+}
+
+/// A part whose path is one straight span has a length to drive.
+fn straight(item: &Value) -> bool {
+    item["path"]["points"].as_array().is_some_and(|a| a.len() == 2) && item["path"]["closed"] != true
+}
+
+/// The numbers of a sweep part that Drive from… offers, each with its unit
+/// and domain: its length (a straight part's), its turn and its profile's
+/// numbers (along any path).
+pub(crate) fn recipe_fields(item: &Value) -> Vec<(String, String, f64, profile::Domain)> {
     let mut out = Vec::new();
     let pts = &item["path"]["points"];
-    if let (Some(a), Some(b)) = (pts.get(0), pts.get(1)) {
+    if let (true, Some(a), Some(b)) = (straight(item), pts.get(0), pts.get(1)) {
         let p = |v: &Value| DVec3::new(v[0].as_f64().unwrap_or(0.), v[1].as_f64().unwrap_or(0.), v[2].as_f64().unwrap_or(0.));
-        out.push(("length".to_owned(), "Length".to_owned(), p(b).distance(p(a)) * 1000.));
+        out.push(("length".to_owned(), "Length".to_owned(), p(b).distance(p(a)) * 1000., profile::Domain::positive("mm")));
     }
-    out.push(("rotation".to_owned(), "Rotation".to_owned(), item["sweep"]["rotation"].as_f64().unwrap_or(0.)));
+    out.push(("rotation".to_owned(), "Rotation".to_owned(), item["sweep"]["rotation"].as_f64().unwrap_or(0.), profile::Domain::any("°")));
     for (k, v) in item["sweep"]["profile"]["params"].as_object().into_iter().flatten() {
         if let Some(n) = v.as_f64() {
-            let mut words = k.replace('_', " ");
-            if let Some(c) = words.get(0..1) {
-                words = c.to_uppercase() + &words[1..];
-            }
-            out.push((format!("profile.params.{k}"), format!("Profile {}", words.to_lowercase()), n));
+            let field = format!("profile.params.{k}");
+            let domain = field_domain(&field).unwrap_or(profile::Domain::positive("mm"));
+            out.push((field, format!("Profile {}", k.replace('_', " ").to_lowercase()), n, domain));
         }
     }
     out
 }
 
-/// Set one of a sweep part's numbers (`recipe_fields`).
+/// Set one of a sweep part's numbers (`recipe_fields`); a value outside
+/// its domain is refused in its own unit ("slope 120%: must be less than
+/// 100%").
 pub(crate) fn set_recipe_field(item: &mut Value, field: &str, v: f64) -> Result<(), String> {
+    let domain = field_domain(field).ok_or_else(|| format!("{field}: not a number of this part"))?;
+    let word = field.strip_prefix("profile.params.").unwrap_or(field).replace('_', " ");
+    let shown = |v: f64| match domain.unit {
+        "" => built_types::show_number(v),
+        u @ ("°" | "%") => format!("{}{u}", built_types::show_number(v)),
+        u => format!("{} {u}", built_types::show_number(v)),
+    };
+    if let Some(why) = domain.refuses(v) {
+        return Err(format!("{word} {}: {why}", shown(v)));
+    }
     match field {
         "length" => {
-            if v <= 0. {
-                return Err(format!("length {} mm", built_types::show_number(v)));
+            if !straight(item) {
+                return Err("length: only a part along one straight span has a length to drive".into());
             }
-            let pts = item["path"]["points"].as_array_mut().filter(|a| a.len() >= 2).ok_or("no path")?;
+            let pts = item["path"]["points"].as_array_mut().ok_or("no path")?;
             let p = |v: &Value| DVec3::new(v[0].as_f64().unwrap_or(0.), v[1].as_f64().unwrap_or(0.), v[2].as_f64().unwrap_or(0.));
             let (a, b) = (p(&pts[0]), p(&pts[1]));
             let dir = (b - a).try_normalize().ok_or("no path")?;
@@ -278,14 +362,30 @@ pub(crate) fn set_recipe_field(item: &mut Value, field: &str, v: f64) -> Result<
         }
         "rotation" => item["sweep"]["rotation"] = json!(v),
         f => {
-            let k = f.strip_prefix("profile.params.").filter(|k| !k.is_empty() && !k.contains('/')).ok_or_else(|| format!("{f}: not a number of this part"))?;
-            if v <= 0. {
-                return Err(format!("{} {} mm", k.replace('_', " "), built_types::show_number(v)));
-            }
+            let k = f.strip_prefix("profile.params.").unwrap_or(f);
             item["sweep"]["profile"]["params"][k] = json!(v);
         }
     }
     Ok(())
+}
+
+/// One recipe part's sweep, path and end cuts for an item whose fields are
+/// already set.
+fn recipe_sweep(item: &Value, name: &str) -> Result<(sweep::Sweep, Vec<[f64; 3]>, Vec<cut::EndPlane>), String> {
+    let points: Vec<[f64; 3]> = serde_json::from_value(item["path"]["points"].clone()).map_err(|_| format!("{name}: its path"))?;
+    let mut spec = item["sweep"].clone();
+    spec["path"] = json!({"points": points, "definition_space": true, "closed": item["path"]["closed"] == true});
+    let sweep: sweep::Sweep = serde_json::from_value(spec).map_err(|e| format!("{name}: {e}"))?;
+    let planes = planes_of(item, &points);
+    Ok((sweep, points, planes))
+}
+
+fn xform_of(item: &Value) -> DMat4 {
+    item["xform"]
+        .as_array()
+        .filter(|a| a.len() == 16)
+        .map(|a| DMat4::from_cols_array(&std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.))))
+        .unwrap_or(DMat4::IDENTITY)
 }
 
 /// The recipe parts the template's contents give for these values: each
@@ -306,17 +406,10 @@ pub(crate) fn recipe_parts(t: &presets::Preset, r: &Resolved) -> Result<Vec<Reci
             let v = expr::field(e, &r.numbers, &expr::Values::new()).map_err(|e| format!("{name}: {e}"))?;
             set_recipe_field(&mut item, field, v).map_err(|e| format!("{name}: {e}"))?;
         }
-        let points: Vec<[f64; 3]> = serde_json::from_value(item["path"]["points"].clone()).map_err(|_| format!("{name}: its path"))?;
-        let mut spec = item["sweep"].clone();
-        spec["path"] = json!({"points": points, "definition_space": true});
-        let sweep: sweep::Sweep = serde_json::from_value(spec).map_err(|e| format!("{name}: {e}"))?;
-        let xform = item["xform"]
-            .as_array()
-            .filter(|a| a.len() == 16)
-            .map(|a| DMat4::from_cols_array(&std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.))))
-            .unwrap_or(DMat4::IDENTITY);
+        let (sweep, points, planes) = recipe_sweep(&item, &name)?;
         let material = c["material"].as_str().map(|m| r.texts.get(m).cloned().unwrap_or_else(|| m.to_owned()));
-        out.push(RecipePart { key, name, sweep, points, xform, material });
+        let replaces = c["replaces"].as_str().map(String::from);
+        out.push(RecipePart { key, name, sweep, points, planes, xform: xform_of(&item), replaces, material });
     }
     Ok(out)
 }
@@ -332,9 +425,10 @@ fn replaced(t: &presets::Preset) -> BTreeSet<String> {
         .collect()
 }
 
-/// Drop from a copied tree the children whose source (same position in the
-/// source tree) a recipe part replaces.
-fn drop_replaced(copy: &Obj<'_>, source: &Obj<'_>, gone: &BTreeSet<String>) -> PyResult<()> {
+/// The nodes of a copied tree whose source (same position in the source
+/// tree) a recipe part replaces, by the source's uid: each is remade in
+/// place, keeping its path and placement in the assembly.
+fn find_replaced<'p>(copy: &Obj<'p>, source: &Obj<'p>, gone: &BTreeSet<String>, out: &mut HashMap<String, Obj<'p>>) -> PyResult<()> {
     if gone.is_empty() {
         return Ok(());
     }
@@ -346,9 +440,9 @@ fn drop_replaced(copy: &Obj<'_>, source: &Obj<'_>, gone: &BTreeSet<String>) -> P
     for (c, s) in pairs {
         let uid: String = s.getattr("uid")?.extract()?;
         if gone.contains(&uid) {
-            kids.call_method1("remove", (&c,))?;
+            out.insert(uid, c);
         } else {
-            drop_replaced(&c, &s, gone)?;
+            find_replaced(&c, &s, gone, out)?;
         }
     }
     Ok(())
@@ -623,6 +717,17 @@ fn stretch_tree(g: &Obj<'_>, planes: &[Stretch], to_local: DMat4) -> PyResult<()
     Ok(())
 }
 
+/// Run a recipe part: its sweep along its path, trimmed by its end cuts.
+fn recipe_mesh<'p>(py: Python<'p>, p: &RecipePart) -> PyResult<Obj<'p>> {
+    let mesh = py.import("built_core.mesh")?.call_method0("Mesh")?;
+    {
+        let store = mesh.getattr("_store")?.cast_into::<crate::store::py::PyMeshStore>()?;
+        let mut s = store.try_borrow_mut()?;
+        sweep::generate(&mut s.inner, &p.sweep, &p.points, &p.planes).map_err(|e| err(format!("{}: {e}", p.name)))?;
+    }
+    Ok(mesh)
+}
+
 /// Build the definition a copy shows: the master geometry stretched, then
 /// the parts. Returns a detached group to share into copies.
 pub(crate) fn build<'p>(scene: &Obj<'p>, t: &presets::Preset, r: &Resolved) -> PyResult<Obj<'p>> {
@@ -632,6 +737,7 @@ pub(crate) fn build<'p>(scene: &Obj<'p>, t: &presets::Preset, r: &Resolved) -> P
     let def = new_group(py, &t.name)?;
     def.setattr("xform", crate::math::Matrix4::from(DMat4::IDENTITY))?;
     let children = pyo3::types::PyList::empty(py);
+    let mut in_place: HashMap<String, Obj<'p>> = HashMap::new();
     if let Some(master) = t.values.get("master").and_then(Value::as_str) {
         let source = scene
             .getattr("kept_components")?
@@ -645,8 +751,8 @@ pub(crate) fn build<'p>(scene: &Obj<'p>, t: &presets::Preset, r: &Resolved) -> P
         copy.setattr("xform", crate::math::Matrix4::from(DMat4::IDENTITY))?;
         copy.call_method0("make_unique")?;
         copy.setattr("component", false)?;
-        // Parts lifted into recipe parts are made below, not copied.
-        drop_replaced(&copy, &source, &replaced(t))?;
+        // Parts lifted into recipe parts are remade below, in place.
+        find_replaced(&copy, &source, &replaced(t), &mut in_place)?;
         stretch_tree(&copy, &planes, DMat4::IDENTITY)?;
         // Its own top-level children come up one level: the copy is the body.
         children.append(copy)?;
@@ -657,13 +763,27 @@ pub(crate) fn build<'p>(scene: &Obj<'p>, t: &presets::Preset, r: &Resolved) -> P
     // Recipe parts: their driven numbers are this value set's; the recipe
     // runs here, once for every copy that shares this definition.
     for p in recipe_parts(t, r).map_err(err)? {
-        let g = new_group(py, &p.name)?;
-        let mesh = py.import("built_core.mesh")?.call_method0("Mesh")?;
-        {
-            let store = mesh.getattr("_store")?.cast_into::<crate::store::py::PyMeshStore>()?;
-            let mut s = store.try_borrow_mut()?;
-            sweep::generate(&mut s.inner, &p.sweep, &p.points, &[]).map_err(|e| err(format!("{}: {e}", p.name)))?;
+        let mesh = recipe_mesh(py, &p)?;
+        // A part of the master is remade where it was drawn: its parent
+        // assemblies and its own placement stay (a rail in a cassette
+        // moved up keeps its height); a part of the template's own goes
+        // at the definition's root, in its placement there.
+        if let Some(node) = p.replaces.as_ref().and_then(|u| in_place.get(u)) {
+            node.setattr("mesh", mesh)?;
+            let ext = node.getattr("ext")?;
+            if !ext.is_none() {
+                let ext = ext.call_method0("copy")?;
+                for k in ["built.live", EXT_RECIPE] {
+                    ext.call_method1("pop", (k, py.None()))?;
+                }
+                node.setattr("ext", ext)?;
+            }
+            if let Some(m) = &p.material {
+                node.setattr("material", part_material(scene, m)?)?;
+            }
+            continue;
         }
+        let g = new_group(py, &p.name)?;
         g.setattr("mesh", mesh)?;
         g.setattr("xform", crate::math::Matrix4::from(p.xform))?;
         g.setattr("component", false)?;
@@ -754,13 +874,60 @@ fn type_key(t: &presets::Preset, type_id: Option<&str>) -> String {
 }
 
 /// Write one copy's record: class, type, mapped occurrence values; the
-/// registry type for its component type.
-fn write_record(py: Python<'_>, t: &presets::Preset, type_id: Option<&str>, r: &Resolved, old: &Obj<'_>, registry: &Obj<'_>) -> PyResult<Py<PyAny>> {
+/// registry type for its component type. What the template gives replaces
+/// what `prev` (the template the copy followed) gave: its record fields
+/// (class, predefined type) unless the person changed them, and every
+/// property and attribute its mapping wrote; what the person set stays.
+fn write_record(py: Python<'_>, t: &presets::Preset, prev: Option<&presets::Preset>, type_id: Option<&str>, r: &Resolved, old: &Obj<'_>, registry: &Obj<'_>) -> PyResult<Py<PyAny>> {
     let record = if old.is_none() { PyDict::new(py) } else { old.cast::<PyDict>()?.copy()? };
+    // Its own sets, never the old record's (undo keeps that one).
+    for k in ["psets", "attributes"] {
+        if let Some(v) = record.get_item(k)?.filter(|v| !v.is_none()) {
+            record.set_item(k, py.import("copy")?.call_method1("deepcopy", (v,))?)?;
+        }
+    }
     let (ty, occ) = record_values(t, type_id, r);
-    if let Some(class) = t.record.get("class").and_then(Value::as_str) {
-        if record.get_item("class")?.is_none() {
-            record.set_item("class", class)?;
+    let given = |p: &presets::Preset, k: &str| p.record.get(k).filter(|v| !v.is_null()).cloned();
+    let mut keys: BTreeSet<String> = t.record.keys().cloned().collect();
+    keys.extend(prev.into_iter().flat_map(|p| p.record.keys().cloned()));
+    for k in keys.iter().filter(|k| !matches!(k.as_str(), "type" | "psets" | "attributes")) {
+        let now = record.get_item(k)?.filter(|v| !v.is_none()).map(|v| super::json::<Value>(&v)).transpose()?;
+        let was_given = prev.and_then(|p| given(p, k));
+        let replace = match &now {
+            None => true,
+            Some(v) => was_given.as_ref() == Some(v),
+        };
+        if replace {
+            match given(t, k) {
+                Some(v) => record.set_item(k, super::to_py(py, &v)?)?,
+                None => {
+                    record.del_item(k).ok();
+                }
+            }
+        }
+    }
+    // What the previous template's mapping wrote goes (it is not this one's).
+    if let Some(p) = prev.filter(|p| p.uid != t.uid || p.rev != t.rev) {
+        let psets = record.get_item("psets")?.filter(|v| !v.is_none());
+        let attrs = record.get_item("attributes")?.filter(|v| !v.is_none());
+        for m in p.values.get("ifc").and_then(|v| v["map"].as_array()).into_iter().flatten() {
+            let Some(to) = m["to"].as_str() else { continue };
+            match to.split_once('.') {
+                Some((pset, prop)) => {
+                    if let Some(ps) = &psets {
+                        if let Some(set) = ps.get_item(pset).ok().filter(|v| !v.is_none()) {
+                            let set = set.cast_into::<PyDict>()?.copy()?;
+                            set.del_item(prop).ok();
+                            if set.is_empty() { ps.del_item(pset).ok(); } else { ps.set_item(pset, set)?; }
+                        }
+                    }
+                }
+                None => {
+                    if let Some(a) = &attrs {
+                        a.del_item(to).ok();
+                    }
+                }
+            }
         }
     }
     let key = type_key(t, type_id);
@@ -800,8 +967,10 @@ fn write_record(py: Python<'_>, t: &presets::Preset, type_id: Option<&str>, r: &
 }
 
 /// A hosted copy's opening follows its new size: the link's outline is
-/// re-read from the definition and the wall re-cut in the same step.
-fn rehost(scene: &Obj<'_>, g: &Obj<'_>) -> PyResult<()> {
+/// re-read from the definition and the wall re-cut in the same step;
+/// `force` re-cuts whatever changed (another item: its detail, its
+/// symbol, its recess depth).
+fn rehost(scene: &Obj<'_>, g: &Obj<'_>, force: bool) -> PyResult<()> {
     let ext = g.getattr("ext")?;
     if ext.is_none() {
         return Ok(());
@@ -835,7 +1004,7 @@ fn rehost(scene: &Obj<'_>, g: &Obj<'_>) -> PyResult<()> {
         [cx + dir * w / 2., y, z0 + h],
         [cx - dir * w / 2., y, z0 + h],
     ];
-    if old.iter().zip(profile.iter()).all(|(a, b)| DVec3::from(*a).distance(DVec3::from(*b)) < 1e-7) {
+    if !force && old.iter().zip(profile.iter()).all(|(a, b)| DVec3::from(*a).distance(DVec3::from(*b)) < 1e-7) {
         return Ok(());
     }
     let link = host.copy()?;
@@ -844,6 +1013,17 @@ fn rehost(scene: &Obj<'_>, g: &Obj<'_>) -> PyResult<()> {
     ext.set_item("wall_host", link)?;
     g.setattr("ext", ext)?;
     crate::hosted_openings::place(scene, g)
+}
+
+/// What a hosted copy's cut does in the step.
+#[derive(Clone, Copy, PartialEq)]
+enum Rehost {
+    /// Follows its new size (re-cut when its outline changed).
+    Follow,
+    /// Re-placed whatever changed: another item's detail, symbol and size.
+    Replace,
+    /// No hosted role any more: its cut is mended, its link goes.
+    Detach,
 }
 
 /// One copy's change, computed before the step runs.
@@ -855,6 +1035,7 @@ struct Change<'p> {
     record: Py<PyAny>,
     /// A new name when the copy was still named after its old type.
     name: Option<String>,
+    host: Rehost,
 }
 
 /// A type's display name ("Door single leaf 900 × 2100"), or the template's.
@@ -874,7 +1055,7 @@ fn with_state(py: Python<'_>, g: &Obj<'_>, state: &Value) -> PyResult<Py<PyAny>>
 }
 
 /// The copies to change and what they become.
-fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, set_type: Option<Option<String>>, values: &Map<String, Value>, keep: bool, registry: &Obj<'p>) -> PyResult<Vec<Change<'p>>> {
+fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, prev: Option<&presets::Preset>, set_type: Option<Option<String>>, values: &Map<String, Value>, keep: bool, registry: &Obj<'p>) -> PyResult<Vec<Change<'p>>> {
     let py = scene.py();
     let mut built: HashMap<String, Obj<'p>> = HashMap::new();
     // Copies already showing a value set share it.
@@ -931,14 +1112,14 @@ fn plan<'p>(scene: &Obj<'p>, groups: &[Obj<'p>], t: &presets::Preset, set_type: 
             }
         };
         let state = json!({"preset": t.uid, "rev": t.rev, "type": type_id, "values": own, "key": key});
-        let record = write_record(py, t, type_id.as_deref(), &r, &g.getattr("ifc")?, registry)?;
+        let record = write_record(py, t, prev, type_id.as_deref(), &r, &g.getattr("ifc")?, registry)?;
         let old_type = old.get("type").and_then(Value::as_str);
         let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
         let name = (current.as_deref() == Some(type_label(t, old_type).as_str()) && old_type != type_id.as_deref())
             .then(|| type_label(t, type_id.as_deref()));
         let ext = with_state(py, g, &state)?;
         set_host_role(py, ext.bind(py), t)?;
-        out.push(Change { group: g.clone(), source, ext, record, name });
+        out.push(Change { group: g.clone(), source, ext, record, name, host: Rehost::Follow });
     }
     Ok(out)
 }
@@ -978,6 +1159,7 @@ impl ComponentStep {
         let exts = me.getattr("_exts")?;
         let names = me.getattr("_names")?;
         let records = me.getattr("_records")?;
+        let hosts: Vec<u8> = me.getattr("_hosts").and_then(|h| h.extract()).unwrap_or_default();
         let copy = py.import("built_core.group")?.getattr("copy_group")?;
         let kw = PyDict::new(py);
         kw.set_item("_in_definition", true)?;
@@ -1001,7 +1183,19 @@ impl ComponentStep {
                 g.setattr("name", name)?;
             }
             g.setattr("ifc", records.get_item(i)?)?;
-            rehost(scene, &g)?;
+            match hosts.get(i).copied().unwrap_or(0) {
+                1 => rehost(scene, &g, true)?,
+                2 => {
+                    // No hosted role any more: the cut is mended, the link goes.
+                    crate::hosted_openings::detach(scene, &g)?;
+                    let ext = g.getattr("ext")?.call_method0("copy")?;
+                    ext.call_method1("pop", ("wall_host", py.None()))?;
+                    ext.call_method1("pop", ("junction", py.None()))?;
+                    ext.call_method1("pop", ("junction_picked", py.None()))?;
+                    g.setattr("ext", ext)?;
+                }
+                _ => rehost(scene, &g, false)?,
+            }
         }
         Ok(())
     }
@@ -1032,6 +1226,7 @@ fn run_step<'p>(history: &Obj<'p>, changes: Vec<Change<'p>>, registry: &Obj<'p>)
     s.setattr("_exts", pyo3::types::PyList::new(py, changes.iter().map(|c| c.ext.bind(py).clone()))?)?;
     s.setattr("_names", pyo3::types::PyList::new(py, changes.iter().map(|c| c.name.clone()))?)?;
     s.setattr("_records", pyo3::types::PyList::new(py, changes.iter().map(|c| c.record.bind(py).clone()))?)?;
+    s.setattr("_hosts", changes.iter().map(|c| match c.host { Rehost::Follow => 0u8, Rehost::Replace => 1, Rehost::Detach => 2 }).collect::<Vec<u8>>())?;
     let api = py.import("built_core.history")?;
     let cmd = api.call_method1("CompoundCommand", (vec![api.call_method1("SetRegistryCommand", (registry,))?, s.clone()],))?;
     crate::protocol::execute(history, &cmd)
@@ -1061,7 +1256,7 @@ fn component_set<'p>(history: &Obj<'p>, placements: &Obj<'p>, values: Option<&Ob
     let mut changes = Vec::new();
     for (uid, gs) in by_template {
         let t = template(&scene, &uid)?.ok_or_else(|| err("The component's template is missing from this model"))?;
-        changes.extend(plan(&scene, &gs, &t, set_type.then(|| type_id.clone()), &values, keep, &registry)?);
+        changes.extend(plan(&scene, &gs, &t, Some(&t), set_type.then(|| type_id.clone()), &values, keep, &registry)?);
     }
     run_step(history, changes, &registry)
 }
@@ -1077,7 +1272,7 @@ fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>, placements:
     let scene = history.getattr("scene")?;
     let mut t = checked(&super::json(template)?)?;
     let old = super::component::template(&scene, &t.uid)?;
-    t.rev = old.map_or(t.rev.max(1), |o| o.rev + 1);
+    t.rev = old.as_ref().map_or(t.rev.max(1), |o| o.rev + 1);
     let registry = py.import("core.bim_registry")?.call_method1("get", (&scene,))?;
     registry.call_method1("setdefault", ("components", PyDict::new(py)))?.set_item(&t.uid, super::to_py(py, &t)?)?;
     let moved: Vec<Obj<'p>> = match placements.filter(|p| !p.is_none()) {
@@ -1093,11 +1288,65 @@ fn component_template_set<'p>(history: &Obj<'p>, template: &Obj<'p>, placements:
             copies.push(g);
         }
     }
-    let mut changes = plan(&scene, &copies, &t, None, &Map::new(), false, &registry)?;
+    let mut changes = plan(&scene, &copies, &t, old.as_ref(), None, &Map::new(), false, &registry)?;
     if !moved.is_empty() {
-        changes.extend(plan(&scene, &moved, &t, Some(type_id), &Map::new(), false, &registry)?);
+        changes.extend(plan(&scene, &moved, &t, old.as_ref(), Some(type_id), &Map::new(), false, &registry)?);
     }
     run_step(history, changes, &registry)
+}
+
+/// The type table row Save as type… adds for a copy: its type's row
+/// cloned (data columns that drive nothing kept: a catalogue code, an
+/// order number), each driving column set to the copy's resolved value
+/// (exact, by the column that drives the parameter), a fresh id from its
+/// key columns.
+pub(crate) fn saved_row(t: &presets::Preset, type_id: Option<&str>, r: &Resolved) -> built_types::Table {
+    let mut table = t.table().unwrap_or_default();
+    let mut row = type_id.and_then(|id| table.find(id).map(|(_, r)| r.clone())).unwrap_or_default();
+    row.aliases.clear();
+    row.origin.clear();
+    row.source.clear();
+    row.hidden = false;
+    row.provisional = false;
+    for (param, column) in columns(t) {
+        let v = r.numbers.get(&param).map(|n| json!(n)).or_else(|| r.texts.get(&param).map(|s| json!(s)));
+        if let Some(v) = v {
+            row.values.insert(column, v);
+        }
+    }
+    let mut id = table.key_label(&row);
+    if id.is_empty() {
+        id = format!("Type {}", table.rows.len() + 1);
+    }
+    while table.find(&id).is_some() {
+        id.push('′');
+    }
+    row.id = id;
+    table.rows.push(row);
+    table
+}
+
+/// Save as type… (board C2): the copy's values as a new type of its
+/// table (`saved_row`) and the copy moved onto it, in one History step.
+/// Returns the step's reply with the new type's `id` and `name`.
+#[pyfunction]
+fn component_save_type<'p>(history: &Obj<'p>, placement: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
+    let py = history.py();
+    let scene = history.getattr("scene")?;
+    let g = groups_of(history, &pyo3::types::PyList::new(py, [placement])?.into_any())?.remove(0);
+    let state = copy_state(&g)?.ok_or_else(|| err("Not a parametric component"))?;
+    let mut t = template(&scene, state.get("preset").and_then(Value::as_str).unwrap_or(""))?.ok_or_else(|| err("The component's template is missing from this model"))?;
+    let own = state.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+    let type_id = state.get("type").and_then(Value::as_str);
+    let r = resolve(&t, type_id, &own).map_err(err)?;
+    let table = saved_row(&t, type_id, &r);
+    let row = table.rows.last().cloned().unwrap_or_default();
+    let name = table.type_name(&t.name, &row);
+    t.types = Some(table.to_value());
+    let reply = component_template_set(history, &super::to_py(py, &t)?, Some(&pyo3::types::PyList::new(py, [&g])?.into_any()), Some(row.id.clone()))?;
+    reply.set_item("id", &row.id)?;
+    reply.set_item("name", name)?;
+    Ok(reply)
 }
 
 /// A detached copy to place (the Library's Place, Make parametric's
@@ -1117,7 +1366,7 @@ fn component_copy<'p>(scene: &Obj<'p>, template: &Obj<'p>, type_id: Option<Strin
     let def = build(scene, &t, &r)?;
     let key = value_key(&t, &r);
     let reg = PyDict::new(py);
-    let record = write_record(py, &t, type_id.as_deref(), &r, &py.None().into_bound(py), &reg)?;
+    let record = write_record(py, &t, None, type_id.as_deref(), &r, &py.None().into_bound(py), &reg)?;
     def.setattr("ifc", record)?;
     let ext = PyDict::new(py);
     let state = super::to_py(py, &json!({"preset": t.uid, "rev": t.rev, "type": type_id, "values": values, "key": key, "template": t}))?;
@@ -1259,7 +1508,35 @@ fn component_info<'p>(scene: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Obj<'p>
     } else {
         format!("Mixed · {}", distinct_ids.iter().map(label).collect::<Vec<_>>().join(", "))
     };
-    let failures: Vec<String> = resolved.iter().filter(|(_, r)| !r.limited.is_empty()).map(|(_, r)| format!("{} at its limit", r.limited.join(", "))).collect();
+    // Each limit in the words of the input the person edited: its label,
+    // the bound it is held at and the unit; in a selection, how many
+    // copies (and which) it holds.
+    let mut failures: Vec<(String, Vec<String>)> = Vec::new();
+    for ((owner, s), (ty, r)) in states.iter().zip(&resolved) {
+        let own = s.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+        for k in &r.limited {
+            let listed = cols.get(k).and_then(|c| table.as_ref()?.find(ty.as_deref()?).map(|(_, row)| row.values.get(c).cloned()).flatten());
+            let words = limit_words(&t, k, r, own.get(k).cloned().or(listed).as_ref());
+            match failures.iter_mut().find(|f| f.0 == words) {
+                Some(f) => f.1.push(owner.clone()),
+                None => failures.push((words, vec![owner.clone()])),
+            }
+        }
+    }
+    let names: HashMap<String, String> = groups.iter().filter_map(|g| Some((g.getattr("uid").ok()?.extract().ok()?, g.getattr("name").ok()?.extract::<Option<String>>().ok()??))).collect();
+    let failures: Vec<String> = failures
+        .into_iter()
+        .map(|(words, who)| {
+            if states.len() == 1 {
+                return words;
+            }
+            let mut named: Vec<&str> = who.iter().filter_map(|o| names.get(o).map(String::as_str)).take(3).collect();
+            named.dedup();
+            let more = if who.len() > named.len() && !named.is_empty() { " …" } else { "" };
+            let list = if named.is_empty() { String::new() } else { format!(": {}{more}", named.join(", ")) };
+            format!("{words} · {} of {} copies{list}", who.len(), states.len())
+        })
+        .collect();
     to_py_value(py, &json!({
         "owners": states.iter().map(|s| &s.0).collect::<Vec<_>>(),
         "template": t.uid, "name": t.name, "shown": shown, "custom": custom_n,
@@ -1269,6 +1546,31 @@ fn component_info<'p>(scene: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Obj<'p>
         "planes": t.values.get("stretch").and_then(Value::as_array).map_or(0, Vec::len),
         "geometry": if t.values.get("master").is_some() && t.values.get("stretch").is_some_and(|s| s.as_array().is_some_and(|a| !a.is_empty())) { "stretched" } else { "follows" },
     }))
+}
+
+/// A held value in the words of its input: "Width held at 2400 mm, its
+/// maximum (3000 mm asked)"; a choice that is not one: "Drawer: Diagonal is
+/// not one of its choices · None is used".
+pub(crate) fn limit_words(t: &presets::Preset, key: &str, r: &Resolved, asked: Option<&Value>) -> String {
+    let defs = params(t);
+    let d = defs.iter().find(|d| d["key"] == key).cloned().unwrap_or(Value::Null);
+    let label = d["name"].as_str().unwrap_or(key).to_owned();
+    let unit = d["unit"].as_str().filter(|u| !u.is_empty() && *u != "count").map(|u| format!(" {u}")).unwrap_or_default();
+    if let Some(n) = r.numbers.get(key) {
+        let range: Option<(f64, f64)> = d["limits"]["range"].as_array().and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
+        let bound = match range {
+            Some((lo, _)) if (*n - lo).abs() < 1e-9 => "its minimum",
+            Some((_, hi)) if (*n - hi).abs() < 1e-9 => "its maximum",
+            _ => "its limit",
+        };
+        let asked = asked.and_then(built_types::number_of).filter(|a| (a - n).abs() > 1e-9).map(|a| format!(" ({}{unit} asked)", built_types::show_number(a))).unwrap_or_default();
+        return format!("{label} held at {}{unit}, {bound}{asked}", built_types::show_number(*n));
+    }
+    let used = r.texts.get(key).cloned().unwrap_or_default();
+    match asked.and_then(text_of) {
+        Some(a) => format!("{label}: {a} is not one of its choices · {used} is used"),
+        None => format!("{label}: {used} is used"),
+    }
 }
 
 fn numeric_literal(v: &Value) -> bool {
@@ -1370,7 +1672,7 @@ fn component_make_parametric<'p>(history: &Obj<'p>, placement: &Obj<'p>, templat
     let keep = py.import("built_core.history")?.call_method1("AddKeptComponentsCommand", (vec![&master],))?;
     // Built after the master is kept: plan reads it by uid.
     scene.getattr("kept_components")?.call_method1("append", (&master,))?;
-    let planned = plan(&scene, &copies, &t, Some(first), &Map::new(), false, &registry);
+    let planned = plan(&scene, &copies, &t, None, Some(first), &Map::new(), false, &registry);
     scene.getattr("kept_components")?.call_method1("remove", (&master,))?;
     let changes = planned?;
     let step = Bound::new(py, ComponentStep)?;
@@ -1413,28 +1715,38 @@ fn old_type_name(g: &Obj<'_>) -> PyResult<Option<String>> {
 
 /// Another type of an imported family (boards D1, E3): each copy shows the
 /// type's definition (`source`, from the Library or another copy in this
-/// model); its record keeps what it was given here (tag, name, hand-set
-/// values) and takes the type's key and the family's values; a hosted copy's
-/// opening follows. One History step.
+/// model; a list gives each copy its own, a bulk edit of one value keeping
+/// every copy's other values); its record keeps what it was given here
+/// (tag, name, hand-set values) and takes the type's key and the family's
+/// values; a hosted copy's opening follows. One History step.
 #[pyfunction]
 fn family_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, source: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
     let py = history.py();
     let scene = history.getattr("scene")?;
     let deepcopy = py.import("copy")?.getattr("deepcopy")?;
-    let src_ext = source.getattr("ext")?;
-    let key = src_ext.get_item("library_family_type")?;
-    let src_record = source.getattr("ifc")?;
+    let groups = groups_of(history, placements)?;
+    let sources: Vec<Obj<'p>> = if source.is_instance_of::<pyo3::types::PyList>() || source.is_instance_of::<pyo3::types::PyTuple>() {
+        source.try_iter()?.collect::<PyResult<_>>()?
+    } else {
+        vec![source.clone(); groups.len()]
+    };
+    if sources.len() != groups.len() {
+        return Err(err("One definition per copy"));
+    }
     let registry = py.import("core.bim_registry")?.call_method1("get", (&scene,))?;
     let types = registry.call_method1("setdefault", ("types", PyDict::new(py)))?;
-    if !types.contains(&key)? {
-        let ty = PyDict::new(py);
-        ty.set_item("name", source.getattr("name")?)?;
-        ty.set_item("ifc_class", src_record.call_method1("get", ("class",))?)?;
-        ty.set_item("psets", deepcopy.call1((src_record.call_method1("get", ("psets", PyDict::new(py)))?,))?)?;
-        types.set_item(&key, ty)?;
-    }
     let mut changes = Vec::new();
-    for g in groups_of(history, placements)? {
+    for (g, source) in groups.into_iter().zip(sources) {
+        let src_ext = source.getattr("ext")?;
+        let key = src_ext.get_item("library_family_type")?;
+        let src_record = source.getattr("ifc")?;
+        if !types.contains(&key)? {
+            let ty = PyDict::new(py);
+            ty.set_item("name", source.getattr("name")?)?;
+            ty.set_item("ifc_class", src_record.call_method1("get", ("class",))?)?;
+            ty.set_item("psets", deepcopy.call1((src_record.call_method1("get", ("psets", PyDict::new(py)))?,))?)?;
+            types.set_item(&key, ty)?;
+        }
         let ext = g.getattr("ext")?;
         let ext = if ext.is_none() { PyDict::new(py).into_any() } else { ext.call_method0("copy")? };
         for k in ["rfa", "library_family_type"] {
@@ -1473,7 +1785,7 @@ fn family_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, source: &Obj<'p>) ->
         let old_name = old_type_name(&g)?;
         let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
         let name = (current.is_some() && current == old_name).then(|| source.getattr("name").ok()?.extract::<String>().ok()).flatten();
-        changes.push(Change { group: g, source: source.clone(), ext: ext.unbind(), record: record.into_any().unbind(), name });
+        changes.push(Change { group: g, source, ext: ext.unbind(), record: record.into_any().unbind(), name, host: Rehost::Follow });
     }
     run_step(history, changes, &registry)
 }
@@ -1645,7 +1957,7 @@ fn component_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, item: &Obj<'p>, t
             }
         };
         let new_state = json!({"preset": t.uid, "rev": t.rev, "type": ty, "values": own, "key": key});
-        let record = write_record(py, &t, ty.as_deref(), &r, &g.getattr("ifc")?, &registry)?;
+        let record = write_record(py, &t, Some(&old), ty.as_deref(), &r, &g.getattr("ifc")?, &registry)?;
         let old_type = state.get("type").and_then(Value::as_str);
         let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
         let name = (current.as_deref() == Some(type_label(&old, old_type).as_str()) || current.as_deref() == Some(old.name.as_str()))
@@ -1653,9 +1965,46 @@ fn component_swap<'p>(history: &Obj<'p>, placements: &Obj<'p>, item: &Obj<'p>, t
         let ext = with_state(py, &g, &new_state)?;
         // The new item's hosted role (or none) replaces the old one's.
         set_host_role(py, ext.bind(py), &t)?;
-        changes.push(Change { group: g.clone(), source, ext, record, name });
+        let class = record.bind(py).get_item("class").ok().and_then(|c| c.extract::<String>().ok()).unwrap_or_default();
+        let host = swap_hosting(&scene, ext.bind(py), &t, &class)?;
+        changes.push(Change { group: g.clone(), source, ext, record, name, host });
     }
     run_step(history, changes, &registry)
+}
+
+/// A hosted copy swapped to another item takes what the item gives: its
+/// plan symbol, and the hosted detail the rule picks for its new class
+/// (unless the person picked one, `junction_picked`), its cut re-placed
+/// in the same step; an item with no hosted role leaves its host mended.
+fn swap_hosting(scene: &Obj<'_>, ext: &Obj<'_>, t: &presets::Preset, class: &str) -> PyResult<Rehost> {
+    let py = scene.py();
+    let Some(link) = ext.call_method1("get", ("wall_host",))?.extract::<Option<Bound<'_, PyDict>>>()? else { return Ok(Rehost::Follow) };
+    let Some(role) = t.values.get("roles").and_then(|r| r.get("host")).and_then(crate::hosted_openings::HostRole::from_json) else {
+        return Ok(Rehost::Detach);
+    };
+    let link = link.copy()?;
+    link.set_item("symbol", &role.symbol)?;
+    ext.set_item("wall_host", &link)?;
+    let picked = ext.call_method1("get", ("junction_picked",))?.is_truthy()?;
+    if !picked {
+        let host_uid: Option<String> = link.get_item("uid")?.and_then(|u| u.extract().ok());
+        let host = match host_uid {
+            Some(u) => scene.call_method1("resolve_occurrence", (vec![u],))?,
+            None => py.None().into_bound(py),
+        };
+        let host_class: String = if host.is_none() { String::new() } else {
+            let rec = host.getattr("ifc")?;
+            if rec.is_none() { String::new() } else { rec.call_method1("get", ("class", ""))?.extract().unwrap_or_default() }
+        };
+        let table = if scene.hasattr("_root")? { current(py, root(scene)?).unwrap_or_default() } else { LiveTable::default() };
+        match super::junction::hosting::detail_for(&table, class, &host_class, false, false) {
+            Some(p) => ext.set_item("junction", p.uid)?,
+            None => {
+                ext.call_method1("pop", ("junction", py.None()))?;
+            }
+        }
+    }
+    Ok(Rehost::Replace)
 }
 
 /// A stretch plane drawn in the viewport on a parametric copy (the
@@ -1805,7 +2154,23 @@ fn capture_recipes(scene: &Obj<'_>, t: &LiveTable, g: &Obj<'_>) -> PyResult<()> 
     Ok(())
 }
 
-/// A sweep placement's recipe as data: `{sweep, path: {points}}`.
+/// The words for a cut a recipe does not carry (it would be lost).
+fn cut_words(c: &cut::Cutter) -> &'static str {
+    match c {
+        cut::Cutter::Hole(_) => "hole",
+        cut::Cutter::Body(_) => "cut by another body",
+        cut::Cutter::Section(_) => "section cut",
+        cut::Cutter::Opening(_) => "opening",
+        cut::Cutter::Repeat(_) => "cut by a Repeat",
+        cut::Cutter::Block(_) => "notch",
+        cut::Cutter::Plane(_) | cut::Cutter::Bisector(_) => "end cut",
+    }
+}
+
+/// A sweep placement's recipe as data: `{sweep, path: {points, closed},
+/// ends, missing}`. Its end cuts (trims, mitres) go with it, posed from the
+/// ends they trim; a cut the recipe cannot carry (a hole, a notch) is named
+/// in `missing`, so Drive from… refuses it rather than losing the cut.
 fn recipe_of_row(scene: &Obj<'_>, t: &LiveTable, child: &Obj<'_>) -> PyResult<Option<Value>> {
     let ext = child.getattr("ext")?;
     if ext.is_none() {
@@ -1819,7 +2184,7 @@ fn recipe_of_row(scene: &Obj<'_>, t: &LiveTable, child: &Obj<'_>) -> PyResult<Op
     let Some(row) = t.rows.get(&uid).filter(|r| r.kind == "sweep") else { return Ok(None) };
     let Some(spec) = row.sweep.as_ref() else { return Ok(None) };
     let Some(points) = reference::sweep_path(scene, t, row, &spec.path)? else { return Ok(None) };
-    if points.len() != 2 {
+    if points.len() < 2 {
         return Ok(None);
     }
     let mut sweep = serde_json::to_value(&**spec).map_err(err)?;
@@ -1835,12 +2200,32 @@ fn recipe_of_row(scene: &Obj<'_>, t: &LiveTable, child: &Obj<'_>) -> PyResult<Op
             sweep["profile"].as_object_mut().map(|o| o.remove("sketch"));
         }
     }
-    Ok(Some(json!({"sweep": sweep, "path": {"points": points}})))
+    let mut missing: Vec<String> = Vec::new();
+    let ends = match cut::end_planes(scene, t, row, &points, &mut None)? {
+        Ok(planes) => ends_of(&planes, &points, spec.path.closed),
+        Err(state) => {
+            missing.push(format!("end cut ({state})"));
+            Vec::new()
+        }
+    };
+    for id in &row.cuts {
+        match t.rows.get(id) {
+            Some(c) if c.on == Some(false) => {}
+            Some(c) => match &c.cutter {
+                Some(cut::Cutter::Plane(_) | cut::Cutter::Bisector(_)) | None => {}
+                Some(k) => missing.push(cut_words(k).to_owned()),
+            },
+            None => missing.push("a cut that is gone".into()),
+        }
+    }
+    missing.dedup();
+    Ok(Some(json!({"sweep": sweep, "path": {"points": points, "closed": spec.path.closed}, "ends": ends, "missing": missing})))
 }
 
-/// A drawn sweep in the master as a recipe part's data: its section, path
-/// and placement (the master is never edited).
-fn part_of_master(scene: &Obj<'_>, t: &LiveTable, child: &Obj<'_>) -> PyResult<Option<Value>> {
+/// A drawn sweep in the master as a recipe part's data: its section, path,
+/// end cuts and its placement in the master's frame through every assembly
+/// above it (`xform`; the master is never edited).
+fn part_of_master(scene: &Obj<'_>, t: &LiveTable, child: &Obj<'_>, above: DMat4) -> PyResult<Option<Value>> {
     let ext = child.getattr("ext")?;
     let saved = if ext.is_none() { None } else { Some(ext.call_method1("get", (EXT_RECIPE,))?).filter(|v| !v.is_none()) };
     let recipe = match saved {
@@ -1851,11 +2236,13 @@ fn part_of_master(scene: &Obj<'_>, t: &LiveTable, child: &Obj<'_>) -> PyResult<O
     let uid: String = child.getattr("uid")?.extract()?;
     let name: String = child.getattr("name")?.extract::<Option<String>>()?.filter(|n| !n.is_empty()).unwrap_or_else(|| "Part".into());
     Ok(Some(json!({"key": format!("part-{}", &uid[..uid.len().min(8)]), "name": name, "replaces": uid,
-        "sweep": recipe["sweep"], "path": recipe["path"], "xform": matrix_of(child)?.to_cols_array(), "fields": {}})))
+        "sweep": recipe["sweep"], "path": recipe["path"], "ends": recipe["ends"], "missing": recipe["missing"],
+        "xform": (above * matrix_of(child)?).to_cols_array(), "fields": {}})))
 }
 
-/// The master's drawn sweeps (not lifted yet), depth first.
-fn master_parts(scene: &Obj<'_>, t: &LiveTable, g: &Obj<'_>, gone: &BTreeSet<String>, out: &mut Vec<Value>) -> PyResult<()> {
+/// The master's drawn sweeps (not lifted yet), depth first, at any depth
+/// of its assemblies.
+fn master_parts(scene: &Obj<'_>, t: &LiveTable, g: &Obj<'_>, above: DMat4, gone: &BTreeSet<String>, out: &mut Vec<Value>) -> PyResult<()> {
     let kids = g.getattr("children")?;
     if kids.is_none() {
         return Ok(());
@@ -1865,31 +2252,93 @@ fn master_parts(scene: &Obj<'_>, t: &LiveTable, g: &Obj<'_>, gone: &BTreeSet<Str
         if gone.contains(&c.getattr("uid")?.extract::<String>()?) {
             continue;
         }
-        match part_of_master(scene, t, &c)? {
+        match part_of_master(scene, t, &c, above)? {
             Some(item) => out.push(item),
-            None => master_parts(scene, t, &c, gone, out)?,
+            None => master_parts(scene, t, &c, above * matrix_of(&c)?, gone, out)?,
         }
     }
     Ok(())
+}
+
+/// The master a template draws from, if it has one.
+fn master_of<'p>(scene: &Obj<'p>, t: &presets::Preset) -> PyResult<Option<Obj<'p>>> {
+    let Some(master) = t.values.get("master").and_then(Value::as_str) else { return Ok(None) };
+    Ok(scene.getattr("kept_components")?.try_iter()?.flatten().find(|k| k.getattr("uid").is_ok_and(|u| u.eq(master).unwrap_or(false))))
 }
 
 /// Every recipe part of a template: its own (lifted, `contents[].sweep`)
 /// and the master's drawn sweeps.
 fn all_recipe_parts(scene: &Obj<'_>, t: &presets::Preset) -> PyResult<Vec<Value>> {
     let mut out: Vec<Value> = t.values.get("contents").and_then(Value::as_array).into_iter().flatten().filter(|c| c["sweep"].is_object()).cloned().collect();
-    if let Some(master) = t.values.get("master").and_then(Value::as_str) {
-        let source = scene.getattr("kept_components")?.try_iter()?.flatten().find(|k| k.getattr("uid").is_ok_and(|u| u.eq(master).unwrap_or(false)));
-        if let Some(source) = source {
-            let table = current(scene.py(), root(scene)?).unwrap_or_default();
-            master_parts(scene, &table, &source, &replaced(t), &mut out)?;
-        }
+    if let Some(source) = master_of(scene, t)? {
+        let table = current(scene.py(), root(scene)?).unwrap_or_default();
+        master_parts(scene, &table, &source, DMat4::IDENTITY, &replaced(t), &mut out)?;
     }
     Ok(out)
 }
 
+/// The volume (m³) and box of a mesh in its own frame.
+fn measure(mesh: &Obj<'_>) -> PyResult<(f64, DVec3, DVec3)> {
+    let xyz = |v: &Obj<'_>| -> PyResult<DVec3> { Ok(DVec3::new(v.call_method0("x")?.extract()?, v.call_method0("y")?.extract()?, v.call_method0("z")?.extract()?)) };
+    let mut volume = 0.;
+    for f in mesh.getattr("faces")?.try_iter()? {
+        let f = f?;
+        if f.getattr("interior")?.is_truthy()? {
+            continue;
+        }
+        for tri in f.call_method0("triangulate")?.try_iter()? {
+            let tri = tri?;
+            let (a, b, c) = (xyz(&tri.get_item(0)?)?, xyz(&tri.get_item(1)?)?, xyz(&tri.get_item(2)?)?);
+            volume += a.dot(b.cross(c)) / 6.;
+        }
+    }
+    let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+    for v in mesh.getattr("vertices")?.try_iter()? {
+        let p = xyz(&v?.getattr("position")?)?;
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    Ok((volume.abs(), lo, hi))
+}
+
+/// Whether a master part's recipe gives the part as it is (Drive from…
+/// refuses to lift it otherwise): the cut it cannot carry, else the
+/// volume or extent that differs, in words.
+fn reproduces(scene: &Obj<'_>, t: &presets::Preset, item: &Value) -> PyResult<Result<(), String>> {
+    let name = item["name"].as_str().unwrap_or("The part").to_owned();
+    let missing: Vec<&str> = item["missing"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if !missing.is_empty() {
+        return Ok(Err(format!("{name}: its {} is not part of its recipe; driving it would lose it", missing.join(" and "))));
+    }
+    let Some(uid) = item["replaces"].as_str() else { return Ok(Ok(())) };
+    let Some(master) = master_of(scene, t)? else { return Ok(Ok(())) };
+    let mut found = HashMap::new();
+    let gone = BTreeSet::from([uid.to_owned()]);
+    find_replaced(&master, &master, &gone, &mut found)?;
+    let Some(child) = found.remove(uid) else { return Ok(Ok(())) };
+    let (sweep, points, planes) = match recipe_sweep(item, &name) {
+        Ok(v) => v,
+        Err(e) => return Ok(Err(e)),
+    };
+    let part = RecipePart { key: String::new(), name: name.clone(), sweep, points, planes, xform: DMat4::IDENTITY, replaces: None, material: None };
+    let made = match recipe_mesh(scene.py(), &part) {
+        Ok(m) => m,
+        Err(e) => return Ok(Err(e.to_string())),
+    };
+    let (v0, lo0, hi0) = measure(&child.getattr("mesh")?)?;
+    let (v1, lo1, hi1) = measure(&made)?;
+    let size = (hi0 - lo0).length().max(1e-3);
+    if (v1 - v0).abs() > 1e-6 * v0.max(1e-9) + 1e-12 || lo0.distance(lo1) > 1e-6 * size + 1e-7 || hi0.distance(hi1) > 1e-6 * size + 1e-7 {
+        let m3 = |v: f64| format!("{} m³", built_types::show_number((v * 1e6).round() / 1e6));
+        return Ok(Err(format!("{name}: its recipe gives {} where the part is {} (an edit or cut it does not carry); driving it would change it", m3(v1), m3(v0))));
+    }
+    Ok(Ok(()))
+}
+
 /// The recipe parts of a parametric copy, each with the numbers Drive
 /// from… offers (board B3): `[{key, name, fields: [{field, label, value,
-/// expr}]}]`, values for this copy.
+/// expr, unit, domain}], refused}]`, values for this copy; `refused` names
+/// what its recipe cannot carry.
 #[pyfunction]
 fn component_parts<'p>(scene: &Obj<'p>, placement: &Obj<'p>) -> PyResult<Obj<'p>> {
     let py = scene.py();
@@ -1908,9 +2357,11 @@ fn component_parts<'p>(scene: &Obj<'p>, placement: &Obj<'p>) -> PyResult<Obj<'p>
         }
         let fields: Vec<Value> = recipe_fields(&now)
             .into_iter()
-            .map(|(f, label, v)| json!({"field": f, "label": label, "value": v, "expr": item["fields"].get(&f)}))
+            .map(|(f, label, v, d)| json!({"field": f, "label": label, "value": v, "expr": item["fields"].get(&f), "unit": d.unit, "domain": d.to_json()}))
             .collect();
-        out.push(json!({"key": item["key"], "name": item["name"], "fields": fields}));
+        let missing: Vec<&str> = item["missing"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let refused = (!missing.is_empty()).then(|| format!("Its {} is not part of its recipe", missing.join(" and ")));
+        out.push(json!({"key": item["key"], "name": item["name"], "fields": fields, "refused": refused}));
     }
     to_py_value(py, &json!(out))
 }
@@ -1918,8 +2369,10 @@ fn component_parts<'p>(scene: &Obj<'p>, placement: &Obj<'p>) -> PyResult<Obj<'p>
 /// Drive from… (board B3): one number of a recipe part follows an
 /// expression of the component's parameters (`expr`; none returns it to a
 /// plain number). A drawn sweep of the master becomes a recipe part of the
-/// template the first time (its geometry as drawn); every copy is
-/// re-evaluated in the same step, each value set running the recipe once.
+/// template the first time (its geometry as drawn, its end cuts carried,
+/// in its place in the assembly), refused when its recipe would not give
+/// the part as it is; every copy is re-evaluated in the same step, each
+/// value set running the recipe once.
 #[pyfunction]
 #[pyo3(signature = (history, placement, part, field, expr=None))]
 fn component_drive<'p>(history: &Obj<'p>, placement: &Obj<'p>, part: &str, field: &str, expr: Option<&Obj<'p>>) -> PyResult<Bound<'p, PyDict>> {
@@ -1945,6 +2398,12 @@ fn component_drive<'p>(history: &Obj<'p>, placement: &Obj<'p>, part: &str, field
         }
         None => None,
     };
+    let lifted = t.values.get("contents").and_then(Value::as_array).is_some_and(|l| l.iter().any(|c| c["key"] == part));
+    if !lifted {
+        if let Err(why) = reproduces(&scene, &t, &item)? {
+            return Err(err(why));
+        }
+    }
     let contents = t.values.entry("contents".to_owned()).or_insert_with(|| json!([]));
     let list = contents.as_array_mut().ok_or_else(|| err("Invalid contents"))?;
     let at = match list.iter().position(|c| c["key"] == part) {
@@ -1979,6 +2438,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(component_parts, m)?)?;
     m.add_function(wrap_pyfunction!(component_drive, m)?)?;
     m.add_function(wrap_pyfunction!(component_set, m)?)?;
+    m.add_function(wrap_pyfunction!(component_save_type, m)?)?;
     m.add_function(wrap_pyfunction!(family_swap, m)?)?;
     m.add_function(wrap_pyfunction!(stretch_definition, m)?)?;
     m.add_function(wrap_pyfunction!(stretch_check, m)?)?;
@@ -2154,5 +2614,95 @@ mod tests {
         assert!(e.starts_with("Rail: length"), "{e}");
         let fields: Vec<String> = recipe_fields(&t.values["contents"][0]).into_iter().map(|f| f.0).collect();
         assert_eq!(fields, ["length", "rotation", "profile.params.height", "profile.params.width"]);
+    }
+
+    #[test]
+    fn a_fields_unit_and_domain_come_from_its_geometry() {
+        // Council G8: a slope is a percentage that may be 0, a fillet may be 0.
+        let mut item = json!({"sweep": {"profile": {"library": "x", "params": {"slope": 8, "radius": 6, "width": 100}}},
+                              "path": {"points": [[0, 0, 0], [1, 0, 0]]}});
+        let fields = recipe_fields(&item);
+        let unit = |f: &str| fields.iter().find(|x| x.0 == f).map(|x| x.3.unit).unwrap();
+        assert_eq!((unit("length"), unit("rotation"), unit("profile.params.slope"), unit("profile.params.radius")), ("mm", "°", "%", "mm"));
+        set_recipe_field(&mut item, "profile.params.slope", 0.).unwrap();
+        set_recipe_field(&mut item, "profile.params.radius", 0.).unwrap();
+        assert_eq!(item["sweep"]["profile"]["params"]["slope"], 0.0);
+        assert_eq!(set_recipe_field(&mut item, "profile.params.slope", -1.).unwrap_err(), "slope -1%: must be at least 0%");
+        assert_eq!(set_recipe_field(&mut item, "profile.params.slope", 100.).unwrap_err(), "slope 100%: must be less than 100%");
+        assert_eq!(set_recipe_field(&mut item, "profile.params.width", 0.).unwrap_err(), "width 0 mm: must be more than 0 mm");
+        set_recipe_field(&mut item, "rotation", -30.).unwrap();
+    }
+
+    #[test]
+    fn a_bent_part_offers_its_section_but_no_length() {
+        // Council G16: a path of several spans keeps its profile fields.
+        let mut item = json!({"sweep": {"profile": {"library": "x", "params": {"width": 40, "height": 30}}},
+                              "path": {"points": [[0, 0, 0], [1, 0, 0], [1, 1, 0.5]]}});
+        let fields: Vec<String> = recipe_fields(&item).into_iter().map(|f| f.0).collect();
+        assert_eq!(fields, ["rotation", "profile.params.height", "profile.params.width"]);
+        assert!(set_recipe_field(&mut item, "length", 500.).unwrap_err().starts_with("length: only a part along one straight span"));
+        set_recipe_field(&mut item, "profile.params.width", 60.).unwrap();
+        let (_, points, _) = recipe_sweep(&item, "Guide").unwrap();
+        assert_eq!(points.len(), 3, "the whole path is kept");
+    }
+
+    #[test]
+    fn an_end_cut_rides_with_the_end_it_trims() {
+        // Council G1: a mitre at the far end stays at the far end when the
+        // part gets longer, at the same angle.
+        let pts = [[0., 0., 0.], [2., 0., 0.]];
+        let n = DVec3::new(1., 1., 0.).normalize();
+        let mitre = cut::EndPlane { uid: "c".into(), end: true, span: 0, origin: DVec3::new(1., 0., 0.), normal: n };
+        let ends = ends_of(&[mitre], &pts, false);
+        let mut item = json!({"path": {"points": pts}, "ends": ends});
+        let planes = planes_of(&item, &pts);
+        assert!(planes[0].origin.distance(DVec3::new(1., 0., 0.)) < 1e-12 && planes[0].normal.distance(n) < 1e-12);
+        set_recipe_field(&mut item, "length", 3000.).unwrap();
+        let longer: Vec<[f64; 3]> = serde_json::from_value(item["path"]["points"].clone()).unwrap();
+        let planes = planes_of(&item, &longer);
+        assert!(planes[0].origin.distance(DVec3::new(2., 0., 0.)) < 1e-12, "1 m before the end, as drawn");
+        assert!(planes[0].normal.distance(n) < 1e-12 && planes[0].end);
+    }
+
+    #[test]
+    fn a_limit_says_the_label_the_bound_and_the_unit() {
+        // Council E14: "Width held at 2400 mm, its maximum", never "W at its limit".
+        let t = bench();
+        let wide = json!({"W": 3000}).as_object().cloned().unwrap();
+        let r = resolve(&t, None, &wide).unwrap();
+        assert_eq!(limit_words(&t, "W", &r, Some(&json!(3000))), "Width held at 2400 mm, its maximum (3000 mm asked)");
+        let r = resolve(&t, None, &json!({"W": 100}).as_object().cloned().unwrap()).unwrap();
+        assert_eq!(limit_words(&t, "W", &r, Some(&json!(100))), "Width held at 1200 mm, its minimum (100 mm asked)");
+        let r = resolve(&t, None, &json!({"drawer": "Diagonal"}).as_object().cloned().unwrap()).unwrap();
+        assert_eq!(r.limited, ["drawer"]);
+        assert_eq!(limit_words(&t, "drawer", &r, Some(&json!("Diagonal"))), "Drawer: Diagonal is not one of its choices · None is used");
+    }
+
+    #[test]
+    fn save_as_type_keeps_the_exact_values_and_the_data_columns() {
+        // Council E3: a catalogue column (cw) drives Width; an order code
+        // drives nothing. The new row is the type's row with cw set to the
+        // copy's exact width, its code kept.
+        let mut t = bench();
+        t.types = Some(json!({"v": 1, "label": "W", "columns": [
+            {"key": "cw", "label": "Catalogue width", "kind": "length", "unit": "mm", "pick": 1, "drives": "W"},
+            {"key": "D", "label": "Depth", "kind": "length", "unit": "mm"},
+            {"key": "H", "label": "Height", "kind": "length", "unit": "mm"},
+            {"key": "code", "label": "Order code", "kind": "text"}],
+            "rows": [{"id": "1650", "values": {"cw": 1650, "D": 700, "H": 900, "code": "WB-1650"}, "aliases": ["bench"]}]}));
+        let own = json!({"W": 1800.0004}).as_object().cloned().unwrap();
+        let r = resolve(&t, Some("1650"), &own).unwrap();
+        assert_eq!(r.custom, ["W"]);
+        let table = saved_row(&t, Some("1650"), &r);
+        let row = table.rows.last().unwrap();
+        assert_eq!(row.values["cw"], json!(1800.0004), "exact, never the shown 3 decimals");
+        assert_eq!(row.values["code"], "WB-1650");
+        assert!(!row.values.contains_key("W") && row.aliases.is_empty());
+        assert_eq!(row.id, "1800");
+        assert_eq!(table.type_name("Workbench", row), "Workbench 1800");
+        // The copy on that row is its type again: nothing Custom.
+        t.types = Some(table.to_value());
+        let back = resolve(&t, Some("1800"), &Map::new()).unwrap();
+        assert!(back.custom.is_empty() && (back.numbers["W"] - 1800.0004).abs() < 1e-9 && back.numbers["slats"] == 11.);
     }
 }

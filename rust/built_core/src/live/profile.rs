@@ -161,6 +161,67 @@ impl Outline {
         }
     }
 }
+/// What a number of a section may be: its unit and admissible range, as
+/// `Profile::outline` checks it (a field offers, validates and reports in
+/// these terms; the outline still checks how the numbers fit together).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Domain {
+    pub unit: &'static str,
+    pub min: Option<f64>,
+    /// The minimum itself is allowed (a zero fillet, a zero slope).
+    pub min_ok: bool,
+    /// An exclusive upper bound.
+    pub below: Option<f64>,
+}
+
+impl Domain {
+    pub const fn positive(unit: &'static str) -> Self {
+        Self { unit, min: Some(0.), min_ok: false, below: None }
+    }
+    pub const fn zero_or_more(unit: &'static str) -> Self {
+        Self { unit, min: Some(0.), min_ok: true, below: None }
+    }
+    pub const fn any(unit: &'static str) -> Self {
+        Self { unit, min: None, min_ok: true, below: None }
+    }
+    /// The value's failure in words ("must be more than 0 mm"), or None.
+    pub fn refuses(&self, v: f64) -> Option<String> {
+        let n = built_types::show_number;
+        if !v.is_finite() {
+            return Some("must be a number".into());
+        }
+        if let Some(lo) = self.min {
+            if v < lo || (!self.min_ok && v <= lo) {
+                return Some(format!("must be {} {}{}", if self.min_ok { "at least" } else { "more than" }, n(lo), self.suffix()));
+            }
+        }
+        if let Some(hi) = self.below {
+            if v >= hi {
+                return Some(format!("must be less than {}{}", n(hi), self.suffix()));
+            }
+        }
+        None
+    }
+    fn suffix(&self) -> String {
+        if self.unit.is_empty() { String::new() } else if self.unit == "°" || self.unit == "%" { self.unit.to_owned() } else { format!(" {}", self.unit) }
+    }
+    pub fn to_json(self) -> serde_json::Value {
+        serde_json::json!({"unit": self.unit, "min": self.min, "min_ok": self.min_ok, "below": self.below})
+    }
+}
+
+/// The domain of a section's parameter by its key (`outline` reads these):
+/// the flange slope is a percentage below 100, fillets, toe radii and the
+/// flange's measuring point may be zero, every other dimension is a length
+/// above zero.
+pub fn param_domain(key: &str) -> Domain {
+    match key {
+        "slope" => Domain { unit: "%", min: Some(0.), min_ok: true, below: Some(100.) },
+        "radius" | "toe" | "flange_at" | "inner" => Domain::zero_or_more("mm"),
+        _ => Domain::positive("mm"),
+    }
+}
+
 impl Profile {
     /// The family the outline is drawn from: the built-in size's, else the
     /// one carried with the row (a pack size).

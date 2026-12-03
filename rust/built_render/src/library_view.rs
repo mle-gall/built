@@ -176,7 +176,7 @@ pub fn facet_value(facet: &str) -> Option<&str> {
     matches!(facet, "colour" | "image" | "sweep" | "cut" | "repeat" | "junction").then_some(facet)
 }
 /// Verb ids and their menu labels (a type relabels "apply").
-pub const VERBS: [(&str, &str); 28] = [("typeplace", "Place"), ("typedup", "Duplicate to edit"), ("typeedit", "Edit table"), ("typecsv", "Export CSV…"), ("typehide", "Hide types in pickers…"), ("size", "Set dimensions…"), ("share", "Share pack…"), ("modelupdate", "Update this model's copy"), ("apply", "Use"), ("edit", "Edit in the inspector"), ("duplicate", "Duplicate"),
+pub const VERBS: [(&str, &str); 29] = [("typeplace", "Place"), ("typecut", "Use in Cut"), ("typedup", "Duplicate to edit"), ("typeedit", "Edit table"), ("typecsv", "Export CSV…"), ("typehide", "Hide types in pickers…"), ("size", "Set dimensions…"), ("share", "Share pack…"), ("modelupdate", "Update this model's copy"), ("apply", "Use"), ("edit", "Edit in the inspector"), ("duplicate", "Duplicate"),
     ("rename", "Rename"), ("keep", "Save to Library…"), ("unkeep", "Remove from My library"),
     ("select", "Select uses"), ("replace", "Replace selection with this"), ("keepfile", "Keep when unused"),
     ("unkeepfile", "Stop keeping in file"), ("delete", "Delete…"), ("save", "Save to Library…"),
@@ -656,7 +656,7 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
     };
     let host = e.defaults.iter().find(|r| r.0 == "Host").map(|r| &r.1);
     SheetItem {
-        id: e.key.clone(), right: if t=="components" {if matches!(e.source.as_str(),"model"|"linked") {e.uses.to_string()} else {"—".into()}} else {host.cloned().unwrap_or_default()}, label: shown, sub: if t=="components" && e.types.is_some() {
+        id: e.key.clone(), right: if t=="components" {if facets::counted(e) {e.uses.to_string()} else {"—".into()}} else {host.cloned().unwrap_or_default()}, label: shown, sub: if t=="components" && e.types.is_some() {
             // The class column keeps the class; whether the geometry follows
             // the types is said beside it (board A2), the count in the tip.
             let facet = if e.geometry.is_empty() { "follows" } else { e.geometry.as_str() };

@@ -267,7 +267,22 @@ pub(in crate::live) fn remove_junction(scene: &Obj<'_>, t: &mut LiveTable, uid: 
     let Some(j) = t.rows.get(uid).cloned() else {
         return Ok(());
     };
+    // Its parts' placements go with their assembly: a detail put back with
+    // the same part keys (another detail, a swapped item) makes them anew.
+    let mut parts = Vec::new();
+    let mut pending = vec![j.uid.clone()];
+    while let Some(parent) = pending.pop() {
+        for child in t.owned.get(&parent).cloned().unwrap_or_default() {
+            if let Some(r) = t.rows.get(&child) {
+                parts.push(r.owner.clone());
+            }
+            pending.push(child);
+        }
+    }
     remove_descendants(t, &j.uid)?;
+    for owner in parts.iter().filter(|o| **o != j.owner) {
+        Arc::make_mut(&mut t.groups).remove(owner);
+    }
     if let Some(g) = group(scene.py(), t, &j.owner) {
         let parent = doc::lock()
             .node(t.groups[&j.owner])
