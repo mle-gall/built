@@ -329,6 +329,7 @@ def collect_objects(scene, memo: dict | None = None) -> list[dict]:
         out.append({
             "key": ("faces", obj_id),
             "class": tag.get("class", ""),
+            "type": tag.get("type"),
             "name": tag.get("name", ""),
             "area": face_set_area(faces),
             "volume": face_set_volume(faces),
@@ -351,6 +352,7 @@ def collect_objects(scene, memo: dict | None = None) -> list[dict]:
                 out.append({
                     "key": ("group-faces", id(g), obj_id),
                     "class": ftag.get("class", ""),
+                    "type": ftag.get("type"),
                     "name": ftag.get("name", ""),
                     "area": area,
                     "volume": volume,
@@ -378,6 +380,7 @@ def collect_objects(scene, memo: dict | None = None) -> list[dict]:
         obj = {
             "key": ("group", id(g)),
             "class": tag.get("class", ""),
+            "type": tag.get("type"),
             "name": tag.get("name", ""),
             "area": area,
             "volume": volume,
@@ -741,8 +744,9 @@ def quantities_csv(scene, schedule=None) -> str:
         vol = "" if obj["volume"] is None else f"{obj['volume']:.4f}"
         group = obj.get("group")
         copy_name = group.name if group is not None else ""
-        key = (group.ifc or {}).get("type") if group is not None else None
-        type_name = types.get(key, {}).get("name") or key or ""
+        key = obj.get("type")
+        entry = types.get(key) if isinstance(key, str) else None
+        type_name = (entry.get("name") or key) if isinstance(entry, dict) else ""
         writer.writerow((obj["class"], obj["name"] or copy_name, met, unit,
                          f"{obj['area']:.4f}", vol, type_name, copy_name))
     return stream.getvalue()
