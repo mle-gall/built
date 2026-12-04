@@ -788,10 +788,9 @@ impl Editor {
                 ui.spacing_mut().item_spacing.x = 6.;
                 ui.add_space(8.);
                 ui.label(egui::RichText::new("↗").font(tokens::meta()).color(tokens::ACCENT));
-                if kit::row_link(ui, "Propose from its size").clicked() {
+                if kit::row_link(ui, "Propose from its size").on_hover_text("Width, Depth and Height, set by the type").clicked() {
                     send(out, "template.propose", Value::Null);
                 }
-                kit::caption_plain(ui, "(Width, Depth, Height)");
             });
         }
         for p in params {
