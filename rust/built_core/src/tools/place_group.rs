@@ -63,10 +63,11 @@ pub struct PlaceGroup {
     normal: Option<P3>,
     segments: Vec<[P3; 2]>,
     hosted: bool,
-    /// The hosted role's plan symbol (`swing`, `sash` or none) and the
-    /// host classes it may sit in.
-    symbol: String,
+    /// The host classes the hosted role may sit in.
     hosts: Vec<String>,
+    /// The copy's plan symbol (its template's), in the copy's frame
+    /// relative to the anchor like `segments`: previewed where it lands.
+    symbol: Vec<[P3; 2]>,
     /// The copy's class and the hosted detail it names.
     class: String,
     detail: Option<String>,
@@ -208,7 +209,8 @@ impl Tool for PlaceGroup {
                 self.segments = lines;
             }
             "dimensions" => self.dimensions = serde_json::from_value(v.clone()).ok(),
-            // The copy's hosted role: {hosts, symbol, sill (mm)}.
+            "plan_symbol" => self.symbol = serde_json::from_value(v.clone()).unwrap_or_default(),
+            // The copy's hosted role: {hosts, sill (mm)}.
             "host_role" => {
                 let Some(role) = crate::hosted_openings::HostRole::from_json(v) else {
                     return false;
@@ -216,7 +218,6 @@ impl Tool for PlaceGroup {
                 self.hosted = true;
                 self.sill = role.sill;
                 self.reveal = role.offset;
-                self.symbol = role.symbol;
                 self.hosts = role.hosts;
                 self.class = role.class;
                 self.detail = role.detail;
@@ -290,7 +291,7 @@ impl Tool for PlaceGroup {
             if click && self.opening.is_some() && !self.invalid {
                 let wall = self.wall.as_ref().unwrap();
                 let args = json!({"template":uid,"offset":self.offset,"basis":self.basis(),
-                    "wall_host":{"uid":wall.uid,"outline":self.opening,"normal":wall.normal,"up":wall.up().to_array(),"symbol":self.symbol,"initial_offset":self.reveal,"sill":self.sill,"offset":self.reveal,"flipped":self.flipped}});
+                    "wall_host":{"uid":wall.uid,"outline":self.opening,"normal":wall.normal,"up":wall.up().to_array(),"initial_offset":self.reveal,"sill":self.sill,"offset":self.reveal,"flipped":self.flipped}});
                 if h.run(&Command {
                     name: "place_group",
                     args,
@@ -343,16 +344,6 @@ impl Tool for PlaceGroup {
                 p.lines
                     .push(Preview::rubber(outline[i], outline[(i + 1) % 4]));
             }
-            if let Some(n) = self.normal {
-                for [a, b] in crate::hosted_openings::symbol(
-                    outline.map(DVec3::from),
-                    n.into(),
-                    &self.symbol,
-                    self.flipped,
-                ) {
-                    p.lines.push(Preview::rubber(a.into(), b.into()));
-                }
-            }
             p.value = Some(super::preview::ValueAnchor {
                 at: outline[1],
                 label: "Along face from base ; Offset from face",
@@ -364,6 +355,7 @@ impl Tool for PlaceGroup {
             p.lines.extend(
                 self.segments
                     .iter()
+                    .chain(&self.symbol)
                     .map(|[a, b]| Preview::rubber(map(*a), map(*b))),
             );
         }

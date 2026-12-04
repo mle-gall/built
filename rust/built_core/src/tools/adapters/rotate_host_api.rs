@@ -71,7 +71,7 @@ fn host_copy_changed<'py>(a: &Args<'py>) -> Reply<'py> {
     viewport.call_method0("update")?;
     Ok(none(py))
 }
-/// The box grips show until the swing starts: before the centre and
+/// The box grips show until the turn starts: before the centre and
 /// before the start point (both are taken on a grip, exactly).
 fn grips_wanted(tool: &Obj<'_>) -> PyResult<bool> {
     Ok(tool.getattr("ref_point")?.is_none())
@@ -167,7 +167,7 @@ fn host_rotation_preview<'py>(a: &Args<'py>) -> Reply<'py> {
     tool.call_method1("_apply_preview", (&viewport, &angle))?;
     Ok(none(py))
 }
-fn host_swing_angle<'py>(a: &Args<'py>) -> Reply<'py> {
+fn host_turn_angle<'py>(a: &Args<'py>) -> Reply<'py> {
     let tool = a.get_item(0)?;
     if tool.getattr("_copy")?.is_truthy()? && !tool.getattr("hover_point")?.is_none() {
         return tool.call_method1("_angle_to", (tool.getattr("hover_point")?,));
@@ -512,7 +512,7 @@ pub(super) const METHODS: &[Method] = &[
     ("on_hover", Mode::Method, on_hover, &["self", "ctx"], "", ""),
     ("host_protractor_hover", Mode::Method, host_protractor_hover, &["self", "viewport", "_"], "", ""),
     ("host_rotation_preview", Mode::Method, host_rotation_preview, &["self", "viewport", "angle"], "", ""),
-    ("host_swing_angle", Mode::Method, host_swing_angle, &["self", "viewport", "_"], "", ""),
+    ("host_turn_angle", Mode::Method, host_turn_angle, &["self", "viewport", "_"], "", ""),
     ("on_release", Mode::Method, on_release, &["self", "viewport"], "None", "A real DRAG from the centre fixes the rotation axis along it\n(the classic fold gesture); a plain click keeps the inferred plane.\nThe gesture lives in :class:`ProtractorBase`, shared with the\nProtractor tool."),
     ("on_value", Mode::Method, on_value, &["self", "viewport", "value"], "", ""),
     ("on_array_value", Mode::Method, on_array_value, &["self", "viewport", "count", "mode", "step=None"], "", ""),
@@ -520,8 +520,8 @@ pub(super) const METHODS: &[Method] = &[
     ("close_array_window", Mode::Method, close_array_window, &["self"], "", ""),
     ("host_park_rotation", Mode::Method, host_park_rotation, &["self", "viewport", "_"], "", ""),
     ("host_end_rotation", Mode::Method, host_end_rotation, &["self", "viewport", "_"], "", ""),
-    ("snap_excluded", Mode::Method, snap_excluded, &["self"], "", "The geometry swinging live, left out of the snap candidates so\nthe tool never infers against itself (issue #19). Mirrors\nMoveTool.snap_excluded; in copy mode the original stays put."),
-    ("moving_guide_ids", Mode::Method, moving_guide_ids, &["self"], "set", "The guides swinging live, kept out of the snap (#627)."),
+    ("snap_excluded", Mode::Method, snap_excluded, &["self"], "", "The geometry turning live, left out of the snap candidates so\nthe tool never infers against itself (issue #19). Mirrors\nMoveTool.snap_excluded; in copy mode the original stays put."),
+    ("moving_guide_ids", Mode::Method, moving_guide_ids, &["self"], "set", "The guides turning live, kept out of the snap (#627)."),
     ("rubber_band_lines", Mode::Method, rubber_band_lines, &["self"], "", ""),
     ("value_label", Mode::Method, value_label, &["self"], "", ""),
     ("vcb_caption", Mode::Method, vcb_caption, &["self"], "str", ""),

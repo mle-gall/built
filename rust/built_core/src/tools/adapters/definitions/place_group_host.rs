@@ -36,6 +36,17 @@ fn place_group_host_init<'py>(a: &Args<'py>) -> Reply<'py> {
                 .into_bound_py_any(py)?,
         ),
     )?;
+    // The copy's plan symbol, previewed with it (a door's leaf and arc).
+    {
+        let at = crate::math::xyz(&tool.getattr("_anchor")?)?;
+        let lines: Vec<[[f64; 3]; 2]> = crate::live::plan_symbols::of_placed(&group, crate::live::plan_symbols::Detail::Fine)?
+            .into_iter()
+            .map(|s| s.map(|p| (p - at).to_array()))
+            .collect();
+        if !lines.is_empty() {
+            tool.getattr("_machine")?.call_method1("set", ("plan_symbol", lines.into_bound_py_any(py)?))?;
+        }
+    }
     tool.setattr("_wall_family", false)?;
     // A copy with a hosted role is placed into a face of its host.
     let role = if group.getattr_opt("ext")?.is_some_and(|e| !e.is_none()) {
