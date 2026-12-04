@@ -713,7 +713,10 @@ def shared_window_setup(app, independent=False):
     from tests.test_mount_changes import accept, edge
     from tests.test_library_huge_perf import process_memory, metal_allocated_bytes
 
+    import weakref
+
     win = app.window
+    scenes = []
     hosts = []
     first_draw = []
     samples = []
@@ -725,6 +728,7 @@ def shared_window_setup(app, independent=False):
     def prepare():
         nonlocal editor
         editor = win._doc
+        scenes.append(weakref.ref(editor.viewport.scene))
         window_memory["editor"] = dict(**process_memory(), metal=metal_allocated_bytes())
         for i in range(2):
             host = win.new_document()
@@ -736,11 +740,13 @@ def shared_window_setup(app, independent=False):
             assert win._host.frame() is not None
             first_draw.append((perf_counter() - start) * 1000)
             hosts.append(host)
+            scenes.append(weakref.ref(host.viewport.scene))
             window_memory[f"host{i+1}"] = dict(**process_memory(), metal=metal_allocated_bytes())
 
     def observe(host):
         view = host.stand_in
         win.activate_document(host)
+        assert list(host.viewport.scene.selection) == [host.viewport.scene.groups[0]]
         site = hosts.index(host)
         camera = host.viewport.camera
         camera.set_view("iso" if site else "top")
@@ -875,6 +881,8 @@ def shared_window_setup(app, independent=False):
         if not hosts and name in window_memory:
             name = "settled"
         window_memory[name] = dict(**process_memory(), metal=metal_allocated_bytes())
+        if name == "settled":
+            window_memory[name]["surviving_scenes"] = sum(ref() is not None for ref in scenes)
         report = Path(__file__).with_suffix(".json")
         data = json.loads(report.read_text()) if report.exists() else dict(first_draw_ms=first_draw)
         data["window_memory"] = window_memory
@@ -891,12 +899,7 @@ def shared_window_setup(app, independent=False):
     app.add_menu_action("Measure released resources", record_release)
 
 
-@pytest.mark.perf
-@pytest.mark.window
-@pytest.mark.skipif(os.environ.get("BUILT_PERF") != "1" or os.environ.get("BUILT_WINDOW_TESTS") != "1",
-                    reason="release measurement with a native window")
-@pytest.mark.parametrize("mode", ["shared", "shared-lifetime", "independent"])
-def test_shared_link_presented_edits(tmp_path, mode):
+def shared_window_measurement(tmp_path, mode):
     import re
     import shutil
     import sys
@@ -937,14 +940,42 @@ def test_shared_link_presented_edits(tmp_path, mode):
     data["display_hz"] = int(rate[1]) / 1000 if rate else None
     report.write_text(json.dumps(data, indent=2))
     record_link_measurement(f"window-{mode}", data)
-    if mode == "shared":
-        if not data["display_hz"]:
-            pytest.skip("display did not report a refresh rate for the submission budget")
-        # Report host submission, since physical scanout is not exposed by wgpu.
+    return data
+
+
+@pytest.mark.perf
+@pytest.mark.window
+@pytest.mark.skipif(os.environ.get("BUILT_PERF") != "1" or os.environ.get("BUILT_WINDOW_TESTS") != "1",
+                    reason="release measurement with a native window")
+def test_shared_link_presented_edits(tmp_path):
+    import math
+    data = shared_window_measurement(tmp_path, "shared")
+    memory = data["window_memory"]
+    # Allow temporary save allocations up to 15% of the current footprint.
+    assert memory["save"]["peak"] <= max(memory["before_save"]["peak"],
+                                         memory["before_save"]["footprint"] * 1.15)
+    samples = sorted(sample["present_ms"] for sample in data["samples"])
+    assert samples[math.ceil(.95 * len(samples)) - 1] <= 1000 / 120
+    if data["display_hz"]:
         frame_ms = 1000 / data["display_hz"]
-        overruns = [s for s in data["samples"]
-                    if s["present_ms"] >= frame_ms + s["projection_ms"] + s["update_ms"]]
-        assert not overruns, (frame_ms, overruns)
+        assert all(s["present_ms"] < frame_ms + s["projection_ms"] + s["update_ms"]
+                   for s in data["samples"])
+
+
+@pytest.mark.perf
+@pytest.mark.window
+@pytest.mark.skipif(os.environ.get("BUILT_PERF") != "1" or os.environ.get("BUILT_WINDOW_TESTS") != "1",
+                    reason="release measurement with a native window")
+def test_shared_link_last_close(tmp_path):
+    shared = shared_window_measurement(tmp_path / "shared", "shared-lifetime")
+    control = shared_window_measurement(tmp_path / "control", "independent")
+    assert shared["window_memory"]["settled"]["surviving_scenes"] == 0
+    assert control["window_memory"]["settled"]["surviving_scenes"] == 0
+    for field in ("rss", "footprint"):
+        # Allow variation in the blank window, heap pages and pending GPU releases.
+        assert shared["window_memory"]["settled"][field] <= (
+            control["window_memory"]["settled"][field] + 256 * 1024**2
+        )
 
 
 if __name__ == "__main__":
