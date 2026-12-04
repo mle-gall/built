@@ -23,7 +23,7 @@
 mod assembly;
 mod definition;
 pub(crate) mod geometry;
-use definition::DefinitionRef;
+pub(crate) use definition::DefinitionRef;
 use std::sync::Arc;
 mod anchor;
 pub(crate) mod history;
@@ -332,7 +332,7 @@ impl ListId {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct PlacementData {
     pub definition: Option<Arc<DefinitionRef>>,
     pub uid: Option<String>,
@@ -360,7 +360,7 @@ pub struct TagData {
 
 /// A named paint recipe (`built_core.materials.Material`). The registry that
 /// names it (`scene.materials`) stays a Python dict in slice 1.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct MaterialData {
     pub name: Option<String>,
     /// Persistent uid, kept on rename and edits (docs/persistent-ids.md).

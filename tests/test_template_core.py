@@ -78,7 +78,7 @@ def test_open_registry_only_template(tmp_path):
     igz.save_scene(opened, path)
     with ZipFile(path) as archive:
         manifest = json.loads(archive.read("document.json"))
-    assert manifest["built_format"] == 3
+    assert manifest["built_format"] == 4
     assert manifest["ext"]["built.presets"]["rows"][0]["primitive"] == "template"
 
 
@@ -262,7 +262,7 @@ def test_migrate_archived_document_corpus(tmp_path):
             migrated = tmp_path / f"migrated-{i}.built"
             igz.save_scene(scene, migrated)
             with ZipFile(migrated) as current:
-                assert json.loads(current.read("document.json"))["built_format"] == 3, member
+                assert json.loads(current.read("document.json"))["built_format"] == 4, member
             restored = Scene()
             igz.load_into(restored, migrated)
             assert len(restored.groups) == len(scene.groups), member

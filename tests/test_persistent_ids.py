@@ -99,7 +99,7 @@ def test_format_2_round_trip_keeps_every_id(tmp_path):
     path = tmp_path / "a.built"
     igz.save_scene(sc, path)
     data = manifest(path)
-    assert data["built_format"] == 3 and data["requires"] == []
+    assert data["built_format"] == 4 and data["requires"] == []
     assert len(data["doc"]["id"]) == 32 and data["doc"]["origins"][0] == "0"
     assert data["scene"]["geom"]["uid"] == E.ROOT_DEFINITION
     proto_uid = data["scene"]["protos"][0]["geom"]["uid"]

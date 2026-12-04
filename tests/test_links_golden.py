@@ -144,6 +144,11 @@ def fingerprint(scene, tmp, *, build=False):
     for key, entry in _registry(scene).items():
         e = dict(entry) if isinstance(entry, dict) else entry
         if isinstance(e, dict):
+            # The format-3 reference compares displayed values. Format-4
+            # identity tables have their own save/reopen assertions.
+            e.pop("material_bindings", None)
+            e.pop("source_tag_names", None)
+            e.pop("source_folder_names", None)
             if "loaded_mtime_ns" in e:
                 e["loaded_mtime_ns"] = True
             if "folder_uids" in e:

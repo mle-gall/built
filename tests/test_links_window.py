@@ -187,15 +187,15 @@ def test_project_edits_only_the_addressed_link_subset_and_undoes_without_source(
     assert first.children == [old_first] and first.children[0] is old_first
     assert second.children[0].name == "Window" and links.link_of(second)["select"] == subsets[1]
     updated = second.children[0]
-    path.unlink()  # undo and redo replay the captured definition
+    path.unlink()  # the mounted revision remains available offline
     history = win.viewport.history
-    assert history.undo() and second.children[0] is old_second and links.link_of(second)["select"] == subsets[0]
-    assert history.redo() and second.children[0] is updated and links.link_of(second)["select"] == subsets[1]
+    assert history.undo() and second.children[0].uid == old_second.uid and links.link_of(second)["select"] == subsets[0]
+    assert history.redo() and second.children[0].uid == updated.uid and links.link_of(second)["select"] == subsets[1]
     assert first.children[0] is old_first
     before = history.revision
     with pytest.raises(ValueError):
         commands.run(history, "edit_link_subset", placement=scene.occurrence_path(second), text='{"bad": true}')
-    assert history.revision == before and second.children[0] is updated
+    assert history.revision == before and second.children[0].uid == updated.uid
 
 
 @pytest.mark.parametrize("nested", [True, False, None])

@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Linked files read from disk (`core/links.py`): a source loaded into a
-//! definition renamed into the host, a link made from it, a file read
-//! again into every placement of it, the links of a document just opened
-//! resolved, the nested-link policy switched, the host's overrides
-//! cleared, the relative paths written for a new host location.
-//!
-//! Each step is the Python's, call for call, over the same Python objects
-//! (the readers, `Scene`, `Group`, `LinkMeshes`), so the links goldens
-//! (`tests/test_links_golden.py`) hold. A source being read is on a
-//! per-thread stack, the cycle guard. `built_core.links.LinkError` is what a
-//! source that cannot be linked raises.
+//! Read source revisions, bind a host namespace and publish linked placements.
+//! The ancestry stack guards nested reads, including filesystem aliases.
 
 use std::cell::RefCell;
 
@@ -24,6 +15,32 @@ type Obj<'py> = Bound<'py, PyAny>;
 thread_local! {
     /// The sources being read on this thread, normalised (cycle guard).
     static LOADING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static MOUNT_HOST: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn same_document(a: &str, b: &str) -> bool {
+    if a == b { return true; }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+            return (a.dev(), a.ino()) == (b.dev(), b.ino());
+        }
+    }
+    std::fs::canonicalize(a).is_ok_and(|a| std::fs::canonicalize(b).is_ok_and(|b| a == b))
+}
+
+fn with_host<T>(host: Option<&Obj<'_>>, action: impl FnOnce() -> PyResult<T>) -> PyResult<T> {
+    let Some(host) = host else { return action(); };
+    let path = links::norm(host)?;
+    let previous = MOUNT_HOST.with(|h| h.replace(Some(path)));
+    let result = action();
+    MOUNT_HOST.with(|h| h.replace(previous));
+    result
+}
+
+fn back_to_host(path: &str) -> bool {
+    MOUNT_HOST.with(|h| h.borrow().as_ref().is_some_and(|host| same_document(host, path)))
 }
 
 fn none(py: Python<'_>) -> Obj<'_> {
@@ -69,6 +86,21 @@ pub fn locate<'py>(link: &Obj<'py>, host_path: Option<&Obj<'py>>) -> PyResult<Op
     Ok(p.call_method0("is_file")?.is_truthy()?.then_some(p))
 }
 
+/// Keep the host-owned settings with the descriptor when the whole project moves.
+pub(crate) fn follow_locator(scene: &Obj<'_>, link: &Obj<'_>, found: &Obj<'_>) -> PyResult<()> {
+    let old = links::norm(&link.get_item("path")?)?;
+    let new = links::norm(found)?;
+    if old != new {
+        let reg = links::registry(scene)?;
+        if reg.contains(&old)? {
+            let settings = reg.call_method1("pop", (&old,))?;
+            reg.call_method1("setdefault", (&new, settings))?;
+        }
+        link.set_item("path", found.str()?)?;
+    }
+    Ok(())
+}
+
 /// `{"path": absolute, "rel": relative to the host's folder}` (no `rel`
 /// across drives).
 #[pyfunction]
@@ -92,7 +124,7 @@ pub fn link_record<'py>(path: &Obj<'py>, host_path: Option<&Obj<'py>>) -> PyResu
 /// The groups of a subset of `src`: the placements `select` names (uids
 /// or occurrence paths, or a Navigator filter), each detached with its
 /// subtree and placed where it was in the source.
-fn subset<'py>(py: Python<'py>, src: &Obj<'py>, path: &Obj<'py>, select: &Obj<'py>, groups: Vec<Obj<'py>>)
+fn subset<'py>(py: Python<'py>, src: &Obj<'py>, path: &Obj<'py>, select: &Obj<'py>, groups: Vec<Obj<'py>>, include_nested: bool)
                -> PyResult<(Vec<Obj<'py>>, Obj<'py>)> {
     let m4 = module(py, "built_core")?.getattr("Matrix4")?;
     let refs = get(select, "uids")?;
@@ -119,8 +151,9 @@ fn subset<'py>(py: Python<'py>, src: &Obj<'py>, path: &Obj<'py>, select: &Obj<'p
     }
     let mut selected: Vec<(Obj<'py>, Obj<'py>)> = Vec::new();
     fn visit<'py>(items: Vec<Obj<'py>>, parent: &Obj<'py>, m4: &Obj<'py>, wanted: &Bound<'py, PySet>,
-                  targets: &Bound<'py, PySet>, out: &mut Vec<(Obj<'py>, Obj<'py>)>) -> PyResult<()> {
+                  targets: &Bound<'py, PySet>, out: &mut Vec<(Obj<'py>, Obj<'py>)>, include_nested: bool) -> PyResult<()> {
         for group in items {
+            if !include_nested && links::is_linked(&group)? { continue; }
             let xf = group.getattr("xform")?;
             let own = if xf.is_truthy()? { xf } else { m4.call0()? };
             let world = parent.mul(own)?;
@@ -129,17 +162,18 @@ fn subset<'py>(py: Python<'py>, src: &Obj<'py>, path: &Obj<'py>, select: &Obj<'p
             } else {
                 let kids = group.getattr("children")?;
                 let kids: Vec<Obj<'py>> = if kids.is_truthy()? { kids.try_iter()?.collect::<PyResult<_>>()? } else { Vec::new() };
-                visit(kids, &world, m4, wanted, targets, out)?;
+                visit(kids, &world, m4, wanted, targets, out, include_nested)?;
             }
         }
         Ok(())
     }
-    visit(groups, &m4.call0()?, &m4, &wanted, &targets, &mut selected)?;
-    fn detached<'py>(group: &Obj<'py>) -> PyResult<Obj<'py>> {
+    visit(groups, &m4.call0()?, &m4, &wanted, &targets, &mut selected, include_nested)?;
+    fn detached<'py>(group: &Obj<'py>, include_nested: bool) -> PyResult<Obj<'py>> {
         let copy = links::clone_shell_of(group)?;
         let mut kids = Vec::new();
         for c in group.getattr("children")?.try_iter()? {
-            kids.push(detached(&c?)?);
+            let c = c?;
+            if include_nested || !links::is_linked(&c)? { kids.push(detached(&c, include_nested)?); }
         }
         copy.setattr("children", PyList::new(group.py(), kids)?)?;
         Ok(copy)
@@ -152,7 +186,7 @@ fn subset<'py>(py: Python<'py>, src: &Obj<'py>, path: &Obj<'py>, select: &Obj<'p
     let row_id = module(py, "built_core.link_structure")?.getattr("row_id")?;
     let mut out = Vec::new();
     for (group, world) in selected {
-        let part = detached(&group)?;
+        let part = detached(&group, include_nested)?;
         let uid: String = group.getattr("uid")?.extract()?;
         if counts[&uid] > 1 || (requested.contains(&group)? && repeated.contains(&uid)?) {
             // Two equal leaf uids can become siblings in a flat subset.
@@ -174,11 +208,16 @@ fn subset<'py>(py: Python<'py>, src: &Obj<'py>, path: &Obj<'py>, select: &Obj<'p
 #[pyo3(name = "link_load_source", signature = (path, select=None, *, include_nested=true, link_meshes=None, progress=None))]
 pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nested: bool, link_meshes: Option<&Obj<'py>>,
                         progress: Option<&Obj<'py>>) -> PyResult<Bound<'py, PyTuple>> {
+    load_source_inner(path, select, include_nested, link_meshes, progress, false)
+}
+
+fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nested: bool,
+    link_meshes: Option<&Obj<'py>>, progress: Option<&Obj<'py>>, project: bool) -> PyResult<Bound<'py, PyTuple>> {
     let py = path.py();
     let key = links::norm(path)?;
     let chain: Option<Vec<String>> = LOADING.with(|s| {
         let s = s.borrow();
-        s.contains(&key).then(|| s.clone())
+        (back_to_host(&key) || s.iter().any(|ancestor| same_document(ancestor, &key))).then(|| s.clone())
     });
     if let Some(chain) = chain {
         let names = chain.iter().map(|p| name_of(py, &PyString::new(py, p))).collect::<PyResult<Vec<_>>>()?;
@@ -189,27 +228,45 @@ pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nest
     }
     LOADING.with(|s| s.borrow_mut().push(key.clone()));
     let read = (|| -> PyResult<(Obj<'py>, Obj<'py>, Obj<'py>)> {
-        let src = module(py, "built_core.scene")?.getattr("Scene")?.call0()?;
-        let kw = PyDict::new(py);
-        kw.set_item("progress", progress.map_or_else(|| none(py), |p| p.clone()))?;
-        kw.set_item("include_links", include_nested)?;
-        kw.set_item("link_meshes", link_meshes.map_or_else(|| none(py), |p| p.clone()))?;
-        module(py, "built_core.formats.igz")?.getattr("load_into")?.call((&src, path_of(py, path)?), Some(&kw))?;
-        if !include_nested {
-            for group in links::linked_groups(&src, None)? {
-                group.call_method0("_detach")?;
+        let revision = crate::document_registry::DocumentRead::begin(&path.extract::<std::path::PathBuf>()?)?;
+        let editor = revision.editor(py)?.map(|s| s.into_bound(py));
+        let editor = if let Some(editor) = editor {
+            let nested = if include_nested { links::linked_groups(&editor, None)? } else { Vec::new() };
+            // A top-level mount can use the editor's nested projections while their
+            // locators still have the revision currently displayed in the editor.
+            let mut current = true;
+            for group in nested {
+                let rec = links::link_of(&group)?.expect("linked group");
+                let path = rec.get_item("path")?;
+                let key = links::norm(&path)?;
+                if back_to_host(&key) || LOADING.with(|s| s.borrow().iter().any(|p| same_document(p, &key))) {
+                    current = false;
+                    break;
+                }
+                if links::is_packed(&editor, &path)? { continue; }
+                let table = links::registry_view(&editor)?;
+                let settings = get(&table, &links::norm(&path)?)?;
+                current = !settings.is_none() && path_of(py, &path)?.call_method0("is_file")?.is_truthy()?
+                    && get(&settings, "loaded_mtime_ns")?.eq(mtime(&path_of(py, &path)?)?)?;
+                if !current { break; }
             }
-        }
-        // A cycle further down is this link's failure too; a source of the
-        // source that is merely missing is not (its copies show empty).
-        if let Some(errors) = src.getattr_opt("link_errors")?.filter(|e| e.is_truthy().unwrap_or(false)) {
-            for err in errors.call_method0("values")?.try_iter()? {
-                let err = err?;
-                if err.contains("links itself")? {
-                    return Err(link_error(py, err.str()?.to_string())?);
+            current.then_some(editor)
+        } else { None };
+        let live = editor.is_some();
+        let src = if let Some(editor) = editor { editor } else {
+            let src = module(py, "built_core.scene")?.getattr("Scene")?.call0()?;
+            let kw = PyDict::new(py);
+            kw.set_item("progress", progress.map_or_else(|| none(py), |p| p.clone()))?;
+            kw.set_item("include_links", include_nested)?;
+            kw.set_item("link_meshes", link_meshes.map_or_else(|| none(py), |p| p.clone()))?;
+            module(py, "built_core.formats.igz")?.getattr("load_into")?.call((&src, path_of(py, path)?), Some(&kw))?;
+            if !include_nested {
+                for group in links::linked_groups(&src, None)? {
+                    group.call_method0("_detach")?;
                 }
             }
-        }
+            src
+        };
         // The source's tag table outlives the component (which consumes
         // the scene's meshes, not its tags).
         let dict_of = |name: &str| -> PyResult<Bound<'py, PyDict>> {
@@ -220,6 +277,9 @@ pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nest
             Ok(out)
         };
         let tags = PyDict::new(py);
+        if let Some(errors) = src.getattr_opt("link_errors")?.filter(|e| e.is_truthy().unwrap_or(false)) {
+            tags.set_item("_link_errors", errors)?;
+        }
         let layers = PyList::empty(py);
         for ly in src.getattr("layers")?.try_iter()? {
             layers.append(ly?.call_method0("to_dict")?)?;
@@ -252,25 +312,80 @@ pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nest
             tags.set_item("structure", structure)?;
         }
         let materials = dict_of("materials")?;
+        if live && !project {
+            for (name, mat) in materials.copy()?.iter() {
+                materials.set_item(name, copy_material(&mat)?)?;
+            }
+        }
         let select = select.filter(|s| !s.is_none());
         links::validate_select(&select.map_or_else(|| none(py), |s| s.clone()))?;
         let figure = module(py, "built_core.document_insert")?.getattr("is_scale_figure")?;
         let mut groups = Vec::new();
-        for g in src.getattr("groups")?.try_iter()? {
+        for g in src.getattr("_root")?.getattr("children")?.try_iter()? {
             let g = g?;
             if (include_nested || !links::is_linked(&g)?) && !figure.call1((&g,))?.is_truthy()? {
                 groups.push(g);
             }
         }
         let (groups, mesh) = match select {
-            Some(sel) => subset(py, &src, path, sel, groups)?,
-            None => (groups, src.getattr("mesh")?),
+            Some(sel) => subset(py, &src, path, sel, groups, include_nested)?,
+            None => (groups, src.getattr("loose_mesh")?),
         };
+        let indexed = live && project && select.is_none();
+        let (groups, mesh) = if live && !indexed {
+            let mut meshes = std::collections::HashMap::new();
+            fn detached_mesh<'py>(mesh: &Obj<'py>, meshes: &mut std::collections::HashMap<usize, Obj<'py>>) -> PyResult<Obj<'py>> {
+                let key = mesh.as_ptr() as usize;
+                if let Some(copy) = meshes.get(&key) { return Ok(copy.clone()); }
+                let copy = links::own_mesh(mesh)?;
+                meshes.insert(key, copy.clone());
+                Ok(copy)
+            }
+            fn project<'py>(group: &Obj<'py>, cls: &Obj<'py>, fields: &[Bound<'py, PyString>], include_nested: bool, meshes: &mut std::collections::HashMap<usize, Obj<'py>>) -> PyResult<Obj<'py>> {
+                let copy = links::clone_shell(group, cls, fields)?;
+                copy.setattr("mesh", detached_mesh(&group.getattr("mesh")?, meshes)?)?;
+                let mut children = Vec::new();
+                for child in group.getattr("children")?.try_iter()? {
+                    let child = child?;
+                    if include_nested || !links::is_linked(&child)? {
+                        children.push(project(&child, cls, fields, include_nested, meshes)?);
+                    }
+                }
+                copy.setattr("children", PyList::new(group.py(), children)?)?;
+                Ok(copy)
+            }
+            let (cls, fields) = links::group_fields(py)?;
+            let projected = groups.iter().map(|g| project(g, &cls, &fields, include_nested, &mut meshes)).collect::<PyResult<_>>()?;
+            (projected, detached_mesh(&mesh, &mut meshes)?)
+        } else { (groups, mesh) };
         let kw = PyDict::new(py);
         kw.set_item("name", path_of(py, path)?.getattr("stem")?)?;
         let comp = module(py, "built_core.group")?.getattr("LinkedDefinition")?.call((mesh,), Some(&kw))?;
-        if let Some(lease) = src.getattr_opt("_document_lease")? { comp.setattr("_document_lease", lease)?; }
-        comp.call_method1("adopt", (PyList::new(py, groups)?,))?;
+        if live {
+            comp.setattr("_document_lease", Py::new(py, revision.publish(py, false)?)?)?;
+        } else if let Some(lease) = src.getattr_opt("_document_lease")? { comp.setattr("_document_lease", lease)?; }
+        if include_nested {
+            let root = src.getattr("_root")?;
+            let configs = root.call_method0("_link_configs")?;
+            if configs.is_truthy()? {
+                let deps = PyDict::new(py);
+                let walk = module(py, "built_core")?.getattr("purge_iter_groups")?;
+                for group in walk.call1((PyList::new(py, &groups)?,))?.try_iter()? {
+                    if let Some(record) = links::link_of(&group?)? {
+                        let config = links::definition_key(&record.get_item("path")?, &get(&record, "select")?,
+                            &record.call_method1("get", ("include_nested", true))?)?;
+                        let def = root.call_method1("_link_definition", (&config,))?;
+                        if !def.is_none() { deps.set_item(config, def.get_item(0)?)?; }
+                    }
+                }
+                comp.setattr("_dependencies", deps)?;
+            }
+        }
+        if indexed {
+            comp.setattr("_projection_inputs", PyList::new(py, groups)?)?;
+        } else {
+            comp.call_method1("adopt", (PyList::new(py, groups)?,))?;
+        }
         Ok((comp, tags.into_any(), materials.into_any()))
     })();
     LOADING.with(|s| {
@@ -304,28 +419,195 @@ pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nest
 #[pyo3(name = "link_read_definition", signature = (registry, path, select, include_nested, previous=None, *, progress=None))]
 pub fn read_definition<'py>(registry: &Obj<'py>, path: &Obj<'py>, select: &Obj<'py>, include_nested: &Obj<'py>,
                             previous: Option<&Obj<'py>>, progress: Option<&Obj<'py>>) -> PyResult<Bound<'py, PyTuple>> {
+    read_for_host(None, registry, path, select, include_nested, previous, progress)
+}
+
+fn dependency_stamps<'py>(paths: &Obj<'py>) -> PyResult<Bound<'py, PyDict>> {
+    let py = paths.py();
+    let stamps = PyDict::new(py);
+    for path in paths.try_iter()? {
+        let path = path?;
+        match path_of(py, &path)?.call_method0("stat") {
+            Ok(st) => stamps.set_item(path, (st.getattr("st_dev")?, st.getattr("st_ino")?, st.getattr("st_mtime_ns")?, st.getattr("st_size")?))?,
+            Err(e) if e.is_instance_of::<pyo3::exceptions::PyOSError>(py) => stamps.set_item(path, py.None())?,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(stamps)
+}
+
+fn copy_material<'py>(mat: &Obj<'py>) -> PyResult<Obj<'py>> {
+    let py = mat.py();
+    let ty = mat.get_type();
+    if ty.is(module(py, "built_core.materials")?.getattr("Material")?) {
+        use crate::doc::{self, py::handle_key, Data};
+        let out = ty.call_method1("__new__", (&ty,))?;
+        let (from, to) = (handle_key(mat)?, handle_key(&out)?);
+        let mut d = doc::lock();
+        let Data::Material(data) = &d.need(from).map_err(pyo3::exceptions::PyValueError::new_err)?.data else {
+            return Err(pyo3::exceptions::PyTypeError::new_err("Expected a material"));
+        };
+        let data = data.clone();
+        d.node_mut(to).expect("new material").data = Data::Material(data);
+        return Ok(out);
+    }
+    module(py, "copy")?.call_method1("deepcopy", (mat,))
+}
+
+/// Resolve source paint names through persistent material identities. Only the
+/// adapter exposes names to face and placement consumers.
+pub(crate) fn bind_materials<'py>(registry: &Obj<'py>, materials: &Obj<'py>, prior: &Obj<'py>)
+    -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+    let py = registry.py();
+    let register = module(py, "built_core.materials")?.getattr("register")?;
+    let renamed = PyDict::new(py);
+    let bindings = PyDict::new(py);
+    if !prior.is_none() { bindings.call_method1("update", (prior,))?; }
+    let mut by_uid = None;
+    for (old, mat) in materials.cast::<PyDict>()?.iter() {
+        let uid = crate::element_ids::material_uid(&mat)?;
+        let mut alias = None;
+        let mut owned = false;
+        let mut saved_alias = None;
+        if let Some(binding) = bindings.get_item(&uid)? {
+            let name = binding.get_item("name")?;
+            let id = binding.get_item("uid")?;
+            owned = binding.call_method1("get", ("projected", false))?.is_truthy()?;
+            if !registry.contains(&name)? {
+                if by_uid.is_none() {
+                    let names = PyDict::new(py);
+                    for pair in registry.call_method0("items")?.try_iter()? {
+                        let pair = pair?;
+                        if let Some(key) = pair.get_item(1)?.getattr_opt("uid")?.filter(|v| !v.is_none()) {
+                            names.set_item(key, pair.get_item(0)?)?;
+                        }
+                    }
+                    by_uid = Some(names);
+                }
+                alias = by_uid.as_ref().unwrap().get_item(&id)?;
+                if alias.is_none() && owned && binding.call_method1("get", ("alias", false))?.is_truthy()? {
+                    saved_alias = Some(name);
+                }
+            } else if binding.call_method1("get", ("alias", false))?.is_truthy()?
+                && registry.get_item(&name)?.getattr("uid")?.eq(&id)? {
+                alias = Some(name);
+            }
+        }
+        let explicit = alias.is_some() || saved_alias.is_some();
+        let size = registry.len()?;
+        let fin = if let Some(alias) = alias { alias } else if let Some(alias) = saved_alias {
+            let copy = copy_material(&mat)?;
+            copy.setattr("name", &alias)?;
+            registry.set_item(&alias, copy)?;
+            alias
+        } else {
+            // The common case installs an independently owned palette slot.
+            if !registry.contains(&old)? && mat.getattr("name")?.eq(&old)? {
+                registry.set_item(&old, copy_material(&mat)?)?;
+                old.clone()
+            } else {
+                let name = register.call1((registry, &mat))?;
+                if registry.get_item(&name)?.is(&mat) {
+                    registry.set_item(&name, copy_material(&mat)?)?;
+                }
+                name
+            }
+        };
+        let row = PyDict::new(py);
+        row.set_item("uid", crate::element_ids::material_uid(&registry.get_item(&fin)?)?)?;
+        row.set_item("name", &fin)?;
+        if owned || registry.len()? > size { row.set_item("projected", true)?; }
+        if explicit { row.set_item("alias", true)?; }
+        bindings.set_item(uid, row)?;
+        if !fin.eq(&old)? { renamed.set_item(old, fin)?; }
+    }
+    Ok((renamed, bindings))
+}
+
+pub(crate) fn read_for_host<'py>(host: Option<&Obj<'py>>, registry: &Obj<'py>, path: &Obj<'py>, select: &Obj<'py>,
+    include_nested: &Obj<'py>, previous: Option<&Obj<'py>>, progress: Option<&Obj<'py>>) -> PyResult<Bound<'py, PyTuple>> {
     let py = path.py();
+    let scope = match host { Some(scene) => links::namespace(scene, path)?, None => links::stem(path)? };
+    // Definitions can be shared across hosts when their source revision, selector,
+    // nesting policy and palette mapping agree. Reconciliation has its own mesh
+    // reuse rules and must still evaluate the source.
+    let cache = if host.is_some() && previous.is_none() && LOADING.with(|s| s.borrow().is_empty()) {
+        crate::document_registry::DocumentRead::begin(&path.extract::<std::path::PathBuf>()?).ok()
+    } else { None };
+    let prior = if let Some(scene) = host {
+        let entry = get(&links::registry_view(scene)?, &links::norm(path)?)?;
+        if entry.is_none() { none(py) } else { get(&entry, "material_bindings")? }
+    } else { none(py) };
+    let config = (links::definition_key(path, select, include_nested)?, &scope);
+    let version = match cache.as_ref().map(|r| r.editor(py)).transpose()?.flatten() {
+        Some(editor) => {
+            let editor = editor.bind(py);
+            crate::doc::py::fresh(py)?;
+            let root = crate::doc::py::handle_key(&editor.getattr("_root")?)?;
+            let epoch = *crate::doc::lock().reader_epochs.entry(root).or_default();
+            (root, epoch, editor.getattr("content_version")?).into_pyobject(py)?.into_any()
+        },
+        None => none(py),
+    };
+    if let Some(read) = &cache {
+        let comp = read.projections(py)?.call_method1("get", (&config,))?;
+        if !comp.is_none() {
+            let tables = comp.getattr("_mount_tables")?;
+            let deps = tables.get_item(3)?;
+            if tables.get_item(4)?.eq(&version)? && dependency_stamps(&deps)?.eq(tables.get_item(5)?)?
+                && !deps.try_iter()?.map(|p| p?.extract::<String>()).collect::<PyResult<Vec<_>>>()?.iter().any(|p| back_to_host(p)) {
+                let staged = PyDict::new(py);
+                staged.call_method1("update", (registry,))?;
+                let (renamed, bindings) = bind_materials(staged.as_any(), &tables.get_item(1)?, &prior)?;
+                if renamed.eq(tables.get_item(2)?)? {
+                    read.verify()?;
+                    registry.call_method1("update", (staged,))?;
+                    let tags = tables.get_item(0)?.cast_into::<PyDict>()?.copy()?;
+                    if !bindings.is_empty() { tags.set_item("_material_bindings", bindings)?; }
+                    return PyTuple::new(py, [comp, tags.into_any()]);
+                }
+            }
+        }
+    }
     let filtered = !select.is_none() && select.contains("filter")?;
     let kw = PyDict::new(py);
     kw.set_item("filtered", filtered)?;
+    kw.set_item("bindings", &prior)?;
     if filtered { kw.set_item("filter", select.get_item("filter")?)?; }
     if let Ok(ids) = select.get_item("uids").and_then(|v| v.extract::<Vec<String>>()) {
         kw.set_item("selected_uids", ids)?;
     }
     let reader = module(py, "built_core.link_meshes")?.getattr("LinkMeshes")?
         .call((path, registry, previous.map_or_else(|| none(py), |p| p.clone())), Some(&kw))?;
-    let read = load_source(path, Some(select), include_nested.is_truthy()?, Some(&reader), progress)?;
+    let read = load_source_inner(path, Some(select), include_nested.is_truthy()?, Some(&reader), progress, host.is_some())?;
     let (comp, tags, materials) = (read.get_item(0)?, read.get_item(1)?, read.get_item(2)?);
-    let register = module(py, "built_core.materials")?.getattr("register")?;
-    let renamed = PyDict::new(py);
-    let items: Vec<(Obj<'py>, Obj<'py>)> = materials.call_method0("items")?.try_iter()?.map(|kv| kv?.extract()).collect::<PyResult<_>>()?;
-    for (old, mat) in items {
-        let fin = register.call1((registry, mat))?;
-        if !fin.eq(&old)? {
-            renamed.set_item(old, fin)?;
+    let (renamed, bindings) = bind_materials(registry, &materials, &prior)?;
+    let layout = if let Some(inputs) = comp.getattr_opt("_projection_inputs")? {
+        let layout = super::mount_layout::MountLayout::prepare(&comp, &inputs, &scope, &renamed, include_nested.is_truthy()?)?;
+        let layout = Py::new(py, layout)?;
+        comp.setattr("_projection_layout", &layout)?;
+        comp.delattr("_projection_inputs")?;
+        Some(layout)
+    } else {
+        links::install_in_namespace(&comp, path, &reader.getattr("reused")?, &renamed, &scope)?;
+        None
+    };
+    if !bindings.is_empty() { tags.set_item("_material_bindings", bindings)?; }
+    if scope != links::stem(path)? { tags.set_item("_namespace", &scope)?; }
+    if let Some(read) = cache {
+        let deps = PySet::empty(py)?;
+        if let Some(layout) = layout {
+            for path in &layout.get().dependencies { deps.add(path)?; }
+        } else {
+            for group in module(py, "built_core")?.call_method1("purge_iter_groups", (PyList::new(py, [&comp])?,))?.try_iter()? {
+                if let Some(rec) = links::link_of(&group?)? { deps.add(rec.get_item("path")?)?; }
+            }
         }
+        let stamps = dependency_stamps(deps.as_any())?;
+        comp.setattr("_mount_tables", (&tags, materials, &renamed, &deps, version, stamps))?;
+        read.verify()?;
+        if !get(&tags, "_link_errors")?.is_truthy()? { read.projections(py)?.set_item(&config, &comp)?; }
     }
-    links::install_definition(&comp, path, &reader.getattr("reused")?, &renamed)?;
     PyTuple::new(py, [comp, tags])
 }
 
@@ -359,13 +641,17 @@ pub fn make_link<'py>(scene: &Obj<'py>, path: &Obj<'py>, host_path: Option<&Obj<
     let path = path_of(py, path)?.call_method0("resolve")?;
     let host = host_path.filter(|h| !h.is_none());
     if let Some(h) = host {
-        if links::norm(&path)? == links::norm(h)? {
+        if same_document(&links::norm(&path)?, &links::norm(h)?) {
             return Err(link_error(py, "a document cannot link itself".into())?);
         }
     }
     let select = select.map_or_else(|| none(py), |s| s.clone());
     let nested = pyo3::types::PyBool::new(py, include_nested).to_owned().into_any();
-    let read = read_definition(&scene.getattr("materials")?, &path, &select, &nested, None, None)?;
+    let palette = scene.getattr("materials")?;
+    let staged = PyDict::new(py);
+    staged.call_method1("update", (&palette,))?;
+    let read = with_host(host, || read_for_host(Some(scene), staged.as_any(), &path, &select, &nested, None, None))?;
+    palette.call_method1("update", (staged,))?;
     let (comp, tags) = (read.get_item(0)?, read.get_item(1)?);
     links::sync_tags(scene, &path, &tags)?;
     // The definition stays as read, held by the document's root; the
@@ -399,7 +685,7 @@ pub fn set_include_nested<'py>(scene: &Obj<'py>, group: &Obj<'py>, enabled: &Obj
     let rec = links::link_of(group)?.ok_or_else(|| pyo3::exceptions::PyTypeError::new_err("not a link"))?;
     let path = rec.get_item("path")?;
     let select = get(&rec, "select")?;
-    let read = read_definition(&scene.getattr("materials")?, &path, &select, enabled, Some(group), None)?;
+    let read = read_for_host(Some(scene), &scene.getattr("materials")?, &path, &select, enabled, Some(group), None)?;
     let (comp, tags) = (read.get_item(0)?, read.get_item(1)?);
     links::sync_tags(scene, &path, &tags)?;
     links::populate(group, &comp, true, Some(&scene.getattr("selection")?))?;
@@ -420,8 +706,13 @@ fn bump(scene: &Obj<'_>) -> PyResult<()> {
 #[pyfunction]
 #[pyo3(name = "link_reload", signature = (scene, path, host_path=None, *, progress=None))]
 pub fn reload<'py>(scene: &Obj<'py>, path: &Obj<'py>, host_path: Option<&Obj<'py>>, progress: Option<&Obj<'py>>) -> PyResult<()> {
+    let path = path_of(scene.py(), path)?.call_method0("resolve")?;
+    if links::is_packed(scene, &path)? { return Ok(()); }
+    with_host(host_path.filter(|h| !h.is_none()), || reload_unpacked(scene, &path, progress))
+}
+
+pub(crate) fn reload_unpacked<'py>(scene: &Obj<'py>, path: &Obj<'py>, progress: Option<&Obj<'py>>) -> PyResult<()> {
     let py = scene.py();
-    let _ = host_path;
     // Prepare every subset before changing any placement or host material.
     let path = path_of(py, path)?.call_method0("resolve")?;
     let materials = PyDict::new(py);
@@ -451,7 +742,7 @@ pub fn reload<'py>(scene: &Obj<'py>, path: &Obj<'py>, host_path: Option<&Obj<'py
         let (comp, tags) = match definitions.iter().find(|(c, _, _)| *c == config) {
             Some((_, comp, tags)) => (comp.clone(), tags.clone()),
             None => {
-                let read = read_definition(&materials, source, &select, &nested, Some(group), progress)?;
+                let read = read_for_host(Some(scene), &materials, source, &select, &nested, Some(group), progress)?;
                 let (comp, tags) = (read.get_item(0)?, read.get_item(1)?);
                 definitions.push((config, comp.clone(), tags.clone()));
                 (comp, tags)
@@ -563,9 +854,7 @@ pub fn resolve<'py>(scene: &Obj<'py>, host_path: Option<&Obj<'py>>, progress: Op
         links::adopt_parts(&g)?;
         let link = links::link_of(&g)?.expect("a link");
         if let Some(found) = locate(&link, host)? {
-            if links::norm(&found)? != links::norm(&link.get_item("path")?)? {
-                link.set_item("path", found.str()?)?; // the project moved: follow it
-            }
+            follow_locator(scene, &link, &found)?;
         }
     }
     let mut paths = Vec::new();
@@ -587,7 +876,14 @@ pub fn resolve<'py>(scene: &Obj<'py>, host_path: Option<&Obj<'py>>, progress: Op
             None => None,
         };
         match reload(scene, path, host, report.as_ref()) {
-            Ok(()) => {}
+            Ok(()) => {
+                for group in links::linked_groups(scene, Some(path))? {
+                    if let Some(def) = links::definition_of(&group)? {
+                        let nested = get(&def.get_item(1)?, "_link_errors")?;
+                        if !nested.is_none() { errors.call_method1("update", (nested,))?; }
+                    }
+                }
+            }
             Err(e) if is_link_error(py, &e)? => errors.set_item(path, e.value(py).str()?)?,
             Err(e) => return Err(e),
         }
@@ -603,6 +899,11 @@ pub fn clear_overrides<'py>(scene: &Obj<'py>, path: &Obj<'py>, host_path: Option
     let py = scene.py();
     let entry = links::entry(scene, path)?;
     entry.set_item("overrides", PyDict::new(py))?;
+    entry.call_method1("pop", ("folder_overrides", py.None()))?;
+    let folders = get(&entry, "source_folder_visible")?;
+    if !folders.is_none() {
+        scene.getattr("folder_visibility")?.call_method1("update", (folders,))?;
+    }
     // Back to what the source said, so the reload does not read the old
     // override as a new one.
     let last = get(&entry, "source_visible")?;

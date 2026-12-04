@@ -1,10 +1,17 @@
-# Built document format, version 3
+# Built document format, version 4
 
 A Built document uses the extension `.built` and is a ZIP archive. The
 required UTF-8 member `document.json` identifies it with the top-level
-integer `"built_format": 3` (versions 1 and 2 still open). The identifier
+integer `"built_format": 4` (versions 1 through 3 still open). The identifier
 is mutually exclusive with `igz_format`. Readers reject unknown Built
 versions.
+
+## Version 4 linked documents
+
+Each live placement stores its external locator and selector. The host writes
+source-keyed visibility and palette bindings to `scene.link_mounts`. A packed
+link also stores its geometry and materials. The reader imports the former
+`plugin_data.links` table when opening older files.
 
 ## Version 3 templates
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `built_core.links`, served from here (`core/links.py` is gone): linked files,
-//! another .igz placed in this one as a live reference.
+//! another document placed in this one as a live reference.
 //!
 //! A linked file is a component whose definition is not the host's: it is
 //! the source document, loaded from disk. The source stays a document of
@@ -15,12 +15,12 @@
 //!   the host when it was last saved. `"rel"` is tried first, so a project
 //!   folder can move as a whole.
 //! - The host's links registry (`scene.link_registry`, a root table of the
-//!   document; the file stores it as `plugin_data["links"]`) keeps, per
-//!   source, the tag overrides and whether the source is *packed*.
+//!   document) stores bindings per source. Built format 4 writes these
+//!   to `scene.link_mounts`. Older documents use `plugin_data["links"]`.
 //! - Unpacked (the default), the host file does not hold the source's
 //!   geometry. The copies are saved as empty placements and filled in again
 //!   from the source when the host is opened (`link_resolve`).
-//! - Packed (Blender's «Pack external data»), the geometry is saved in the
+//! - Packed, the displayed geometry is saved in the
 //!   host like any component's, and the source is no longer read.
 //!   Unpacking links it again.
 //!

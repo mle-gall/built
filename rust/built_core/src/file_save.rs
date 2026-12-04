@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Prepare and publish explicit saves and detached autosave snapshots.
-use pyo3::types::PyList;
+use pyo3::types::{PyList, PySet};
 use pyo3::{
     exceptions::{PyStopIteration, PyTypeError, PyUnicodeEncodeError, PyValueError},
     prelude::*,
@@ -85,6 +85,9 @@ fn igz_save_scene_inner<'p>(
         kwargs.set_item("compatibility", compatibility)?;
         kwargs.set_item("destination", path)?;
         scratch(api.call_method("SaveStream", (), Some(&kwargs))?, |s| {
+            if native && scene.getattr_opt("link_registry")?.is_some_and(|r| r.is_truthy().unwrap_or(false)) {
+                s.setattr("_local_mount_paint", PySet::empty(py)?)?;
+            }
             prepare(Some(s))
         })
     } else {
@@ -185,6 +188,13 @@ pub fn igz_spool_json<'p>(value: &Obj<'p>, stream: &Obj<'p>) -> PyResult<Obj<'p>
     let kw = PyDict::new(py);
     kw.set_item("blobs", stream.getattr("blobs")?)?;
     kw.set_item("resolved", stream.getattr("resolved")?)?;
+    if let Ok(meta) = value.cast::<PyDict>() {
+        if let Some(rows) = meta.get_item("face_attrs")? {
+            if let Some(names) = stream.getattr_opt("_local_mount_paint")? {
+                for row in rows.try_iter()? { crate::model::links::retain_paint(names.cast::<PySet>()?, &row?)?; }
+            }
+        }
+    }
     let packed = api.call_method("_pack_textures", (value,), Some(&kw))?;
     stream.setattr(
         "missing",
@@ -275,6 +285,9 @@ fn igz_write_prepared_inner<'p>(
         kw.set_item("blobs", stream.getattr("blobs")?)?;
         kw.set_item("resolved", stream.getattr("resolved")?)?;
         if background {
+            if payload.cast::<PyDict>()?.get_item("plugin_data")?.is_some_and(|d| d.contains("links").unwrap_or(false)) {
+                stream.setattr("_local_mount_paint", PySet::empty(py)?)?;
+            }
             geom = stream.clone();
             let snapshot = py.import("built_core")?;
             let opt = PyDict::new(py);
@@ -295,6 +308,19 @@ fn igz_write_prepared_inner<'p>(
                     blobs.set_item("thumbnail.png", png)?;
                 }
                 survey = blobs;
+            }
+        }
+    }
+    if let Some(stream) = stream.filter(|_| payload.is_instance_of::<PyDict>()) {
+        if stream.getattr_opt("built")?.is_some_and(|b| b.is_truthy().unwrap_or(false)) {
+            if let Some(plugin) = payload.cast::<PyDict>()?.get_item("plugin_data")? {
+                if let Some(reg) = plugin.cast::<PyDict>()?.get_item("links")? {
+                    let local = stream.getattr_opt("_local_mount_paint")?.map(|v| v.cast_into::<PySet>()).transpose()?
+                        .unwrap_or(PySet::empty(py)?);
+                    crate::model::links::archive_palette(&reg, &payload, &local)?;
+                    payload.set_item("link_mounts", crate::model::links::archive_mounts(&reg, &payload)?)?;
+                    plugin.del_item("links")?;
+                }
             }
         }
     }

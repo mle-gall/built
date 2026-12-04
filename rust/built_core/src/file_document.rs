@@ -233,7 +233,7 @@ fn igz_load_into_inner<'p>(
         {
             let version = data.call_method1("get", ("built_format",))?;
             if !version.is_exact_instance_of::<PyInt>()
-                || !(version.eq(1)? || version.eq(2)? || version.eq(crate::file_ids::FORMAT)?)
+                || !(1..=crate::file_ids::FORMAT).contains(&version.extract::<i64>().unwrap_or_default())
                 || archive.is_none()
                 || data.contains("igz_format")?
             {

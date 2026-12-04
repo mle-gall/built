@@ -84,6 +84,7 @@ fn igz_load_into<'p>(
     let finite_token = finite.call_method1("set", (vec![false],))?;
     let count_token = count.call_method1("set", (vec![0],))?;
     let load = || -> PyResult<()> {
+        if scene.hasattr("_projection_revision")? { scene.delattr("_projection_revision")?; }
         let cb = progress.filter(|c| c.is_truthy().unwrap_or(false));
         codec.call_method1(
             "_load_into_inner",
@@ -102,6 +103,9 @@ fn igz_load_into<'p>(
         let read = scene.getattr("_document_read")?;
         let lease = read.cast::<crate::document_registry::DocumentRead>()?.get().publish(py, link_meshes.is_none())?;
         scene.setattr("_document_lease", Py::new(py, lease)?)?;
+        if link_meshes.is_none() && include_links {
+            read.cast::<crate::document_registry::DocumentRead>()?.get().remember_editor(scene)?;
+        }
         Ok(())
     };
     let mut result = load();
@@ -152,7 +156,7 @@ fn igz_load_links<'p>(
         for group in linked.try_iter()? {
             let link = links.call_method1("link_of", (group?,))?;
             if let Some(found) = crate::model::link_io::locate(&link, Some(&path))? {
-                link.set_item("path", found.str()?)?;
+                crate::model::link_io::follow_locator(scene, &link, &found)?;
             }
         }
     } else if linked.is_truthy()? {
