@@ -1602,13 +1602,16 @@ impl InstanceUpdates {
         }
         let mounted = attr(s, "mounted_replacement")?.is_truthy()? && prepared.is_none();
         let wide = PyDict::new(py);
-        if mounted {
-            for frame in packed.getattr("_wide_frames")?.try_iter()? {
+        if let Some(frames) = packed.getattr_opt("_wide_frames")?.filter(|frames| prepared.is_none() && any_changed && frames.len().unwrap_or(0) > 0) {
+            let changed_codes = PySet::empty(py)?;
+            for entry in changed.try_iter()? { changed_codes.add(entry?.get_item(2)?)?; }
+            for frame in frames.try_iter()? {
                 let frame = frame?;
-                wide.set_item(frame.get_item(0)?, frame)?;
+                if changed_codes.contains(frame.get_item(0)?)? { wide.set_item(frame.get_item(0)?, frame)?; }
             }
         }
-        let patched = if !mounted && any_changed && prepared.is_none() && !tagged_edit {
+        let framed = mounted || !wide.is_empty();
+        let patched = if !framed && any_changed && prepared.is_none() && !tagged_edit {
             let mut cache = slf.borrow_mut().plain.take();
             let applied = super::plain_edit::apply(s, &changed, renderer.as_ref(), &mut cache)?;
             slf.borrow_mut().plain = cache;
@@ -1651,13 +1654,13 @@ impl InstanceUpdates {
                                 prototype.setattr("xform", py.import("formats.built")?.call_method1("placement", (world.call_method0("ravel")?,))?)?;
                             }
                         }
-                        if mounted {
+                        if framed {
                             anchors.set_item(id(&prototype), packed.getattr("prototype_origins")?.get_item(&code)?)?;
                         }
                         paints.set_item(id(&prototype), variant.get_item(0)?)?;
                         prototypes.append(prototype)?;
                     }
-                    let baked = if mounted {
+                    let baked = if framed {
                         let focus = (!wide.is_empty()).then(|| packed.getattr("bake_focus")).transpose()?;
                         super::pack::mounted_prototypes(&s.getattr("scene")?, &prototypes, &paints, &anchors,
                             &packed, focus, s.getattr("_hidden_tags")?.cast_into()?)?.into_any()
@@ -1689,7 +1692,7 @@ impl InstanceUpdates {
             for (row, group) in baked.getattr("groups")?.try_iter()?.enumerate() {
                 baked_row.set_item(id(&group?), row)?;
             }
-            if mounted && !wide.is_empty() {
+            if !wide.is_empty() {
                 let frames = packed.getattr("_wide_frames")?.cast_into::<PyList>()?;
                 for (i, entry) in changed.try_iter()?.enumerate() {
                     let entry = entry?;
