@@ -613,7 +613,7 @@ fn apply(p: &mut Preset, op: &Value) -> Result<(), String> {
                             Some(s) => json!(s.trim()),
                             None => value,
                         };
-                        if path.starts_with("box.") || path.starts_with("repeat.") {
+                        if path.starts_with("box.") || path.starts_with("repeat.") || path.starts_with("plan_symbol.") {
                             let pointer = format!("/{}", path.replace('.', "/"));
                             let field = rows[i]
                                 .pointer_mut(&pointer)

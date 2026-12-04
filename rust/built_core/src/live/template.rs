@@ -130,6 +130,7 @@ pub(crate) fn migrate_registry(scene: &Obj<'_>) -> PyResult<()> {
         let rows: BTreeMap<String, Preset> = super::json(&raw)?;
         for (_, mut p) in rows {
             presets::migrate_when(&mut p);
+                    presets::migrate_symbols(&mut p);
             if component::template(scene, &p.uid)?.is_none_or(|old| old.rev < p.rev) {
                 store(scene, p)?;
             }
@@ -181,6 +182,7 @@ pub(super) fn save_registry(
     if let Some(raw) = components {
         for (_, mut p) in super::json::<BTreeMap<String, Preset>>(&raw)? {
             presets::migrate_when(&mut p);
+                    presets::migrate_symbols(&mut p);
             rows.entry(p.uid.clone()).or_insert_with(|| persisted(&p));
         }
         reg.del_item("components")?;
@@ -388,6 +390,14 @@ impl Compiled {
             ) {
                 fields.number(value)?;
             }
+            if super::plan_symbols::is_symbol(part) {
+                for value in super::plan_symbols::formulas(part) {
+                    fields.number(value)?;
+                }
+                for when in super::plan_symbols::conditions(part) {
+                    fields.condition(when)?;
+                }
+            }
         }
         for role in p
             .values
@@ -487,6 +497,7 @@ impl Compiled {
         }
         component::checked_parts(p, &r, true)?;
         component::recipe_parts(p, &r)?;
+        super::plan_symbols::check(p, &r)?;
         component::stretches(
             p.values
                 .get("stretch")
@@ -508,7 +519,12 @@ pub(super) fn geometry_hash(p: &Preset) -> String {
             }
         }
     }
-    let fields = ["contents", "stretch", "master", "zones"].map(|k| p.values.get(k));
+    // A plan symbol is 2D ink only: editing it rebuilds no 3D definition.
+    let contents = p.values.get("contents").and_then(Value::as_array).map(|c| {
+        Value::Array(c.iter().filter(|part| !super::plan_symbols::is_symbol(part)).cloned().collect())
+    });
+    let mut fields = ["contents", "stretch", "master", "zones"].map(|k| p.values.get(k));
+    fields[0] = contents.as_ref();
     eid::derived_uid(&json!([p.uid, params, fields]).to_string())
 }
 
