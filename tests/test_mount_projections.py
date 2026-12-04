@@ -48,7 +48,8 @@ def test_subset_undo_reads_unsaved_editor_without_moving_source(tmp_path):
     assert wrapper in host.selection
 
 
-def test_moved_project_retains_keyed_override_without_loading_links(tmp_path):
+@pytest.mark.parametrize("source_offline", [False, True])
+def test_moved_project_retains_keyed_override_without_loading_links(tmp_path, source_offline):
     folder = tmp_path / "original"
     folder.mkdir()
     path = folder / "source.built"
@@ -64,10 +65,16 @@ def test_moved_project_retains_keyed_override_without_loading_links(tmp_path):
     assert manifest["scene"]["link_mounts"][str(path)]["visibility"]["Frame"] is False
     moved = tmp_path / "moved"
     folder.rename(moved)
+    source_file = moved / path.name
+    offline = moved / "offline"
+    if source_offline:
+        source_file.rename(offline)
     loaded = Scene()
     igz.load_into(loaded, moved / host_file.name, include_links=False)
     assert not list(loaded.groups[0].children)
     igz.save_scene(loaded, moved / "again.built")
+    if source_offline:
+        offline.rename(source_file)
     igz.load_into(loaded, moved / "again.built")
     assert str(moved / path.name) in loaded.link_registry
     assert not loaded.layer_by_key("source / Frame").visible
@@ -139,6 +146,36 @@ def test_diamond_and_palette_collision(tmp_path):
     assert tuple(host.materials["Finish"].color) == pytest.approx((0.1, 0.1, 0.8))
 
 
+def test_mounted_source_reuses_placements_with_another_palette_and_selector(tmp_path, monkeypatch):
+    from built_core.materials import Material
+
+    path = tmp_path / "finish.built"
+    scene = Scene()
+    scene.materials["Paint"] = Material("Paint", color=(0.9, 0.2, 0.1))
+    part = Group(name="Column")
+    part.material = {"mat": "Paint"}
+    scene.groups = [part]
+    igz.save_scene(scene, path)
+    calls = []
+    original = igz.load_into
+
+    def counted(*args, **kwargs):
+        calls.append(args[1])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(igz, "load_into", counted)
+    first, second, selected = Scene(), Scene(), Scene()
+    plain = mount(first, path)
+    second.materials["Paint"] = Material("Paint", color=(0.1, 0.2, 0.8))
+    collision = mount(second, path)
+    partial = mount(selected, path, select={"uids": [part.uid]})
+    assert calls == [path]
+    assert plain.children[0].material["mat"] == partial.children[0].material["mat"] == "Paint"
+    name = collision.children[0].material["mat"]
+    assert name != "Paint"
+    assert tuple(second.materials[name].color) == pytest.approx((0.9, 0.2, 0.1))
+
+
 def test_live_archive_reacquires_projected_paint_and_packed_archive_keeps_it(tmp_path):
     from built_core.materials import Material
 
@@ -191,17 +228,20 @@ def test_paint_used_on_local_geometry_survives_offline(tmp_path):
     path = tmp_path / "source.built"
     scene = Scene()
     scene.materials["Paint"] = Material("Paint", color=(0.2, 0.3, 0.4))
+    scene.layers.append(Layer("Frame", color=(0.1, 0.2, 0.3)))
     igz.save_scene(scene, path)
     host = Scene()
     file = tmp_path / "host.built"
     mount(host, path, file)
     face = host.mesh.add_face([Vec3(), Vec3(1, 0, 0), Vec3(0, 1, 0)])
     face.attrs["mat"] = "Paint"
+    face.attrs["layer"] = "source / Frame"
     igz.save_scene(host, file)
     path.unlink()
     offline = Scene()
     igz.load_into(offline, file)
     assert offline.link_errors
+    assert tuple(offline.layer_by_key("source / Frame").color) == pytest.approx((0.1, 0.2, 0.3))
     assert tuple(offline.materials["Paint"].color) == pytest.approx((0.2, 0.3, 0.4))
 
 
@@ -271,12 +311,30 @@ def test_folder_overrides_and_aliases_saved_under_source_keys(tmp_path):
     host = Scene()
     mount(host, path)
     folder = "source / framing"
+    folder_uid = host.layer_folder_uids[folder]
+    key = "source / Members"
+    tag_uid = host.layer_by_key(key).uid
     host.folder_visibility[folder] = False
     host.layer_folder_names[folder] = "Local framing"
     file = tmp_path / "host.built"
     igz.save_scene(host, file)
     with ZipFile(file) as archive:
-        row = json.loads(archive.read("document.json"))["scene"]["link_mounts"][str(path)]
+        saved = json.loads(archive.read("document.json"))["scene"]
+        row = saved["link_mounts"][str(path)]
+    assert row["tag_bindings"]["Members"] == tag_uid
+    assert row["folder_bindings"]["framing"] == folder_uid
+    assert folder not in saved["layer_folders"]
+    assert key not in [layer.get("key", layer["name"]) for layer in saved["layers"]]
+    assert not ({"source_visible", "source_tag_names", "source_folder_names", "structure"} & row.keys())
+    offline = Scene()
+    igz.load_into(offline, file, include_links=False)
+    igz.save_scene(offline, file)
+    restored = Scene()
+    igz.load_into(restored, file)
+    assert restored.layer_folder_uids[folder] == folder_uid
+    assert restored.layer_by_key(key).uid == tag_uid
+    assert restored.layer_folder_names[folder] == "Local framing"
+    assert not restored.folder_visibility[folder]
     assert row["folder_overrides"] == {"framing": False}
     assert row["folder_aliases"] == {"framing": "Local framing"}
     assert "loaded_mtime_ns" not in row

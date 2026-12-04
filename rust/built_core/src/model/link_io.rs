@@ -86,10 +86,21 @@ pub fn locate<'py>(link: &Obj<'py>, host_path: Option<&Obj<'py>>) -> PyResult<Op
     Ok(p.call_method0("is_file")?.is_truthy()?.then_some(p))
 }
 
-/// Keep the host-owned settings with the descriptor when the whole project moves.
-pub(crate) fn follow_locator(scene: &Obj<'_>, link: &Obj<'_>, found: &Obj<'_>) -> PyResult<()> {
+/// Keep the host-owned settings and the expected source location together
+/// when opening a moved project, even if its source is temporarily offline.
+pub(crate) fn follow_locator(scene: &Obj<'_>, link: &Obj<'_>, host: Option<&Obj<'_>>) -> PyResult<()> {
+    let found = match locate(link, host)? {
+        Some(found) => found,
+        None => {
+            let Some(host) = host else { return Ok(()); };
+            let relative = get(link, "rel")?;
+            if !relative.is_truthy()? { return Ok(()); }
+            path_of(link.py(), host)?.getattr("parent")?.call_method1("__truediv__", (relative,))?
+                .call_method0("resolve")?
+        }
+    };
     let old = links::norm(&link.get_item("path")?)?;
-    let new = links::norm(found)?;
+    let new = links::norm(&found)?;
     if old != new {
         let reg = links::registry(scene)?;
         if reg.contains(&old)? {
@@ -208,11 +219,11 @@ fn subset<'py>(py: Python<'py>, src: &Obj<'py>, path: &Obj<'py>, select: &Obj<'p
 #[pyo3(name = "link_load_source", signature = (path, select=None, *, include_nested=true, link_meshes=None, progress=None))]
 pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nested: bool, link_meshes: Option<&Obj<'py>>,
                         progress: Option<&Obj<'py>>) -> PyResult<Bound<'py, PyTuple>> {
-    load_source_inner(path, select, include_nested, link_meshes, progress, false)
+    load_source_inner(path, select, include_nested, link_meshes, progress, false, false)
 }
 
 fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nested: bool,
-    link_meshes: Option<&Obj<'py>>, progress: Option<&Obj<'py>>, project: bool) -> PyResult<Bound<'py, PyTuple>> {
+    link_meshes: Option<&Obj<'py>>, progress: Option<&Obj<'py>>, project: bool, share_model: bool) -> PyResult<Bound<'py, PyTuple>> {
     let py = path.py();
     let key = links::norm(path)?;
     let chain: Option<Vec<String>> = LOADING.with(|s| {
@@ -253,13 +264,22 @@ fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_ne
             current.then_some(editor)
         } else { None };
         let live = editor.is_some();
-        let src = if let Some(editor) = editor { editor } else {
+        // The alternate host palettes of a mounted-only leaf all project from
+        // the same unqualified placement model. Composite inputs still traverse
+        // their dependency chain so a new root cannot inherit a cyclic mount.
+        let model_key = ("source placements", include_nested);
+        let cached = if share_model && !live {
+            revision.projections(py)?.call_method1("get", (model_key,))?
+        } else { none(py) };
+        let mut staged = !cached.is_none();
+        let src = if let Some(editor) = editor { editor } else if staged { cached } else {
             let src = module(py, "built_core.scene")?.getattr("Scene")?.call0()?;
             let kw = PyDict::new(py);
             kw.set_item("progress", progress.map_or_else(|| none(py), |p| p.clone()))?;
             kw.set_item("include_links", include_nested)?;
             kw.set_item("link_meshes", link_meshes.map_or_else(|| none(py), |p| p.clone()))?;
             module(py, "built_core.formats.igz")?.getattr("load_into")?.call((&src, path_of(py, path)?), Some(&kw))?;
+            staged = share_model && select.is_none_or(|s| s.is_none()) && links::linked_groups(&src, None)?.is_empty();
             if !include_nested {
                 for group in links::linked_groups(&src, None)? {
                     group.call_method0("_detach")?;
@@ -331,7 +351,7 @@ fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_ne
             Some(sel) => subset(py, &src, path, sel, groups, include_nested)?,
             None => (groups, src.getattr("loose_mesh")?),
         };
-        let indexed = live && project && select.is_none();
+        let indexed = staged || (live && project && select.is_none());
         let (groups, mesh) = if live && !indexed {
             let mut meshes = std::collections::HashMap::new();
             fn detached_mesh<'py>(mesh: &Obj<'py>, meshes: &mut std::collections::HashMap<usize, Obj<'py>>) -> PyResult<Obj<'py>> {
@@ -380,6 +400,10 @@ fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_ne
                 }
                 comp.setattr("_dependencies", deps)?;
             }
+        }
+        if staged {
+            comp.setattr("_source_placements", &src)?;
+            revision.projections(py)?.set_item(model_key, &src)?;
         }
         if indexed {
             comp.setattr("_projection_inputs", PyList::new(py, groups)?)?;
@@ -579,11 +603,17 @@ pub(crate) fn read_for_host<'py>(host: Option<&Obj<'py>>, registry: &Obj<'py>, p
     }
     let reader = module(py, "built_core.link_meshes")?.getattr("LinkMeshes")?
         .call((path, registry, previous.map_or_else(|| none(py), |p| p.clone())), Some(&kw))?;
-    let read = load_source_inner(path, Some(select), include_nested.is_truthy()?, Some(&reader), progress, host.is_some())?;
+    let read = load_source_inner(path, Some(select), include_nested.is_truthy()?, Some(&reader), progress, host.is_some(), host.is_some() && previous.is_none())?;
     let (comp, tags, materials) = (read.get_item(0)?, read.get_item(1)?, read.get_item(2)?);
     let (renamed, bindings) = bind_materials(registry, &materials, &prior)?;
     let layout = if let Some(inputs) = comp.getattr_opt("_projection_inputs")? {
-        let layout = super::mount_layout::MountLayout::prepare(&comp, &inputs, &scope, &renamed, include_nested.is_truthy()?)?;
+        let preserve_stamps = if let Some(model) = comp.getattr_opt("_source_placements")? {
+            match model.getattr_opt("_link_stamp_palette")? {
+                Some(first) => first.eq(&renamed)?,
+                None => { model.setattr("_link_stamp_palette", &renamed)?; true }
+            }
+        } else { false };
+        let layout = super::mount_layout::MountLayout::prepare(&comp, &inputs, &scope, &renamed, include_nested.is_truthy()?, preserve_stamps)?;
         let layout = Py::new(py, layout)?;
         comp.setattr("_projection_layout", &layout)?;
         comp.delattr("_projection_inputs")?;
@@ -853,9 +883,7 @@ pub fn resolve<'py>(scene: &Obj<'py>, host_path: Option<&Obj<'py>>, progress: Op
         // its parts read-only all the same.
         links::adopt_parts(&g)?;
         let link = links::link_of(&g)?.expect("a link");
-        if let Some(found) = locate(&link, host)? {
-            follow_locator(scene, &link, &found)?;
-        }
+        follow_locator(scene, &link, host)?;
     }
     let mut paths = Vec::new();
     for p in links::sources(scene)? {

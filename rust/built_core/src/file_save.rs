@@ -87,6 +87,7 @@ fn igz_save_scene_inner<'p>(
         scratch(api.call_method("SaveStream", (), Some(&kwargs))?, |s| {
             if native && scene.getattr_opt("link_registry")?.is_some_and(|r| r.is_truthy().unwrap_or(false)) {
                 s.setattr("_local_mount_paint", PySet::empty(py)?)?;
+                s.setattr("_local_mount_tags", PySet::empty(py)?)?;
             }
             prepare(Some(s))
         })
@@ -189,9 +190,28 @@ pub fn igz_spool_json<'p>(value: &Obj<'p>, stream: &Obj<'p>) -> PyResult<Obj<'p>
     kw.set_item("blobs", stream.getattr("blobs")?)?;
     kw.set_item("resolved", stream.getattr("resolved")?)?;
     if let Ok(meta) = value.cast::<PyDict>() {
+        if let Some(tags) = stream.getattr_opt("_local_mount_tags")? {
+            if let Some(names) = meta.get_item("edge_layers")? { tags.call_method1("update", (names,))?; }
+            if let Some(rows) = meta.get_item("face_attrs")? {
+                for row in rows.try_iter()? {
+                    if let Some(tag) = row?.cast::<PyDict>()?.get_item("layer")? { tags.call_method1("add", (tag,))?; }
+                }
+            }
+        }
         if let Some(rows) = meta.get_item("face_attrs")? {
             if let Some(names) = stream.getattr_opt("_local_mount_paint")? {
                 for row in rows.try_iter()? { crate::model::links::retain_paint(names.cast::<PySet>()?, &row?)?; }
+            }
+        }
+    }
+    if let Ok(rows) = value.cast::<PyList>() {
+        if let Some(tags) = stream.getattr_opt("_local_mount_tags")? {
+            let paint = stream.getattr("_local_mount_paint")?.cast_into::<PySet>()?;
+            for row in rows {
+                if let Ok(record) = row.cast::<PyDict>() {
+                    if let Some(layer) = record.get_item("layer")? { tags.call_method1("add", (layer,))?; }
+                    crate::model::links::retain_paint(&paint, &row)?;
+                }
             }
         }
     }
@@ -318,7 +338,11 @@ fn igz_write_prepared_inner<'p>(
                     let local = stream.getattr_opt("_local_mount_paint")?.map(|v| v.cast_into::<PySet>()).transpose()?
                         .unwrap_or(PySet::empty(py)?);
                     crate::model::links::archive_palette(&reg, &payload, &local)?;
-                    payload.set_item("link_mounts", crate::model::links::archive_mounts(&reg, &payload)?)?;
+                    let mounts = crate::model::links::archive_mounts(&reg, &payload)?;
+                    let tags = stream.getattr_opt("_local_mount_tags")?.map(|v| v.cast_into::<PySet>()).transpose()?
+                        .unwrap_or(PySet::empty(py)?);
+                    crate::model::mount_archive::projected_styles(&mounts, payload.cast::<PyDict>()?, &tags)?;
+                    payload.set_item("link_mounts", mounts)?;
                     plugin.del_item("links")?;
                 }
             }

@@ -32,6 +32,7 @@ impl MountLayout {
         namespace: &str,
         paint: &Bound<'py, PyDict>,
         include_nested: bool,
+        preserve_stamps: bool,
     ) -> PyResult<Self> {
         let py = root.py();
         doc::py::fresh(py)?;
@@ -44,6 +45,13 @@ impl MountLayout {
                 return Ok(def.clone());
             }
             let copy = links::project_mesh(mesh, &scope, namespace, paint, &layers)?;
+            if preserve_stamps {
+                if let Some(stamp) = mesh.getattr_opt("_link_geometry")? {
+                    if stamp.get_item(1)?.eq(mesh.getattr("revision")?)? {
+                        copy.setattr("_link_geometry", (stamp.get_item(0)?, copy.getattr("revision")?))?;
+                    }
+                }
+            }
             let def = doc::DefinitionRef::for_geometry(&copy)?;
             meshes.insert(key, def.clone());
             Ok(def)

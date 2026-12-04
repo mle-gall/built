@@ -155,9 +155,7 @@ fn igz_load_links<'p>(
         // A moved project can still be saved elsewhere without opening sources.
         for group in linked.try_iter()? {
             let link = links.call_method1("link_of", (group?,))?;
-            if let Some(found) = crate::model::link_io::locate(&link, Some(&path))? {
-                crate::model::link_io::follow_locator(scene, &link, &found)?;
-            }
+            crate::model::link_io::follow_locator(scene, &link, Some(&path))?;
         }
     } else if linked.is_truthy()? {
         let kw = PyDict::new(py);

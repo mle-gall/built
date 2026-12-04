@@ -582,7 +582,7 @@ pub(crate) fn archive_palette(registry: &Obj<'_>, payload: &Obj<'_>, local_paint
     Ok(())
 }
 
-fn source_tag_key(qualified: &str) -> &str {
+pub(super) fn source_tag_key(qualified: &str) -> &str {
     if qualified == "Untagged" { DEFAULT_LAYER } else { qualified.strip_prefix('~').unwrap_or(qualified) }
 }
 
@@ -671,6 +671,15 @@ pub(crate) fn restore_mounts<'py>(mounts: &Obj<'py>) -> PyResult<Bound<'py, PyDi
                 overrides.set_item(tag_label(&scope, &source)?, value)?;
             }
             row.del_item("visibility")?;
+        }
+        if let Some(bindings) = row.get_item("tag_bindings")? {
+            let scope = row.get_item("namespace")?.and_then(|v| str_of(&v)).unwrap_or(stem(&path)?);
+            let tags = PyList::empty(py);
+            for key in bindings.try_iter()? { tags.append(tag_label(&scope, &key?)?)?; }
+            row.set_item("tags", tags)?;
+        }
+        if let Some(bindings) = row.get_item("folder_bindings")? {
+            row.set_item("folder_uids", bindings.cast::<PyDict>()?.values())?;
         }
         row.set_item("overrides", overrides)?;
         registry.set_item(path, row)?;
@@ -1721,6 +1730,7 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
             src_folders.set_item(&f, name)?;
         }
     }
+    let folder_bindings = get(&e, "folder_bindings")?;
     let added: Vec<String> = src_folders.values().iter().filter_map(|v| str_of(&v)).filter(|n| !existing.contains(n)).collect();
     if !added.is_empty() {
         let mut all = folders_of(scene)?;
@@ -1729,6 +1739,11 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
         folders_of(scene)?; // assign identities before placing children
         let uids = uids_of()?;
         for name in &added {
+            if !folder_bindings.is_none() {
+                if let Some(source) = name.strip_prefix(&prefix) {
+                    if let Some(uid) = folder_bindings.cast::<PyDict>()?.get_item(source)? { uids.set_item(name, uid)?; }
+                }
+            }
             owned_set.add(uids.get_item(name)?)?;
         }
     }
@@ -1777,6 +1792,7 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
     let wanted = PyList::empty(py);
     let stem_s = own.clone();
     let layers_list = scene.getattr(pyo3::intern!(py, "layers"))?;
+    let tag_bindings = get(&e, "tag_bindings")?;
     let raw_layers = get(tags, "layers")?;
     if raw_layers.is_truthy()? {
         for raw in raw_layers.try_iter()? {
@@ -1789,6 +1805,9 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
             let mut ly = scene.call_method1(pyo3::intern!(py, "layer_by_key"), (&name,))?;
             if ly.is_none() {
                 ly = layer_cls.call1((&name,))?;
+                if !tag_bindings.is_none() {
+                    if let Some(uid) = tag_bindings.cast::<PyDict>()?.get_item(&src_key)? { ly.setattr("uid", uid)?; }
+                }
                 layers_list.call_method1(pyo3::intern!(py, "append"), (&ly,))?;
             } else if last.contains(&name)?
                 && !overrides.contains(&name)?
