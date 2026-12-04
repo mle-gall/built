@@ -186,6 +186,11 @@ impl SelectTool {
             self.cycle = None;
             return Reply::redraw();
         }
+        // Inside a template, a generated part is picked from the template's own copy.
+        if mode == SelectMode::Replace && host.call("template_part", serde_json::json!({"px": p.px})) == serde_json::json!(true) {
+            self.cycle = None;
+            return Reply::redraw();
+        }
         let (pick, cycle) = self.cycled_pick(p.px, mode, host);
         match pick {
             None => {

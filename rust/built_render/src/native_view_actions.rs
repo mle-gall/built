@@ -295,7 +295,8 @@ pub(crate) fn tool_hint(win: &Bound<'_, PyAny>) -> PyResult<()> {
     } else if array_pending {
         crate::settings_rows::tr(py, "Type 3x or /3, then Enter.")?
     } else {
-        crate::status_hints::hint_for(py, key, &tool, nav_mode.as_deref(), mode.as_deref())?
+        let template = vp.getattr_opt("_template_session")?.is_some_and(|s| !s.is_none());
+        crate::status_hints::hint_for(py, key, &tool, nav_mode.as_deref(), mode.as_deref(), template)?
     };
     let hint = crate::shortcut_text::modifier_text(&hint);
     let name = if !nav.is_none() {

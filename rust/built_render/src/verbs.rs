@@ -427,7 +427,7 @@ pub fn menu_rows(f: &Facts, kind: &str) -> Vec<Row> {
             if f.repeat_copy {r.one(vec![e("skiprepeat","Skip this copy")]);}
             if f.live { r.one(vec![e("editprofile","Edit profile"),e("savepreset","Save as preset…")]); }
             r.one(vec![if kind == "component" && !f.live && !f.repeat_copy {
-                ek("edittemplate","Edit template","double-click")
+                e("edittemplate","Edit template")
             } else { ek("open", "Open for editing", "double-click") }]);
             r.one(vec![e("rename", "Rename…")]);
             let mut visibility = vec![e("hide", "Hide")];

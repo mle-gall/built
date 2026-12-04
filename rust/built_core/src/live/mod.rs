@@ -2659,6 +2659,54 @@ pub(crate) fn repeat_labels(scene: &Obj<'_>) -> PyResult<HashMap<String, String>
     Ok(labels)
 }
 
+/// What each recipe is, in the words of the tree ("Extrude · 40",
+/// "Sweep · 30 × 100", "Repeat · 11×"), looked up by row uid or owner uid
+/// (a copy of a part keeps its row's uid in `ext`): one row per part asked.
+pub(crate) struct PartLabels(Option<LiveTable>);
+
+impl PartLabels {
+    pub(crate) fn of(scene: &Obj<'_>) -> PyResult<Self> {
+        let key = scene
+            .getattr_opt("_root")?
+            .and_then(|r| r.getattr("_doc_key").ok())
+            .and_then(|v| v.extract().ok());
+        Ok(Self(key.and_then(|k| current(scene.py(), k))))
+    }
+
+    pub(crate) fn get(&self, key: &str) -> Option<String> {
+        let t = self.0.as_ref()?;
+        let row = t.rows.get(key).or_else(|| t.owners.get(key).and_then(|u| t.rows.get(u)))?;
+        match row.kind.as_str() {
+            "sweep" => {
+                let s = row.sweep.as_deref()?;
+                let p = &s.profile;
+                let size = match (p.params.get("width"), p.params.get("height")) {
+                    (Some(w), Some(h)) if p.type_ref.is_none() => Some(format!("{} × {}", built_types::show_number(*w), built_types::show_number(*h))),
+                    _ => p.type_ref.as_ref().map(|r| r.name.clone()).filter(|n| !n.is_empty()).or_else(|| p.name().map(str::to_owned)),
+                };
+                Some(match (s.path.depth, size) {
+                    (Some(d), _) => format!("Extrude · {}", built_types::show_number(d.abs())),
+                    (None, Some(size)) => format!("Sweep · {size}"),
+                    (None, None) => "Sweep".into(),
+                })
+            }
+            "repeat" => {
+                let rule = &row.repeat.rule;
+                Some(if let Some(n) = rule.get("count") {
+                    format!("Repeat · {n}×")
+                } else if let Some(n) = rule.get("divide") {
+                    format!("Repeat · /{n}")
+                } else if let Some(n) = rule.get("fit_max") {
+                    format!("Repeat · ≤{n}")
+                } else {
+                    format!("Repeat · {}", rule["spacing"])
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
 pub(crate) fn cut_labels(
     scene: &Obj<'_>,
 ) -> PyResult<HashMap<String, Vec<(String, String, bool)>>> {

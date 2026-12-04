@@ -263,13 +263,14 @@ fn alt_inference_hint(py: Python, mode: Option<&str>) -> PyResult<String> {
 }
 
 #[pyfunction]
-#[pyo3(signature=(key, tool, nav_mode=None, linear_mode=None))]
+#[pyo3(signature=(key, tool, nav_mode=None, linear_mode=None, template=false))]
 pub(crate) fn hint_for(
     py: Python,
     key: Option<&str>,
     tool: &Bound<PyAny>,
     nav_mode: Option<&str>,
     linear_mode: Option<&str>,
+    template: bool,
 ) -> PyResult<String> {
     if let Some((_, hint)) = NAVIGATION.iter().find(|(k, _)| Some(*k) == nav_mode) {
         return tr(py, hint);
@@ -289,6 +290,18 @@ pub(crate) fn hint_for(
         let prompt: String = tool.call_method1("_state", ("prompt",))?.extract().unwrap_or_default();
         let chip: String = tool.call_method1("_state", ("chip",))?.extract().unwrap_or_default();
         return Ok(format!("{} · {}", tr(py, &chip)?, tr(py, &prompt)?));
+    }
+    // Inside a template, a dimension between two faces becomes a parameter.
+    if key == "dimension" && template {
+        let set = |k: &str| -> PyResult<bool> { Ok(tool.getattr_opt(k)?.is_some_and(|v| !v.is_none())) };
+        return tr(py, match (set("_template_face_a")?, set("_template_face_b")?) {
+            (true, true) => "Type a name to make it a parameter · Tab: Set by · ⇧Tab: which face moves · Enter",
+            (true, false) => "Click the second face, parallel to the first",
+            _ => "Click a face: the distance to a parallel face becomes a parameter",
+        });
+    }
+    if key == "select" && template {
+        return tr(py, "Editing the template · Done or Cancel to leave · D: measure two faces to make a parameter");
     }
     if key == "paint" && truth(tool, "sample_armed", false)? {
         return tr(py, "Click a face to sample its material");

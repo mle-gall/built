@@ -117,28 +117,142 @@ fn beside(r: &Readback, size: egui::Vec2) -> Pos2 {
     a + (b - a) / 2.0 + n * reach
 }
 
+/// "1 800": a measured length in mm, grouped by thousands.
+pub(crate) fn grouped(mm: f64) -> String {
+    let n = built_types::show_number((mm * 10.).round() / 10.);
+    let (int, frac) = n.split_once('.').map_or((n.as_str(), ""), |(a, b)| (a, b));
+    let (sign, digits) = int.strip_prefix('-').map_or(("", int), |d| ("-", d));
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 && digits.len() > 3 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    if frac.is_empty() { format!("{sign}{out}") } else { format!("{sign}{out}.{frac}") }
+}
+
+/// The short key a parameter's name gives ("Width" → W), unique among `taken`.
+pub(crate) fn key_for(name: &str, taken: &[String]) -> String {
+    let letters: Vec<char> = name.chars().filter(|c| c.is_alphanumeric()).collect();
+    let Some(first) = letters.first().filter(|c| c.is_alphabetic()) else {
+        return name.split_whitespace().collect::<Vec<_>>().join("_");
+    };
+    let mut key = first.to_uppercase().collect::<String>();
+    for c in letters.iter().skip(1) {
+        if !taken.iter().any(|t| t == &key) {
+            return key;
+        }
+        key.extend(c.to_lowercase());
+    }
+    let base = key.clone();
+    (2..).map(|i| format!("{base}{i}")).find(|k| !taken.iter().any(|t| t == k)).unwrap_or(base)
+}
+
+/// What the choices in the popup do, said once: the parts that move, the
+/// parts that stretch, and where the measured value goes.
+pub(crate) fn consequence(split: &serde_json::Value, moves: usize, by_type: bool, types: usize, distance: Option<f64>) -> String {
+    let words = |k: &str| split[k].as_str().unwrap_or("").to_owned();
+    let mut out = Vec::new();
+    let moving = match moves {
+        0 => words("second"),
+        1 => words("first"),
+        _ => [words("first"), words("second")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" and "),
+    };
+    if !moving.is_empty() {
+        out.push(format!("{moving} {}.", if moves == 2 { "move apart" } else { "move" }));
+    }
+    let stretch = words("split");
+    if !stretch.is_empty() {
+        out.push(format!("{stretch} stretch{}.", if stretch.contains(" and ") || stretch.contains('×') { "" } else { "es" }));
+    }
+    if let Some(mm) = distance {
+        let v = grouped(mm);
+        out.push(match (by_type, types) {
+            (true, 0) => format!("{v} becomes type {v}."),
+            (true, _) => format!("Every type starts at {v}."),
+            (false, _) => format!("Each copy keeps {v} until it is changed."),
+        });
+    }
+    out.join(" ")
+}
+
+/// The popup state: name, which face moves, set by (0 Type, 1 Each copy).
+pub(crate) type DimensionDraft = (String, usize, usize);
+pub(crate) fn dimension_draft_id() -> egui::Id { egui::Id::new("template dimension draft") }
+
 /// A named dimension is set where its second face was picked.
-pub(crate) fn template_dimension(ctx: &egui::Context, anchor: Pos2, distance: Option<f64>, out: &mut Vec<String>) {
-    egui::Area::new("template dimension".into()).order(egui::Order::Foreground)
-        .fixed_pos(anchor).constrain(true).show(ctx, |ui| {
-        super::kit::drawer_frame().show(ui, |ui| {
-            ui.set_width(244.);
-            let id = ui.make_persistent_id("dimension parameter");
-            let (mut name,mut moves,mut scope) = ui.data(|d| d.get_temp::<(String,usize,usize)>(id)).unwrap_or_default();
-            super::kit::caption_plain(ui,"Make a parameter");
-            if let Some(mm)=distance {super::kit::prop_row(ui,"Length",&format!("{mm:.1} mm"));}
-            let entry = ui.add(super::kit::field(&mut name).hint_text("Name"));
-            if ui.data(|d| d.get_temp::<(String,usize,usize)>(id)).is_none() { entry.request_focus(); }
-            super::kit::property_control(ui,"Set by",|ui| super::kit::choice(ui,"parameter scope",&mut scope,&["Each copy","Type"]));
-            super::kit::property_control(ui,"Moves",|ui| super::kit::choice(ui,"moving side",&mut moves,&["Second face","First face","Both"]));
-            if (super::kit::quiet(ui,"Add parameter").clicked() || entry.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter))) && !name.trim().is_empty() {
-                let scope = ["copy","type"][scope];
-                let moves = ["second","first","both"][moves];
-                out.push(format!("panel:{}",serde_json::json!(["template.dimension",{"name":name.trim(),"scope":scope,"moves":moves}])));
-                ui.data_mut(|d|d.remove::<(String,usize,usize)>(id));
-            } else { ui.data_mut(|d|d.insert_temp(id,(name,moves,scope))); }
+pub(crate) fn template_dimension(ctx: &egui::Context, anchor: Pos2, distance: Option<f64>, split: &serde_json::Value, taken: &[String], types: usize, out: &mut Vec<String>) {
+    use super::{kit, tokens};
+    let area = egui::Area::new("template dimension".into()).order(egui::Order::Foreground)
+        .fixed_pos(anchor + egui::vec2(16., -24.)).constrain(true).show(ctx, |ui| {
+        kit::drawer_frame().show(ui, |ui| {
+            ui.set_width(330.);
+            let id = dimension_draft_id();
+            let fresh = ui.data(|d| d.get_temp::<DimensionDraft>(id)).is_none();
+            let (mut name, mut moves, mut scope) = ui.data(|d| d.get_temp::<DimensionDraft>(id)).unwrap_or_default();
+            kit::popover_head(ui, "Make a parameter", "Enter · Esc");
+            // A narrow label column: the three Moves segments need the room.
+            let row = |ui: &mut egui::Ui, label: &str, body: &mut dyn FnMut(&mut egui::Ui)| {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(58., tokens::CONTROL_H), egui::Sense::hover());
+                    ui.painter().text(egui::pos2(r.min.x + 4., r.center().y), egui::Align2::LEFT_CENTER, label, tokens::meta(), tokens::DIM);
+                    body(ui);
+                });
+            };
+            let field_id = ui.make_persistent_id("dimension parameter name");
+            let key = key_for(name.trim(), taken);
+            let mut entry = None;
+            row(ui, "Name", &mut |ui| {
+                let k = if name.trim().is_empty() { String::new() } else { format!("key {key}") };
+                let kw = ui.painter().layout_no_wrap(k.clone(), tokens::meta(), tokens::FAINT).size().x + 6.;
+                // Focus stays here: Tab and ⇧Tab change the choices below.
+                let r = ui.add(kit::field(&mut name).id(field_id).lock_focus(true).hint_text("Width").desired_width(ui.available_width() - kw));
+                ui.label(egui::RichText::new(k).font(tokens::meta()).color(tokens::FAINT));
+                entry = Some(r);
+            });
+            let entry = entry.expect("name row");
+            if entry.has_focus() {
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab)) { moves = (moves + 1) % 3 }
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab)) { scope = 1 - scope }
+            }
+            name.retain(|c| c != '\t');
+            if fresh { entry.request_focus(); }
+            row(ui, "Set by", &mut |ui| {
+                if let Some(i) = kit::segmented(ui, &["Type", "Each copy"], scope, ui.available_width()) { scope = i; }
+            });
+            let faces: Vec<&str> = split["faces"].as_array().map(|f| f.iter().filter_map(|v| v.as_str()).collect()).unwrap_or_default();
+            let (first, second) = (faces.first().copied().unwrap_or("First face"), faces.get(1).copied().unwrap_or("Second face"));
+            row(ui, "Moves", &mut |ui| {
+                if let Some(i) = kit::segmented(ui, &[second, first, "Both"], moves, ui.available_width()) { moves = i; }
+            });
+            if let Some(at) = split["at"].as_f64() {
+                row(ui, "Split at", &mut |ui| {
+                    ui.label(egui::RichText::new(format!("halfway · {}", grouped(at))).font(tokens::body()).color(tokens::INK));
+                });
+            }
+            let says = consequence(split, moves, scope == 0, types, distance);
+            if !says.is_empty() {
+                ui.add(egui::Label::new(egui::RichText::new(says).font(tokens::meta()).color(tokens::DIM)).wrap());
+            }
+            let enter = entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                out.push(format!("panel:{}", serde_json::json!(["template.dimension_cancel", null])));
+                ui.data_mut(|d| d.remove::<DimensionDraft>(id));
+                return;
+            }
+            if enter && !name.trim().is_empty() {
+                let scope = ["type", "copy"][scope];
+                let moves = ["second", "first", "both"][moves];
+                out.push(format!("panel:{}", serde_json::json!(["template.dimension", {"name": name.trim(), "key": key, "scope": scope, "moves": moves}])));
+                ui.data_mut(|d| d.remove::<DimensionDraft>(id));
+            } else {
+                if enter { entry.request_focus(); }
+                ui.data_mut(|d| d.insert_temp(id, (name, moves, scope)));
+            }
         });
     });
+    super::kit::overlay_hit(ctx, area.response.rect);
 }
 
 #[cfg(test)]

@@ -496,7 +496,10 @@ fn document_tools_leave_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
     } else {
         (module.call_method1("tr", ("Left the group",))?, 2000)
     };
-    view.call_method1("flash_status", (label, millis))?;
+    // A template's private master has no copies in the model: template Done says what it filed.
+    if !label.str()?.to_str()?.contains(" 0 copies") {
+        view.call_method1("flash_status", (label, millis))?;
+    }
     view.call_method0("notify_scene_changed")?;
     Ok(none(py))
 }

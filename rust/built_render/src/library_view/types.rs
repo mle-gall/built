@@ -466,7 +466,7 @@ pub(crate) fn editor_grid(t: &Table, key: &str, column: &str) -> crate::ui::kit:
     }).collect();
     let rows = t.sorted().into_iter().enumerate().map(|(n, i)| {
         let r = &t.rows[i];
-        GridRow { id: r.id.clone(), warning: r.draft.as_ref().map(|d| d.reason.clone()), cells: columns.iter().map(|c| r.values.get(&c.key).map(show).unwrap_or_default()).collect(),
+        GridRow { id: r.id.clone(), warning: r.draft.as_ref().map(|d| d.reason.clone()), active: false, cells: columns.iter().map(|c| r.values.get(&c.key).map(show).unwrap_or_default()).collect(),
                   bad: problems.iter().filter(|p| p.row == Some(i)).map(|p| p.column.clone()).collect::<Vec<_>>().into_iter().chain((n == usize::MAX).then(String::new)).collect() }
     }).collect();
     TypeGrid { item: key.into(), columns, rows, problems: problems.iter().map(|p| p.message.clone()).collect(), column: column.into(),

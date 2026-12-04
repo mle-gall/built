@@ -30,6 +30,8 @@ struct EditSession {
     layout_bounds: HashMap<String, (f64, f64)>,
     layout_master_stamp: String,
     closed: bool,
+    /// How many copies follow the template, read once per session.
+    copies: Option<Value>,
 }
 
 /// The editor draws into an isolated copy of the unstretched master. The
@@ -67,6 +69,62 @@ impl EditSession {
             })
             .collect();
         to_py(py, &results)
+    }
+    /// A preview group's extent in its parent's frame (m): `(lo, hi)`, or
+    /// None; `local`: in its own frame.
+    #[pyo3(signature=(group, local=false))]
+    fn extent(&self, group: &Obj<'_>, local: bool) -> PyResult<Option<([f64; 3], [f64; 3])>> {
+        let to = match group.getattr("xform")? {
+            _ if local => DMat4::IDENTITY,
+            x if x.is_none() => DMat4::IDENTITY,
+            x => crate::math::mat(&x)?,
+        };
+        Ok(component::extent(group, to)?.map(|(lo, hi)| (lo.to_array(), hi.to_array())))
+    }
+    /// The copies that follow this template: `{count, names (first, last), types: {id: n}}`.
+    #[getter]
+    fn copies<'p>(&mut self, py: Python<'p>) -> PyResult<Obj<'p>> {
+        self.open()?;
+        if self.copies.is_none() {
+            let scene = self.history.bind(py).getattr("scene")?;
+            let mut names: Vec<String> = Vec::new();
+            let mut types = Map::new();
+            let mut count = 0usize;
+            let name = |g: &Obj<'_>| -> PyResult<String> {
+                Ok(g.getattr("name")?.extract::<Option<String>>()?.unwrap_or_default())
+            };
+            if self.plain_copy {
+                let mesh = self.placement.bind(py).getattr("mesh")?;
+                for g in py.import("built_core.kept_components")?.call_method1("copies_of", (&scene, mesh))?.try_iter()? {
+                    count += 1;
+                    names.push(name(&g?)?);
+                }
+                count = count.max(1);
+            } else {
+                let walk = py.import("built_core.outliner")?.call_method1("walk", (scene.getattr("groups")?,))?;
+                for entry in walk.try_iter()? {
+                    let g = entry?.get_item(0)?;
+                    let Some(state) = component::copy_state(&g)? else { continue };
+                    if state.get("preset").and_then(Value::as_str) != Some(self.original.as_str()) {
+                        continue;
+                    }
+                    count += 1;
+                    names.push(name(&g)?);
+                    if let Some(t) = state.get("type").and_then(Value::as_str) {
+                        let n = types.get(t).and_then(Value::as_u64).unwrap_or(0);
+                        types.insert(t.to_owned(), json!(n + 1));
+                    }
+                }
+            }
+            names.retain(|n| !n.is_empty());
+            let shown: Vec<&String> = match names.as_slice() {
+                [] => vec![],
+                [one] => vec![one],
+                [first, .., last] => vec![first, last],
+            };
+            self.copies = Some(json!({"count": count, "names": shown, "types": types}));
+        }
+        to_py(py, self.copies.as_ref().unwrap_or(&Value::Null))
     }
     /// Keep a type choice private until Done files this placement with the revision.
     fn choose_type(&mut self, py: Python<'_>, id: &str) -> PyResult<()> {
@@ -367,6 +425,7 @@ fn template_edit_begin<'p>(
             layout_bounds: HashMap::new(),
             layout_master_stamp: String::new(),
             closed: false,
+            copies: None,
         },
     )
 }
@@ -409,6 +468,22 @@ fn apply(p: &mut Preset, op: &Value) -> Result<(), String> {
                 entries.remove(key);
             } else {
                 entries.insert(key.into(), value);
+            }
+        }
+        // The type table's own fields: its name pattern and key header.
+        "types_set" => {
+            let table = p
+                .types
+                .get_or_insert_with(|| json!({"v":1,"columns":[],"rows":[]}));
+            for field in ["name", "label"] {
+                if let Some(v) = value.get(field) {
+                    let text = v.as_str().ok_or("Expected text")?.trim();
+                    if text.is_empty() {
+                        table.as_object_mut().ok_or("Expected type table")?.remove(field);
+                    } else {
+                        table[field] = json!(text);
+                    }
+                }
             }
         }
         "type_row_set" => {
@@ -784,7 +859,8 @@ fn template_param_from_dimension<'p>(
             .ok_or_else(|| invalid("Expected parameter key"))?
             .to_owned()
     } else {
-        defs.push(json!({"key":name,"name":name,"kind":"length","unit":"mm","expr":delta.abs()}));
+        // A measured length is read to a tenth of a millimetre.
+        defs.push(json!({"key":name,"name":name,"kind":"length","unit":"mm","expr":(delta.abs() * 10.).round() / 10.}));
         name.into()
     };
     p.values.insert("params".into(), json!(defs));

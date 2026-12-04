@@ -865,6 +865,26 @@ impl Gallery {
                     if let Some(next) = super::kit::condition_field(ui, &text) { ui.data_mut(|d| d.insert_temp(id,next)); }
                 });
                 type_grid(ui, "gallery grid", &grid, &mut Vec::new());
+                // The template editor: a section with its add action, the Types
+                // link, how a value is set, a Try verdict, a popover head and
+                // the tags and plane drawn on the geometry.
+                super::kit::section_head(ui, "Parameters", "Parameter");
+                property_control(ui, "Width  W", |ui| {
+                    ui.label(egui::RichText::new("1 800 mm").font(super::body()).color(super::INK));
+                    super::kit::set_by_word(ui, "Type", true);
+                });
+                super::kit::section_link(ui, "Types", "4 types", "Open table");
+                ui.horizontal(|ui| {
+                    super::kit::try_cell(ui, 70., None);
+                    super::kit::try_cell(ui, 150., Some("W outside [1200,2400]"));
+                });
+                super::kit::popover_head(ui, "Make a parameter", "Enter · Esc");
+                let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.), egui::Sense::hover());
+                let p = ui.painter();
+                let c = r.center();
+                super::kit::plane_quad(p, &[c + egui::vec2(-60., -20.), c + egui::vec2(-20., -20.), c + egui::vec2(-20., 20.), c + egui::vec2(-60., 20.)], super::ACCENT);
+                super::kit::geometry_tag(p, r.left_top() + egui::vec2(4., 4.), "split · right side moves", super::ACCENT);
+                super::kit::geometry_tag(p, c + egui::vec2(0., 2.), "Workbench 1 200 · 7 slats", super::ACCENT);
                 let id = ui.make_persistent_id("gallery-export");
                 let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(id, true));
                 if disclosure_toggle(ui, "Export details", open) {

@@ -355,6 +355,8 @@ pub struct GridCol {
 pub struct GridRow {
     pub id: String,
     pub warning: Option<String>,
+    /// The row the edited copy is (a quiet accent wash).
+    pub active: bool,
     pub cells: Vec<String>,
     /// Cells with a problem (column keys).
     pub bad: Vec<String>,
@@ -416,6 +418,7 @@ pub fn type_grid_with_formulas(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, o
     });
     egui::ScrollArea::vertical().id_salt((salt, "grid")).max_height(PROP_H * 16.0).auto_shrink([false, true]).show(ui, |ui| {
         for (k, r) in spec.rows.iter().enumerate() {
+            let wash = ui.painter().add(egui::Shape::Noop);
             let row_rect = ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let (nr, resp) = ui.allocate_exact_size(vec2(id_w, PROP_H + 2.0), Sense::click());
@@ -436,11 +439,19 @@ pub fn type_grid_with_formulas(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, o
                 for (i, c) in spec.columns.iter().enumerate() {
                     let cell = r.cells.get(i).cloned().unwrap_or_default();
                     if c.computed {
-                        let (cr, _) = ui.allocate_exact_size(vec2(cw, PROP_H + 2.0), Sense::hover());
-                        let mut job = egui::text::LayoutJob::single_section(cell, egui::TextFormat { font_id: body(), color: FAINT, italics: true, ..Default::default() });
+                        let (cr, cresp) = ui.allocate_exact_size(vec2(cw, PROP_H + 2.0), Sense::hover());
+                        // A Try verdict reads as one: green fits, red with its term.
+                        let (color, italics) = match c.kind.as_str() {
+                            "try" if cell.starts_with('✓') => (OK, false),
+                            "try" => (ERROR, false),
+                            "formula" => (ACCENT, false),
+                            _ => (FAINT, true),
+                        };
+                        if c.kind == "try" && !cell.starts_with('✓') && !cell.is_empty() { cresp.on_hover_text(&cell); }
+                        let mut job = egui::text::LayoutJob::single_section(cell, egui::TextFormat { font_id: body(), color, italics, ..Default::default() });
                         job.wrap.max_rows = 1;
                         let g = ui.painter().layout_job(job);
-                        leading(ui.painter(), cr, cr.min.x + 4.0, g, FAINT);
+                        leading(ui.painter(), cr, cr.min.x + 4.0, g, color);
                         continue;
                     }
                     let id = ui.make_persistent_id((salt, &r.id, &c.key));
@@ -486,6 +497,9 @@ pub fn type_grid_with_formulas(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, o
                     }
                 }
             }).response.rect.intersect(ui.clip_rect());
+            if r.active {
+                ui.painter().set(wash, egui::Shape::rect_filled(row_rect, CornerRadius::same(R_INSET), ACTIVE));
+            }
             if ui.rect_contains_pointer(row_rect) { hovered = Some(r.id.clone()); }
         }
     });

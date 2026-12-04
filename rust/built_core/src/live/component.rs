@@ -636,6 +636,36 @@ pub(super) fn template(scene: &Obj<'_>, uid: &str) -> PyResult<Option<presets::P
     Ok(current(scene.py(), root(scene)?).and_then(|t| t.presets.get(uid).cloned()))
 }
 
+/// What each of a template copy's generated parts is, by part name, in
+/// the tree's words: "Box · W × D × 40", "Repeat · {n}" (the caller counts
+/// the copies), "… · Show when drawer == 'Left'".
+pub(crate) fn content_labels(scene: &Obj<'_>, copy: &Obj<'_>) -> PyResult<HashMap<String, String>> {
+    let mut out = HashMap::new();
+    let Some(state) = copy_state(copy)? else { return Ok(out) };
+    let Some(t) = template(scene, state.get("preset").and_then(Value::as_str).unwrap_or(""))? else { return Ok(out) };
+    let word = |v: &Value| match v {
+        Value::String(s) => s.replace(" - ", " − "),
+        other => built_types::show(other),
+    };
+    for part in t.values.get("contents").and_then(Value::as_array).into_iter().flatten() {
+        let Some(name) = part["name"].as_str() else { continue };
+        let mut label = if !part["repeat"].is_null() {
+            "Repeat · {n}".to_owned()
+        } else if let Some(size) = part["box"]["size"].as_array() {
+            format!("Box · {}", size.iter().map(word).collect::<Vec<_>>().join(" × "))
+        } else if !part["sweep"].is_null() {
+            "Sweep".to_owned()
+        } else {
+            "Part".to_owned()
+        };
+        if let Some(when) = part["when"].as_str().filter(|w| !w.trim().is_empty()) {
+            label = format!("{label} · Show when {when}");
+        }
+        out.insert(name.to_owned(), label);
+    }
+    Ok(out)
+}
+
 fn checked(v: &Value) -> PyResult<presets::Preset> {
     let mut p: presets::Preset = serde_json::from_value(v.clone()).map_err(err)?;
     super::template::classify(&mut p);

@@ -83,6 +83,80 @@ pub fn clicked_back_side(
     Ok(n.dot(xyz(&ray.get_item(1)?)?) > 0.)
 }
 
+/// The part of a template's edit context under the pointer: the face
+/// picked in it, else (the template's generated parts are drawn as a
+/// preview, not picked) the nearest part whose extent the ray crosses.
+fn template_part_at<'py>(view: &Bound<'py, PyAny>, context: &Bound<'py, PyAny>, px: (f64, f64)) -> PyResult<Option<Bound<'py, PyAny>>> {
+    fn holds(g: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>) -> PyResult<bool> {
+        if g.is(target) {
+            return Ok(true);
+        }
+        let kids = g.getattr("children")?;
+        if kids.is_none() {
+            return Ok(false);
+        }
+        for c in kids.try_iter()? {
+            if holds(&c?, target)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    let kids: Vec<Bound<'py, PyAny>> = context.getattr("children")?.try_iter()?.collect::<PyResult<_>>()?;
+    if let Some(pair) = hit(view, "pick_face_placement", px)? {
+        let placement = pair.get_item(1)?;
+        if !placement.is_none() {
+            let owner = placement.getattr_opt("source_occurrence")?.filter(|o| !o.is_none()).unwrap_or(placement);
+            for c in &kids {
+                if holds(c, &owner)? {
+                    return Ok(Some(c.clone()));
+                }
+            }
+        }
+    }
+    // Only the template's own copy is drawn unpicked; a master's parts were picked above.
+    let preview = view.getattr_opt("_template_session")?.filter(|s| !s.is_none())
+        .map(|s| s.getattr("copy")).transpose()?.is_some_and(|c| c.is(context));
+    if !preview {
+        return Ok(None);
+    }
+    let Some(ray) = hit(view, "_pixel_to_ray", px)? else { return Ok(None) };
+    if ray.get_item(0)?.is_none() || ray.get_item(1)?.is_none() {
+        return Ok(None);
+    }
+    let (o, d) = (xyz(&ray.get_item(0)?)?, xyz(&ray.get_item(1)?)?);
+    let matrix = |g: &Bound<'_, PyAny>| -> PyResult<glam::DMat4> {
+        match g.getattr_opt("xform")?.filter(|x| !x.is_none()) {
+            Some(x) => crate::math::mat(&x),
+            None => Ok(glam::DMat4::IDENTITY),
+        }
+    };
+    let base = matrix(context)?;
+    let mut best: Option<(f64, Bound<'py, PyAny>)> = None;
+    for c in kids {
+        if c.getattr("hidden")?.is_truthy()? {
+            continue;
+        }
+        let Some((lo, hi)) = crate::live::component::extent(&c, base * matrix(&c)?)? else { continue };
+        let (mut t0, mut t1) = (0.0_f64, f64::INFINITY);
+        for i in 0..3 {
+            if d[i].abs() < 1e-12 {
+                if o[i] < lo[i] || o[i] > hi[i] {
+                    t0 = f64::INFINITY;
+                }
+                continue;
+            }
+            let (a, b) = ((lo[i] - o[i]) / d[i], (hi[i] - o[i]) / d[i]);
+            t0 = t0.max(a.min(b));
+            t1 = t1.min(a.max(b));
+        }
+        if t0 <= t1 && best.as_ref().is_none_or(|(t, _)| t0 < *t) {
+            best = Some((t0, c));
+        }
+    }
+    Ok(best.map(|(_, c)| c))
+}
+
 /// Whether `p` (on the polygon's plane, normal `n`) is inside `ring`.
 pub(crate) fn inside_ring(ring: &[DVec3], n: DVec3, p: DVec3) -> bool {
     // Drop the normal's largest axis: the polygon as seen along it.
@@ -580,6 +654,17 @@ impl ViewportToolHost {
                 let win = view.call_method0("window")?;
                 json!(py.import("built_render.sketch_workspace")?.call_method1("enter", (win, "sweep", ""))?.is_truthy()?)
             }
+            // Inside a template, a click on a generated part (drawn from the
+            // template, not the document) selects that part; true when it did.
+            "template_part" => {
+                let Some(context) = view.getattr_opt("_template_context")?.filter(|c| !c.is_none()) else { return Ok(Some(json!(false))) };
+                let px: (f64, f64) = args(&arg["px"])?;
+                let Some(part) = template_part_at(view, &context, px)? else { return Ok(Some(json!(false))) };
+                let scene = view.getattr("scene")?;
+                scene.call_method1("select", (pyo3::types::PyList::new(py, [part])?,))?;
+                view.call_method0("notify_scene_changed")?;
+                json!(true)
+            }
             // A double-click on a swept member's section face (an end cap)
             // opens its profile in the Sketch workspace; true when it did.
             "sweep_cap_profile" => {
@@ -592,6 +677,16 @@ impl ViewportToolHost {
                 let owner = placement.getattr_opt("source_occurrence")?.filter(|o| !o.is_none()).unwrap_or(placement);
                 let uid = owner.getattr("uid")?;
                 let scene = view.getattr("scene")?;
+                // Only a member at the level being edited: a sweep inside a
+                // component is a part of it, and the double-click opens that.
+                if let Ok(path) = scene.call_method1("occurrence_path", (&owner,))?.extract::<Vec<String>>() {
+                    let edit = scene.getattr("edit_group")?;
+                    let parent = (path.len() >= 2).then(|| path[path.len() - 2].clone());
+                    let here = if edit.is_none() { parent.is_none() } else { parent == Some(edit.getattr("uid")?.extract::<String>()?) };
+                    if !here {
+                        return Ok(Some(json!(false)));
+                    }
+                }
                 let row = py.import("built_core.command_protocol")?.call_method1("live_sweep", (&scene, &uid))?;
                 let Some(path) = row.getattr_opt("get")?.map(|g| g.call1(("resolved_points",))).transpose()?.filter(|p| !p.is_none()) else {
                     return Ok(Some(json!(false)));
