@@ -5,6 +5,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
 mod session;
+pub(crate) mod split;
 
 pub(super) fn store(scene: &Obj<'_>, p: Preset) -> PyResult<()> {
     let root = root(scene)?;

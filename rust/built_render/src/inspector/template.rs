@@ -9,6 +9,13 @@ pub struct Editor {
     hover: Option<String>,
     layout: bool,
     part: String,
+    /// A parameter or role being named in the inspector.
+    adding: Option<String>,
+    adding_role: Option<String>,
+    /// CSV rows being pasted into the Types table.
+    csv: Option<String>,
+    /// The role whose condition is open.
+    role: String,
 }
 
 fn rows(v: &Value) -> &[Value] {
@@ -272,6 +279,27 @@ fn vocabulary(data: &Value) -> Vocabulary {
     }
 }
 
+/// A type as its copy is labelled while its row is hovered: the type's
+/// name and what its formulas give ("Workbench 1200 · 7 shelf slats").
+pub(crate) fn hover_words(d: &Value, id: &str) -> String {
+    let t = &d["template"];
+    let name = built_types::Table::from_value(&t["types"])
+        .ok()
+        .and_then(|table| table.find(id).map(|(_, r)| table.type_name(label(&t["name"]), r)))
+        .unwrap_or_else(|| id.to_owned());
+    let result = rows(&d["results"]).iter().find(|r| r["type"] == id);
+    let mut words = vec![name];
+    for p in rows(&d["params"]).iter().filter(|p| p["scope"] == "formula") {
+        if let Some(v) = result.and_then(|r| r["values"].get(label(&p["key"]))) {
+            words.push(format!("{} {}", built_types::show(v), p["name"].as_str().unwrap_or(label(&p["key"])).to_lowercase()));
+        }
+    }
+    if let Some(why) = result.and_then(|r| r["reason"].as_str()) {
+        words.push(why.to_owned());
+    }
+    words.join(" · ")
+}
+
 /// Guides belong to the editing session. Their projected positions follow the camera.
 pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut Vec<String>) {
     let d = &data["selection"]["templateEditor"];
@@ -292,6 +320,29 @@ pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut V
             })
             .collect();
         let Some(points) = points else { continue };
+        if let (Some(id), [at]) = (g["hover"].as_str(), points.as_slice()) {
+            let text = hover_words(d, id);
+            let w = painter.layout_no_wrap(text.clone(), tokens::meta(), tokens::BRIGHT).size().x + 12.;
+            kit::geometry_tag(&painter, *at + egui::vec2(-w / 2., -30.), &text, tokens::ACCENT);
+            continue;
+        }
+        if g["plane"] == true && points.len() == 4 {
+            kit::plane_quad(&painter, &points, tokens::ACCENT);
+            let faces = &data["templateDimension"][3]["faces"];
+            let moves = ctx
+                .data(|d| d.get_temp::<crate::ui::value_field::DimensionDraft>(crate::ui::value_field::dimension_draft_id()))
+                .map_or(0, |d| d.1);
+            let text = match moves {
+                0 | 1 => format!(
+                    "split · {} moves",
+                    faces[1 - moves].as_str().unwrap_or("far side").to_lowercase().replace(" face", " side")
+                ),
+                _ => "split · both sides move".into(),
+            };
+            let top = points.iter().copied().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or(points[0]);
+            kit::geometry_tag(&painter, top + egui::vec2(6., -22.), &text, tokens::ACCENT);
+            continue;
+        }
         if points.len() == 8 {
             for j in 0..8 {
                 for bit in [1, 2, 4] {
@@ -353,150 +404,524 @@ pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut V
     }
 }
 
+/// What reads a parameter: the parts whose numbers or Show when name it,
+/// the split planes it moves and the IFC properties it fills.
+fn readers(t: &Value, key: &str) -> Vec<String> {
+    let token = |text: &str| {
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|w| w == key)
+    };
+    let mut out = Vec::new();
+    for part in rows(&t["values"]["contents"]) {
+        let mut body = part.clone();
+        if let Some(o) = body.as_object_mut() {
+            o.remove("key");
+            o.remove("name");
+        }
+        if token(&body.to_string()) {
+            out.push(part["name"].as_str().unwrap_or(label(&part["key"])).to_owned());
+        }
+    }
+    let planes = rows(&t["values"]["stretch"]).iter().filter(|p| p["param"] == key).count();
+    if planes > 0 {
+        out.push(if planes == 1 { "the split plane".into() } else { format!("{planes} split planes") });
+    }
+    for m in rows(&t["values"]["ifc"]["map"]).iter().filter(|m| m["from"] == key) {
+        out.push(format!("IFC {}", label(&m["to"])));
+    }
+    for p in rows(&t["values"]["params"]) {
+        if p["key"] != key && p["expr"].as_str().is_some_and(token) {
+            out.push(p["name"].as_str().unwrap_or(label(&p["key"])).to_owned());
+        }
+    }
+    out
+}
+
+/// A number or `=` formula in a row: completion floats under the field
+/// (it never pushes the rows below), Enter or leaving the field commits.
+fn value_cell(ui: &mut Ui, salt: &str, source: &str, vocab: &Vocabulary, width: f32) -> Option<String> {
+    let id = ui.make_persistent_id(("template value", salt));
+    let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| source.to_owned());
+    let resp = ui.add_sized(
+        [width, tokens::CONTROL_H],
+        kit::field(&mut text).id(id),
+    );
+    let popup = id.with("completion");
+    let under_menu = ui
+        .data(|d| d.get_temp::<egui::Rect>(popup))
+        .is_some_and(|r| ui.input(|i| i.pointer.hover_pos().is_some_and(|p| r.contains(p))));
+    let mut picking = false;
+    if text.starts_with('=') && (resp.has_focus() || under_menu) {
+        let index = egui::TextEdit::load_state(ui.ctx(), id)
+            .and_then(|s| s.cursor.char_range())
+            .map_or(text.chars().count(), |r| r.primary.index);
+        let offset = text.char_indices().nth(index).map_or(text.len(), |(i, _)| i);
+        let matches = complete(&text, offset, vocab);
+        if !matches.is_empty() {
+            let area = egui::Area::new(popup)
+                .order(egui::Order::Foreground)
+                .fixed_pos(resp.rect.left_bottom() + egui::vec2(0., 2.))
+                .show(ui.ctx(), |ui| {
+                    kit::drawer_frame().show(ui, |ui| {
+                        ui.set_max_width(240.);
+                        kit::caption_plain(ui, "Parameters and functions");
+                        for candidate in matches.iter().take(8) {
+                            if kit::chip_button(ui, &candidate.label) {
+                                text.replace_range(candidate.replace.clone(), &candidate.insert);
+                                ui.memory_mut(|m| m.request_focus(id));
+                                picking = true;
+                            }
+                        }
+                    });
+                });
+            kit::overlay_hit(ui.ctx(), area.response.rect);
+            ui.data_mut(|d| d.insert_temp(popup, area.response.rect));
+        }
+        picking |= under_menu;
+    }
+    if resp.changed() || picking || resp.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text.clone()));
+    }
+    if resp.lost_focus() && !picking {
+        ui.data_mut(|d| {
+            d.remove::<String>(id);
+            d.remove::<egui::Rect>(popup);
+        });
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            return None;
+        }
+        if text != source {
+            return Some(text);
+        }
+    }
+    None
+}
+
+fn scope_word(p: &Value) -> &'static str {
+    match label(&p["scope"]) {
+        "formula" => "Formula",
+        "type" => "Type",
+        _ => "Each copy",
+    }
+}
+
+/// One parameter on one row (board A3): name and key, its value with the
+/// unit, how it is set and what reads it.
+fn parameter_row(ui: &mut Ui, data: &Value, p: &Value, out: &mut Vec<String>) {
+    let k = label(&p["key"]);
+    let name = p["name"].as_str().unwrap_or(k);
+    let formula = p["scope"] == "formula";
+    let vocab = vocabulary(data);
+    let shown = if formula { format!("={}", text(&p["expr"])) } else { displayed_value(data, p) };
+    let unit = p["unit"].as_str().filter(|u| *u != "count").unwrap_or("");
+    let result = formula
+        .then(|| {
+            let active = data["activeType"].as_str();
+            rows(&data["results"])
+                .iter()
+                .find(|r| active.is_none_or(|a| r["type"] == a))
+                .map(|r| built_types::show(&r["values"][k]))
+        })
+        .flatten()
+        .filter(|s| !s.is_empty());
+    let (row, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), tokens::CONTROL_H + 2.), egui::Sense::hover());
+    let name_w = (row.width() * 0.34).clamp(70., 120.);
+    let tail_w = 62. + tokens::CONTROL_H + 6.;
+    let painter = ui.painter();
+    let n = painter.layout_no_wrap(name.to_owned(), tokens::body(), tokens::INK);
+    let nw = n.size().x.min(name_w - 30.);
+    let clip = painter.with_clip_rect(egui::Rect::from_min_max(row.min, egui::pos2(row.min.x + name_w - 4., row.max.y)));
+    clip.galley(egui::pos2(row.min.x + 8., row.center().y - n.size().y / 2.), n, tokens::INK);
+    let kg = painter.layout_no_wrap(k.to_owned(), tokens::meta(), tokens::FAINT);
+    clip.galley(egui::pos2(row.min.x + 12. + nw, row.center().y - kg.size().y / 2.), kg, tokens::FAINT);
+    let value_rect = egui::Rect::from_min_max(
+        egui::pos2(row.min.x + name_w, row.min.y + 1.),
+        egui::pos2(row.max.x - tail_w, row.max.y - 1.),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(value_rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.;
+        let suffix = result.as_ref().map(|r| format!("= {r}")).unwrap_or_else(|| unit.to_owned());
+        let sw = if suffix.is_empty() { 0. } else { ui.painter().layout_no_wrap(suffix.clone(), tokens::meta(), tokens::FAINT).size().x + 4. };
+        if let Some(v) = value_cell(ui, k, &shown, &vocab, (value_rect.width() - sw).max(40.)) {
+            set_expression(out, data, p, &v);
+        }
+        if !suffix.is_empty() {
+            ui.label(egui::RichText::new(suffix).font(tokens::meta()).color(if result.is_some() { tokens::ACCENT } else { tokens::FAINT }));
+        }
+    });
+    let tail = egui::Rect::from_min_max(egui::pos2(row.max.x - tail_w, row.min.y), row.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(tail).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.;
+        if kit::set_by_word(ui, scope_word(p), !formula) {
+            op(out, "param_scope", &p["key"], json!(if p["scope"] == "type" { "copy" } else { "type" }));
+        }
+        let read = readers(&data["template"], k);
+        let tip = if read.is_empty() { "Nothing reads it yet".to_owned() } else { format!("Read by {}", read.join(", ")) };
+        let glyph = if read.is_empty() { "○" } else { "↪" };
+        kit::icon_button(ui, glyph, &tip);
+    });
+    // A type this parameter's value breaks is said under it (board A6).
+    let broken = rows(&data["results"]).iter().find_map(|r| {
+        let why = r["reason"].as_str()?;
+        least_value(why).filter(|(key, _)| key == k).map(|_| format!("Type {} fails · {why}", label(&r["type"])))
+    });
+    if let Some(line) = broken {
+        ui.horizontal(|ui| {
+            ui.add_space(name_w);
+            ui.add(egui::Label::new(egui::RichText::new(line).font(tokens::meta()).color(tokens::ERROR)).wrap());
+        });
+    }
+    if formula {
+        let per_type: Vec<String> = rows(&data["results"])
+            .iter()
+            .filter_map(|r| r["values"].get(k).map(|v| format!("{} → {}", label(&r["type"]), built_types::show(v))))
+            .collect();
+        if !per_type.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(name_w);
+                ui.add(egui::Label::new(egui::RichText::new(per_type.join(" · ")).font(tokens::meta()).color(tokens::FAINT)).wrap());
+            });
+        }
+    }
+}
+
+fn hint_row(ui: &mut Ui, glyph: &str, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(8.);
+        ui.spacing_mut().item_spacing.x = 6.;
+        ui.label(egui::RichText::new(glyph).font(tokens::meta()).color(tokens::ACCENT));
+        ui.add(egui::Label::new(egui::RichText::new(text).font(tokens::meta()).color(tokens::INK_2)).wrap());
+    });
+}
+
+/// "Width", "Depth", "Height" for a box's three numbers; x, y, z elsewhere.
+fn field_words(section: &str, path: &str, i: usize) -> String {
+    match (section, path) {
+        ("box", "size") => ["Width", "Depth", "Height"][i.min(2)].into(),
+        ("box", "at") => format!("Position {}", ["x", "y", "z"][i.min(2)]),
+        ("repeat", "count") => "Count".into(),
+        ("repeat", "step") => format!("Step {}", ["x", "y", "z"][i.min(2)]),
+        _ => format!("{section}.{path}.{i}"),
+    }
+}
+
 impl Editor {
+    fn part(&mut self, ui: &mut Ui, d: &Value, part: &Value, out: &mut Vec<String>) {
+        let what = if !part["repeat"].is_null() {
+            "Part · Repeat"
+        } else if !part["sweep"].is_null() {
+            "Part · Sweep"
+        } else if !part["box"].is_null() {
+            "Part · Box"
+        } else {
+            "Part"
+        };
+        kit::inspector_title(ui, label(&part["name"]), what);
+        if kit::row_link(ui, "Back to template").clicked() {
+            self.part.clear();
+            send(out, "template.focus", Value::Null);
+        }
+        kit::section_head(ui, "Show when", "");
+        let when = label(&part["when"]);
+        if let Some(v) = kit::condition_field(ui, when) {
+            op(out, "part_when", &part["key"], json!(v));
+        }
+        if !when.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(8.);
+                ui.label(egui::RichText::new(when).font(egui::FontId::monospace(tokens::TYPE_META)).color(tokens::FAINT));
+            });
+        }
+        hint_row(ui, "◌", "Hidden parts are not drawn, scheduled or exported. While editing they stay visible, dashed, so they can be picked.");
+        kit::section_head(ui, "Numbers", "");
+        let vocab = vocabulary(d);
+        for (name, value) in part["fields"].as_object().into_iter().flatten() {
+            let shown = value.as_str().map_or_else(|| text(value), |v| format!("={v}"));
+            if let Some(v) = field(ui, name, &shown, &vocab) {
+                send(out, "template.op", json!({"op":"part_field","key":part["key"],"field":name,"value":v}));
+            }
+        }
+        for (section, paths) in [("box", ["at", "size"]), ("repeat", ["count", "step"])] {
+            for path in paths {
+                let val = &part[section][path];
+                let fields: Vec<(String, String, &Value)> = if val.is_array() {
+                    rows(val)
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| (format!("{section}.{path}.{i}"), field_words(section, path, i), v))
+                        .collect()
+                } else if !val.is_null() {
+                    vec![(format!("{section}.{path}"), field_words(section, path, 0), val)]
+                } else {
+                    vec![]
+                };
+                for (path, words, v) in fields {
+                    let shown = match v.as_str().filter(|s| s.parse::<f64>().is_err()) {
+                        Some(s) => format!("={s}"),
+                        None => text(v),
+                    };
+                    let mut edited = None;
+                    ui.push_id(&path, |ui| {
+                        kit::property_control(ui, &words, |ui| {
+                            edited = value_cell(ui, &path, &shown, &vocab, ui.available_width());
+                        })
+                    });
+                    if let Some(value) = edited {
+                        send(out, "template.op", json!({"op":"part_field","key":part["key"],"field":path,"value":value}));
+                    }
+                }
+            }
+        }
+        let read: Vec<&Value> = rows(&d["params"])
+            .iter()
+            .filter(|p| {
+                let k = label(&p["key"]);
+                let mut body = part.clone();
+                if let Some(o) = body.as_object_mut() {
+                    o.remove("key");
+                    o.remove("name");
+                }
+                body.to_string()
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|w| w == k)
+            })
+            .collect();
+        if !read.is_empty() {
+            kit::section_head(ui, "Parameters it reads", "");
+            for p in read {
+                let choices: Vec<&str> = rows(&p["choices"]).iter().filter_map(Value::as_str).collect();
+                let kind = match label(&p["kind"]) {
+                    "" => "number",
+                    k => k,
+                };
+                let what = format!("{kind} · {}", scope_word(p));
+                kit::prop_row(
+                    ui,
+                    &format!("{} · {what}", p["name"].as_str().unwrap_or(label(&p["key"]))),
+                    &choices.join(" · "),
+                );
+            }
+        }
+    }
+
     pub fn inspector(&mut self, ui: &mut Ui, selection: &Value, out: &mut Vec<String>) {
         let d = &selection["templateEditor"];
         let t = &d["template"];
-        kit::caption_plain(ui, label(&t["name"]));
-        if let Some(error) = selection["templateError"].as_str() {
-            ui.colored_label(tokens::ERROR, error);
-        }
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), tokens::BUTTON_H),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                let params = rows(&d["params"]).len();
-                let types = rows(&t["types"]["rows"]).len();
-                let parameter_label = crate::ui::tr(if params == 1 {
-                    "parameter"
-                } else {
-                    "parameters"
-                });
-                let type_label = crate::ui::tr(if types == 1 { "type" } else { "types" });
-                kit::caption_plain(
-                    ui,
-                    &format!("{params} {parameter_label} · {types} {type_label}"),
-                );
-            },
-        );
         let parts = rows(&t["values"]["contents"]);
         let picked = parts
             .iter()
             .find(|p| p["name"].is_string() && p["name"] == selection["partName"]);
         if let Some(part) = picked.or_else(|| parts.iter().find(|p| p["key"] == self.part)) {
-            if kit::quiet(ui, "Back to template").clicked() {
-                self.part.clear();
-                send(out, "template.focus", Value::Null);
-            }
-            kit::caption_plain(ui, label(&part["name"]));
-            kit::caption_plain(ui, "Show when");
-            if let Some(v) = kit::condition_field(ui, label(&part["when"])) {
-                op(out, "part_when", &part["key"], json!(v));
-            }
-            for (name, value) in part["fields"].as_object().into_iter().flatten() {
-                let shown = value
-                    .as_str()
-                    .map_or_else(|| text(value), |v| format!("={v}"));
-                if let Some(v) = field(ui, name, &shown, &vocabulary(d)) {
-                    send(
-                        out,
-                        "template.op",
-                        json!({"op":"part_field","key":part["key"],"field":name,"value":v}),
-                    );
-                }
-            }
-            for (section, paths) in [
-                ("box", vec!["at", "size"]),
-                ("repeat", vec!["count", "step"]),
-            ] {
-                for path in paths {
-                    let val = &part[section][path];
-                    let fields = if val.is_array() {
-                        rows(val)
-                            .iter()
-                            .enumerate()
-                            .map(|(i, v)| (format!("{section}.{path}.{i}"), v))
-                            .collect()
-                    } else if !val.is_null() {
-                        vec![(format!("{section}.{path}"), val)]
-                    } else {
-                        vec![]
-                    };
-                    for (name, v) in fields {
-                        let shown =
-                            if let Some(s) = v.as_str().filter(|s| s.parse::<f64>().is_err()) {
-                                format!("={s}")
-                            } else {
-                                text(v)
-                            };
-                        if let Some(value) = field(ui, &name, &shown, &vocabulary(d)) {
-                            send(
-                                out,
-                                "template.op",
-                                json!({"op":"part_field","key":part["key"],"field":name,"value":value}),
-                            );
-                        }
-                    }
-                }
-            }
+            self.part(ui, d, part, out);
             return;
         }
-        kit::disclosure(ui, "template params", "Parameters", true, |ui| {
-            parameters(ui, d, out);
-            if let Some(key) = field(ui, "Add parameter", "", &Vocabulary::default()) {
-                op(
-                    out,
-                    "param_add",
-                    &json!(key),
-                    json!({"key":key,"name":key,"kind":"number","expr":0}),
-                );
+        let params = rows(&d["params"]);
+        let types = rows(&t["types"]["rows"]);
+        let copies = d["copies"]["count"].as_u64().unwrap_or(1) as usize;
+        let assembly = d["use"] == "assembly";
+        let plain = params.is_empty() && types.is_empty() && !assembly;
+        let subtitle = if assembly {
+            let a = &d["assembly"];
+            format!("Assembly · {} · {}", built_types::words::count(a["members"].as_u64().unwrap_or(0) as usize, "member", "members"),
+                label(&t["record"]["class"]))
+        } else if plain {
+            "Editing · plain geometry".to_owned()
+        } else {
+            format!("Template · {} {}", built_types::words::count(copies, "copy", "copies"), if copies == 1 { "follows" } else { "follow" })
+        };
+        kit::inspector_title(ui, label(&t["name"]), &subtitle);
+        if plain {
+            let n = d["parts"].as_u64().unwrap_or(0) as usize;
+            let names = rows(&d["copies"]["names"]);
+            let who = match names {
+                [] => String::new(),
+                [one] => format!(" ({})", label(one)),
+                [first, .., last] => format!(" ({} … {})", label(first), label(last)),
+            };
+            ui.horizontal(|ui| {
+                ui.add_space(8.);
+                ui.add(egui::Label::new(egui::RichText::new(format!(
+                    "{}, no parameters. Copies: {copies}{who}.",
+                    built_types::words::counted(n, "part")
+                )).font(tokens::meta()).color(tokens::DIM)).wrap());
+            });
+        }
+        if let Some(error) = selection["templateError"].as_str() {
+            ui.colored_label(tokens::ERROR, error);
+        }
+        // Parameters, each on its row.
+        if kit::section_head(ui, "Parameters", "Parameter") {
+            self.adding = Some(String::new());
+        }
+        if params.is_empty() && self.adding.is_none() {
+            hint_row(ui, "↔", "Measure it to make one: Dimension (D) between two faces, then name the value.");
+            hint_row(ui, "ƒ", "Or type = in any number of a part.");
+        }
+        for p in params {
+            ui.push_id(label(&p["key"]), |ui| parameter_row(ui, d, p, out));
+        }
+        if let Some(mut name) = self.adding.take() {
+            let taken: Vec<String> = params.iter().map(|p| text(&p["key"])).collect();
+            let mut keep = true;
+            kit::property_control(ui, "New parameter", |ui| {
+                let id = ui.make_persistent_id("new parameter");
+                let r = ui.add(kit::field(&mut name).id(id).hint_text("Name, then Enter").desired_width(ui.available_width()));
+                if !r.has_focus() && name.is_empty() && !r.lost_focus() {
+                    r.request_focus();
+                }
+                if r.lost_focus() {
+                    keep = false;
+                    if ui.input(|i| i.key_pressed(egui::Key::Enter)) && !name.trim().is_empty() {
+                        let key = crate::ui::value_field::key_for(name.trim(), &taken);
+                        op(out, "param_add", &json!(key), json!({"key":key,"name":name.trim(),"kind":"length","unit":"mm","expr":0}));
+                    }
+                }
+            });
+            if keep {
+                self.adding = Some(name);
             }
-        });
-        kit::disclosure(ui, "template roles", "Roles", true, |ui| {
-            if let Some(key) = field(ui, "Add role", "", &Vocabulary::default()) {
-                let assembly = d["use"] == "assembly";
-                op(
-                    out,
-                    "role_set",
-                    &json!(key),
-                    json!({"name":key,"relation":if assembly {"part_of"} else {"meets"},
-                    "count":if assembly {"many"} else {"one"},"files_as":{"class":"IfcMember"},
-                    "order":rows(&d["roles"]).len(),"takes":""}),
-                );
-            }
-            for role in rows(&d["roles"]) {
-                ui.push_id(label(&role["key"]), |ui| {
-                    kit::caption_plain(ui, label(&role["name"]));
+        }
+        // Roles: a summary line, the rows once there are roles.
+        let roles = rows(&d["roles"]);
+        if kit::section_head(ui, "Roles", "Role") {
+            self.adding_role = Some(String::new());
+        }
+        if roles.is_empty() && self.adding_role.is_none() {
+            ui.horizontal(|ui| {
+                ui.add_space(8.);
+                kit::caption_plain(ui, "None · placed on its own.");
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(4.);
+                if kit::row_link(ui, "Add a host or members it takes").clicked() {
+                    self.adding_role = Some(String::new());
+                }
+            });
+        }
+        // One row per role (board A7): its name, what it takes, how many it has;
+        // the open role's condition as tokens under it.
+        let counts = &d["assembly"]["counts"];
+        let palette = [tokens::ACCENT, tokens::OK, tokens::WARN, tokens::INK_2];
+        if !roles.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(8.);
+                kit::caption_plain(ui, "Role · takes a member when");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(8.);
+                    kit::caption_plain(ui, "Has");
+                });
+            });
+        }
+        for (i, role) in roles.iter().enumerate() {
+            let key = text(&role["key"]);
+            ui.push_id(&key, |ui| {
+                let open = self.role == key;
+                let (rect, resp) = kit::list_row(ui, tokens::CONTROL_H, open);
+                let p = ui.painter();
+                kit::dot(p, egui::pos2(rect.min.x + 12., rect.center().y), palette[i % palette.len()]);
+                let name = p.layout_no_wrap(label(&role["name"]).to_owned(), tokens::body(), tokens::INK);
+                let nw = name.size().x;
+                p.galley(egui::pos2(rect.min.x + 22., rect.center().y - name.size().y / 2.), name, tokens::INK);
+                let has = counts[key.as_str()].as_u64().map_or_else(|| match label(&role["count"]) { "one" => "1".to_owned(), _ => "·".to_owned() }, |n| n.to_string());
+                let hg = p.layout_no_wrap(has, tokens::meta(), tokens::INK_2);
+                let hx = rect.max.x - 8. - hg.size().x;
+                p.galley(egui::pos2(hx, rect.center().y - hg.size().y / 2.), hg, tokens::INK_2);
+                let cx = rect.min.x + 30. + nw.max(70.);
+                let mut job = egui::text::LayoutJob::single_section(label(&role["takes"]).to_owned(),
+                    egui::TextFormat { font_id: tokens::meta(), color: tokens::DIM, ..Default::default() });
+                job.wrap.max_width = (hx - cx - 8.).max(30.);
+                job.wrap.max_rows = 1;
+                job.wrap.break_anywhere = true;
+                let cond = ui.painter().layout_job(job);
+                ui.painter().galley(egui::pos2(cx, rect.center().y - cond.size().y / 2.), cond, tokens::DIM);
+                if resp.clicked() {
+                    self.role = if open { String::new() } else { key.clone() };
+                }
+                if open {
                     if let Some(v) = kit::condition_field(ui, label(&role["takes"])) {
                         let mut r = role.clone();
                         r["takes"] = json!(v);
                         op(out, "role_set", &role["key"], r);
                     }
-                });
+                    kit::prop_row(ui, "Many", match label(&role["count"]) {
+                        "one" => "one member",
+                        _ => "any number · none is fine",
+                    });
+                    kit::prop_row(ui, "Files as", label(&role["files_as"]["class"]));
+                    kit::prop_row(ui, "Relation", match label(&role["relation"]) {
+                        "part_of" => "part of the assembly",
+                        "meets" => "meets it",
+                        other => other,
+                    });
+                }
+            });
+        }
+        let lost = rows(&d["assembly"]["unassigned"]);
+        if !lost.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(8.);
+                ui.label(egui::RichText::new("●").font(tokens::meta()).color(tokens::ERROR));
+                ui.label(egui::RichText::new("No role").font(tokens::body()).color(tokens::ERROR));
+                let names: Vec<&str> = lost.iter().map(|v| v.as_str().unwrap_or("")).collect();
+                ui.label(egui::RichText::new(format!("{} · {}", built_types::words::count(names.len(), "member", "members"), names.join(", ")))
+                    .font(tokens::meta()).color(tokens::ERROR));
+            });
+        }
+        if !roles.is_empty() {
+            hint_row(ui, "↧", "Roles are tried top to bottom: the first that takes a member wins. A manual role on a member still wins.");
+        }
+        if let Some(mut name) = self.adding_role.take() {
+            let mut keep = true;
+            kit::property_control(ui, "New role", |ui| {
+                let id = ui.make_persistent_id("new role");
+                let r = ui.add(kit::field(&mut name).id(id).hint_text("Host, Stud, Plate…").desired_width(ui.available_width()));
+                if !r.has_focus() && name.is_empty() && !r.lost_focus() {
+                    r.request_focus();
+                }
+                if r.lost_focus() {
+                    keep = false;
+                    if ui.input(|i| i.key_pressed(egui::Key::Enter)) && !name.trim().is_empty() {
+                        let key = name.trim().to_lowercase().replace(' ', "_");
+                        let assembly = d["use"] == "assembly";
+                        op(out, "role_set", &json!(key), json!({"name":name.trim(),"relation":if assembly {"part_of"} else {"meets"},
+                            "count":if assembly {"many"} else {"one"},"files_as":{"class":"IfcMember"},
+                            "order":roles.len(),"takes":""}));
+                    }
+                }
+            });
+            if keep {
+                self.adding_role = Some(name);
+            }
+        }
+        // Types: how many, and the table in the drawer.
+        let note = if types.is_empty() { "none yet".to_owned() } else { built_types::words::counted(types.len(), "type") };
+        if kit::section_link(ui, "Types", &note, "Open table") {
+            self.drawer = true;
+            self.tab = 0;
+        }
+        // Record: class, type name and the IFC properties parameters fill.
+        kit::section_head(ui, "Record", "");
+        if let Some(class) = field(ui, "Class", label(&t["record"]["class"]), &Vocabulary::default()) {
+            let mut record = t["record"].clone();
+            record["class"] = json!(class);
+            op(out, "record_set", &Value::Null, record);
+        }
+        let pattern = t["types"]["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| {
+            let pick = rows(&t["types"]["columns"]).first().map(|c| text(&c["key"]));
+            match pick {
+                Some(k) => format!("{} {{{k}}}", label(&t["name"])),
+                None => label(&t["name"]).to_owned(),
             }
         });
-        ui.horizontal(|ui| {
-            if kit::quiet(ui, "Types").clicked() {
-                self.drawer = true;
-                self.tab = 0;
-            }
-            if kit::quiet(ui, "Try all").clicked() {
-                self.drawer = true;
-                send(out, "template.try", Value::Null);
-            }
-        });
-        kit::disclosure(ui, "template record", "Record", true, |ui| {
-            if let Some(class) = field(
-                ui,
-                "Class",
-                label(&t["record"]["class"]),
-                &Vocabulary::default(),
-            ) {
-                let mut record = t["record"].clone();
-                record["class"] = json!(class);
-                op(out, "record_set", &Value::Null, record);
-            }
-        });
+        if let Some(name) = field(ui, "Type name", &pattern, &Vocabulary::default()) {
+            op(out, "types_set", &Value::Null, json!({"name": name}));
+        }
+        for m in rows(&t["values"]["ifc"]["map"]) {
+            let from = label(&m["from"]);
+            let shown = rows(&d["params"]).iter().find(|p| p["key"] == from).and_then(|p| p["name"].as_str()).unwrap_or(from);
+            let on = if m["on"] == "occurrence" { "on each copy" } else { "on the type" };
+            kit::prop_row(ui, &format!("{shown} →"), &format!("{} · {on}", label(&m["to"])));
+        }
         kit::disclosure(ui, "template parts", "Parts", false, |ui| {
             for p in parts {
                 if kit::row_link(ui, p["name"].as_str().unwrap_or(label(&p["key"]))).clicked() {
@@ -509,12 +934,14 @@ impl Editor {
     pub fn table(&mut self, ui: &mut Ui, data: &Value, out: &mut Vec<String>) {
         let d = &data["selection"]["templateEditor"];
         let t = &d["template"];
+        let count = rows(&t["types"]["rows"]).len();
+        // Head: what the table is, its tabs and layout, the name pattern, close.
         ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(crate::ui::tr("Types")).font(tokens::strong(tokens::TYPE_BODY)).color(tokens::INK));
+            kit::caption_plain(ui, &format!("{} · {}", label(&t["name"]), built_types::words::counted(count, "type")));
+            ui.add_space(tokens::SPACE_S);
             if let Some(i) = kit::segmented(ui, &["Types", "Parameters"], self.tab, 180.) {
                 self.tab = i;
-            }
-            if kit::quiet(ui, "Try all").clicked() {
-                send(out, "template.try", Value::Null);
             }
             if ui
                 .checkbox(&mut self.layout, crate::ui::tr("Lay out all types"))
@@ -522,11 +949,23 @@ impl Editor {
             {
                 send(out, "template.layout", json!(self.layout));
             }
-            if kit::quiet(ui, "Close").clicked() {
-                self.drawer = false;
-                self.layout = false;
-                send(out, "template.layout", json!(false));
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if kit::icon_button(ui, "×", "Close the table").clicked() {
+                    self.drawer = false;
+                    self.layout = false;
+                    send(out, "template.layout", json!(false));
+                }
+                let pattern = t["types"]["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| {
+                    match rows(&t["types"]["columns"]).first() {
+                        Some(c) => format!("{} {{{}}}", label(&t["name"]), label(&c["key"])),
+                        None => label(&t["name"]).to_owned(),
+                    }
+                });
+                if let Some(v) = value_cell(ui, "type name pattern", &pattern, &Vocabulary::default(), 150.) {
+                    op(out, "types_set", &Value::Null, json!({"name": v}));
+                }
+                kit::caption_plain(ui, "Name");
+            });
         });
         if self.layout && data["templateLayoutNext"].is_number() {
             send(
@@ -542,19 +981,6 @@ impl Editor {
                 .find(|id| !type_rows.iter().any(|r| r["id"] == *id))
                 .unwrap()
         };
-        if self.tab == 0 && kit::quiet(ui, "Add type").clicked() {
-            let id = next_id();
-            let mut values = json!({});
-            for p in rows(&d["params"]).iter().filter(|p| p["scope"] == "type") {
-                values[label(&p["key"])] = p["expr"].clone();
-            }
-            op(
-                out,
-                "type_row_set",
-                &json!(id),
-                json!({"id":id,"values":values}),
-            );
-        }
         let mut hovered = None;
         if self.tab == 1 {
             parameter_table(ui, d, out);
@@ -581,7 +1007,9 @@ impl Editor {
                 if let Some(reason) = failed {
                     r.warning = Some(reason.into());
                 }
-                r.cells.insert(0, r.id.clone());
+                r.active = d["activeType"] == r.id.as_str();
+                let name = table.find(&r.id).map_or_else(|| r.id.clone(), |(_, row)| table.type_name(label(&t["name"]), row));
+                r.cells.insert(0, name);
             }
             for p in rows(&d["params"])
                 .iter()
@@ -597,6 +1025,30 @@ impl Editor {
                         result.map_or_else(String::new, |v| text(&v["values"][label(&p["key"])])),
                     );
                 }
+            }
+            for c in grid.columns.iter_mut().filter(|c| c.computed && c.key != "$type") {
+                c.kind = "formula".into();
+                c.sub = "= formula".into();
+            }
+            // How many copies are each type, and whether each type builds.
+            let copies = &d["copies"]["types"];
+            let checks = data["templateChecks"].as_array();
+            grid.columns.push(col("$copies", "Copies"));
+            let mut try_col = col("$try", "Try");
+            try_col.kind = "try".into();
+            grid.columns.push(try_col);
+            for r in &mut grid.rows {
+                r.cells.push(copies[r.id.as_str()].as_u64().unwrap_or(0).to_string());
+                let failure = rows(&d["results"])
+                    .iter()
+                    .find(|v| v["type"] == r.id)
+                    .and_then(|v| v["reason"].as_str())
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        checks?.iter().find(|c| c["type"] == r.id.as_str() && c["reason"].is_string())
+                            .map(|c| format!("{} · {}", text(&c["case"]), text(&c["reason"])))
+                    });
+                r.cells.push(failure.map_or_else(|| "✓ fits".to_owned(), |why| format!("× {why}")));
             }
             let mut events = Vec::new();
             hovered = kit::type_list::type_grid_with_formulas(
@@ -650,47 +1102,152 @@ impl Editor {
             send(out, "template.preview", json!(hovered));
         }
         self.hover = hovered;
-        if data["templateChecks"].is_array() {
-            let checks = rows(&data["templateChecks"]);
-            let mut failures = 0;
-            let mut shown = std::collections::BTreeSet::new();
-            egui::ScrollArea::vertical()
-                .id_salt("template failures")
-                .max_height(90.)
-                .show(ui, |ui| {
-                    for row in checks.iter().filter(|r| r["reason"].is_string()) {
-                        failures += 1;
-                        if shown.insert((text(&row["type"]), text(&row["reason"]))) {
-                            ui.colored_label(
-                                tokens::WARN,
-                                format!(
-                                    "{} · {} · {}",
-                                    text(&row["type"]),
-                                    text(&row["case"]),
-                                    text(&row["reason"])
-                                ),
-                            );
-                        }
-                    }
-                });
-            if failures != 0 {
-                for check in rows(&t["values"]["checks"]) {
-                    let name = check["name"].as_str().unwrap_or(label(&check["key"]));
-                    if let Some(v) = field(ui, name, label(&check["test"]), &vocabulary(d)) {
-                        let mut next = check.clone();
-                        next["test"] = json!(v);
-                        op(out, "check_set", &check["key"], next);
-                    }
-                }
-            }
-            if failures != 0 && kit::quiet(ui, "Edit parameter limits").clicked() {
-                self.tab = 1;
-            }
-            if failures == 0 {
-                kit::caption_plain(ui, "All cases passed");
+        self.footer(ui, d, data, out);
+    }
+
+    /// The drawer's foot (boards A5, A6): add a type, CSV, what failed with
+    /// its data fix, and Try all.
+    fn footer(&mut self, ui: &mut Ui, d: &Value, data: &Value, out: &mut Vec<String>) {
+        let t = &d["template"];
+        let type_rows = rows(&t["types"]["rows"]);
+        // The first failure of each type: its evaluation, else a tried case.
+        let mut failing: Vec<(String, String)> = Vec::new();
+        for r in rows(&d["results"]) {
+            if let Some(why) = r["reason"].as_str() {
+                failing.push((text(&r["type"]), why.to_owned()));
             }
         }
+        for c in rows(&data["templateChecks"]) {
+            let id = text(&c["type"]);
+            if let Some(why) = c["reason"].as_str().filter(|_| !failing.iter().any(|(t, _)| *t == id)) {
+                failing.push((id, why.to_owned()));
+            }
+        }
+        ui.horizontal(|ui| {
+            if self.tab == 0 && kit::chip_button(ui, "+ Type") {
+                let id = (1..)
+                    .map(|i| format!("Type {i}"))
+                    .find(|id| !type_rows.iter().any(|r| r["id"] == *id))
+                    .unwrap_or_default();
+                let mut values = json!({});
+                for p in rows(&d["params"]).iter().filter(|p| p["scope"] == "type") {
+                    values[label(&p["key"])] = p["expr"].clone();
+                }
+                op(out, "type_row_set", &json!(id), json!({"id":id,"values":values}));
+            }
+            if self.tab == 0 && kit::chip_button(ui, "CSV…") {
+                self.csv = if self.csv.is_some() { None } else { Some(String::new()) };
+            }
+            let note = if failing.is_empty() {
+                ("Columns are the parameters set by Type. Formulas show their result per row.".to_owned(), tokens::FAINT)
+            } else {
+                let n = failing.len();
+                (format!("{} {}. {} kept, hidden from pickers until {} {}.",
+                    built_types::words::counted(n, "type"), if n == 1 { "fails" } else { "fail" },
+                    if n == 1 { "It is" } else { "They are" }, if n == 1 { "it" } else { "they" }, if n == 1 { "fits" } else { "fit" }), tokens::ERROR)
+            };
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if kit::panel_button(ui, &crate::ui::tr("Try all"), "", 1, None).clicked() {
+                    send(out, "template.try", Value::Null);
+                }
+                ui.add(egui::Label::new(egui::RichText::new(note.0).font(tokens::meta()).color(note.1)).truncate());
+            });
+        });
+        if let Some(mut csv) = self.csv.take() {
+            let mut keep = true;
+            let columns: Vec<String> = rows(&t["types"]["columns"]).iter().map(|c| text(&c["key"])).collect();
+            ui.horizontal(|ui| {
+                if kit::quiet(ui, "Copy as CSV").clicked() {
+                    let mut lines = vec![std::iter::once("Type".to_owned()).chain(columns.iter().cloned()).collect::<Vec<_>>().join(",")];
+                    for r in type_rows {
+                        lines.push(std::iter::once(text(&r["id"])).chain(columns.iter().map(|k| text(&r["values"][k]))).collect::<Vec<_>>().join(","));
+                    }
+                    ui.ctx().copy_text(lines.join("\n"));
+                }
+                kit::caption_plain(ui, &format!("Paste rows: Type, {}", columns.join(", ")));
+            });
+            ui.add(kit::field(&mut csv).desired_width(ui.available_width()).hint_text("1500, 1500, 700, 900"));
+            ui.horizontal(|ui| {
+                if kit::quiet(ui, "Add rows").clicked() {
+                    for line in csv.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                        let cells: Vec<&str> = line.split([',', ';', '\t']).map(str::trim).collect();
+                        if cells.first().is_none_or(|c| c.eq_ignore_ascii_case("type")) {
+                            continue;
+                        }
+                        let mut values = json!({});
+                        for (k, v) in columns.iter().zip(cells.iter().skip(1)) {
+                            values[k] = v.parse::<f64>().map_or_else(|_| json!(v), |n| json!(n));
+                        }
+                        op(out, "type_row_set", &json!(cells[0]), json!({"id":cells[0],"values":values}));
+                    }
+                    keep = false;
+                }
+                if kit::quiet(ui, "Close").clicked() {
+                    keep = false;
+                }
+            });
+            if keep {
+                self.csv = Some(csv);
+            }
+        }
+        // Each failing type once, with the data fix the failure names.
+        let mut seen = std::collections::BTreeSet::new();
+        for (id, why) in &failing {
+            if !seen.insert(id.clone()) || seen.len() > 4 {
+                continue;
+            }
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("●").font(tokens::meta()).color(tokens::ERROR));
+                let name = built_types::Table::from_value(&t["types"]).ok()
+                    .and_then(|tb| tb.find(id).map(|(_, r)| tb.type_name(label(&t["name"]), r)))
+                    .unwrap_or_else(|| id.clone());
+                ui.label(egui::RichText::new(format!("{name} fails · {why}")).font(tokens::meta()).color(tokens::INK_2));
+                if let Some((key, least)) = least_value(why) {
+                    if let Some(p) = rows(&d["params"]).iter().find(|p| p["key"] == key.as_str()) {
+                        let shown = p["name"].as_str().unwrap_or(&key);
+                        if kit::chip_button(ui, &format!("Set {shown}'s minimum to {}", crate::ui::value_field::grouped(least))) {
+                            let high = rows(&p["limits"]["range"]).get(1).and_then(Value::as_f64).unwrap_or(least.max(
+                                type_rows.iter().filter_map(|r| r["values"][key.as_str()].as_f64()).fold(least, f64::max)));
+                            let mut limits = if p["limits"].is_object() { p["limits"].clone() } else { json!({}) };
+                            limits["range"] = json!([least, high.max(least)]);
+                            op(out, "param_set", &p["key"], json!({"limits": limits}));
+                        }
+                    }
+                }
+            });
+        }
+        if !failing.is_empty() {
+            for check in rows(&t["values"]["checks"]) {
+                let name = check["name"].as_str().unwrap_or(label(&check["key"]));
+                if let Some(v) = field(ui, name, label(&check["test"]), &vocabulary(d)) {
+                    let mut next = check.clone();
+                    next["test"] = json!(v);
+                    op(out, "check_set", &check["key"], next);
+                }
+            }
+            if kit::quiet(ui, "Edit parameter limits").clicked() {
+                self.tab = 1;
+            }
+        } else if data["templateChecks"].is_array() {
+            ui.label(egui::RichText::new("✓ Every type fits").font(tokens::meta()).color(tokens::OK));
+        }
     }
+}
+
+/// The parameter and least value a failure asks for ("… (W is 600,
+/// expected a value at least 900)" → W, 900).
+pub(crate) fn least_value(why: &str) -> Option<(String, f64)> {
+    let at = why.find(", expected a value at least ")?;
+    let n: f64 = why[at + ", expected a value at least ".len()..]
+        .trim_end_matches(')')
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    let head = &why[..at];
+    let is = head.rfind(" is ")?;
+    let key = head[..is].rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).next()?;
+    (!key.is_empty()).then(|| (key.to_owned(), n))
 }
 
 #[cfg(test)]
@@ -725,42 +1282,82 @@ mod tests {
     #[test]
     fn editor_board_states() {
         let template = json!({"uid":"bench","name":"Workbench","record":{"class":"IfcFurniture"},
-            "types":{"v":1,"columns":[{"key":"W","kind":"length"}],"rows":[{"id":"1200","values":{"W":1200}}]},
-            "values":{"contents":[{"key":"box","name":"Drawer","when":"side == 'Left'","box":{"size":[1,2,3]}}]}});
-        let mut d = json!({"template":template,"params":[],"roles":[]});
+            "types":{"v":1,"columns":[{"key":"W","kind":"length"}],"rows":[{"id":"1200","values":{"W":1200}},{"id":"1800","values":{"W":1800}}]},
+            "values":{"contents":[{"key":"box","name":"Drawer","when":"side == 'Left'","box":{"size":[500,400,"H - 200"]}}],
+                "ifc":{"map":[{"from":"W","to":"Pset_FurnitureTypeCommon.NominalLength"}]}}});
+        let plain = json!({"uid":"plain","name":"Workbench","record":{"class":"IfcFurniture"},"values":{"contents":[]}});
+        let split = json!({"faces":["Left face","Right face"],"first":"Leg ×2","second":"Leg ×2 and Rail","split":"Top","at":900.0});
         for (board, expected) in [
-            (1, vec!["Parameters", "Roles", "Types", "Record"]),
-            (2, vec!["Make a parameter", "Set by", "Moves"]),
-            (3, vec!["Slats", "1200", "8"]),
-            (4, vec!["Show when", "side", "==", "'Left'"]),
-            (5, vec!["Try all", "Lay out all types", "1200"]),
-            (6, vec!["600 · default · Rail: width outside [900, 2400]"]),
-            (7, vec!["Plate", "band", "'horizontal'"]),
+            (0, vec!["Workbench", "Editing · plain geometry", "9 parts, no parameters. Copies: 3 (WB-1 … WB-3).", "+ Parameter",
+                     "Or type = in any number of a part.", "None · placed on its own.", "Add a host or members it takes ›", "Types", "none yet · ", "Open table ›"]),
+            (1, vec!["Template · 3 copies follow", "Width", "W", "mm", "Type", "Slats", "= 8", "Record", "Class", "Type name", "Width →"]),
+            (2, vec!["Make a parameter", "Enter · Esc", "Set by", "Type", "Each copy", "Moves", "Right face", "Left face", "Both", "Split at", "halfway · 900"]),
+            (3, vec!["Slats", "1200 → 8 · 1800 → 12"]),
+            (4, vec!["Drawer", "Part · Box", "Show when", "side", "==", "'Left'", "Width", "Height", "Back to template ›"]),
+            (5, vec!["Lay out all types", "Workbench · 2 types", "Workbench 1200", "Copies", "Try", "✓ fits", "+ Type", "CSV…", "Try all", "Name"]),
+            (6, vec!["600 fails · Rail: W is 600, expected a value at least 900", "Set Width's minimum to 900"]),
+            (7, vec!["Plate", "Role · takes a member when", "Has", "6", "band", "'horizontal'", "any number · none is fine", "No role", "1 member · Brace"]),
         ] {
-            d["params"] = json!([{"key":"N","name":"Slats","scope":"formula","expr":"W/150"}]);
-            d["results"] = json!([{"type":"1200","values":{"N":8}}]);
-            d["roles"] = json!([{"key":"plate","name":"Plate","takes":"band == 'horizontal'"}]);
+            let mut d = json!({"template":if board == 0 { plain.clone() } else { template.clone() },"params":[],"roles":[],
+                "copies":{"count":3,"names":["WB-1","WB-3"],"types":{"1200":2}},"parts":9});
+            if board != 0 {
+                d["params"] = json!([{"key":"W","name":"Width","kind":"length","unit":"mm","scope":"type","expr":1800},
+                    {"key":"N","name":"Slats","scope":"formula","expr":"W/150"}]);
+                d["results"] = json!([{"type":"1200","values":{"N":8}},{"type":"1800","values":{"N":12}}]);
+            }
+            if board == 7 {
+                d["roles"] = json!([{"key":"plate","name":"Plate","count":"many","takes":"band == 'horizontal'"}]);
+                d["assembly"] = json!({"members":7,"counts":{"plate":6},"unassigned":["Brace"]});
+            }
             let selection = json!({"templateEditor":d});
             let labels = frame(|ui| {
                 let mut editor = Editor::default();
                 let mut out = vec![];
                 match board {
-                    2 => crate::ui::value_field::template_dimension(ui.ctx(),egui::pos2(32.,32.),Some(1800.),&mut out),
+                    2 => crate::ui::value_field::template_dimension(ui.ctx(),egui::pos2(32.,32.),Some(1800.),&split,&[],0,&mut out),
                     5 | 6 => editor.table(ui,&json!({"selection":selection,"templateChecks":[
-                        {"type":"600","case":"default","reason":"Rail: width outside [900, 2400]"}]}),&mut out),
+                        {"type":"600","case":"default","reason":"Rail: W is 600, expected a value at least 900"}]}),&mut out),
                     _ => {
                         if board == 4 { editor.part = "box".into(); }
+                        if board == 7 { editor.role = "plate".into(); }
                         editor.inspector(ui,&selection,&mut out);
                     }
                 }
             });
             for label in expected {
                 assert!(
-                    labels.iter().any(|s| s.trim_end_matches(" ›") == label),
+                    labels.iter().any(|s| s == label),
                     "A{board}: missing {label:?} in {labels:?}"
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_failure_names_the_least_value_and_a_type_is_labelled_on_its_copy() {
+        assert_eq!(least_value("Right leg: W >= 900 (W is 600, expected a value at least 900)"), Some(("W".into(), 900.)));
+        assert_eq!(least_value("Unknown name missing"), None);
+        let d = json!({"template":{"name":"Workbench","types":{"v":1,"columns":[{"key":"W","kind":"length"}],"rows":[{"id":"1200","values":{"W":1200}}]}},
+            "params":[{"key":"N","name":"Shelf slats","scope":"formula"}],"results":[{"type":"1200","values":{"N":7}}]});
+        assert_eq!(hover_words(&d, "1200"), "Workbench 1200 · 7 shelf slats");
+        let t = json!({"values":{"contents":[{"key":"top","name":"Top","box":{"size":["W","D",40]}},{"key":"leg","name":"Leg","box":{"size":[40,40,"H - 40"]}}],
+            "stretch":[{"param":"W"}],"ifc":{"map":[{"from":"W","to":"Pset_FurnitureTypeCommon.NominalLength"}]},
+            "params":[{"key":"N","name":"Slats","expr":"floor((W - 100) / 150)"}]}});
+        assert_eq!(readers(&t, "W"), ["Top", "the split plane", "IFC Pset_FurnitureTypeCommon.NominalLength", "Slats"]);
+    }
+
+    #[test]
+    fn the_popup_says_what_moves_and_where_the_value_goes() {
+        use crate::ui::value_field::{consequence, grouped, key_for};
+        let split = json!({"first":"Leg ×2","second":"Leg ×2, Rail ×2 and Shelf slats","split":"Top"});
+        assert_eq!(consequence(&split, 0, true, 0, Some(1800.)),
+            "Leg ×2, Rail ×2 and Shelf slats move. Top stretches. 1 800 becomes type 1 800.");
+        assert_eq!(consequence(&split, 2, false, 0, Some(1800.)),
+            "Leg ×2 and Leg ×2, Rail ×2 and Shelf slats move apart. Top stretches. Each copy keeps 1 800 until it is changed.");
+        assert_eq!(grouped(900.), "900");
+        assert_eq!(key_for("Width", &[]), "W");
+        assert_eq!(key_for("Width", &["W".into()]), "Wi");
+        assert_eq!(key_for("Depth", &["D".into(), "De".into()]), "Dep");
     }
 
     #[test]

@@ -592,6 +592,16 @@ impl ViewportToolHost {
                 let owner = placement.getattr_opt("source_occurrence")?.filter(|o| !o.is_none()).unwrap_or(placement);
                 let uid = owner.getattr("uid")?;
                 let scene = view.getattr("scene")?;
+                // Only a member at the level being edited: a sweep inside a
+                // component is a part of it, and the double-click opens that.
+                if let Ok(path) = scene.call_method1("occurrence_path", (&owner,))?.extract::<Vec<String>>() {
+                    let edit = scene.getattr("edit_group")?;
+                    let parent = (path.len() >= 2).then(|| path[path.len() - 2].clone());
+                    let here = if edit.is_none() { parent.is_none() } else { parent == Some(edit.getattr("uid")?.extract::<String>()?) };
+                    if !here {
+                        return Ok(Some(json!(false)));
+                    }
+                }
                 let row = py.import("built_core.command_protocol")?.call_method1("live_sweep", (&scene, &uid))?;
                 let Some(path) = row.getattr_opt("get")?.map(|g| g.call1(("resolved_points",))).transpose()?.filter(|p| !p.is_none()) else {
                     return Ok(Some(json!(false)));

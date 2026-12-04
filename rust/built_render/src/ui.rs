@@ -3607,7 +3607,10 @@ impl Ui {
                     let pos = &self.panels.data["templateDimension"];
                     if self.active == "dimension" && self.panels.data["selection"]["templateEditor"].is_object() {
                         if let (Some(x),Some(y)) = (pos.get(0).and_then(|v|v.as_f64()),pos.get(1).and_then(|v|v.as_f64())) {
-                            value_field::template_dimension(ctx,pos2(x as f32,y as f32),pos.get(2).and_then(|v|v.as_f64()),&mut self.actions);
+                            let editor=&self.panels.data["selection"]["templateEditor"];
+                            let taken:Vec<String>=editor["params"].as_array().into_iter().flatten().filter_map(|p|p["key"].as_str().map(str::to_owned)).collect();
+                            let types=editor["template"]["types"]["rows"].as_array().map_or(0,Vec::len);
+                            value_field::template_dimension(ctx,pos2(x as f32,y as f32),pos.get(2).and_then(|v|v.as_f64()),pos.get(3).unwrap_or(&serde_json::Value::Null),&taken,types,&mut self.actions);
                         }
                     }
                 }

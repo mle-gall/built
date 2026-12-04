@@ -110,6 +110,15 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
         let inspector = session.getattr("inspector")?;
         inspector.set_item("results", session.getattr("type_values")?)?;
         inspector.set_item("activeType",opt(&win.getattr("viewport")?,"_template_type"))?;
+        inspector.set_item("copies", session.getattr("copies")?)?;
+        if inspector.get_item("use").is_ok_and(|u| u.eq("assembly").unwrap_or(false)) {
+            if let Some(placement) = opt(&win.getattr("viewport")?, "_template_placement") {
+                template::assembly_facts(&scene, &placement, &inspector)?;
+            }
+        }
+        if let Some(context) = opt(&win.getattr("viewport")?, "_template_context") {
+            inspector.set_item("parts", template::count_parts(&context)?)?;
+        }
         out.set_item("templateSession",session.getattr("master")?.getattr("uid")?)?;
         out.set_item("templateEditor", inspector)?;
         out.set_item("templateError",opt(&win.getattr("viewport")?,"_template_error"))?;

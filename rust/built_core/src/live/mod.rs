@@ -2659,6 +2659,46 @@ pub(crate) fn repeat_labels(scene: &Obj<'_>) -> PyResult<HashMap<String, String>
     Ok(labels)
 }
 
+/// What each recipe is, in the words of the tree ("Extrude · 40",
+/// "Sweep · 30 × 100", "Repeat · 11×"), keyed by row uid and by owner uid
+/// (a copy of a part keeps its row's uid in `ext`).
+pub(crate) fn part_labels(scene: &Obj<'_>) -> PyResult<HashMap<String, String>> {
+    let mut labels = repeat_labels(scene)?;
+    let Some(k) = scene
+        .getattr_opt("_root")?
+        .and_then(|r| r.getattr("_doc_key").ok())
+        .and_then(|v| v.extract().ok())
+    else {
+        return Ok(labels);
+    };
+    let Some(t) = current(scene.py(), k) else { return Ok(labels) };
+    for (uid, row) in t.rows.iter() {
+        let label = match row.kind.as_str() {
+            "sweep" => {
+                let Some(s) = row.sweep.as_deref() else { continue };
+                let p = &s.profile;
+                let size = match (p.params.get("width"), p.params.get("height")) {
+                    (Some(w), Some(h)) if p.type_ref.is_none() => Some(format!("{} × {}", built_types::show_number(*w), built_types::show_number(*h))),
+                    _ => p.type_ref.as_ref().map(|r| r.name.clone()).filter(|n| !n.is_empty()).or_else(|| p.name().map(str::to_owned)),
+                };
+                match (s.path.depth, size) {
+                    (Some(d), _) => format!("Extrude · {}", built_types::show_number(d.abs())),
+                    (None, Some(size)) => format!("Sweep · {size}"),
+                    (None, None) => "Sweep".into(),
+                }
+            }
+            "repeat" => match labels.get(&row.owner) {
+                Some(l) => l.clone(),
+                None => continue,
+            },
+            _ => continue,
+        };
+        labels.insert(uid.clone(), label.clone());
+        labels.insert(row.owner.clone(), label);
+    }
+    Ok(labels)
+}
+
 pub(crate) fn cut_labels(
     scene: &Obj<'_>,
 ) -> PyResult<HashMap<String, Vec<(String, String, bool)>>> {

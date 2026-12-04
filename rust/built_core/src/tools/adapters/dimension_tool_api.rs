@@ -254,7 +254,7 @@ fn on_click<'py>(a: &Args<'py>) -> Reply<'py> {
     {
         tool.setattr("_template_pick_session", &session)?;
         tool.setattr("_template_face_a", spec)?;
-        vp.call_method1("flash_status", ("Pick the second parallel face",))?;
+        tool.setattr("_template_face_b", none(py))?;
     } else {
         let a = tool.getattr("_template_face_a")?;
         let n = crate::math::xyz(&a.get_item("normal")?)?.normalize();
@@ -270,7 +270,18 @@ fn on_click<'py>(a: &Args<'py>) -> Reply<'py> {
         }
         tool.setattr("_template_face_b", spec)?;
         let view = vp.getattr("view")?;
-        let json = imported(py, "json")?.call_method1("dumps", ([x, y, distance],))?;
+        let a_at = crate::math::xyz(&a.get_item("point")?)?;
+        let split = crate::live::template::split::describe(&context, (a_at, n), (point, normal.normalize()), base)?;
+        // The split plane shows in the viewport while the popup is open.
+        let plane = PyDict::new(py);
+        plane.set_item("points", PyList::new(py, split["plane"].as_array().into_iter().flatten().filter_map(|p| {
+            let p = p.as_array()?;
+            Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?, p.get(2)?.as_f64()?))
+        }))?)?;
+        plane.set_item("plane", true)?;
+        view.setattr("_template_plane", PyList::new(py, [plane])?)?;
+        view.setattr("_template_guide_key", none(py))?;
+        let json = serde_json::json!([x, y, distance, split]).to_string();
         view.getattr("renderer")?
             .call_method1("ui_panel_set", ("templateDimension", json))?;
     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Project tree rows for loose geometry, section planes and the open occurrence.
 use pyo3::prelude::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 pub(crate) type Row = (Vec<String>, Vec<i64>);
 
 pub(crate) use crate::text_search::text_matches;
@@ -123,6 +123,40 @@ pub(crate) fn row(
             i64::from(selected > 0),
         ],
     )
+}
+
+/// A part's recipe words: its live row's, the recipe a template part
+/// keeps, else what it is (a library or plain component, a group).
+fn part_recipe(g: &Bound<'_, PyAny>, recipes: &HashMap<String, String>, kind: &str) -> PyResult<String> {
+    let ext = g.getattr("ext")?;
+    if !ext.is_none() {
+        for key in ["built.live", "built.repeat"] {
+            let link = ext.call_method1("get", (key,))?;
+            if link.is_none() {
+                continue;
+            }
+            if let Ok(uid) = link.call_method1("get", ("row",)).and_then(|u| u.extract::<String>()) {
+                if let Some(label) = recipes.get(&uid) {
+                    return Ok(label.clone());
+                }
+            }
+        }
+        if ext.contains("built.pack_component").unwrap_or(false) {
+            return Ok("Library component".into());
+        }
+        if ext.contains("built.component").unwrap_or(false) {
+            return Ok("Template copy".into());
+        }
+    }
+    if let Some(label) = recipes.get(&g.getattr("uid")?.extract::<String>()?) {
+        return Ok(label.clone());
+    }
+    Ok(match kind {
+        "component" => "Component",
+        _ if g.getattr("children")?.is_truthy()? => "Group",
+        _ => "",
+    }
+    .into())
 }
 
 pub(crate) fn cut_row(id:&str,label:&str,on:bool,depth:usize)->Row {
@@ -292,6 +326,18 @@ pub(crate) fn project_context_rows(
 
     rows.extend(loose(scene, 0, query)?);
     let cuts=crate::live::cut_labels(scene)?;
+    // Inside an edit, each part says what it is: its recipe, else group or component.
+    let recipes = crate::live::part_labels(scene)?;
+    // A template copy's generated parts are named by its contents.
+    let contents = crate::live::component::content_labels(scene, &group)?;
+    let mut named: HashMap<String, usize> = HashMap::new();
+    if !contents.is_empty() {
+        for c in group.getattr("children")?.try_iter()? {
+            if let Some(n) = c?.getattr("name")?.extract::<Option<String>>()? {
+                *named.entry(n).or_default() += 1;
+            }
+        }
+    }
     let mut stack = vec![(group, 0usize)];
     while let Some((g, depth)) = stack.pop() {
         let children = g.getattr("children")?;
@@ -314,14 +360,23 @@ pub(crate) fn project_context_rows(
                     .getattr("name")?
                     .extract::<Option<String>>()?
                     .unwrap_or_else(|| "Group".into());
+                let mut recipe = part_recipe(&g, &recipes, kind)?;
+                if let Some(label) = (depth == 1).then(|| contents.get(&name)).flatten() {
+                    recipe = if label.contains("{n}") {
+                        label.replace("{n}", &named.get(&name).copied().unwrap_or(1).to_string())
+                    } else {
+                        label.clone()
+                    };
+                }
+                let count = if recipe == "Group" { children.len().unwrap_or(0) } else { 0 };
                 let mut r = row(
                     key,
                     name,
-                    "",
+                    &recipe,
                     kind,
                     depth - 1,
                     1,
-                    0,
+                    count,
                     usize::from(match &browser_selected {
                         Some(ids) => ids.contains(&(g.as_ptr() as usize)),
                         None => selection.contains(&g)?,

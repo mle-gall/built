@@ -11,6 +11,8 @@ mod bevel_curve;
 pub use bevel_curve::CurveEditor;
 pub mod view_gizmo;
 pub mod type_list;
+mod editor;
+pub use editor::{geometry_tag, plane_quad, popover_head, section_head, section_link, set_by_word, try_cell};
 /// Register a floating field outside the fixed dock and drawer with native pointer routing.
 pub(crate) fn overlay_hit(ctx: &egui::Context, rect: egui::Rect) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<egui::Rect>>(egui::Id::new("editor overlay hits")).push(rect));
