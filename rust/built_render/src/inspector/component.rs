@@ -270,10 +270,11 @@ impl Component {
         }
         let family = d["kind"] == "family";
         let local_template = !family && d["linked"] != true;
+        let unresolved = d["linked_problems"].as_array().is_some_and(|p| !p.is_empty());
         let custom = d["custom"].as_u64().unwrap_or(0);
         let has_table = d["table"].is_object() && d["repeat"]["nested"] != true;
         kit::disclosure(ui, "component record", "Component", true, |ui| {
-            if d["linked"] == true && kit::quiet(ui, "Duplicate locally").clicked() {
+            if d["linked"] == true && !unresolved && kit::quiet(ui, "Duplicate locally").clicked() {
                 send(out, "component.duplicate_locally", json!({"owners": owners}));
             }
             kit::property_control(ui, "Component", |ui| {
@@ -316,6 +317,7 @@ impl Component {
                     }
                 });
             }
+            if unresolved { return; }
             if d["repeat"].is_object() {
                 let hand = &d["repeat"]["values"];
                 if let Some(source) = d["repeat"]["source_name"].as_str() {
