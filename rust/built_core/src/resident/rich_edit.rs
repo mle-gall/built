@@ -44,6 +44,29 @@ pub(super) struct Layout {
     token: u64,
     visible_faces: u32,
     visible_end: u32,
+    // The prototype has tag runs in the packed scene's range plan: its
+    // tagged geometry is kept in place and hidden by index compaction.
+    ranged: bool,
+}
+
+/// The tag runs of `code` in the packed scene's range plan, if any.
+fn plan_part(p: &Obj<'_>, code: usize) -> PyResult<Option<std::sync::Arc<super::element_ranges::Part>>> {
+    let Some(plan) = p.getattr_opt("_range_plan")? else {
+        return Ok(None);
+    };
+    let plan = plan.cast_into::<super::element_ranges::ElementRanges>()?;
+    let part = plan.borrow().part(code);
+    Ok(part)
+}
+
+/// The tags a bake suppresses for `code`: none when the range plan hides
+/// them by index runs instead.
+fn suppressed<'p>(s: &Obj<'p>, ranged: bool) -> PyResult<Obj<'p>> {
+    if ranged {
+        Ok(pyo3::types::PySet::empty(s.py())?.into_any())
+    } else {
+        s.getattr("_hidden_tags")
+    }
 }
 
 struct Rows<'p> {
@@ -232,7 +255,8 @@ pub(super) fn seed(
             return Ok(None);
         }
     }
-    let rows = rows(mesh, st, &s.getattr("_hidden_tags")?)?;
+    let part = plan_part(&p, code)?;
+    let rows = rows(mesh, st, &suppressed(s, part.is_some())?)?;
     let anchor = p.getattr("prototype_origins")?.get_item(code)?.extract()?;
     let mut counts = [0u32; 4];
     for (i, name) in TABLES.iter().enumerate() {
@@ -241,6 +265,10 @@ pub(super) fn seed(
             .get_item(code)?
             .get_item("count")?
             .extract()?;
+    }
+    if let Some(part) = &part {
+        // The commands may draw a compacted subset; the slots hold all.
+        counts = part.counts();
     }
     if counts.iter().map(|&n| u64::from(n)).sum::<u64>() > u64::from(u32::MAX) / 32 {
         return Ok(None);
@@ -401,6 +429,7 @@ pub(super) fn seed(
         attrs: rows.attrs,
         signatures: rows.signatures,
         draw: rows.draw,
+        ranged: part.is_some(),
     }))
 }
 
@@ -616,11 +645,58 @@ pub(super) fn apply(
     {
         return Ok(false);
     }
-    let rows = rows(&mesh, st, &s.getattr("_hidden_tags")?)?;
-    // A newly assigned primitive tag needs new resident index runs.
-    if !st.layers.is_empty() || rows.rows.iter().any(|r| r.contains("layer").unwrap_or(false)) {
+    let part = plan_part(&p, code)?;
+    if part.is_some() != l.ranged {
         return Ok(false);
     }
+    let rows = rows(&mesh, st, &suppressed(s, l.ranged)?)?;
+    // Tag codes of the attribute rows and edge layers in the part's names.
+    // A newly assigned primitive tag needs new resident index runs; so does
+    // any tag on a prototype that has none.
+    let (row_tags, layer_tags) = match &part {
+        Some(part) => {
+            let code_of: HashMap<&str, u32> = part
+                .names()
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (n.as_str(), i as u32 + 1))
+                .collect();
+            let tag = |name: Obj<'_>| -> PyResult<Option<u32>> {
+                if name.is_none() {
+                    return Ok(Some(0));
+                }
+                Ok(code_of.get(name.extract::<String>()?.as_str()).copied())
+            };
+            let mut row_tags = Vec::with_capacity(rows.rows.len());
+            for row in &rows.rows {
+                let Some(t) = tag(row.call_method1("get", ("layer",))?)? else {
+                    return Ok(false);
+                };
+                row_tags.push(t);
+            }
+            let mut layer_tags = Vec::with_capacity(st.layers.len());
+            for name in st.layers.iter() {
+                let Some(&t) = code_of.get(name.as_str()) else {
+                    return Ok(false);
+                };
+                layer_tags.push(t);
+            }
+            (row_tags, layer_tags)
+        }
+        None => {
+            if !st.layers.is_empty() || rows.rows.iter().any(|r| r.contains("layer").unwrap_or(false)) {
+                return Ok(false);
+            }
+            (Vec::new(), Vec::new())
+        }
+    };
+    let face_tag = |f: u32| row_tags.get(rows.attrs[f as usize] as usize).copied().unwrap_or(0);
+    let edge_tag = |e: u32| {
+        let layer = *st.elayer.get(e as usize);
+        if layer == NONE { 0 } else { layer_tags.get(layer as usize).copied().unwrap_or(0) }
+    };
+    // (tag, index words) per draw table, in the order this edit writes them.
+    let mut tag_runs: [Vec<(u32, u32)>; 4] = Default::default();
     let mut dirty = Set::default();
     if st.frame != l.state.frame {
         // Drawing can publish the edit from a temporary model frame. UV
@@ -824,6 +900,9 @@ pub(super) fn apply(
             }
             let n = edit.len / 28 - start;
             face_spans[f as usize] = (start as u32, n as u32);
+            if l.ranged {
+                tag_runs[draw as usize * 2].push((face_tag(f), n as u32));
+            }
             if n != 0 {
                 has_special |= classes[f as usize] & 1 != 0;
                 all_matching &= classes[f as usize] & 2 != 0;
@@ -882,6 +961,9 @@ pub(super) fn apply(
             }
             edge_spans[e as usize] = (start as u32, 2);
             counts[draw as usize * 2 + 1] += 2;
+            if l.ranged {
+                tag_runs[draw as usize * 2 + 1].push((edge_tag(e), 2));
+            }
         }
     }
     let flag = u32::from(has_special && all_matching);
@@ -915,10 +997,13 @@ pub(super) fn apply(
         .call_method1("view", (np.getattr("uint8")?,))?
         .call_method1("reshape", (-1,))?;
     let indices = p.getattr("indices")?.get_item(slice(base, base + total))?;
-    if total > owned {
+    // A ranged prototype's indices may hold a compacted subset: draw all
+    // slots until the plan compacts the new layout again below.
+    let identity_from = if l.ranged { 0 } else { owned };
+    if total > identity_from {
         let mut ix: PyReadwriteArray1<u32> = indices.extract()?;
-        for (j, v) in ix.as_slice_mut()?[owned..].iter_mut().enumerate() {
-            *v = (owned + j) as u32;
+        for (j, v) in ix.as_slice_mut()?[identity_from..].iter_mut().enumerate() {
+            *v = (identity_from + j) as u32;
         }
     }
     let change = |target: &Obj<'_>, e: &Edit, n: usize| -> PyResult<Option<Edit>> {
@@ -1033,6 +1118,19 @@ pub(super) fn apply(
         cmd.set_item("first", first)?;
         cmd.set_item("count", n)?;
         first += n;
+    }
+    if let Some(part) = &part {
+        let source_edges = edges.iter().map(|&e| edge_tag(e)).collect();
+        let next = super::element_ranges::Part::from_tags(part.names().to_vec(), source_edges, tag_runs);
+        let plan = p.getattr("_range_plan")?.cast_into::<super::element_ranges::ElementRanges>()?;
+        plan.borrow_mut().set_part(code, next);
+        let changes = plan.call_method1("apply", (&p, s.getattr("_hidden_tags")?))?;
+        if !changes.is_empty()? {
+            if let Some(r) = renderer {
+                p.call_method1("filter_draws", (r, &changes))?;
+            }
+        }
+        p.setattr("_range_changes", changes)?;
     }
     p.setattr("profile_exclusions", pairs.to_tuple())?;
     p.getattr("bounds")?.set_item(code, bounds)?;

@@ -583,6 +583,10 @@ pub fn pack_scene<'py>(
     let element_filters = PyDict::new(py);
     let range_sources = PyDict::new(py);
     let mut masked_codes = std::collections::HashSet::new();
+    // Whether some tagged geometry was baked through the hidden-tag filter
+    // instead of keeping all of it (tag runs or a whole-row mask). Only such
+    // a bake depends on which tags were hidden when it ran.
+    let mut bake_filtered = false;
     let mut total = 1usize;
     if let Some(progress) = &progress {
         let count = py.import("built_core")?.call_method1("purge_iter_groups", (scene.getattr("groups")?,))?.try_iter()?.count();
@@ -673,11 +677,13 @@ pub fn pack_scene<'py>(
                 element_tags.call_method1("update", (&used,))?;
                 let code = if arrays.get_item(0)?.len()? == 0 { -1 } else { meshes.len() as i64 };
                 let whole = coverage.get_item("tag")?;
+                let ranged = coverage.get_item("source")?;
                 if code >= 0 {
-                    if let Some(source) = coverage.get_item("source")? {
+                    if let Some(source) = &ranged {
                         range_sources.set_item(code, source)?;
                     }
                 }
+                bake_filtered |= whole.is_none() && ranged.is_none();
                 let applied = if whole.is_some() { PySet::empty(py)?.into_any() } else { used.call_method1("intersection", (filter,))? };
                 if whole.as_ref().is_some_and(|tag| hidden_tags.contains(tag).unwrap_or(false)) {
                     masked_codes.insert(code);
@@ -860,6 +866,7 @@ pub fn pack_scene<'py>(
     packed.setattr("_element_tags", element_tags)?;
     packed.setattr("_element_filters", element_filters)?;
     packed.setattr("_baked_hidden", &hidden_tags)?;
+    packed.setattr("_bake_filtered", bake_filtered)?;
     if let Some(room) = range_sources.get_item("room")? {
         packed.setattr("_room", room)?;
     }

@@ -992,12 +992,21 @@ impl InstanceUpdates {
                 return Ok(delta);
             }
         }
-        if filters.is_some() {
+        // Geometry kept whole (tag runs, whole-row masks) bakes the same
+        // whatever is hidden: its edits stay incremental. Only a bake that
+        // filtered tagged geometry out depends on the tags hidden then.
+        let filtered = match packed.getattr_opt("_bake_filtered")? {
+            Some(v) => v.is_truthy()?,
+            None => true,
+        };
+        if filters.is_some() && filter_change && conflicts(&old_hidden)? { return nothing(); }
+        if filters.is_some() && filtered {
             if let Some(baked) = packed.getattr_opt("_baked_hidden")? {
-                if conflicts(&baked)? || (filter_change && conflicts(&old_hidden)?) { return nothing(); }
+                if conflicts(&baked)? { return nothing(); }
                 // A topology/paint edit can expose geometry originally baked
                 // on a fully hidden placement. Re-evaluate those filters.
-                if !hidden.is_empty() && !packed.getattr("_element_tags")?.call_method1("isdisjoint", (&hidden,))?.is_truthy()? { return nothing(); }
+                if !hidden.is_empty()
+                    && !packed.getattr("_element_tags")?.call_method1("isdisjoint", (&hidden,))?.is_truthy()? { return nothing(); }
             }
         }
         s.setattr("_hidden_tags", &hidden)?;
@@ -1555,14 +1564,29 @@ impl InstanceUpdates {
         let mut anchors_moved: Vec<(usize, [f64; 3], [f64; 3])> = Vec::new();
         let uint8 = np.getattr("uint8")?;
         let flat = |array: &Obj<'py>| -> Reply<'py> { array.call_method1("view", (&uint8,))?.call_method1("reshape", (-1,)) };
+        // A tagged prototype edits in place only when the range plan holds
+        // its tag runs (the in-place edit rewrites them); a whole-row tag
+        // mask or a filtered bake goes through the bake.
         let mut tagged_edit=false;
         if any_changed && prepared.is_none() {
             if let Some(filters) = packed
                 .getattr_opt("_element_filters")?
                 .filter(|f| !f.is_none() && f.len().unwrap_or(0) > 0)
             {
+                let plan = packed
+                    .getattr_opt("_range_plan")?
+                    .map(|p| p.cast_into::<super::element_ranges::ElementRanges>())
+                    .transpose()?;
                 for entry in changed.try_iter()? {
-                    if filters.contains(entry?.get_item(2)?)? {
+                    let code = entry?.get_item(2)?;
+                    if !filters.contains(&code)? {
+                        continue;
+                    }
+                    let ranged = match (&plan, code.extract::<usize>()) {
+                        (Some(plan), Ok(code)) => plan.borrow().part(code).is_some(),
+                        _ => false,
+                    };
+                    if !ranged {
                         tagged_edit = true;
                         break;
                     }
@@ -1625,6 +1649,9 @@ impl InstanceUpdates {
             };
             if let (Some(used), Some(added)) = (packed.getattr_opt("_element_tags")?, baked.getattr_opt("_element_tags")?) {
                 used.call_method1("update", (added,))?;
+            }
+            if baked.getattr_opt("_bake_filtered")?.map_or(Ok(true), |v| v.is_truthy())? {
+                packed.setattr("_bake_filtered", true)?;
             }
             let baked_origins = baked.getattr("prototype_origins")?;
             let baked_row = PyDict::new(py);
