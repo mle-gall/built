@@ -18,7 +18,7 @@ type Change = (String, String, String);
 #[derive(Default)]
 struct Log {
     seq: u64,
-    floor: u64,
+    last_incomplete: u64,
     entries: VecDeque<BTreeSet<Change>>,
 }
 pub(crate) struct Journal {
@@ -72,15 +72,12 @@ impl Journal {
         let mut log = self.log.lock().unwrap();
         log.seq += 1;
         if !complete {
-            log.entries.clear();
-            log.floor = log.seq;
-        } else {
-            if log.entries.len() == RETAINED {
-                log.entries.pop_front();
-                log.floor += 1;
-            }
-            log.entries.push_back(changes);
+            log.last_incomplete = log.seq;
         }
+        if log.entries.len() == RETAINED {
+            log.entries.pop_front();
+        }
+        log.entries.push_back(changes);
         Ok(())
     }
 }
@@ -127,13 +124,15 @@ impl MountCursor {
     fn poll<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
         let (document, journal) = self.lease.get().journal();
         let log = journal.log.lock().unwrap();
-        let reload = self.epoch != journal.epoch || self.seq < log.floor;
+        let floor = log.seq - log.entries.len() as u64;
+        let contiguous = self.epoch == journal.epoch && self.seq >= floor;
+        let reload = !contiguous || self.seq < log.last_incomplete;
         if !reload && self.seq == log.seq {
             return Ok(None);
         }
         let mut changes = BTreeSet::new();
-        if !reload {
-            for entry in log.entries.iter().skip((self.seq - log.floor) as usize) {
+        if contiguous {
+            for entry in log.entries.iter().skip((self.seq - floor) as usize) {
                 changes.extend(entry.iter().cloned());
             }
         }
