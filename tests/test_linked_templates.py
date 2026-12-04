@@ -129,3 +129,36 @@ def test_host_undo_reapplies_current_source_values(tmp_path):
     apply(h, "undo")
     built_core.poll_mounted_sources(h.scene)
     assert size(copy) == pytest.approx([1.2, .6, 1.1])
+
+
+def test_drawn_master_from_nested_disk_mount_detaches_with_host(tmp_path):
+    from tests.test_parametric_components import box_component
+
+    def write_source():
+        scene = Scene()
+        g = box_component(scene)
+        live.component_make_parametric(History(scene), g)
+        marker = Group(name="Marker")
+        scene.groups.append(marker)
+        path = tmp_path / "source.built"
+        igz.save_scene(scene, path)
+        return path, marker.uid
+
+    source, marker = write_source()
+    middle = Scene()
+    inner = mount(middle, source, select={"uids": [marker]})
+    middle_path = tmp_path / "middle.built"
+    igz.save_scene(middle, middle_path)
+    host = Scene()
+    outer = mount(host, middle_path)
+    item, = live.component_templates(host)
+    assert item["linked_template"]["mount_path"] == [outer.uid, inner.uid]
+    h = History(host)
+    copy = place(h, item, "1800")
+    live.component_set(h, [copy], {"W": 2100})
+    live.component_duplicate_locally(h, [copy])
+    assert size(copy) == pytest.approx([2.1, .7, .9])
+    local = live.component_template(host, state(copy)["preset"])
+    assert local["values"]["master"] == host.kept_components[0].uid
+    live.component_set(h, [copy], {"W": 2200})
+    assert size(copy) == pytest.approx([2.2, .7, .9])
