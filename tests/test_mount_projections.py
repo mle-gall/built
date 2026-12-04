@@ -221,7 +221,8 @@ def test_opposite_host_visibility_after_source_rename(tmp_path):
     assert editor.layer_by_key("Frame").visible
 
 
-def test_paint_used_on_local_geometry_survives_offline(tmp_path):
+@pytest.mark.parametrize("background", [False, True])
+def test_paint_used_on_local_geometry_survives_offline(tmp_path, background):
     from built_core import Vec3
     from built_core.materials import Material
 
@@ -236,7 +237,11 @@ def test_paint_used_on_local_geometry_survives_offline(tmp_path):
     face = host.mesh.add_face([Vec3(), Vec3(1, 0, 0), Vec3(0, 1, 0)])
     face.attrs["mat"] = "Paint"
     face.attrs["layer"] = "source / Frame"
-    igz.save_scene(host, file)
+    if background:
+        from tests.test_background_autosave import drain
+        igz.write_prepared(drain(built_core.snapshot_steps(host)), file, background=True)
+    else:
+        igz.save_scene(host, file)
     path.unlink()
     offline = Scene()
     igz.load_into(offline, file)

@@ -10,6 +10,12 @@ type Obj<'p> = Bound<'p, PyAny>;
 fn api(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     py.import("built_core.formats.igz")
 }
+fn track_linked_styles(stream: &Obj<'_>) -> PyResult<()> {
+    for name in ["_local_mount_paint", "_local_mount_tags"] {
+        stream.setattr(name, PySet::empty(stream.py())?)?;
+    }
+    Ok(())
+}
 fn scratch<'p, T>(stream: Obj<'p>, work: impl FnOnce(&Obj<'p>) -> PyResult<T>) -> PyResult<T> {
     let py = stream.py();
     let file = stream.call_method0("__enter__")?;
@@ -86,8 +92,7 @@ fn igz_save_scene_inner<'p>(
         kwargs.set_item("destination", path)?;
         scratch(api.call_method("SaveStream", (), Some(&kwargs))?, |s| {
             if native && scene.getattr_opt("link_registry")?.is_some_and(|r| r.is_truthy().unwrap_or(false)) {
-                s.setattr("_local_mount_paint", PySet::empty(py)?)?;
-                s.setattr("_local_mount_tags", PySet::empty(py)?)?;
+                track_linked_styles(s)?;
             }
             prepare(Some(s))
         })
@@ -306,7 +311,7 @@ fn igz_write_prepared_inner<'p>(
         kw.set_item("resolved", stream.getattr("resolved")?)?;
         if background {
             if payload.cast::<PyDict>()?.get_item("plugin_data")?.is_some_and(|d| d.contains("links").unwrap_or(false)) {
-                stream.setattr("_local_mount_paint", PySet::empty(py)?)?;
+                track_linked_styles(stream)?;
             }
             geom = stream.clone();
             let snapshot = py.import("built_core")?;
