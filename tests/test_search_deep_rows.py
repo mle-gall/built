@@ -1,43 +1,38 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A search's matches deep in a linked file: the chain of rows above a
-single match folds into the match's row, named by its path ("Track ›
-Ties › A-416"), so the match is not indented out of the column; the dock
-paints the path with the match's name whole and the full path on hover."""
-from pathlib import Path
-
-import pytest
-
-
-@pytest.fixture(scope="module")
-def host(tmp_path_factory):
-    from tests.composite_fixture import build
-    return Path(build(tmp_path_factory.mktemp("deep-search"), 600, scale=0.2)["host"])
+"""A search's matches deep in a model: from the fourth level down, a row
+whose only shown child is one row folds into it, so the match is named by
+its path ("Level 3 › Level 4 › Level 5 › Bracket 12") instead of being
+indented out of the column; the dock paints the path with the match's name
+whole and the full path on hover. The first levels (files, Not filed, top
+nodes) keep their own rows."""
+from tests.test_browser_filter import project_with
+from tests.test_project_occurrences import _container, _group
 
 
-def _search(host, query):
-    from built_core.scene import Scene
-    from formats import igz
-    from tests.test_project_drawing_filters import Project
-    scene = Scene()
-    igz.load_into(scene, host)
-    project = Project(scene=scene)
-    project.rows()
-    for _ in range(40):            # the index reads a slice per frame
-        project.action("filter", query)
+def _deep(depth=6):
+    inner = [_group("Bracket 12"), _group("Plate 3")]
+    for level in reversed(range(1, depth)):
+        inner = [_container(f"Level {level}", inner)]
+    return project_with(*inner, _group("Outside"))
+
+
+def _rows(project, query):
+    project.action("filter", query)
     return [(text[1], state[0]) for text, state in project.view.renderer.calls["ui_set_tree"][0]]
 
 
-def test_a_single_deep_match_is_one_row_named_by_its_path(host):
-    rows = _search(host, "A-416")
+def test_a_single_deep_match_is_one_row_named_by_its_path():
+    rows = _rows(_deep(), "bracket")
     names = [name for name, _ in rows]
-    assert "Track › Ties › A-416" in names, names
-    # The linked file keeps its own row, and the match sits right under it.
-    file = next(i for i, (name, _) in enumerate(rows) if name == "A.igz")
-    assert rows[file + 1] == ("Track › Ties › A-416", rows[file][1] + 1)
+    # Not filed, Level 1 and Level 2 keep their rows; the chain below folds.
+    assert names[:3] == ["Not filed", "Level 1", "Level 2"], names
+    assert ("Level 3 › Level 4 › Level 5 › Bracket 12", 3) in rows, rows
 
 
-def test_rows_holding_several_matches_stay_rows_of_their_own(host):
-    names = [name for name, _ in _search(host, "A-41")]
-    # A-41, A-410 … A-419 sit under every tag: the tag rows stay.
-    assert any(name.endswith("Ties") or name == "Ties" for name in names), names
-    assert "A-410" in names or any(name.endswith("› A-410") for name in names), names
+def test_shallow_matches_and_rows_with_several_matches_stay_rows_of_their_own():
+    rows = _rows(_deep(), "level 2")
+    assert [name for name, _ in rows if "›" in name] == [], rows
+    rows = _rows(_deep(), "*t*")              # Bracket 12 and Plate 3 both match
+    # The chain folds down to the row holding both; they stay rows of their own.
+    assert ("Level 3 › Level 4 › Level 5", 3) in rows, rows
+    assert ("Bracket 12", 4) in rows and ("Plate 3", 4) in rows, rows

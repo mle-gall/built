@@ -942,7 +942,10 @@ pub(crate) fn filing_rows<'py>(
 /// It runs on the whole tree a search shows, linked files' rows included.
 #[pyfunction]
 pub(crate) fn fold_single_chains(mut rows: Vec<Row>) -> Vec<Row> {
-    let plain = |r: &Row| matches!(r.1[4], 0..=2) && !r.0[4].starts_with("file:");
+    // Only deep in the tree, where the indent cuts names: the first levels
+    // (files, Not filed, top nodes) keep their own rows and controls.
+    const FROM_DEPTH: i64 = 3;
+    let plain = |r: &Row| matches!(r.1[4], 0..=2) && !r.0[4].starts_with("file:") && r.1[0] >= FROM_DEPTH;
     let mut gone = vec![false; rows.len()];
     for i in 0..rows.len() {
         let depth = rows[i].1[0];
@@ -1024,24 +1027,29 @@ mod fold_tests {
         file.0[4] = "file:resolved".into();
         let rows = vec![
             file,
-            row("n:a".into(), "Ride 0.0".into(), "", "", 1, 0, 3, 0),
-            row("n:b".into(), "Ride 0.1".into(), "", "", 2, 0, 3, 0),
-            row("n:t1".into(), "Ride tag 0060".into(), "", "", 3, 0, 1, 0),
-            row("i:1".into(), "Ride-4160".into(), "", "group", 4, 1, 0, 0),
-            row("n:t2".into(), "Ride tag 0066".into(), "", "", 3, 0, 2, 0),
-            row("i:2".into(), "Ride-4166".into(), "", "group", 4, 1, 0, 0),
-            row("i:3".into(), "Ride-4167".into(), "", "group", 4, 1, 0, 0),
+            row("n:r".into(), "Ride".into(), "", "", 1, 0, 3, 0),
+            row("n:s".into(), "Supports".into(), "", "", 2, 0, 3, 0),
+            row("n:a".into(), "Ride 0.0".into(), "", "", 3, 0, 3, 0),
+            row("n:b".into(), "Ride 0.1".into(), "", "", 4, 0, 3, 0),
+            row("n:t1".into(), "Ride tag 0060".into(), "", "", 5, 0, 1, 0),
+            row("i:1".into(), "Ride-4160".into(), "", "group", 6, 1, 0, 0),
+            row("n:t2".into(), "Ride tag 0066".into(), "", "", 5, 0, 2, 0),
+            row("i:2".into(), "Ride-4166".into(), "", "group", 6, 1, 0, 0),
+            row("i:3".into(), "Ride-4167".into(), "", "group", 6, 1, 0, 0),
             row("sm:search".into(), "Select all matches".into(), "", "", 0, 4, 3, 0),
         ];
         let folded: Vec<(String, i64)> = fold_single_chains(rows).into_iter().map(|r| (r.0[1].clone(), r.1[0])).collect();
+        // The first levels keep their rows; deeper, a row with one child folds into it.
         assert_eq!(folded, [
-            ("Ride.igz".to_string(), 0),
-            ("Ride 0.0 › Ride 0.1".to_string(), 1),
-            ("Ride tag 0060 › Ride-4160".to_string(), 2),
-            ("Ride tag 0066".to_string(), 2),
-            ("Ride-4166".to_string(), 3),
-            ("Ride-4167".to_string(), 3),
-            ("Select all matches".to_string(), 0),
-        ].map(|(n, d)| (n, d)));
+            ("Ride.igz", 0),
+            ("Ride", 1),
+            ("Supports", 2),
+            ("Ride 0.0 › Ride 0.1", 3),
+            ("Ride tag 0060 › Ride-4160", 4),
+            ("Ride tag 0066", 4),
+            ("Ride-4166", 5),
+            ("Ride-4167", 5),
+            ("Select all matches", 0),
+        ].map(|(n, d)| (n.to_string(), d)));
     }
 }
