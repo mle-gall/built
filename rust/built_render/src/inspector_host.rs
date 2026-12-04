@@ -95,16 +95,37 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
     let focus_node = if focused { Some(focus.as_ref().expect("focused").get_item(0)?) } else { None };
     let sig = PyTuple::new(py, [
         id_of(&scene).into_pyobject(py)?.into_any(),
-        scene.getattr("version")?,
         ids.into_any(),
         focus_node.clone().unwrap_or_else(|| py.None().into_bound(py)),
         id_of(&scene.getattr("edit_group")?).into_pyobject(py)?.into_any(),
         delivery_key.clone().unwrap_or_else(|| py.None().into_bound(py)),
     ])?;
-    if opt(view, "_panel_selection_sig").is_some_and(|s| s.eq(&sig).unwrap_or(false)) {
-        return Ok(());
+    let version = scene.getattr("version")?;
+    let signature = (&sig, &version).into_pyobject(py)?;
+    if let Some(previous) = opt(view, "_panel_selection_sig") {
+        if previous.eq(&signature)? { return Ok(()); }
+        // A single, ordinary link wrapper keeps its records, assembly rows
+        // and type on a geometry-only source update. Its face count can change.
+        if let Some(read) = opt(view, "_panel_mount_faces") {
+            let display = scene.getattr("display_version")?;
+            if previous.get_item(0)?.eq(&sig)? && previous.get_item(1)?.add(1)?.eq(&version)?
+                && read.get_item(1)?.add(1)?.eq(&display)?
+                && scene.getattr_opt("_mounted_geometry_version")?.is_some_and(|v| display.eq(v).unwrap_or(false))
+            {
+                let group = selected.try_iter()?.next().transpose()?;
+                if let Some(group) = group {
+                    let count = py.import("built_core.mesh")?.call_method1("face_count", (group.getattr("mesh")?,))?;
+                    if read.get_item(0)?.eq(&count)? {
+                        view.setattr("_panel_mount_faces", (count, display))?;
+                        view.setattr("_panel_selection_sig", signature)?;
+                        return Ok(());
+                    }
+                }
+            }
+        }
     }
-    view.setattr("_panel_selection_sig", &sig)?;
+    view.setattr("_panel_selection_sig", signature)?;
+    view.setattr("_panel_mount_faces", py.None())?;
     if let Some(session) = opt(&win.getattr("viewport")?, "_template_session") {
         let out = PyDict::new(py);
         let inspector = session.getattr("inspector")?;
@@ -254,6 +275,15 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
             faces += face_count.call1((group.getattr("mesh")?,))?.extract::<usize>()?;
         }
         out.set_item("health_faces", faces)?;
+        if let [group] = groups.as_slice() {
+            let ext = group.getattr("ext")?;
+            if !ext.is_none() && ext.len()? == 1 && ext.contains("link")?
+                && scene.getattr_opt("_resident_mounts")?.is_some_and(|mounts|
+                    mounts.get_item(1).and_then(|roots| roots.contains(group)).unwrap_or(false))
+            {
+                view.setattr("_panel_mount_faces", (faces, scene.getattr("display_version")?))?;
+            }
+        }
     }
     out.set_item("rule", rule)?;
     // The selected members' type (docs/general-base.md, Types).

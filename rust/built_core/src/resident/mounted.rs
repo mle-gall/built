@@ -5,7 +5,7 @@
 use numpy::PyArray1;
 use pyo3::{
     prelude::*,
-    types::{PyDict, PyList},
+    types::{PyDict, PyList, PySet},
     IntoPyObjectExt,
 };
 use std::collections::{HashMap, HashSet};
@@ -49,6 +49,7 @@ pub(super) fn replacement<'p>(tracker: &Obj<'p>, scene: &Obj<'p>) -> PyResult<Op
         }
     }
     let lookup = packed.getattr("prototype_lookup")?.cast_into::<PyDict>()?;
+    let keys_by_mesh = tracker.getattr("lookup_keys")?;
     let changed = PyList::empty(py);
     let meshes = tracker.getattr("meshes")?;
     let revisions = tracker.getattr("mesh_revisions")?;
@@ -66,12 +67,15 @@ pub(super) fn replacement<'p>(tracker: &Obj<'p>, scene: &Obj<'p>) -> PyResult<Op
         codes.set_item(new, (&mesh, first))?;
         revisions.call_method1("pop", (old, py.None()))?;
         revisions.set_item(new, mesh.getattr("revision")?)?;
-        for key in lookup.keys().iter() {
-            if key.get_item(0)?.eq(old)? {
-                let code = lookup.call_method1("pop", (&key,))?;
-                lookup.set_item((new, key.get_item(1)?, key.get_item(2)?), code)?;
-            }
+        let new_keys = PySet::empty(py)?;
+        for key in keys_by_mesh.call_method1("pop", (old,))?.try_iter()? {
+            let key = key?;
+            let code = lookup.call_method1("pop", (&key,))?;
+            let next = (new, key.get_item(1)?, key.get_item(2)?).into_bound_py_any(py)?;
+            lookup.set_item(&next, code)?;
+            new_keys.add(next)?;
         }
+        keys_by_mesh.set_item(new, new_keys)?;
         for code in paints.try_iter()? {
             changed.append((&mesh, &serial, code?))?;
         }

@@ -561,6 +561,7 @@ impl InstanceUpdates {
         // prototype a mesh has. One mesh may be drawn plain, under an
         // inherited texture/opacity/tag effect and as a face-me sprite.
         let variants = PyDict::new(py);
+        let lookup_keys = PyDict::new(py);
         let paints = match packed.getattr("prototype_paints")? {
             paints if paints.is_truthy()? => paints.cast_into::<PyDict>()?,
             _ => PyDict::new(py),
@@ -568,6 +569,7 @@ impl InstanceUpdates {
         let lookup = packed.getattr("prototype_lookup")?;
         if lookup.is_truthy()? {
             for (key, code) in lookup.cast_into::<PyDict>()?.iter() {
+                lookup_keys.call_method1("setdefault", (key.get_item(0)?, PySet::empty(py)?))?.call_method1("add", (&key,))?;
                 if code.extract::<i64>()? >= 0 {
                     let of_mesh = variants.call_method1("setdefault", (key.get_item(0)?, PyDict::new(py)))?;
                     of_mesh.set_item(&code, (paints.call_method1("get", (&code,))?, key.get_item(2)?))?;
@@ -575,6 +577,7 @@ impl InstanceUpdates {
             }
         }
         s.setattr("variants", variants)?;
+        s.setattr("lookup_keys", lookup_keys)?;
         // The rows' keys, prototypes, live keys and world boxes
         // (resident_rows.rs); also the view's uid_rows mapping.
         let instances = packed.getattr("instances")?;
@@ -933,6 +936,7 @@ impl InstanceUpdates {
             dict(s, "meshes")?.set_item(id(mesh), &old)?;
         }
         packed.getattr("prototype_lookup")?.set_item(key, code)?;
+        dict(s, "lookup_keys")?.call_method1("setdefault", (id(mesh), PySet::empty(py)?))?.call_method1("add", (key,))?;
         dict(s, "variants")?.call_method1("setdefault", (id(mesh), PyDict::new(py)))?.set_item(code, (paint, mode))?;
         fresh.set_item(code, mesh)?;
         if packed.call_method1("append_prototype", (anchor,))?.extract::<usize>()? != code {

@@ -431,7 +431,16 @@ fn sync_selection<'py>(a: &Args<'py>) -> Reply<'py> {
     }
     let selection_changed = old.is_none() || !old.get_item(0)?.eq(&selection_part)? || !split;
     // The selected placements' rows, once per change of the selection.
-    if selection_changed || attr(&view, "_selection_rows_list")?.is_none() {
+    let row_cache = shared_dict(&view, "_selection_rows")?.cast_into::<PyDict>()?;
+    let row_key = digest.get_item(0)?;
+    let display = scene.getattr("display_version")?;
+    let previous = row_cache.get_item("highlight_display")?;
+    let keep = match (previous, scene.getattr_opt("_link_mesh_changes")?) {
+        (Some(before), Some(delta)) => delta.get_item(0)?.eq(before)? && delta.get_item(1)?.eq(&display)?
+            && !delta.get_item(2)?.is_none() && row_cache.get_item("highlight_key")?.is_some_and(|key| key.eq(&row_key).unwrap_or(false)),
+        _ => false,
+    };
+    if !keep {
         let rows = PySet::empty(py)?;
         for root in digest.get_item(1)?.try_iter()? {
             rows.call_method1("update", (view.call_method1("_rows_for_group", (root?,))?,))?;
@@ -445,9 +454,11 @@ fn sync_selection<'py>(a: &Args<'py>) -> Reply<'py> {
                 indices.append(row)?;
             }
         }
-        view.setattr("_selection_rows_list", indices)?;
+        row_cache.set_item("highlight", indices)?;
+        row_cache.set_item("highlight_key", row_key)?;
     }
-    renderer.call_method1("set_highlight", (view.getattr("_selection_rows_list")?, PyList::new(py, hover.iter())?, review))?;
+    row_cache.set_item("highlight_display", display)?;
+    renderer.call_method1("set_highlight", (row_cache.as_any().get_item("highlight")?, PyList::new(py, hover.iter())?, review))?;
     let (faces, edges) = (digest.get_item(2)?, digest.get_item(3)?);
     let hover_dots = if hover_face.is_none() { None } else { Some(parity.call_method1("hover_face_marks", (&view, &hover_face, &placement))?) };
     let vertex = py.import("built_core")?.getattr("VERTEX")?;

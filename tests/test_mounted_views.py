@@ -76,6 +76,35 @@ def test_two_hosts_update_one_prototype_and_resume(tmp_path, far):
     frame(1)
 
 
+def test_selected_mount_outline_grows_and_shrinks(tmp_path, native_host):
+    from built_core.group import oriented_box_corners
+
+    path, editor = model(tmp_path)
+    history = History(editor)
+    host = native_host.viewport.scene
+    host.clear()
+    wrapper = mount(host, path)
+    wrapper.xform = moved(123, 42)
+    wrapper.xform.rotate(37, 0, 0, 1)
+    host.select([wrapper])
+    view = native_host.view
+
+    def outline():
+        view.set_scene(host)
+        view._selection_box_vertices()
+        cached = [p.toTuple() for p in view._selection_boxes[wrapper]]
+        expected = oriented_box_corners(*native_host.viewport._compute_obb(wrapper))
+        np.testing.assert_allclose(cached, [p.toTuple() for p in expected])
+        return np.array(cached)
+
+    original = outline()
+    edge(history, 12)
+    assert built_core.poll_mounted_sources(host)
+    assert not np.allclose(outline(), original)
+    assert history.undo() and built_core.poll_mounted_sources(host)
+    np.testing.assert_allclose(outline(), original)
+
+
 def test_nested_geometry_uses_leaf_keys(tmp_path):
     path, editor = model(tmp_path)
     middle = Scene()

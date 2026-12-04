@@ -127,7 +127,6 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
         }
     }
     view.setattr("_resident_edit_copies", copies)?;
-    view.setattr("_selection_rows", PyDict::new(py))?;
     view.setattr("_selection_signature", py.None())?;
     let kept = |name: &str| -> Reply<'py> {
         Ok(match own(&view)?.get_item(name)? {
@@ -180,6 +179,10 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
         // Refresh the recorded source bounds and world placement on a model edit.
         none(py)
     } else { delta };
+    // A mounted mesh replacement preserves every placement row and billboard flag.
+    if delta.is_none() || !truthy(&tracker, "mounted_replacement")? {
+        view.setattr("_selection_rows", PyDict::new(py))?;
+    }
     if !delta.is_none() {
         let (ids, rows) = (delta.get_item(0)?, delta.get_item(1)?);
         let renderer = view.getattr("renderer")?;

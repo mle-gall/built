@@ -82,7 +82,32 @@ pub(super) fn link_host<'py>(a: &Args<'py>) -> Reply<'py> {
         if host.is(&doc) || viewport.is_none() {
             continue;
         }
-        let count = viewport.getattr("scene").and_then(|scene| links.call_method1("linked_groups", (scene, &path))).and_then(|groups| groups.len());
+        let count = (|| -> PyResult<usize> {
+            let scene = viewport.getattr("scene")?;
+            let version = scene.getattr_opt("display_version")?;
+            let mut counts = None;
+            if let (Some(version), Some(old)) = (&version, scene.getattr_opt("_tab_link_counts")?) {
+                let before = old.get_item(0)?;
+                let same = before.eq(version)? || match scene.getattr_opt("_link_mesh_changes")? {
+                    Some(delta) => delta.get_item(0)?.eq(&before)? && delta.get_item(1)?.eq(version)?
+                        && !delta.get_item(2)?.is_none(),
+                    None => false,
+                };
+                if same {
+                    let paths = old.get_item(1)?.cast_into::<PyDict>()?;
+                    if !before.eq(version)? { scene.setattr("_tab_link_counts", (version, &paths))?; }
+                    if let Some(count) = paths.get_item(&path)? { return count.extract(); }
+                    counts = Some(paths);
+                }
+            }
+            let count = links.call_method1("linked_groups", (&scene, &path))?.len()?;
+            if let Some(version) = version {
+                let paths = counts.unwrap_or_else(|| PyDict::new(py));
+                paths.set_item(&path, count)?;
+                scene.setattr("_tab_link_counts", (&version, paths))?;
+            }
+            Ok(count)
+        })();
         let count = match count {
             Ok(count) => count,
             Err(error) if error.is_instance_of::<PyException>(py) => 0,
