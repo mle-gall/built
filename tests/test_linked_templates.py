@@ -116,6 +116,27 @@ def test_replaced_document_cannot_bind_by_preset_uid(tmp_path):
     assert opened._linked_template_problems == {"Workbench · source document was replaced": [restored]}
 
 
+@pytest.mark.parametrize("reason", ["source template is missing", "source template changed kind"])
+def test_source_template_loss_and_undo(tmp_path, reason):
+    from tests.test_live_presets import steel
+
+    source, host, _, copy = linked(tmp_path)
+    geometry = size(copy)
+    history = History(source)
+    uid = bench()["uid"]
+    if reason == "source template is missing":
+        apply(history, "preset_delete", uid=uid)
+    else:
+        apply(history, "preset_update", rows=[dict(steel(), uid=uid)])
+    built_core.poll_mounted_sources(host.scene)
+    assert host.scene._linked_template_problems == {f"Workbench · {reason}": [copy]}
+    assert size(copy) == pytest.approx(geometry)
+    apply(history, "undo")
+    built_core.poll_mounted_sources(host.scene)
+    assert not host.scene._linked_template_problems
+    assert size(copy) == pytest.approx(geometry)
+
+
 def test_host_undo_reapplies_current_source_values(tmp_path):
     source, h, _, copy = linked(tmp_path)
     live.component_set(h, [copy], {"W": 1560})
