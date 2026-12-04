@@ -2607,8 +2607,10 @@ impl Ui {
                     } else if tag_focus {
                         available * 0.5
                     } else if !col.identity.is_empty() {
-                        // Keep the identity fields and their actions together in short windows.
-                        (available * 0.6).min(available - ROW_H * 12.)
+                        // Keep the identity fields and their actions together in short windows,
+                        // but never at the tree's cost: it keeps its share and the inspector
+                        // below scrolls (a large selection left nine rows in a 760 px window).
+                        tree_room(available)
                     } else {
                         available * 0.6
                     };
