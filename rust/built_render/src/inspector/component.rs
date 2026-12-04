@@ -262,7 +262,7 @@ impl Component {
         }
         let family = d["kind"] == "family";
         let custom = d["custom"].as_u64().unwrap_or(0);
-        let has_table = d["table"].is_object();
+        let has_table = d["table"].is_object() && d["repeat"]["nested"] != true;
         kit::disclosure(ui, "component record", "Component", true, |ui| {
             kit::property_control(ui, "Component", |ui| {
                 let (_, b) = kit::split_type(ui, label(&d["name"]), label(&d["shown"]), custom > 0 && n == 1, has_table);
@@ -303,6 +303,26 @@ impl Component {
                         send(out, "component.swap", json!({"owners": owners, "id": id, "keep": false}));
                     }
                 });
+            }
+            if d["repeat"].is_object() {
+                let hand = &d["repeat"]["values"];
+                if let Some(source) = d["repeat"]["source_name"].as_str() {
+                    kit::prop_row(ui, "From Repeat", source);
+                }
+                for field in ["type_values", "copy_values"] {
+                    for value in d[field].as_array().into_iter().flatten() {
+                        let key = label(&value["key"]);
+                        let mut row = value.clone();
+                        if hand.get(key).is_some() {
+                            row["label"] = json!(format!("{} · {}", label(&value["label"]), crate::ui::tr("Set here")));
+                        }
+                        self.value_row(ui, out, &owners, &row, d["repeat"]["nested"] != true);
+                    }
+                }
+                if hand.as_object().is_some_and(|v| !v.is_empty()) && kit::quiet(ui, "Follow source").clicked() {
+                    send(out, "component.follow", json!({"owners": owners}));
+                }
+                return;
             }
             // Hosting is a role the component declares (docs/components.md
             // §2a): free, or placed onto any element of the classes picked

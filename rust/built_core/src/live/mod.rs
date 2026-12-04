@@ -201,6 +201,16 @@ fn evaluate(
     let Some(g) = group(py, t, &row.owner) else {
         return Ok("ref_lost");
     };
+    evaluate_geometry(scene, t, row, active, skipped, stamps, &g, false)
+}
+
+/// Evaluate in the source frame. A projection only takes the resulting mesh.
+fn evaluate_geometry(
+    scene: &Obj<'_>, t: &LiveTable, row: &Row, active: &mut Option<String>,
+    skipped: &mut Vec<(String, &'static str)>, stamps: &mut repeat::MeshStamps,
+    g: &Obj<'_>, projection: bool,
+) -> PyResult<&'static str> {
+    let py = scene.py();
     if !matches!(
         row.kind.as_str(),
         "test_box" | "sweep" | "sketch" | "cut" | "cut_stack"
@@ -291,6 +301,10 @@ fn evaluate(
     } else {
         mesh
     };
+    if projection {
+        g.setattr("mesh", mesh)?;
+        return Ok("ok");
+    }
     let result_store = mesh.getattr("_store")?.cast_into::<PyMeshStore>()?;
     let stamp = geometry::stamp(&result_store.try_borrow()?.inner);
     if row.junction.is_some() {
@@ -1727,7 +1741,7 @@ fn set_row(scene: &Obj<'_>, t: &mut LiveTable, request: &Row) -> PyResult<()> {
             }
         }
     }
-    if let Some(driven::Edit::SetPosition { copy, .. } | driven::Edit::UseSavedPosition(copy)) = &row.driven_edit {
+    if let Some(driven::Edit::SetValues { copy, .. } | driven::Edit::SetPosition { copy, .. } | driven::Edit::UseSavedPosition(copy)) = &row.driven_edit {
         let marker = group(py, t, copy).and_then(|g| g.getattr("ext").ok()?.get_item("built.repeat").ok());
         if !marker.is_some_and(|m| m.get_item("row").is_ok_and(|r| r.eq(&row.uid).unwrap_or(false))) {
             return Err(PyValueError::new_err("The copy no longer belongs to this Repeat"));
@@ -1898,7 +1912,7 @@ fn live_repeat<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
                 // them by name and a copy shows only its own (council E15).
                 let edits: Vec<_> = row.manual.iter().map(|(uid, edit)| serde_json::json!({
                     "copy": uid, "station": driven::station(&row.uid, uid, edit),
-                    "review": edit.review, "position": edit.position,
+                    "review": edit.review, "position": edit.position, "values": edit.values,
                     "present": t.groups.contains_key(uid),
                 })).collect();
                 result.set_item("edits", to_py(scene.py(), &edits)?)?;

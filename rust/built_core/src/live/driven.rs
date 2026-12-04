@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub struct Manual {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub values: serde_json::Map<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub review: bool,
     /// The copy's station (its `k`), so an edit whose copy is gone still
@@ -36,6 +38,7 @@ pub(crate) fn station(repeat: &str, copy: &str, edit: &Manual) -> Option<u64> {
 pub enum Edit {
     Follow(String),
     SetPosition { copy: String, position: [f64; 3] },
+    SetValues { copy: String, values: serde_json::Map<String, serde_json::Value> },
     UseSavedPosition(String),
 }
 
@@ -73,14 +76,25 @@ pub(super) fn edited(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row) {
             if property(row) == Some(Property::CopyPosition) && t.groups.contains_key(&copy) =>
         {
             let station = station_of(scene, t.groups[&copy]);
-            row.manual.insert(
-                copy,
-                Manual {
-                    position: Some(position),
-                    review: false,
-                    station,
-                },
-            );
+            let edit = row.manual.entry(copy).or_default();
+            edit.position = Some(position);
+            edit.station = station;
+            edit.review = false;
+        }
+        Some(Edit::SetValues { copy, values }) => {
+            let edit = row.manual.entry(copy.clone()).or_default();
+            for (key, value) in values {
+                if value.is_null() && key != "type" {
+                    edit.values.remove(&key);
+                } else {
+                    edit.values.insert(key, value);
+                }
+            }
+            edit.station = station_of(scene, t.groups[&copy]);
+            edit.review = false;
+            if edit.position.is_none() && edit.values.is_empty() {
+                row.manual.remove(&copy);
+            }
         }
         Some(Edit::UseSavedPosition(key))
             if property(row) == Some(Property::CopyPosition) && t.groups.contains_key(&key) =>

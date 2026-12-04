@@ -257,7 +257,7 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
         });
         d["geometry_label"] = json!(crate::library_collections::geometry_label(d["geometry"].as_str().unwrap_or("follows")));
         d["kind"] = json!("component");
-        d["can_swap"] = json!(true);
+        d["can_swap"] = json!(!d["repeat"].is_object());
         if let Some(swap) = scene.getattr_opt("_component_swap")?.filter(|v| !v.is_none()) {
             let swap = val(py, &swap)?;
             if swap["owners"] == json!(uids) {
@@ -273,7 +273,7 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
         }
         d["host_classes"] = host_classes(scene)?;
         d["hosted"] = hosted(scene, groups)?;
-        if groups.len() == 1 {
+        if groups.len() == 1 && !d["repeat"].is_object() {
             let parts = proto(py)?.call_method1("component_parts", (scene, &groups[0]))?;
             d["parts"] = if parts.is_none() { Value::Null } else { val(py, &parts)? };
         }
@@ -574,13 +574,26 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
     let history = vp.getattr("history")?;
     let v = val(py, v)?;
     let owners: Vec<String> = serde_json::from_value(v["owners"].clone()).unwrap_or_default();
-    let groups: Vec<Bound<'_, PyAny>> = owners.iter().map(|o| scene.call_method1("resolve_occurrence", (vec![o.clone()],))).collect::<PyResult<_>>()?;
+    let mut groups: Vec<Bound<'_, PyAny>> = owners.iter().map(|o| scene.call_method1("resolve_occurrence", (vec![o.clone()],))).collect::<PyResult<_>>()?;
+    if groups.iter().any(|g| g.is_none()) {
+        let placed = scene.call_method0("groups_by_uid")?;
+        for (uid, g) in owners.iter().zip(&mut groups) {
+            if g.is_none() { *g = placed.call_method1("get", (uid,))?; }
+        }
+    }
     if groups.iter().any(|g| g.is_none()) {
         return Ok(());
     }
     let family = groups.iter().all(|g| ext_of(g, "library_family_type").ok().flatten().is_some()) && !groups.iter().any(|g| ext_of(g, "built.component").ok().flatten().is_some());
     let p = proto(py)?;
     match verb {
+        "follow" if owners.len() == 1 => {
+            let row = p.call_method1("live_repeat", (&scene, &owners[0]))?;
+            if !row.is_none() {
+                row.set_item("driven_edit", obj(py, &json!({"follow": owners[0]}))?)?;
+                p.call_method1("live_set", (&history, row))?;
+            }
+        }
         "set" | "revert" if family => {
             // A stretched family's Custom values (decision 4): each copy's
             // own values with the edited field patched (a bulk edit of Width

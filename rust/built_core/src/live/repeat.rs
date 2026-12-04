@@ -691,7 +691,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         // gives each copy its own parts and cuts where its meeting holds;
         // a copy whose meeting fails has neither (council FL3).
         let before = recipe.cuts.len();
-        recipe.cuts.retain(|id| !along_this(t, id, &row.uid) && !from_junction(t, id));
+        recipe.cuts.retain(|id| !along_this(t, id, row));
         // Without them the copies are not the source's mesh: each is made
         // from the recipe (a copy past the junction's reach has no holes).
         let without = recipe.cuts.len() != before;
@@ -712,7 +712,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
                         )
                 })
             });
-        if row.repeat.adapt.as_deref() == Some("identical")
+        if (!without && row.repeat.adapt.as_deref() == Some("identical"))
             || (!external && row.repeat.adapt.as_deref() != Some("adaptive"))
         {
             source_recipe = None;
@@ -825,6 +825,43 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         .and_then(|uid| group(py, t, uid));
     let leaf = source.getattr("children")?.is_empty()? && nested_source.is_none();
     let source_mesh = source.getattr("mesh")?;
+    let component_source = source.getattr("ext")?.get_item("built.component").is_ok();
+    let reuse_leaf = leaf && !component_source;
+    // Each affected member has the same path through every copy. Rebuild
+    // its source-local mesh once, preserving the cuts from meetings inside.
+    let mut projections = Vec::new();
+    for input in &row.inputs {
+        let Reference::Placement { placement } = input else { continue };
+        let Some(target) = t.owners.get(placement).and_then(|id| t.rows.get(id)) else { continue };
+        let omitted: HashSet<_> = target.cuts.iter().filter(|id| along_this(t, id, row)).cloned().collect();
+        if omitted.is_empty() { continue; }
+        let mut path = Vec::new();
+        {
+            let d = doc::lock();
+            let mut k = t.groups[placement];
+            while k != t.groups[source_uid] {
+                let Some(parent) = d.node(k).and_then(|n| n.owners.first()) else { break };
+                let Some(index) = d.node(*parent).and_then(|n| n.children.iter().position(|c| *c == k)) else { break };
+                path.push(index);
+                k = *parent;
+            }
+            if k != t.groups[source_uid] { continue; }
+        }
+        path.reverse();
+        let mesh = if path.is_empty() && source_recipe.is_some() {
+            None // Evaluated at each station below.
+        } else {
+            let mut filtered = target.as_ref().clone();
+            filtered.cuts.retain(|id| !omitted.contains(id));
+            let holder = py.import("built_core.group")?.call_method0("Group")?;
+            let mut skipped = Vec::new();
+            let state = super::evaluate_geometry(scene, t, &filtered, &mut None, &mut skipped, stamps, &holder, true)?;
+            if state != "ok" { return Ok(state); }
+            if let Some((_, state)) = skipped.first() { return Ok(state); }
+            Some(holder.getattr("mesh")?)
+        };
+        projections.push((path, mesh, omitted));
+    }
     // Grid stations instance the bolt assembly. Its fastener definition
     // and record can change while the assembly keeps the same station IDs.
     let grid_part =
@@ -834,6 +871,8 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         } else {
             None
         };
+    let track_values = row.manual.values().any(|m| !m.review && !m.values.is_empty());
+    let mut definitions = HashSet::new();
     for &(i, distance, pose) in &layout.poses {
         let uid = eid::derived_uid(&format!("built:repeat:v1:{}:{i}", row.uid));
         offsets.push(pose.w_axis.truncate().to_array());
@@ -862,9 +901,16 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
         } else {
             None
         };
-        let copy = if let Some(existing) = reused {
+        let variant = row.manual.get(&uid).filter(|m| !m.review && !m.values.is_empty())
+            .map(|edit| component::repeat_variant(scene, &source, edit)).transpose()?;
+        let copy = if let Some(variant) = variant {
+            let copy = copier.call1((&variant, py.None(), true, py.None(), true))?;
+            copy.setattr("uid", &uid)?;
+            freeze_children(&copy, &variant, &uid)?;
+            copy
+        } else if let Some(existing) = reused {
             existing
-        } else if let Some(existing) = old.get(&uid).filter(|_| leaf) {
+        } else if let Some(existing) = old.get(&uid).filter(|_| reuse_leaf) {
             if source_recipe.is_none() {
                 existing.setattr("mesh", &source_mesh)?;
             }
@@ -898,6 +944,47 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
             }
             copy
         };
+        // A selected component keeps its placement handle across a value edit.
+        // Selection, editing context, and the outline all refer to that handle.
+        let copy = if let Some(existing) = old.get(&uid).filter(|_| component_source) {
+            if !existing.is(&copy) {
+                let children = pyo3::types::PyList::new(py, copy.getattr("children")?.try_iter()?.collect::<PyResult<Vec<_>>>()?)?;
+                copy.setattr("children", pyo3::types::PyList::empty(py))?;
+                existing.setattr("children", children)?;
+                for field in ["definition", "ifc", "ext", "name"] {
+                    existing.setattr(field, copy.getattr(field)?)?;
+                }
+            }
+            existing.clone()
+        } else {
+            copy
+        };
+        for (path, mesh, omitted_cuts) in &projections {
+            let mut part = copy.clone();
+            for index in path { part = part.getattr("children")?.get_item(*index)?; }
+            // An independently cut copy takes its stock through stack_source
+            // and its own row applies its cuts later in this evaluation.
+            let part_uid = part.getattr("uid")?.extract::<String>()?;
+            let driven = t.owners.get(&part_uid).and_then(|id| t.rows.get(id))
+                .is_some_and(|r| r.kind == "cut_stack");
+            if let Some(stock) = mesh.as_ref().filter(|_| !driven) {
+                part.setattr("mesh", stock)?;
+            }
+            let record = part.getattr("ifc")?;
+            if let Ok(entries) = record.get_item("openings") {
+                let kept = pyo3::types::PyList::empty(py);
+                for e in entries.try_iter()? {
+                    let e = e?;
+                    if !e.get_item("cut").ok().and_then(|s| s.extract::<String>().ok()).is_some_and(|id| omitted_cuts.contains(&id)) {
+                        kept.append(e)?;
+                    }
+                }
+                record.set_item("openings", kept)?;
+            }
+        }
+        if track_values {
+            definitions.insert(copy.getattr("mesh")?.as_ptr() as usize);
+        }
         copy.setattr("xform", Matrix4::from(pose))?;
         let ext = metadata(&copy)?;
         ext.set_item(
@@ -1022,6 +1109,8 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
     }
     let distinct = if source_recipe.is_some() {
         parts.len()
+    } else if track_values {
+        definitions.len()
     } else {
         usize::from(!copies.is_empty())
     };
@@ -1036,22 +1125,21 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &LiveTable, row: &Row, stamps: &mut M
     Ok(if failed { "end_unresolved" } else { "ok" })
 }
 
-/// Whether a cut was made by a junction (any detail, at one meeting).
-fn from_junction(t: &LiveTable, cut: &str) -> bool {
-    t.rows.get(cut).is_some_and(|r| r.junction.is_some())
-}
-
-/// Whether a cut belongs to a junction applied along Repeat `repeat`
-/// (through its nested fastener junctions).
-fn along_this(t: &LiveTable, cut: &str, repeat: &str) -> bool {
-    let mut junction = t.rows.get(cut).and_then(|r| r.junction.clone());
+/// Cuts from a meeting outside the repeated source stay on the original.
+fn along_this(t: &LiveTable, cut: &str, repeat: &Row) -> bool {
+    let mut junction = t.rows.get(cut).and_then(|r| r.junction.as_ref());
     for _ in 0..16 {
-        let Some(id) = junction else { return false };
-        let Some(j) = t.rows.get(&id) else { return false };
-        if j.joint.along["repeat"] == repeat {
-            return true;
+        let Some(j) = junction.and_then(|id| t.rows.get(id)) else { return false };
+        if j.joint.along["repeat"] == repeat.uid { return true; }
+        if let Some(roles) = j.joint.roles.as_object() {
+            for binding in roles.values() {
+                let uid = binding["placement"].as_str().or_else(|| binding["placement"].as_array()?.last()?.as_str());
+                if !repeat.inputs.iter().any(|r| matches!(r, Reference::Placement { placement } if Some(placement.as_str()) == uid)) {
+                    return true;
+                }
+            }
         }
-        junction = j.joint.parent.clone().or_else(|| j.junction.clone());
+        junction = j.joint.parent.as_ref().or(j.junction.as_ref());
     }
     false
 }
