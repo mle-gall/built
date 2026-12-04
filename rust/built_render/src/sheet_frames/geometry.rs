@@ -1,6 +1,7 @@
 //! Project the hidden-line drawing to paper, keeping the corresponding world points.
 use super::*;
 use numpy::{IntoPyArray, PyArrayMethods, PyReadonlyArrayDyn};
+use pyo3::IntoPyObjectExt;
 
 pub(super) struct FramePass<'py> {
     pub scene: Obj<'py>,
@@ -113,11 +114,27 @@ fn run_hlr<'py>(pass: &FramePass<'py>, tags: bool, kw: &Bound<'py, PyDict>) -> P
         .getattr("hlr_drawing")?
         .call((&pass.scene, &pass.camera), Some(kw))
 }
+#[pyclass(module = "built_render.sheet_frames")]
+pub(super) struct DrawingTask {
+    capture: Py<PyAny>,
+    camera: Py<PyAny>,
+    section: Py<PyAny>,
+    options: Py<PyDict>,
+    looks: Py<PyDict>,
+    paper: Paper,
+    by_layer: bool,
+    basis: [[f64; 3]; 3],
+    follows_bounds: bool,
+}
+
 #[pyfunction]
-pub(super) fn drawing<'py>(
+#[pyo3(signature=(source, frame, packed_bounds=None, crop=true))]
+pub(super) fn prepare_drawing<'py>(
     source: &Obj<'py>,
     frame: &Obj<'py>,
-) -> PyResult<Option<Bound<'py, PyDict>>> {
+    packed_bounds: Option<[[f64; 3]; 2]>,
+    crop: bool,
+) -> PyResult<Option<DrawingTask>> {
     let py = frame.py();
     let scene = source.getattr("scene")?;
     let view = saved_view(&scene, frame)?;
@@ -141,9 +158,6 @@ pub(super) fn drawing<'py>(
         || coloured
         || fill_layer
         || hatches.is_truthy()?;
-    let Some(pass) = frame_pass(source, frame, by_layer)? else {
-        return Ok(None);
-    };
     let kw = PyDict::new(py);
     kw.set_item("profiles", flag(frame, "profiles", true)?)?;
     kw.set_item("fills", filled)?;
@@ -154,25 +168,8 @@ pub(super) fn drawing<'py>(
             layers.call_method1("grain_layers", (&facade,))?,
         )?;
     }
-    let d = run_hlr(&pass, by_layer, &kw)?;
-    let paper = Paper::of(frame)?;
-    let out = PyDict::new(py);
-    let mut segs = values(&d.getattr("segs")?)?;
-    paper.project(&mut segs);
-    out.set_item("segs", array(py, segs, 4)?)?;
-    out.set_item(
-        "kinds",
-        py.import("numpy")?
-            .call_method1("asarray", (d.getattr("kinds")?, "int8"))?,
-    )?;
-    let rings = PyList::empty(py);
-    for r in d.getattr("loops")?.try_iter()? {
-        let mut pts = values(&r?)?;
-        paper.project(&mut pts);
-        rings.append(array(py, pts, 2)?)?;
-    }
-    out.set_item("fills", rings)?;
-    if let Some(tags) = opt(&d, "layers") {
+    let looks_dict = PyDict::new(py);
+    if by_layer {
         let style = opt(&facade, "display_style");
         let colour = coloured
             || style
@@ -199,28 +196,220 @@ pub(super) fn drawing<'py>(
                 ),
             )?;
         }
-        let labels = PyList::empty(py);
-        for tag in tags.try_iter()? {
-            labels.append(tag?.str()?)?;
-        }
-        out.set_item("tags", labels)?;
-        out.set_item("styles", mapped)?;
+        looks_dict.set_item("styles", mapped)?;
     }
     if fill_layer || hatches.is_truthy()? {
-        if let Some(tags) = opt(&d, "loop_layers") {
-            let colors = if fill_layer {
-                styles.call_method1("cut_fill_colours", (&facade,))?
-            } else {
-                PyDict::new(py).into_any()
+        let colors = if fill_layer {
+            styles.call_method1("cut_fill_colours", (&facade,))?
+        } else {
+            PyDict::new(py).into_any()
+        };
+        let grounds = styles.call_method1("cut_hatch_grounds", (&facade,))?;
+        let inks = styles.call_method1("cut_hatch_inks", (&facade,))?;
+        let scale = number(frame, "scale_n")?;
+        let forms = styles.call_method1(
+            "cut_hatch_forms",
+            (&facade, if scale == 0. { 100. } else { scale }),
+        )?;
+        let cut = layers.call_method1("section_cut_kind", (&facade,))?;
+        looks_dict.set_item("fill", (colors, grounds, inks, forms, cut, hatches))?;
+    }
+    let camera_scene =
+        if opt(frame, "cam_target").is_some() || !view.is_none() || packed_bounds.is_some() {
+            let proxy = py.import("types")?.call_method0("SimpleNamespace")?;
+            let pair = match packed_bounds {
+                Some([lo, hi]) => {
+                    let v = core(py)?.getattr("Vec3")?;
+                    (
+                        v.call1((lo[0], lo[1], lo[2]))?,
+                        v.call1((hi[0], hi[1], hi[2]))?,
+                    )
+                        .into_bound_py_any(py)?
+                }
+                None => (py.None(), py.None()).into_bound_py_any(py)?,
             };
-            let grounds = styles.call_method1("cut_hatch_grounds", (&facade,))?;
-            let inks = styles.call_method1("cut_hatch_inks", (&facade,))?;
-            let scale = number(frame, "scale_n")?;
-            let forms = styles.call_method1(
-                "cut_hatch_forms",
-                (&facade, if scale == 0. { 100. } else { scale }),
+            proxy.setattr(
+                "bounds",
+                partial(py, &this(py)?.getattr("constant")?, vec![pair])?,
             )?;
-            let cut = layers.call_method1("section_cut_kind", (&facade,))?;
+            proxy
+        } else {
+            scene.clone()
+        };
+    let camera = frame_camera(
+        &source.getattr("camera")?,
+        frame,
+        &view,
+        &camera_scene,
+        None,
+    )?;
+    let ns = py.import("types")?.getattr("SimpleNamespace")?;
+    let section = ns.call0()?;
+    let mut cut_plane: Option<[[f64; 3]; 2]> = None;
+    if flag(&facade, "show_section_cuts", true)? {
+        let plane = facade.call_method0("active_section")?;
+        if !plane.is_none() {
+            cut_plane = Some([
+                xyz(&plane.getattr("point")?)?,
+                xyz(&plane.getattr("normal")?)?,
+            ]);
+            let copy = ns.call0()?;
+            for k in ["point", "normal"] {
+                let v = plane.getattr(k)?;
+                copy.setattr(
+                    k,
+                    core(py)?
+                        .getattr("Vec3")?
+                        .call(as_tuple(&v.call_method0("toTuple")?)?, None)?,
+                )?;
+            }
+            section.setattr(
+                "active_section",
+                partial(py, &this(py)?.getattr("constant")?, vec![copy])?,
+            )?;
+        }
+    }
+    let hypot = py
+        .import("core._native")?
+        .call_method0("qt_hypot")?
+        .extract::<Option<String>>()?
+        .unwrap_or_else(|| "libc++-fma".into());
+    let capture = core(py)?.call_method1(
+        "SheetCapture",
+        (
+            scene.getattr("_root")?,
+            scene.getattr("loose_mesh")?,
+            &view,
+            hypot,
+            by_layer,
+        ),
+    )?;
+    let basis = core(py)?.call_method1("hlr_camera_basis", (&camera,))?;
+    let basis = [
+        basis.get_item(0)?.extract()?,
+        basis.get_item(1)?.extract()?,
+        basis.get_item(2)?.extract()?,
+    ];
+    let paper = Paper::of(frame)?;
+    if crop {
+        capture.call_method1("set_crop", (basis, [paper.half_w, paper.half_h], cut_plane))?;
+    }
+    let follows_bounds = view.is_none()
+        && frame
+            .getattr("view_key")?
+            .extract::<String>()?
+            .starts_with("std:")
+        && opt(frame, "cam_target").is_none();
+    Ok(Some(DrawingTask {
+        basis,
+        follows_bounds,
+        capture: capture.unbind(),
+        camera: camera.unbind(),
+        section: section.unbind(),
+        options: kw.unbind(),
+        looks: looks_dict.unbind(),
+        paper,
+        by_layer,
+    }))
+}
+
+#[pymethods]
+impl DrawingTask {
+    fn plane_scope(&self) -> Option<([[f64; 3]; 3], [f64; 2])> {
+        Some((self.basis, [self.paper.half_w, self.paper.half_h]))
+    }
+    fn current_mesh_box<'p>(&self, py: Python<'p>, group: &Obj<'p>) -> PyResult<Obj<'p>> {
+        self.capture
+            .bind(py)
+            .call_method1("current_mesh_box", (group,))
+    }
+    fn mesh_boxes<'p>(&self, py: Python<'p>, change: &Obj<'p>) -> PyResult<Obj<'p>> {
+        self.capture.bind(py).call_method1("mesh_boxes", (change,))
+    }
+    fn placement_boxes<'p>(&self, py: Python<'p>, uid: &str, removed: bool) -> PyResult<Obj<'p>> {
+        self.capture
+            .bind(py)
+            .call_method1("placement_boxes", (uid, removed))
+    }
+    fn exclude_lines(&self, py: Python<'_>, placements: Vec<u64>) -> PyResult<()> {
+        self.capture
+            .bind(py)
+            .call_method1("exclude_lines", (placements,))?;
+        Ok(())
+    }
+
+    fn touches(&self, py: Python<'_>, uid: &str, removed: bool) -> PyResult<bool> {
+        if self.follows_bounds {
+            return Ok(true);
+        }
+        self.capture
+            .bind(py)
+            .call_method1(
+                "touches",
+                (
+                    uid,
+                    removed,
+                    self.basis,
+                    [self.paper.half_w, self.paper.half_h],
+                ),
+            )?
+            .extract()
+    }
+
+    fn finish_scope(&self, py: Python<'_>) -> PyResult<()> {
+        self.capture.bind(py).call_method0("finish_scope")?;
+        Ok(())
+    }
+    fn advance(&self, py: Python<'_>) -> PyResult<bool> {
+        self.capture.bind(py).call_method0("advance")?.extract()
+    }
+
+    fn draw<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let (data, tag_data): (Bound<PyTuple>, Obj) =
+            self.capture.bind(py).call_method0("finish")?.extract()?;
+        let mut arrays: Vec<_> = data.iter().collect();
+        if self.by_layer {
+            let np = py.import("numpy")?;
+            for t in tag_data.try_iter()? {
+                arrays.push(np.call_method1("array", (t?, "object"))?);
+            }
+        }
+        let pass = FramePass {
+            scene: self.section.bind(py).clone(),
+            camera: self.camera.bind(py).clone(),
+            geometry: PyTuple::new(py, arrays)?,
+        };
+        let d = run_hlr(&pass, self.by_layer, &self.options.bind(py).copy()?)?;
+        let paper = &self.paper;
+        let looks = self.looks.bind(py);
+        let out = PyDict::new(py);
+        let mut segs = values(&d.getattr("segs")?)?;
+        paper.project(&mut segs);
+        out.set_item("segs", array(py, segs, 4)?)?;
+        out.set_item(
+            "kinds",
+            py.import("numpy")?
+                .call_method1("asarray", (d.getattr("kinds")?, "int8"))?,
+        )?;
+        let rings = PyList::empty(py);
+        for r in d.getattr("loops")?.try_iter()? {
+            let mut pts = values(&r?)?;
+            paper.project(&mut pts);
+            rings.append(array(py, pts, 2)?)?;
+        }
+        out.set_item("fills", rings)?;
+        out.set_item("world", d.getattr("world")?)?;
+        if let Some(tags) = opt(&d, "layers") {
+            let labels = PyList::empty(py);
+            for tag in tags.try_iter()? {
+                labels.append(tag?.str()?)?;
+            }
+            out.set_item("tags", labels)?;
+            out.set_item("styles", looks.get_item("styles")?)?;
+        }
+        if let (Some(tags), Some(fill)) = (opt(&d, "loop_layers"), looks.get_item("fill")?) {
+            let (colors, grounds, inks, forms, cut, hatches): (Obj, Obj, Obj, Obj, Obj, Obj) =
+                fill.extract()?;
             let depths = opt(&d, "loop_depths").filter(|v| v.is_truthy().unwrap_or(false));
             let fills = PyList::empty(py);
             for (i, tag) in tags.try_iter()?.enumerate() {
@@ -264,8 +453,20 @@ pub(super) fn drawing<'py>(
             }
             out.set_item("fill_looks", fills)?;
         }
+        Ok(out)
     }
-    Ok(Some(out))
+}
+
+#[pyfunction]
+pub(super) fn drawing<'py>(
+    source: &Obj<'py>,
+    frame: &Obj<'py>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let Some(task) = prepare_drawing(source, frame, None, false)? else {
+        return Ok(None);
+    };
+    while !task.advance(source.py())? {}
+    task.draw(source.py()).map(Some)
 }
 #[pyfunction]
 pub(super) fn snaps<'py>(
@@ -429,6 +630,7 @@ fn level_at(source: &Obj<'_>, frame: &Obj<'_>, x: f64, y: f64) -> PyResult<Optio
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_circles", PyDict::new(m.py()))?;
     for f in [
+        wrap_pyfunction!(prepare_drawing, m)?,
         wrap_pyfunction!(drawing, m)?,
         wrap_pyfunction!(snaps, m)?,
         wrap_pyfunction!(circles, m)?,

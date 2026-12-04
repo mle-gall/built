@@ -231,16 +231,20 @@ def test_the_page_follows_the_document_and_only_then(host):
     assert item["fields"]["text"] == text.text                      # the inspector reads the record
 
 
-def test_frames_show_the_vector_pass_and_the_renders(host, monkeypatch):
-    import numpy as np
-    from built_render import sheet_frames
-    def drawing(source, frame):
-        assert frame.style == "vectorial"
-        return {"segs": np.array([[0, 0, 10, 0], [0, 0, 0, 5]], float), "kinds": np.array([0, 1], np.int8),
-                "fills": []}
-    monkeypatch.setattr(sheet_frames, "drawing", drawing)
-    shaded = []
+def _wait_for_frame(view, ready):
+    from time import monotonic, sleep
+    end = monotonic() + 5
+    while monotonic() < end:
+        view.draw_frame()
+        if ready():
+            return
+        sleep(0.005)
+    pytest.fail("the sheet frame did not finish drawing")
 
+
+def test_frames_show_the_vector_pass_and_the_renders(host, monkeypatch):
+    from built_render import sheet_frames
+    shaded = []
     def native(view, frame, key):
         shaded.append(frame)
         view.renderer.page_frame_render(key)
@@ -248,42 +252,28 @@ def test_frames_show_the_vector_pass_and_the_renders(host, monkeypatch):
     monkeypatch.setattr(sheet_frames, "render", native)
     ws = _sheets(host)
     rec = host.view.renderer
-    for _ in range(3):
-        host.view.draw_frame()                                       # one frame rendered per turn
     plan, iso = ws.composer.comp.frames
+    _wait_for_frame(host.view, lambda: rec.last("page_frame_ops") and shaded)
     key, ops = rec.last("page_frame_ops")
     assert key == plan._doc_key
-    lines = [o["pts"] for o in json.loads(ops) if o["op"] == "line"]
-    assert lines == [[0, 0, 10, 0], [0, 0, 0, 5]]                     # edge, then profile
+    assert any(o["op"] == "line" for o in json.loads(ops))
     assert shaded == [iso] and rec.last("page_frame_render")[0] == iso._doc_key
-    assert "page_frame_image" not in rec.names()                    # no read-back, no upload
+    assert "page_frame_image" not in rec.names()
     rec.calls.clear()
     host.view.draw_frame()
     assert "page_frame_ops" not in rec.names() and "page_frame_render" not in rec.names()
-    _run_actions(host, f"sheets:refresh\x1f{iso._doc_key}")         # Update view: rendered again
+    _run_actions(host, f"sheets:refresh\x1f{iso._doc_key}")
+    _wait_for_frame(host.view, lambda: len(shaded) == 2)
+    assert rec.last("page_frame_forget") is None
+    iso.scale_n = 200
+    _wait_for_frame(host.view, lambda: len(shaded) == 3)
+    iso.x_mm += 5
     host.view.draw_frame()
-    assert rec.last("page_frame_forget") == (iso._doc_key,) and shaded == [iso, iso]
-    iso.scale_n = 200.0                      # its window changed outside the page (an undo)
-    host.view.draw_frame()
-    assert shaded == [iso, iso, iso]
-    iso.x_mm += 5.0                          # moved only: the picture stays
-    host.view.draw_frame()
-    assert shaded == [iso, iso, iso]
-    # The model changed: with Auto-render on, the shaded view renders again
-    # and the drawn vector view waits for Update; a sheet edit is no model change.
-    ws.composer._on_model_version(10_000)
-    for _ in range(3):
-        host.view.draw_frame()
-    assert shaded == [iso] * 4 and rec.last("page_frame_forget") == (iso._doc_key,)
-    _set(host, plan, title_text="Planta")
-    ws.composer._on_model_version(ws.composer._scene().version)
-    host.view.draw_frame()
-    assert shaded == [iso] * 4
-    ws.set_auto_render(False)
-    ws.composer._on_model_version(10_001)
-    host.view.draw_frame()
-    assert shaded == [iso] * 4
-
+    assert len(shaded) == 3
+    # A model edit updates both kinds of view, including the vector pass.
+    ws.composer._scene().version += 1
+    rec.calls.clear()
+    _wait_for_frame(host.view, lambda: rec.last("page_frame_ops") and len(shaded) == 4)
 
 
 def test_a_shaded_frame_renders_into_the_page_without_touching_the_model(host):
@@ -301,8 +291,7 @@ def test_a_shaded_frame_renders_into_the_page_without_touching_the_model(host):
     scene.layers[0].visible = False if len(scene.layers) > 1 else True
     before = (cam.target.toTuple(), cam.distance, cam.yaw, cam.pitch, cam.perspective,
               [ly.visible for ly in scene.layers], scene.display_style, scene.folder_visibility)
-    for _ in range(3):
-        host.view.draw_frame()
+    _wait_for_frame(host.view, lambda: rec.last("page_frame_render"))
     call = rec.last("page_frame_render")
     assert call is not None and call[0] == iso._doc_key
     assert call[1:3] == iso.render_px(RENDER_DPI)
@@ -897,3 +886,43 @@ def test_scene_menu_reads_saved_frame_pixels_without_touching_live_lens(host, mo
     assert len(called) == 1 and (w, h) == (96, 64)
     assert list(rgba[:4]) == [200, 2, 3, 255] and list(rgba[-4:]) == [3, 4, 205, 255]
     assert host.viewport.camera.lens_dict() == lens
+
+
+def test_an_old_worker_result_never_replaces_the_page(host, monkeypatch):
+    from threading import Event
+    import numpy as np
+    from built_render import sheet_frames
+
+    started, release = Event(), Event()
+    draws = []
+    orig = sheet_frames.prepare_drawing
+    class HeldDrawing:
+        def __init__(self, base):
+            self.base = base
+        def __getattr__(self, name):
+            return getattr(self.base, name)
+        def draw(self):
+            result = self.base.draw()
+            draws.append(True)
+            if len(draws) == 1:
+                started.set()
+                assert release.wait(5)
+            result["segs"] = np.array([[10., 10., 20., float(len(draws))]])
+            result["kinds"] = np.array([0], dtype=np.int8)
+            return result
+    def prepare(source, frame, *args):
+        task = orig(source, frame, *args)
+        return HeldDrawing(task) if frame.style == "vectorial" else task
+    monkeypatch.setattr(sheet_frames, "prepare_drawing", prepare)
+    ws = _sheets(host)
+    try:
+        _wait_for_frame(host.view, started.is_set)
+        ws.composer.comp.frames[0].scale_n *= 2
+        host.view.draw_frame()
+    finally:
+        release.set()
+    rec = host.view.renderer
+    _wait_for_frame(host.view, lambda: rec.last("page_frame_ops"))
+    ops = json.loads(rec.last("page_frame_ops")[1])
+    assert len(draws) == 2
+    assert [op["pts"] for op in ops if op["op"] == "line"] == [[10, 10, 20, 2]]

@@ -1,5 +1,6 @@
-//! Rebuild each frame at delivery time and pass its content to the sheet writers.
+//! Assemble cached drawings, annotations and raster pictures for delivery.
 use super::*;
+use pyo3::IntoPyObjectExt;
 type Content<'py> = (
     Bound<'py, PyDict>,
     Bound<'py, PyDict>,
@@ -33,28 +34,41 @@ fn frame_contents<'py>(
             let f = f?;
             let key = f.getattr("_doc_key")?;
             let result = (|| -> PyResult<()> {
+                let frozen = crate::sheet_redraw::issued_value(view_widget, &f, false)?;
                 let view = saved_view(&scene, &f)?;
-                if absent(&view) {
+                if frozen.is_none() && absent(&view) {
                     let missing = PyDict::new(py);
                     let name: String = f.getattr("view_key")?.extract()?;
                     missing.set_item("missing", name.strip_prefix("scene:").unwrap_or(&name))?;
                     contents.set_item(&key, missing)?;
                     return Ok(());
                 }
-                let record =
-                    if f.getattr("style")?.eq("vectorial")? && !flag(&f, "perspective", false)? {
-                        geometry::drawing(&source, &f)?
-                    } else if let Some((w, h, data)) = picture(view_widget, &f)? {
-                        pictures.set_item(format!("frame:{}", key.str()?), (w, h, data))?;
-                        let entry = PyDict::new(py);
-                        entry.set_item("image", (w, h))?;
-                        Some(entry)
-                    } else {
-                        None
-                    };
+                let issued_picture = crate::sheet_redraw::issued_value(view_widget, &f, true)?;
+                let vector = if frozen.is_some() {
+                    issued_picture.is_none()
+                } else {
+                    f.getattr("style")?.eq("vectorial")? && !flag(&f, "perspective", false)?
+                };
+                let record = if vector {
+                    crate::sheet_redraw::export(view_widget, &f)?
+                } else if let Some(pixels) = crate::sheet_redraw::export_picture(view_widget, &f)? {
+                    let (w, h, data): (usize, usize, Obj) = pixels.extract()?;
+                    pictures.set_item(format!("frame:{}", key.str()?), (w, h, data))?;
+                    let entry = PyDict::new(py);
+                    entry.set_item("image", (w, h))?;
+                    Some(entry)
+                } else {
+                    None
+                };
                 if let Some(record) = record {
                     contents.set_item(&key, &record)?;
-                    record.set_item("annots", records::annotations(&source, &f, providers)?)?;
+                    record.set_item(
+                        "annots",
+                        match frozen {
+                            Some(rows) => rows,
+                            None => records::annotations(&source, &f, providers)?.into_any(),
+                        },
+                    )?;
                 }
                 Ok(())
             })();
@@ -134,21 +148,61 @@ fn export_image(
 }
 #[pyfunction]
 #[pyo3(signature=(kind,view_widget,comp,path,ground=None,doc_path=None,providers=None))]
-fn export_sheet_vector(kind: &str, view_widget: &Obj<'_>, comp: &Obj<'_>, path: &Obj<'_>,
-                       ground: Option<&Obj<'_>>, doc_path: Option<&Obj<'_>>, providers: Option<&Obj<'_>>) -> PyResult<Vec<String>> {
+fn export_sheet_vector(
+    kind: &str,
+    view_widget: &Obj<'_>,
+    comp: &Obj<'_>,
+    path: &Obj<'_>,
+    ground: Option<&Obj<'_>>,
+    doc_path: Option<&Obj<'_>>,
+    providers: Option<&Obj<'_>>,
+) -> PyResult<Vec<String>> {
     let comps = PyList::new(path.py(), [comp])?;
-    let (c, pictures, profiles, troubled) = frame_contents(view_widget, comps.as_any(), ground, providers)?;
-    core(path.py())?.call_method1("sheet_vector", (kind, path.str()?, comps, c, pictures, profiles,
-        view_widget.getattr("source_viewport")?.getattr("scene")?, doc_path.map(|p| p.str()).transpose()?))?;
+    let (c, pictures, profiles, troubled) =
+        frame_contents(view_widget, comps.as_any(), ground, providers)?;
+    core(path.py())?.call_method1(
+        "sheet_vector",
+        (
+            kind,
+            path.str()?,
+            comps,
+            c,
+            pictures,
+            profiles,
+            view_widget.getattr("source_viewport")?.getattr("scene")?,
+            doc_path.map(|p| p.str()).transpose()?,
+        ),
+    )?;
     Ok(troubled)
 }
 struct LineGroups<'py> {
     groups: Obj<'py>,
     texts: Bound<'py, PyList>,
-    pass: geometry::FramePass<'py>,
+    solids: Obj<'py>,
+    dxf_groups: Obj<'py>,
 }
 fn line_groups<'py>(source: &Obj<'py>, frame: &Obj<'py>) -> PyResult<Option<LineGroups<'py>>> {
     let py = source.py();
+    // A standalone view retains full model extents and its tagged DXF layers.
+    // Share that full-view product between SVG and DXF without retaining triangles.
+    let scene = source.getattr("scene")?;
+    let stamp = (
+        scene.getattr("_root")?.getattr("_doc_key")?,
+        scene.getattr("display_version")?,
+        frame.getattr("_doc_key")?,
+        crate::sheet_redraw::signature(frame)?,
+    )
+        .into_bound_py_any(py)?;
+    if let Some(held) = source.getattr_opt("_sheet_vector_export")? {
+        if held.get_item(0)?.eq(&stamp)? {
+            return Ok(Some(LineGroups {
+                groups: held.get_item(1)?,
+                texts: held.get_item(2)?.cast_into()?,
+                dxf_groups: held.get_item(3)?,
+                solids: held.get_item(4)?,
+            }));
+        }
+    }
     let Some(pass) = geometry::frame_pass(source, frame, true)? else {
         return Ok(None);
     };
@@ -200,10 +254,42 @@ fn line_groups<'py>(source: &Obj<'py>, frame: &Obj<'py>) -> PyResult<Option<Line
     } else {
         dxf.call_method1("dxf_groups_by_class", (d, layer, hidden))?
     };
+    let dxf_groups = py.get_type::<PyList>().call1((&groups,))?;
+    let mut solids = PyList::empty(py).into_any();
+    if !opt(frame, "cut_fill").is_some_and(|v| v.eq("none").unwrap_or(false)) {
+        let scale = positive_default(frame, "scale_n", 100.)?;
+        let h = number(frame, "h_mm")?;
+        let height = py
+            .import("built_core.composition")?
+            .call_method1("model_height_for_frame", (h, scale))?
+            .extract::<f64>()?;
+        let kw = PyDict::new(py);
+        kw.set_item("geometry", pass.geometry)?;
+        let cut = py
+            .import("built_core.formats.dxf_views")?
+            .getattr("dxf_cut_layers")?
+            .call(
+                (
+                    pass.scene,
+                    pass.camera,
+                    scale,
+                    h / height,
+                    (positive_default(frame, "cut_hatch_mm", 1.5)? / 1.5).max(0.2),
+                ),
+                Some(&kw),
+            )?;
+        dxf_groups.call_method1("extend", (cut.get_item(0)?,))?;
+        solids = cut.get_item(1)?;
+    }
+    source.setattr(
+        "_sheet_vector_export",
+        (&stamp, &groups, &texts, &dxf_groups, &solids),
+    )?;
     Ok(Some(LineGroups {
         groups,
         texts,
-        pass,
+        dxf_groups,
+        solids,
     }))
 }
 fn positive_default(frame: &Obj<'_>, name: &str, default: f64) -> PyResult<f64> {
@@ -223,36 +309,12 @@ fn export_dxf<'py>(
     let Some(lines) = line_groups(source, frame)? else {
         return Ok(None);
     };
-    let mut solids = PyList::empty(py).into_any();
-    if !opt(frame, "cut_fill").is_some_and(|v| v.eq("none").unwrap_or(false)) {
-        let scale = positive_default(frame, "scale_n", 100.)?;
-        let h = number(frame, "h_mm")?;
-        let height = py
-            .import("built_core.composition")?
-            .call_method1("model_height_for_frame", (h, scale))?
-            .extract::<f64>()?;
-        let kw = PyDict::new(py);
-        kw.set_item("geometry", lines.pass.geometry)?;
-        let cut = py
-            .import("built_core.formats.dxf_views")?
-            .getattr("dxf_cut_layers")?
-            .call(
-                (
-                    lines.pass.scene,
-                    lines.pass.camera,
-                    scale,
-                    h / height,
-                    (positive_default(frame, "cut_hatch_mm", 1.5)? / 1.5).max(0.2),
-                ),
-                Some(&kw),
-            )?;
-        lines.groups.call_method1("extend", (cut.get_item(0)?,))?;
-        solids = cut.get_item(1)?;
-    }
-    Ok(Some(py.import("built_core.formats.dxf_out")?.call_method1(
-        "save_dxf_layers",
-        (path, lines.groups, solids, lines.texts),
-    )?))
+    Ok(Some(
+        py.import("built_core.formats.dxf_out")?.call_method1(
+            "save_dxf_layers",
+            (path, lines.dxf_groups, lines.solids, lines.texts),
+        )?,
+    ))
 }
 #[pyfunction]
 fn export_svg<'py>(

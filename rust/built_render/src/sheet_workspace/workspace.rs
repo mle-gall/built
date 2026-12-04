@@ -1,6 +1,6 @@
 //! Sheet editing, page synchronization and input for one document.
 use crate::document_registration::view::calls;
-use super::tools::{mode, ANNOT_FIELDS, CONTENT_FIELDS, RAIL, SNAP_TOOLS, WINDOW_KEYS};
+use super::tools::{mode, ANNOT_FIELDS, RAIL, SNAP_TOOLS, WINDOW_KEYS};
 use super::Obj;
 use pyo3::{
     prelude::*,
@@ -192,6 +192,7 @@ impl Workspace {
         }
         s.borrow_mut().shown = true;
         s.setattr("view", &view)?;
+        crate::sheet_redraw::auto_raster(&view,s.getattr("composer")?.getattr("_auto_render")?.is_truthy()?)?;
         view.getattr("__dict__")?.set_item("_sheets_ws", s)?;
         if let Ok(tools) = view.getattr("tools") {
             let _ = tools.call_method0("cancel");
@@ -302,15 +303,12 @@ impl Workspace {
         Ok(())
     }
     fn _forget_render(s: &Bound<'_, Self>, model: &Obj<'_>) -> PyResult<()> {
-        if model.is_instance(&s.py().import("built_core.composition")?.getattr("MarcoVista")?)? {
-            let key = model.getattr("_doc_key")?;
-            for name in ["_content", "_tried", "_annotated"] {
-                s.getattr(name)?
-                    .call_method1("pop", (&key, s.py().None()))?;
-            }
-            if let Some(r) = renderer(&s.getattr("view")?) {
-                r.call_method1("page_frame_forget", (key,))?;
-            }
+        if model.is_instance(
+            &s.py()
+                .import("built_core.composition")?
+                .getattr("MarcoVista")?,
+        )? {
+            crate::sheet_redraw::forget(&s.getattr("view")?, model)?;
         }
         Ok(())
     }
@@ -425,22 +423,13 @@ impl Workspace {
         let comp = s.getattr("composer")?;
         if s.borrow().stale && comp.getattr("_auto_render")?.is_truthy()? {
             s.borrow_mut().stale = false;
-            for f in comp.getattr("comp")?.getattr("frames")?.try_iter()? {
-                let f = f?;
-                if !f.getattr("style")?.eq("vectorial")?
-                    || comp
-                        .call_method1("frame_is_perspective", (&f,))?
-                        .is_truthy()?
-                {
-                    Self::_forget_render(s, &f)?;
-                }
-            }
             Self::_touch(s)?;
         }
         Ok(())
     }
     fn set_auto_render(s: &Bound<'_, Self>, on: bool) -> PyResult<()> {
         s.getattr("composer")?.setattr("_auto_render", on)?;
+        crate::sheet_redraw::auto_raster(&s.getattr("view")?,on)?;
         s.py()
             .import("built_core.settings")?
             .call_method0("settings")?
@@ -530,56 +519,77 @@ impl Workspace {
         let comp = s.getattr("composer")?;
         let frames = py.import("built_render.sheet_frames")?;
         let content = s.getattr("_content")?;
-        let tried = s.getattr("_tried")?;
-        let page = s.getattr("_page")?;
         let view = s.getattr("view")?;
         s.borrow_mut().more_frames = false;
         let mut rendered = false;
         for f in comp.getattr("comp")?.getattr("frames")?.try_iter()? {
             let f = f?;
             let key = f.getattr("_doc_key")?;
-            let sig = field_signature(&f, CONTENT_FIELDS)?;
-            if !content.call_method1("get", (&key, &sig))?.eq(&sig)? {
-                renderer.call_method1("page_frame_forget", (&key,))?;
-                tried.call_method1("pop", (&key, py.None()))?;
-                s.getattr("_annotated")?
-                    .call_method1("pop", (&key, py.None()))?;
-            }
-            content.set_item(&key, sig)?;
-            if renderer
-                .call_method1("page_has_content", (&key,))?
-                .is_truthy()?
-                || tried.call_method1("get", (&key,))?.eq(&page)?
-            {
-                continue;
-            }
-            if rendered {
-                s.borrow_mut().more_frames = true;
-                continue;
-            }
-            tried.set_item(&key, &page)?;
-            rendered = true;
-            let result = (|| -> PyResult<()> {
-                if f.getattr("style")?.eq("vectorial")?
-                    && !comp
-                        .call_method1("frame_is_perspective", (&f,))?
+            if let Some(pixels) = crate::sheet_redraw::issued_value(&view, &f, true)? {
+                if !content.call_method1("get", (&key,))?.eq("issued")?
+                    || !renderer
+                        .call_method1("page_has_content", (&key,))?
                         .is_truthy()?
                 {
-                    let drawing =
-                        frames.call_method1("drawing", (view.getattr("source_viewport")?, &f))?;
-                    if !drawing.is_none() {
+                    renderer.call_method1(
+                        "page_frame_image",
+                        (
+                            &key,
+                            pixels.get_item(0)?,
+                            pixels.get_item(1)?,
+                            pixels.get_item(2)?,
+                        ),
+                    )?;
+                    content.set_item(&key, "issued")?;
+                }
+                continue;
+            }
+            if crate::sheet_redraw::issued_value(&view, &f, false)?.is_some()
+                || (f.getattr("style")?.eq("vectorial")?
+                    && !comp
+                        .call_method1("frame_is_perspective", (&f,))?
+                        .is_truthy()?)
+            {
+                let (generation, drawing, dirty) = crate::sheet_redraw::page(&view, &f)?;
+                renderer.call_method1("page_frame_pending", (&key, dirty))?;
+                if let Some(drawing) = drawing {
+                    if !content.call_method1("get", (&key,))?.eq(generation)?
+                        || !renderer
+                            .call_method1("page_has_content", (&key,))?
+                            .is_truthy()?
+                    {
                         let ops = py
                             .import("built_core")?
                             .call_method1("sheet_frame_display", (&f, drawing, true))?;
                         renderer.call_method1("page_frame_ops", (&key, ops))?;
+                        content.set_item(&key, generation)?;
                     }
-                } else {
-                    frames.call_method1("render", (&view, &f, &key))?;
                 }
-                Ok(())
-            })();
-            if let Err(err) = result {
-                err.print(py);
+                continue;
+            }
+            let (generation, picture, dirty) = crate::sheet_redraw::raster(&view, &f)?;
+            renderer.call_method1("page_frame_pending", (&key, dirty))?;
+            if let Some(generation) = generation {
+                let held = renderer
+                    .call_method1("page_has_content", (&key,))?
+                    .is_truthy()?;
+                if let Some(pixels) = picture {
+                    if !held || !content.call_method1("get", (&key,))?.eq(generation)? {
+                        renderer.call_method1(
+                            "page_frame_image",
+                            (
+                                &key,
+                                pixels.get_item(0)?,
+                                pixels.get_item(1)?,
+                                pixels.get_item(2)?,
+                            ),
+                        )?;
+                    }
+                } else if !held && !dirty && !rendered {
+                    frames.call_method1("render", (&view, &f, &key))?;
+                    rendered = true;
+                }
+                content.set_item(&key, generation)?;
             }
         }
         Ok(())
@@ -673,14 +683,12 @@ impl Workspace {
             }
             annotated.set_item(&key, sig)?;
             let result = (|| -> PyResult<()> {
-                let data = py.import("built_render.sheet_frames")?.call_method1(
-                    "annotations",
-                    (
-                        s.getattr("view")?.getattr("source_viewport")?,
-                        &f,
-                        &providers,
-                    ),
-                )?;
+                let view = s.getattr("view")?;
+                let data = match crate::sheet_redraw::issued_value(&view, &f, false)? {
+                    Some(rows) => rows,
+                    None => py.import("built_render.sheet_frames")?.call_method1("annotations",
+                        (view.getattr("source_viewport")?, &f, &providers))?,
+                };
                 let annots = py
                     .import("built_core")?
                     .call_method1("sheet_frame_annots", (&f, data))?;
@@ -751,10 +759,10 @@ impl Workspace {
         Self::_keep_a_sheet(s)?;
         Self::_follow_model(s)?;
         Self::_send_page(s, &r)?;
+        let pending = crate::sheet_redraw::tick(view, Some(&s.getattr("composer")?.getattr("comp")?))?;
         Self::_send_contents(s, &r)?;
-        if !s.borrow().more_frames {
-            Self::_send_annots(s, &r)?;
-        }
+        Self::_send_annots(s, &r)?;
+        s.borrow_mut().more_frames |= pending;
         let comp = s.getattr("composer")?;
         let mode: String = comp.getattr("tool_mode")?.extract()?;
         if SNAP_TOOLS.contains(&mode.as_str()) && !s.borrow().more_frames {
@@ -798,7 +806,7 @@ impl Workspace {
             }
             if !changes.is_empty() {
                 commands.append(composition.call_method1("EditItemCommand", (&model, changes))?)?;
-                Self::_forget_render(s, &model)?;
+                s.getattr("view")?.setattr("_sheet_rescan", true)?;
             }
         }
         if !commands.is_empty() {

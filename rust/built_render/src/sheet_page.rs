@@ -132,6 +132,8 @@ pub struct Page {
     zoom_to: Option<f32>,
     /// A vector frame's drawing as a display list (frame-local mm).
     ops: HashMap<u64, J>,
+    pub pending_frames: std::collections::HashSet<u64>,
+    cached_frames: std::collections::HashSet<u64>,
     /// A frame's model annotations (sheets::annots), over its content
     /// whatever its style.
     annots: HashMap<u64, J>,
@@ -206,7 +208,7 @@ impl Page {
         self.selection.retain(|k| keys.contains(k));
         self.ops.retain(|k, _| keys.contains(k));
         self.snaps.retain(|k, _| keys.contains(k));
-        let gone: Vec<u64> = self.natives.keys().filter(|k| !keys.contains(k)).copied().collect();
+        let gone: Vec<u64> = self.natives.keys().filter(|k| !keys.contains(k) && !self.cached_frames.contains(k)).copied().collect();
         for k in gone {
             self.drop_native(k);
         }
@@ -574,10 +576,36 @@ impl Page {
         let size = i.data["fields"]["size_pt"].as_f64().unwrap_or(14.0) * 25.4 / 72.0 * 0.75;
         Some((self.screen_rect(self.rect_of(i)), (size as f32 * self.zoom).max(6.0)))
     }
+    pub fn cache_frames(&mut self, keys: Vec<u64>) {
+        self.cached_frames = keys.into_iter().collect();
+        let gone: Vec<_> = self
+            .natives
+            .keys()
+            .filter(|k| !self.cached_frames.contains(k))
+            .copied()
+            .collect();
+        for key in gone {
+            self.drop_native(key);
+        }
+    }
     pub fn clear(&mut self) {
+        let cached_frames = std::mem::take(&mut self.cached_frames);
+        let mut natives = std::mem::take(&mut self.natives);
         let mut freed = std::mem::take(&mut self.freed);
-        freed.extend(self.natives.drain().map(|(_, (_, id))| id));
-        *self = Page { tool: std::mem::take(&mut self.tool), freed, ..Default::default() };
+        natives.retain(|key, (_, id)| {
+            if cached_frames.contains(key) {
+                return true;
+            }
+            freed.push(*id);
+            false
+        });
+        *self = Page {
+            tool: std::mem::take(&mut self.tool),
+            cached_frames,
+            natives,
+            freed,
+            ..Default::default()
+        };
     }
     fn drop_native(&mut self, key: u64) {
         if let Some((_, id)) = self.natives.remove(&key) {
@@ -1317,6 +1345,11 @@ impl Page {
         if !f["border"].as_bool().unwrap_or(false) {
             // A borderless frame still reads as a frame on screen (never printed).
             dashed_rect(painter, rect, GUIDE_ON_PAPER);
+        }
+        if self.pending_frames.contains(&item.key) {
+            let at = rect.right_top();
+            inner.add(egui::Shape::convex_polygon(vec![at,at+vec2(-9.,0.),at+vec2(0.,9.)],
+                crate::ui::tokens::WARN,Stroke::NONE));
         }
         if !self.has_content(item.key) {
             painter.text(rect.left_top() + vec2(6.0, 6.0), Align2::LEFT_TOP, "Updating the view…",

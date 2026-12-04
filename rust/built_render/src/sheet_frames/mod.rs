@@ -560,6 +560,8 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = PyModule::new(py, "sheet_frames")?;
     m.add_class::<FrameScene>()?;
     for f in [
+        wrap_pyfunction!(crate::sheet_redraw::set_sheet_issued, &m)?,
+        wrap_pyfunction!(crate::sheet_redraw::tick,&m)?,
         wrap_pyfunction!(saved_view, &m)?,
         wrap_pyfunction!(frame_scene, &m)?,
         wrap_pyfunction!(frame_style, &m)?,

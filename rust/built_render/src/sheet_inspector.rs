@@ -52,7 +52,7 @@ fn catalogue(kind: &str) -> &'static [Row] {
             ("perspective", "Perspective", F::Check), ("show_title", "View title", F::Check),
             ("paper_bg", "Paper background", F::Check), ("hidden_lines", "Hidden lines", F::Check),
             ("profiles", "Profiles", F::Check), ("border", "Border", F::Check),
-            ("locked", "Locked", F::Check), ("refresh", "Update view", F::Button)],
+            ("locked", "Locked", F::Check), ("refresh", "Redraw now", F::Button)],
         "text" => &[("text", "Text", F::Multi), ("size_pt", "Size", F::Num("pt")), ("bold", "Bold", F::Check),
             ("italic", "Italic", F::Check), ("underline", "Underline", F::Check),
             ("align", "Alignment", F::Pick(ALIGN)), ("color", "Colour", F::Color), ("w_mm", "Width", F::Num("mm")),

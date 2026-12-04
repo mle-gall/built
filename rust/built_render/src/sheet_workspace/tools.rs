@@ -50,7 +50,7 @@ pub(super) const SNAP_TOOLS: &[&str] = &[
     "rect",
     "terreno",
 ];
-pub(super) const CONTENT_FIELDS: &[&str] = &[
+pub(crate) const CONTENT_FIELDS: &[&str] = &[
     "w_mm",
     "h_mm",
     "scale_n",
