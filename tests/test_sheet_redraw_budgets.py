@@ -290,3 +290,19 @@ def test_storey_capture_slices_and_worker_budget(large_sheet_scene, direction):
     # Other application windows and suite workers can deschedule this thread.
     assert max(cpu) <= 4
     assert elapsed < 2
+
+def test_an_issued_legacy_sheet_keeps_each_frame_without_a_uid():
+    from built_core.composition import MarcoVista
+    from built_render import sheet_frames
+    view, sheet, first, _, _ = fixture()
+    second = MarcoVista(view_key=first.view_key, cam_target=first.cam_target,
+                        scale_n=first.scale_n * 2, style="vectorial")
+    sheet.frames.append(second)
+    first.uid = second.uid = ""
+    receipt = sheet_frames.set_sheet_issued(view, sheet, True)
+    assert len(receipt) == 2 and first.uid == second.uid == ""
+    reopened = SimpleNamespace(source_viewport=view.source_viewport)
+    sheet_frames.set_sheet_issued(reopened, sheet, True, snapshot=receipt)
+    data, _, _, errors = sheet_frames.frame_contents(reopened, [sheet])
+    assert not errors
+    assert not np.array_equal(data[first._doc_key]["segs"], data[second._doc_key]["segs"])

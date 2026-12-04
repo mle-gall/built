@@ -828,10 +828,18 @@ pub fn set_sheet_issued<'p>(
     let source = view.getattr("source_viewport")?;
     let payload = PyDict::new(py);
     let mut keys = Vec::new();
-    for frame in sheet.getattr("frames")?.try_iter()? {
+    let mut seen = HashSet::new();
+    for (index, frame) in sheet.getattr("frames")?.try_iter()?.enumerate() {
         let f = frame?;
         let key = id(&f)?;
-        let uid = f.getattr("uid")?;
+        let name = f.getattr("uid")?.extract::<String>()?;
+        // Older sheets can contain empty or repeated UIDs. Keep their paper
+        // order in the revision payload without changing the model record.
+        let uid = if !name.is_empty() && seen.insert(name.clone()) {
+            name.into_pyobject(py)?.into_any()
+        } else {
+            index.into_pyobject(py)?.into_any()
+        };
         keys.push((key, uid.clone()));
         if !issued {
             continue;
