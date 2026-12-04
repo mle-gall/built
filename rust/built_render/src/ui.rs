@@ -1704,6 +1704,7 @@ impl Ui {
         let mut groups = Vec::new();
         self.cluster_buttons.clear();
         let sheet_up = self.lsheet.open;
+        let template_edit = self.panels.data["selection"]["templateEditor"].is_object();
         let lights = self.projects.as_ref().map_or(tokens::LIGHTS_ROOM, |p| p.0);
         #[cfg(any(target_os="linux", windows))]
         egui::Area::new("desktop_menu".into()).fixed_pos(Pos2::ZERO).order(egui::Order::Foreground)
@@ -1745,6 +1746,11 @@ impl Ui {
                                 bar_divider(ui);
                             }
                             if sheet_up { return; }
+                            if template_edit {
+                                let name=self.panels.data["selection"]["templateEditor"]["template"]["name"].as_str().unwrap_or("");
+                                kit::caption_plain(ui,name);
+                                return;
+                            }
                             if self.sketch.shown {
                                 self.sketch_crumbs(ui);
                                 return;
@@ -1775,6 +1781,20 @@ impl Ui {
                         });
                         groups.push(left.response.rect);
                         if sheet_up { return; }
+                        if template_edit {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let done = if self.panels.data["selection"]["templateError"].is_string() { "Done without it" } else { "Done" };
+                                let finish = kit::panel_button(ui, &tr(done), "", 1, None);
+                                let cancel = kit::quiet(ui, "Cancel");
+                                kit::caption_plain(ui, "Editing template");
+                                for (key, response) in [("template.done",finish),("template.cancel",cancel)] {
+                                    self.cluster_buttons.push((key.into(),response.rect.center().into()));
+                                    groups.push(response.rect);
+                                    if response.clicked() { self.actions.push(format!("panel:{}",serde_json::json!([key,null]))); }
+                                }
+                            });
+                            return;
+                        }
                         if self.sketch.shown {
                             ui.add_space((ui.available_width() - self.top_right_w).max(0.0));
                             let right = ui.horizontal(|ui| self.sketch_bar_right(ui));

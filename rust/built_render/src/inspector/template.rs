@@ -361,19 +361,24 @@ impl Editor {
         if let Some(error) = selection["templateError"].as_str() {
             ui.colored_label(tokens::ERROR, error);
         }
-        let done = if selection["templateError"].is_string() {
-            "Done without it"
-        } else {
-            "Done"
-        };
-        ui.horizontal(|ui| {
-            if kit::quiet(ui, "Cancel").clicked() {
-                send(out, "template.cancel", Value::Null);
-            }
-            if kit::sheet_button(ui, done, "", 1) {
-                send(out, "template.done", Value::Null);
-            }
-        });
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), tokens::BUTTON_H),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let params = rows(&d["params"]).len();
+                let types = rows(&t["types"]["rows"]).len();
+                let parameter_label = crate::ui::tr(if params == 1 {
+                    "parameter"
+                } else {
+                    "parameters"
+                });
+                let type_label = crate::ui::tr(if types == 1 { "type" } else { "types" });
+                kit::caption_plain(
+                    ui,
+                    &format!("{params} {parameter_label} · {types} {type_label}"),
+                );
+            },
+        );
         let parts = rows(&t["values"]["contents"]);
         let picked = parts
             .iter()

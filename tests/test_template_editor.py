@@ -57,7 +57,7 @@ def test_window_dimension_files_width_and_command_z_restores_plain_copy(tmp_path
         f"double {window.px[0]}", "wait 350", DUMP, "tool dimension",
         "menu view:view_right", "wait 350", "click 685 452",
         "menu view:view_left", "wait 350", "click 585 452", "wait 350",
-        "type Width", "key enter", "wait 350", "click 1034 284", "wait 450", DUMP,
+        "type Width", "key enter", "wait 350", "click-command template.done", "wait 450", DUMP,
         f"menu save_to:{filed}", "wait 200", "key z cmd", "wait 350", f"menu save_to:{undone}",
     ])
     assert entered["edit"] and closed["edit"] is None
