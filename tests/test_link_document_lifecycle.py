@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """File actions in a window with both an editor and a mounted occurrence."""
+import os
 import time
 
 import built_core
@@ -149,3 +150,11 @@ def test_save_racing_replacement_leaves_external_file_intact(documents, monkeypa
     assert not win._on_save()
     assert source.read_bytes() == replacement
     assert win._doc_is_dirty(editor)
+
+def test_open_hard_link_activates_existing_editor(documents, tmp_path):
+    win, editor, host, source = documents
+    alias = tmp_path / "alias.built"
+    os.link(source, alias)
+    win.activate_document(host)
+    assert win.open_path(alias)
+    assert win._doc is editor and len(win.documents()) == 2

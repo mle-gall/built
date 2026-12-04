@@ -1107,7 +1107,8 @@ fn do_save<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, copy: bool) ->
         let text = if embedded != 0 { trf(py, if embedded == 1 { "Saved — {n} texture packed into the document." } else { "Saved — {n} textures packed into the document." }, &[("n", obj(py, embedded)?.into_bound(py))])? } else { trf(py, "Saved {name}", &[("name", name)])? };
         status(win, text)?;
     }
-    let changed_path = !doc.call_method1("same_file", (&path,))?.is_truthy()?;
+    let original = doc.getattr("path")?;
+    let changed_path = original.is_none() || path_of(py, &original)?.call_method0("resolve")?.ne(path.call_method0("resolve")?)?;
     doc.setattr("path", &path)?;
     win.call_method1("_remember_recent", (&path,))?;
     win.getattr("_host")?.call_method0("recent_changed")?;

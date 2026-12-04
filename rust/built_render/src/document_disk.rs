@@ -33,16 +33,16 @@ pub fn editor<'p>(win: &Obj<'p>, path: &Obj<'p>) -> PyResult<Option<(Obj<'p>, Ob
     Ok(None)
 }
 
-fn mounted(win: &Obj<'_>, path: &Obj<'_>) -> PyResult<bool> {
-    let path: PathBuf = path.call_method0("resolve")?.extract()?;
+fn mounted(win: &Obj<'_>, doc: &Obj<'_>) -> PyResult<bool> {
     for window in windows(win)? {
-        if window
+        for path in window
             .call_method0("_link_watcher")?
             .getattr("paths")?
             .extract::<Vec<PathBuf>>()?
-            .contains(&path)
         {
-            return Ok(true);
+            if doc.call_method1("same_file", (path,))?.is_truthy()? {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
@@ -195,7 +195,7 @@ fn replace_editor(win: &Obj<'_>, doc: &Obj<'_>, closing: bool) -> PyResult<bool>
 
 pub fn discard(win: &Obj<'_>, doc: &Obj<'_>) -> PyResult<bool> {
     let path = doc.getattr("path")?;
-    if path.is_none() || !mounted(win, &path)? {
+    if path.is_none() || !mounted(win, doc)? {
         return Ok(true);
     }
     replace_editor(win, doc, true)
