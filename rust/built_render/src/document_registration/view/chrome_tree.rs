@@ -463,6 +463,8 @@ fn tree<'py>(a: &Args<'py>) -> Reply<'py> {
         } else {readiness};
         renderer.call_method1("ui_panel_set", ("readiness", readiness))?;
     }
+    // A search's deep matches: chains holding one match fold into one row.
+    let rows = if flt.is_truthy()? { core.call_method1("fold_single_chains", (rows,))? } else { rows };
     let rows = core.call_method1("mark_filing_selection", (rows,))?;
     let layer_lists = PyDict::new(py);
     for entry in node_layers.call_method0("items")?.try_iter()? {
