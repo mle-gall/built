@@ -32,6 +32,8 @@ title blocks).
 | `scenes` (View templates) | View ▸ Scenes ▸ Save View as Template…, or Library › View templates › Save view as template… | `{"format": "built.view_template", "v": 1, "camera", "style", "hidden_tags", "hidden_folders", "section"}` (below) | Apply to this view |
 | `types` | Save as type… on a member whose type was edited | `{"item": "<item uid>", "rows": [type rows], "hidden": [type ids]}`: types added beside an item's own rows, and the types hidden in pickers (docs/general-base.md, Types) | Listed inside the item, marked with where they live |
 | `title_blocks` | On a sheet: right-click the title block › Save to Library…, or Library › Title blocks › Save title block… | `{"format": "built.title_block", "v": 1, "fields": {…}}`: the title block's rows, columns, layout, lines and colours, never its place on the sheet | Use on this sheet |
+| `schedules` | Library › Schedules › New schedule…, or an add-on pack's items | `{"format": "built.schedule", "v": 1, "lists", "rows", "columns", "group", "scope", "footer"}` (docs/documentation.md §4): what it lists, one row per copy or per type, its columns by field | The detail shows its table for this model, cells editable; Copy to… › This model keeps it in the model |
+| `recipes` (Set recipes) | An add-on pack's items | `{"format": "built.set_recipe", "v": 1, "paper", "rules", "revision_scheme"}` (docs/documentation.md §1.3) | Copy to… › This model keeps it; Generate set reads it (slice G1) |
 
 A drawn sketch is saved as a profile, whatever tool it is for. Sections
 were a kind of their own until 2026-11-30 (docs/audit/library.md, L1):
@@ -59,6 +61,18 @@ scene of the model.
 of the sheet in front in one History step and keeps it docked in its
 corner whatever its new size; a sheet without a title block gets one. With
 no sheet in front the Library says so.
+
+**Schedules.** The detail of a schedule shows its table for the model in
+front: one row per copy (or per type, with a count), grouped, sorted and
+totalled. A cell reads as where an edit of it goes: a copy's own value in
+ink, a type value in blue (editing it asks *Change the type · n copies* or
+*This copy only*), a formula, a worked-out value or a linked element's
+value in grey, with the reason on hover. Double-click edits a cell as one
+History step through the inspector's own command; what cannot be edited
+says why. *Rows*, *Linked files* (listed by default, read-only, with a
+*Source* column that can be hidden) and *Edit…* change the schedule item
+itself. Add-on packs ship schedules and set recipes as items
+(addons/README.md).
 
 Junction details are presets too. Import pack… (Presets) reads a pack
 folder, a `pack.json` or a `.builtpack`. It checks every file's hash and
@@ -109,6 +123,8 @@ Every folder destination has the same layout:
   styles/
   scenes/
   title_blocks/
+  schedules/
+  recipes/
 ```
 
 One item, `<kind>/<id>.json`, UTF-8 JSON written atomically (temporary file

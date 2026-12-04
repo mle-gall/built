@@ -83,6 +83,14 @@ impl RecipesProvider {
     fn items<'py>(&self, py: Python<'py>, ctx: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         rows_with(py, ctx, "recipes", recipe_rows, recipe_picture)
     }
+
+    /// The header's Import pack…: add-on packs bring set recipes as items.
+    fn type_action(&self, ctx: &Bound<'_, PyAny>, action: &str) -> PyResult<()> {
+        if action == "import" {
+            super::packs::ask_import(ctx)?;
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn register(sub: &Bound<'_, PyModule>) -> PyResult<()> {

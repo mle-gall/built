@@ -98,7 +98,7 @@ def test_items_install_with_the_rows_all_or_none(win, tmp_path):
     schedules = [i for i in L.library_items("schedules", scene) if i["source"] == "mine"]
     assert [(i["name"], i["category"]) for i in schedules] == [("Member list", "Documentation test")]
     assert [i["name"] for i in L.library_items("recipes", scene) if i["source"] == "mine"] == ["Permit set"]
-    # Listed under its own tab, described in words, kept in the model on Use.
+    # Listed under its own tab, described in words.
     L.open_library(win, "schedules")
     frame(win)
     act(win, "side", "s:mine")
@@ -108,11 +108,8 @@ def test_items_install_with_the_rows_all_or_none(win, tmp_path):
     act(win, "focus", shown["Member list"]["id"])
     rows = {r[0]: r[1] for b in frame(win)["detail"]["blocks"] if b["kind"] == "kv" for r in b["rows"]}
     assert rows["Lists"] == "class == 'IfcBeam'" and rows["Columns"] == "Mark, Type"
-    act(win, "menu", shown["Member list"]["id"], "apply")
-    kept = [i for i in L.library_items("schedules", scene) if i["source"] == "model"]
-    assert [i["name"] for i in kept] == ["Member list"] and "apply" not in kept[0]["verbs"]
-    win.viewport.history.undo()
-    assert not [i for i in L.library_items("schedules", scene) if i["source"] == "model"]
+    # Nothing to apply (Enter does not copy it): Copy to… keeps it in the model.
+    assert "apply" not in schedules[0]["verbs"] and "copyto" in schedules[0]["verbs"]
 
 
 def test_items_only_pack_into_the_model_is_one_step(win, tmp_path):
@@ -127,3 +124,40 @@ def test_items_only_pack_into_the_model_is_one_step(win, tmp_path):
         ("model", "Member list"), ("model", "Permit set")}
     h.undo()
     assert not [i for k in ("schedules", "recipes") for i in L.library_items(k, scene)]
+
+
+def test_the_schedule_detail_edits_cells_asks_where_a_type_value_goes_and_undoes(win):
+    from tests.test_parametric_components import bench, place, size, state
+    h = win.viewport.history
+    a = place(h, bench(), "1800")
+    b = place(h, bench(), "1800", at=(3, 0, 0))
+    data = {"format": "built.schedule", "v": 1, "lists": "class == 'IfcFurniture'",
+            "columns": [{"field": "copy.name", "sort": "asc"}, {"field": "param.W"}, {"field": "param.slats"}, {"field": "param.drawer"}]}
+    L.save_item(win, "schedules", "mine", "Benches", json.dumps(data))
+    L.open_library(win, "schedules")
+    frame(win)
+    act(win, "side", "s:mine")
+    item = next(t for t in tiles(frame(win)) if t["label"] == "Benches")
+    act(win, "focus", item["id"])
+    sheet = frame(win)
+    table = next(b["schedule"] for b in sheet["detail"]["blocks"] if b["kind"] == "schedule_table")
+    assert [c["title"] for c in table["columns"]] == ["Name", "Width", "Shelf slats", "Drawer"]
+    assert [r["cells"][1]["source"] for g in table["groups"] for r in g["rows"]] == ["type_value", "type_value"]
+    # A copy value: one step.
+    act(win, "schedcell", a.uid, "param.drawer", "Right")
+    assert state(a)["values"] == {"drawer": "Right"}
+    # A type value asks first; Change the type moves both copies.
+    act(win, "schedcell", a.uid, "param.W", "1900")
+    texts = [b.get("text") for b in frame(win)["detail"]["blocks"]]
+    assert any("set by the type 1800" in (t or "") for t in texts)
+    buttons = [x["label"] for blk in frame(win)["detail"]["blocks"] if blk["kind"] == "buttons" for x in blk["buttons"]]
+    assert "Change the type · 2 copies" in buttons and "This copy only" in buttons
+    act(win, "verb", "schedtype:type")
+    assert size(a)[0] == pytest.approx(1.9) and size(b)[0] == pytest.approx(1.9)
+    # ⌘Z on the Schedules tab undoes the model's step.
+    act(win, "undo")
+    assert size(a)[0] == pytest.approx(1.8) and size(b)[0] == pytest.approx(1.8)
+    # What cannot be edited says why, under the table.
+    act(win, "schedcell", a.uid, "param.W", "5000")
+    texts = [b.get("text") for b in frame(win)["detail"]["blocks"]]
+    assert "Width must be between 1200 mm and 2400 mm" in texts

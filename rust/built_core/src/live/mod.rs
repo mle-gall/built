@@ -10,7 +10,7 @@ pub(crate) mod component;
 pub(crate) use cut::{assign_cut_roles, hosted, migrate_wall, pushed_row, solid_axis};
 pub(crate) use cut_display::live_cut_display;
 mod drawn_profile;
-mod expr;
+pub(crate) mod expr;
 mod file;
 pub(crate) mod fit;
 mod geometry;

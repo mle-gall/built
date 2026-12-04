@@ -1198,7 +1198,8 @@ pub fn check_item(kind: &str, path: &str, entry: &Value) -> Result<(), String> {
         return Err(format!("its data is not a {format}"));
     }
     match kind {
-        "schedules" if !data["columns"].is_array() => Err("a schedule lists its columns".into()),
+        // A schedule must read: its fields, its condition, its groups.
+        "schedules" => crate::schedules::Schedule::parse(data).map(drop),
         "recipes" if !data["rules"].is_array() => Err("a set recipe lists its rules".into()),
         _ => Ok(()),
     }

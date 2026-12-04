@@ -468,8 +468,10 @@ pub(crate) fn items(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&
             "styles" => {
                 row["hex"] = json!(hex_of(&e.data["face_color"]));
             }
-            "schedules" | "recipes" if l.dest.key == "model" => {
-                // Already kept in the model: nothing to apply.
+            "schedules" | "recipes" => {
+                // Nothing to apply: a schedule shows its table in the
+                // detail, a recipe is read by Generate set; Copy to… keeps
+                // either in the model.
                 let mut v = verbs.clone();
                 v.retain(|x| *x != "apply");
                 row["verbs"] = json!(v);
@@ -818,12 +820,6 @@ fn apply(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>, kind: &str, entry: &st
             // The sheet is under the Library: leave it to see the block land.
             cs(py)?.call_method1("close", (&win,))?;
             super::views::use_block(&win, &entry.name, &entry.data)?;
-        }
-        // A schedule or a set recipe from a folder is kept in the model
-        // (the model keeps its own copies, as it does title blocks).
-        "schedules" | "recipes" => {
-            let label = save(py, &win, "model", entry.clone(), None, Vec::new())?;
-            flash(ctx, &format!("{} kept in {label}", entry.name))?;
         }
         _ => flash(ctx, "This kind is used from its own tool")?,
     }

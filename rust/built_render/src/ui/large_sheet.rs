@@ -157,6 +157,8 @@ pub struct Block {
     pub types: Option<kit::TypeList>,
     /// type_grid: a writable item's table editor.
     pub grid: Option<kit::TypeGrid>,
+    /// schedule_table: a schedule's rows for this model.
+    pub schedule: Option<kit::ScheduleTable>,
 }
 
 /// A tile, a row, a side entry.
@@ -737,6 +739,19 @@ impl Draw<'_> {
                         }
                     }
                 }
+                "schedule_table" => {
+                    if let Some(table) = &b.schedule {
+                        let mut events = Vec::new();
+                        kit::schedule_table(ui, &format!("{}{i}", self.pane), table, &mut events);
+                        for e in events {
+                            self.out.push(match e {
+                                kit::ScheduleEvent::Select(el) => format!("schedsel{SEP}{el}"),
+                                kit::ScheduleEvent::Edit(el, col, v) => format!("schedcell{SEP}{el}{SEP}{col}{SEP}{v}"),
+                                kit::ScheduleEvent::Refused(why) => format!("schedwhy{SEP}{why}"),
+                            });
+                        }
+                    }
+                }
                 "tiles" => self.tiles(ui, b, i),
                 "rows" => self.rows(ui, b, i),
                 "fields" => {
@@ -1184,7 +1199,7 @@ impl Ui {
                 }
                 true
             }
-            // ⌘Z in a sheet: its own undo (the table editor's), never the model's behind it.
+            // ⌘Z in a sheet: its own undo (the table editor's; a schedule's cells, which edit the model).
             "Z" if command && !in_field && !in_search => {
                 let a = self.lsheet.act("undo", &[]);
                 self.actions.push(a);

@@ -34,6 +34,10 @@ pub(super) fn numeric(kind: &str) -> bool {
     matches!(kind, "" | "length" | "count" | "number" | "angle")
 }
 
+pub(crate) fn numeric_kind(kind: &str) -> bool {
+    numeric(kind)
+}
+
 pub(super) fn kind_of(p: &Value) -> &str {
     p["kind"].as_str().unwrap_or(match p["unit"].as_str() {
         Some("count") => "count",
@@ -2960,6 +2964,157 @@ fn component_drive<'p>(history: &Obj<'p>, placement: &Obj<'p>, part: &str, field
         }
     }
     component_template_set(history, &super::to_py(py, &t)?, None, None)
+}
+
+/// One parameter of a template copy as a schedule reads it
+/// (docs/documentation.md §4.3): its value, and where an edit would go.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ParamFact {
+    pub key: String,
+    pub label: String,
+    pub kind: String,
+    pub unit: String,
+    pub number: Option<f64>,
+    pub text: Option<String>,
+    /// The type table column that sets it: a type value.
+    pub column: Option<String>,
+    /// A type value this copy edits away from its type.
+    pub custom: bool,
+    /// Its formula, when it follows other parameters.
+    pub formula: Option<String>,
+    pub range: Option<(f64, f64)>,
+    pub choices: Vec<String>,
+}
+
+/// What a schedule reads of a template copy, as the inspector's
+/// `component_info` reads it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct CopyFacts {
+    pub template: String,
+    pub template_name: String,
+    pub missing: bool,
+    pub type_id: Option<String>,
+    pub type_name: String,
+    pub type_label: String,
+    pub params: Vec<ParamFact>,
+    /// A Repeat's copy (its edits go through the Repeat).
+    pub repeat: bool,
+    /// The template's plan symbol part's name, if it has one.
+    pub symbol: String,
+}
+
+/// Reads template copies against the model's live table, loaded once.
+pub(crate) struct CopyReader {
+    table: Option<LiveTable>,
+}
+
+impl CopyReader {
+    pub(crate) fn new(scene: &Obj<'_>) -> PyResult<Self> {
+        Ok(Self { table: current(scene.py(), root(scene)?) })
+    }
+
+    pub(crate) fn template(&self, uid: &str) -> Option<&presets::Preset> {
+        self.table.as_ref()?.presets.get(uid)
+    }
+
+    /// A live member's section, as its type names it ("HEA 200"), else its
+    /// catalogue name or built-in label ("I section").
+    pub(crate) fn member_type(&self, uid: &str) -> Option<String> {
+        let t = self.table.as_ref()?;
+        let row = t.rows.get(t.owners.get(uid)?)?;
+        let profile = &row.sweep.as_ref()?.profile;
+        profile.type_ref.as_ref().map(|r| r.name.clone()).filter(|n| !n.is_empty()).or_else(|| profile.name().map(str::to_owned))
+    }
+
+    pub(crate) fn read(&self, g: &Obj<'_>) -> PyResult<Option<CopyFacts>> {
+        let py = g.py();
+        let uid: String = g.getattr("uid")?.extract().unwrap_or_default();
+        let mut state = copy_state(g)?;
+        let mut repeat = false;
+        if let Some(t) = &self.table {
+            if let Some(address) = repeat::copies::address(t, &uid) {
+                let row = &t.rows[&address.repeat];
+                let member = repeat::copies::source_member(t, &row.uid, &address.part);
+                if let Some(source) = member.as_ref().and_then(|u| group(py, t, u)) {
+                    state = copy_state(&source)?;
+                }
+                if let (Some(s), Some(edit)) = (&mut state, row.manual.get(&uid).filter(|m| !m.review)) {
+                    overlay_values(s, &edit.values);
+                }
+                repeat = true;
+            }
+        }
+        let Some(state) = state else { return Ok(None) };
+        let tuid = state.get("preset").and_then(Value::as_str).unwrap_or("").to_owned();
+        let Some(t) = self.template(&tuid) else {
+            return Ok(Some(CopyFacts { template: tuid, missing: true, repeat, ..Default::default() }));
+        };
+        let cols = columns(t);
+        let table = t.table();
+        let own = state.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+        let type_id = state.get("type").and_then(Value::as_str).map(String::from);
+        let r = resolve(t, type_id.as_deref(), &own).unwrap_or_default();
+        let row = type_id.as_deref().and_then(|id| table.as_ref()?.find(id).map(|(_, r)| r.clone()));
+        let (type_name, type_label) = match (&row, &table) {
+            (Some(row), Some(tb)) => (tb.type_name(&t.name, row), tb.key_label(row)),
+            _ => (t.name.clone(), String::new()),
+        };
+        let params = params(t)
+            .iter()
+            .map(|d| {
+                let key = d["key"].as_str().unwrap_or("").to_owned();
+                let range = d["limits"]["range"].as_array().and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
+                ParamFact {
+                    label: d["name"].as_str().unwrap_or(&key).to_owned(),
+                    kind: kind_of(d).to_owned(),
+                    unit: d["unit"].as_str().unwrap_or("").to_owned(),
+                    number: r.numbers.get(&key).copied(),
+                    text: r.texts.get(&key).cloned(),
+                    column: cols.get(&key).filter(|_| row.is_some()).cloned(),
+                    custom: r.custom.contains(&key),
+                    formula: formula(d).then(|| d["expr"].as_str().unwrap_or("").to_owned()),
+                    range,
+                    choices: d["choices"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from).or_else(|| c["value"].as_str().map(String::from))).collect(),
+                    key,
+                }
+            })
+            .collect();
+        let symbol = t.values.get("contents").and_then(Value::as_array).into_iter().flatten()
+            .find(|c| c.get("plan_symbol").is_some())
+            .and_then(|c| c["name"].as_str().or(c["key"].as_str()))
+            .unwrap_or("")
+            .to_owned();
+        Ok(Some(CopyFacts { template: tuid, template_name: t.name.clone(), missing: false, type_id, type_name, type_label, params, repeat, symbol }))
+    }
+}
+
+/// Change one value of a type row of a template's table, every copy of
+/// that type following, in one History step (a schedule's type cell,
+/// docs/documentation.md §4.3; the same step as an edited table).
+pub(crate) fn set_type_value<'p>(history: &Obj<'p>, template_uid: &str, type_id: &str, column: &str, value: Value) -> PyResult<Bound<'p, PyDict>> {
+    let scene = history.getattr("scene")?;
+    let mut t = template(&scene, template_uid)?.ok_or_else(|| err("The component's template is missing from this model"))?;
+    let mut table = t.table().ok_or_else(|| err(format!("{} has no type table", t.name)))?;
+    let (i, _) = table.find(type_id).ok_or_else(|| err(format!("{} has no type {type_id}", t.name)))?;
+    table.rows[i].values.insert(column.to_owned(), value);
+    if let Some(p) = table.validate().into_iter().next() {
+        return Err(err(p.message));
+    }
+    t.types = Some(table.to_value());
+    commit_template(history, t, None, None, None, false)
+}
+
+/// How many copies follow each (template, type) in the model.
+pub(crate) fn type_counts(scene: &Obj<'_>) -> PyResult<BTreeMap<(String, Option<String>), usize>> {
+    let py = scene.py();
+    let mut out = BTreeMap::new();
+    for g in py.import("built_core")?.call_method1("purge_iter_groups", (scene.getattr("groups")?,))?.try_iter()? {
+        if let Some(s) = copy_state(&g?)? {
+            let key = (s.get("preset").and_then(Value::as_str).unwrap_or("").to_owned(), s.get("type").and_then(Value::as_str).map(String::from));
+            *out.entry(key).or_default() += 1;
+        }
+    }
+    Ok(out)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
