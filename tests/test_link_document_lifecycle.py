@@ -65,11 +65,14 @@ def test_discard_stages_disk_before_retiring_editor(documents, monkeypatch):
     edge(editor.viewport.history)
     poll(host)
     monkeypatch.setattr(chrome_dialogs, "ask", lambda *a, **k: "discard")
-    monkeypatch.setattr(chrome_dialogs, "warning", lambda *a, **k: None)
+    notices = []
+    monkeypatch.setattr(chrome_dialogs, "notify", lambda *a, **k: notices.append(k))
     disk = source.read_bytes()
     source.unlink()
     assert not win.close_document(editor)
     assert win._doc is editor and win._doc_is_dirty(editor)
+    assert notices[-1]["action_label"] == "Save As…"
+    assert callable(notices[-1]["action"])
     source.write_bytes(disk)
     assert win.close_document(editor)
     poll(host)

@@ -76,6 +76,9 @@ pub fn opened(doc: &Obj<'_>, path: &Obj<'_>) -> PyResult<()> {
     doc.getattr("viewport")?
         .getattr("scene")?
         .setattr("_editor_open", true)?;
+    if doc.hasattr("_failed_disk_stamp")? {
+        doc.delattr("_failed_disk_stamp")?;
+    }
     doc.setattr("_disk_stamp", current(path)?)
 }
 
@@ -87,6 +90,9 @@ pub fn written(
     stat: &Obj<'_>,
 ) -> PyResult<()> {
     let sig = signature(stat)?;
+    if doc.hasattr("_failed_disk_stamp")? {
+        doc.delattr("_failed_disk_stamp")?;
+    }
     doc.setattr("_disk_stamp", &sig)?;
     if sig.eq(current(path)?)? && !stat.is_none() {
         scene.setattr("_editor_open", true)?;
@@ -122,33 +128,57 @@ fn replace_editor(win: &Obj<'_>, doc: &Obj<'_>, closing: bool) -> PyResult<bool>
     let scene = py.import("built_core.scene")?.call_method0("Scene")?;
     let opts = PyDict::new(py);
     opts.set_item("stage_only", true)?;
-    if let Err(e) = py
-        .import("built_core.formats.igz")?
-        .call_method("load_into", (&scene, &path), Some(&opts))
+    if let Err(e) =
+        py.import("built_core.formats.igz")?
+            .call_method("load_into", (&scene, &path), Some(&opts))
     {
         let text = translated(
             py,
             "The file could not be reloaded. Retry or use Save As to keep your changes.",
             None,
         )?;
-        py.import("built_render.chrome_dialogs")?.call_method1(
-            "warning",
+        let options = PyDict::new(py);
+        options.set_item("tone", "error")?;
+        options.set_item("action_label", translated(py, "Save As…", None)?)?;
+        let (w, d) = (win.clone().unbind(), doc.clone().unbind());
+        options.set_item(
+            "action",
+            crate::settings_rows::func(py, move |py, _| {
+                let win = w.bind(py);
+                if win.call_method0("documents")?.contains(d.bind(py))? {
+                    win.call_method1("activate_document", (d.bind(py),))?;
+                    if win.getattr("_doc")?.is(d.bind(py)) {
+                        win.call_method0("_on_save_as")?;
+                    }
+                }
+                Ok(py.None())
+            })?,
+        )?;
+        doc.setattr("_failed_disk_stamp", current(&path)?)?;
+        py.import("built_render.chrome_dialogs")?.call_method(
+            "notify",
             (
                 win,
                 translated(py, "Reload failed", None)?,
                 format!("{}\n{}", text, e),
             ),
+            Some(&options),
         )?;
         return Ok(false);
     }
     if closing {
-        if let Some(pending) = win.getattr_opt("_pending_discards")?.filter(|v| !v.is_none()) {
+        if let Some(pending) = win
+            .getattr_opt("_pending_discards")?
+            .filter(|v| !v.is_none())
+        {
             pending.call_method1("append", (&scene,))?;
             return Ok(true);
         }
     }
     crate::host_context::core_module(py)?.call_method1("install_disk_revision", (&scene,))?;
-    if closing { return Ok(true); }
+    if closing {
+        return Ok(true);
+    }
     let vp = doc.getattr("viewport")?;
     let history = vp.getattr("history")?;
     history.call_method0("clear")?;
@@ -178,6 +208,13 @@ pub fn resolve(win: &Obj<'_>, doc: &Obj<'_>, path: &Obj<'_>, during_save: bool) 
         return Ok(true);
     };
     let observed = current(path)?;
+    if !during_save
+        && doc
+            .getattr_opt("_failed_disk_stamp")?
+            .is_some_and(|s| observed.eq(s).unwrap_or(false))
+    {
+        return Ok(false);
+    }
     if observed.eq(baseline)? {
         return Ok(true);
     }
