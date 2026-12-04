@@ -627,11 +627,13 @@ def replay(path, mode):
                     changed_rows = sum(len(rows) for rows in tracker.changed_code_rows.values())
                     assert len(tracker.changed) == changed_rows == 1
                     assert len(host.groups[0].mesh.edges) == len(editor.mesh.edges)
+                    range_changes = len(getattr(tracker.packed, "_range_changes", ()))
+                    assert range_changes == 0
                     updates.append(dict(queue_ms=(start-committed)*1000,
                                         projection_ms=(projected-start)*1000,
                                         resident_ms=(done-projected)*1000,
                                         changed=len(tracker.changed), changed_rows=changed_rows,
-                                        range_changes=len(getattr(tracker.packed, "_range_changes", ()))))
+                                        range_changes=range_changes))
             del history, host, tracker, delta
         else:
             assert reads.total() == source_reads + 2 * len(members)
@@ -792,6 +794,7 @@ def shared_window_setup(app, independent=False):
 
     def finish():
         assert not pending and len(samples) == 40
+        window_memory["edits"] = dict(**process_memory(), metal=metal_allocated_bytes())
         win.activate_document(editor)
         edge(editor.viewport.history, 8)
         for host in hosts:
@@ -802,7 +805,7 @@ def shared_window_setup(app, independent=False):
         before = [doc.stand_in.full_packs for doc in hosts]
         with ExitStack() as checks:
             observed_work = []
-            for target, names in [(igz, ("_read_geometry_members", "_read_geometry_native")),
+            for target, names in [(igz, ("load_into", "_load_into_inner", "_read_geometry_members", "_read_geometry_native")),
                                   *((doc.stand_in, ("_upload", "set_scene")) for doc in hosts)]:
                 for name in names:
                     guard = patch.object(target, name, wraps=getattr(target, name))
@@ -817,6 +820,7 @@ def shared_window_setup(app, independent=False):
             for work in observed_work:
                 work.assert_not_called()
         assert before == [doc.stand_in.full_packs for doc in hosts]
+        window_memory["save"] = dict(**process_memory(), metal=metal_allocated_bytes())
 
         # Replace the saved source with its earlier synthetic revision while
         # only mounts remain. Both hosts must see the replacement.
@@ -824,6 +828,7 @@ def shared_window_setup(app, independent=False):
         import os
         source = Path(editor.path)
         assert win.close_document(editor)
+        window_memory["before_replace"] = dict(**process_memory(), metal=metal_allocated_bytes())
         old_edges = len(hosts[0].viewport.scene.groups[0].mesh.edges)
         reads = Counter()
         read = igz._read_geometry_native
@@ -839,6 +844,7 @@ def shared_window_setup(app, independent=False):
                 watcher.poll()
             assert all(len(doc.viewport.scene.groups[0].mesh.edges) == old_edges-1 for doc in hosts)
             assert reads and max(reads.values()) == 1, reads
+        window_memory["replace"] = dict(**process_memory(), metal=metal_allocated_bytes())
         report = dict(first_draw_ms=first_draw, samples=samples, replacement_members=reads.total(),
                       window_memory=window_memory)
         Path(__file__).with_suffix(".json").write_text(json.dumps(report))
@@ -925,7 +931,9 @@ def test_shared_link_presented_edits(tmp_path, independent):
     data["display_hz"] = int(rate[1]) / 1000 if rate else None
     report.write_text(json.dumps(data, indent=2))
     record_link_measurement("window-independent" if independent else "window-shared", data)
-    if not independent and data["display_hz"]:
+    if not independent:
+        if not data["display_hz"]:
+            pytest.skip("display did not report a refresh rate for the submission budget")
         # Report host submission, since physical scanout is not exposed by wgpu.
         frame_ms = 1000 / data["display_hz"]
         overruns = [s for s in data["samples"]
