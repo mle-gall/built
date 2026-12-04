@@ -389,7 +389,7 @@ fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_ne
         kw.set_item("name", path_of(py, path)?.getattr("stem")?)?;
         let comp = module(py, "built_core.group")?.getattr("LinkedDefinition")?.call((mesh,), Some(&kw))?;
         if live {
-            comp.setattr("_document_lease", Py::new(py, revision.publish(py, false)?)?)?;
+            comp.setattr("_document_lease", Py::new(py, revision.mount_editor(py, &src)?)?)?;
         } else if let Some(lease) = lease { comp.setattr("_document_lease", lease)?; }
         if let Some(position) = baseline { comp.setattr("_mount_position", position)?; }
         if include_nested {

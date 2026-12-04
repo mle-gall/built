@@ -71,14 +71,29 @@ impl Output {
         Ok(())
     }
 }
-fn writing<T>(
+fn writing(
     py: Python<'_>,
     path: PathBuf,
-    write: impl FnOnce(&Obj<'_>) -> PyResult<T>,
-) -> PyResult<T> {
-    let mut output = Output::new(path);
+    baseline: Option<&Obj<'_>>,
+    write: impl FnOnce(&Obj<'_>) -> PyResult<()>,
+) -> PyResult<Py<PyAny>> {
+    let mut output = Output::new(path.clone());
     let file = output.__enter__(py)?;
-    let result = write(&file);
+    let result = write(&file).and_then(|_| {
+        file.call_method0("flush")?;
+        let os = py.import("os")?;
+        if let Some(baseline) = baseline {
+            let current = match os.call_method1("stat", (&path,)) {
+                Ok(st) => (st.getattr("st_dev")?, st.getattr("st_ino")?, st.getattr("st_size")?, st.getattr("st_mtime_ns")?).into_pyobject(py)?.into_any(),
+                Err(e) if e.is_instance_of::<pyo3::exceptions::PyFileNotFoundError>(py) => py.None().into_bound(py),
+                Err(e) => return Err(e),
+            };
+            if !current.eq(baseline.get_item(0)?)? {
+                return Err(crate::document_registry::RevisionChanged::new_err("The destination changed during the save."));
+            }
+        }
+        Ok(os.call_method1("fstat", (file.call_method0("fileno")?,))?.unbind())
+    });
     let none = py.None().into_bound(py);
     match &result {
         Err(e) => output.__exit__(py, e.get_type(py).as_any(), e.value(py).as_any(), &none)?,
@@ -110,11 +125,11 @@ fn contents<'p>(data: &Obj<'p>) -> PyResult<Obj<'p>> {
     }
 }
 #[pyfunction]
-fn igz_write_atomic(py: Python<'_>, path: PathBuf, data: &Obj<'_>) -> PyResult<()> {
+fn igz_write_atomic(py: Python<'_>, path: PathBuf, data: &Obj<'_>) -> PyResult<Py<PyAny>> {
     let api = codec(py)?;
     let native = api.call_method0("native_io")?;
     let fragment = api.getattr("Fragment")?;
-    writing(py, path, |file| {
+    writing(py, path, None, |file| {
         if let Some(writer) = native.getattr_opt("igz_write_plain")? {
             let range = slice(data, &fragment)?;
             writer.call1((
@@ -132,7 +147,7 @@ fn igz_write_atomic(py: Python<'_>, path: PathBuf, data: &Obj<'_>) -> PyResult<(
         Ok(())
     })
 }
-#[pyfunction(signature=(path,doc,blobs,fast=false,deflated=None,*,meter=None,recovery_base=None))]
+#[pyfunction(signature=(path,doc,blobs,fast=false,deflated=None,*,meter=None,recovery_base=None,baseline=None))]
 fn igz_write_container<'p>(
     py: Python<'p>,
     path: PathBuf,
@@ -142,7 +157,8 @@ fn igz_write_container<'p>(
     deflated: Option<&Obj<'p>>,
     meter: Option<&Obj<'p>>,
     recovery_base: Option<PathBuf>,
-) -> PyResult<()> {
+    baseline: Option<&Obj<'p>>,
+) -> PyResult<Py<PyAny>> {
     let api = codec(py)?;
     let fragment = api.getattr("Fragment")?;
     let mut entries = vec![("document.json".to_owned(), true, doc.clone())];
@@ -161,11 +177,11 @@ fn igz_write_container<'p>(
     }
     #[cfg(target_os = "macos")]
     if let Some(base) = recovery_base {
-        if recovery::update(py, &base, &path, &entries, &fragment, fast)? { return Ok(()); }
+        if recovery::update(py, &base, &path, &entries, &fragment, fast)? { return Ok(py.None()); }
     }
     #[cfg(not(target_os = "macos"))]
     let _ = recovery_base;
-    writing(py, path, |file| {
+    writing(py, path, baseline, |file| {
         let native = api.call_method0("native_io")?;
         if let Some(writer) = native.getattr_opt("igz_write_zip")? {
             let members = PyList::empty(py);

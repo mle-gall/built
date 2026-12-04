@@ -91,6 +91,12 @@ fn igz_save_scene_inner<'p>(
         kwargs.set_item("compatibility", compatibility)?;
         kwargs.set_item("destination", path)?;
         scratch(api.call_method("SaveStream", (), Some(&kwargs))?, |s| {
+            if register_member {
+                s.setattr("_track_write", true)?;
+                if let Some(baseline) = scene.getattr_opt("_save_disk_baseline")? {
+                    s.setattr("_save_disk_baseline", baseline)?;
+                }
+            }
             if native && scene.getattr_opt("link_registry")?.is_some_and(|r| r.is_truthy().unwrap_or(false)) {
                 track_linked_styles(s)?;
             }
@@ -409,7 +415,7 @@ fn igz_write_prepared_inner<'p>(
             encode(&api, &data, large)
         },
     )?;
-    if container {
+    let published = if container {
         // Compact manifests are already cheap to query. Larger ones carry
         // a separate index so the Start worker never decompresses geometry.
         let size = if let Some(n) = doc.getattr_opt("size")? {
@@ -425,6 +431,9 @@ fn igz_write_prepared_inner<'p>(
             blobs.set_item("start-summary.json", pyo3::types::PyBytes::new(py, &summary))?;
         }
         let kw = PyDict::new(py);
+        if let Some(s) = stream {
+            if let Some(baseline) = s.getattr_opt("_save_disk_baseline")? { kw.set_item("baseline", baseline)?; }
+        }
         kw.set_item("fast", large)?;
         kw.set_item("deflated", geom)?;
         if let Some(m) = meter {
@@ -435,16 +444,19 @@ fn igz_write_prepared_inner<'p>(
                 if let Some(base) = s.getattr_opt("recovery_base")? { kw.set_item("recovery_base", base)?; }
             }
         }
-        api.call_method("_write_container", (path, doc, &blobs), Some(&kw))?;
+        api.call_method("_write_container", (path, doc, &blobs), Some(&kw))?
     } else {
         let bytes = if doc.is_instance_of::<pyo3::types::PyString>() {
             doc.call_method1("encode", ("utf-8",))?
         } else {
             doc
         };
-        api.call_method1("_write_atomic", (path, bytes))?;
-    }
+        api.call_method1("_write_atomic", (path, bytes))?
+    };
     let stats = PyDict::new(py);
+    if stream.is_some_and(|s| s.hasattr("_track_write").unwrap_or(false)) {
+        stats.set_item("_written_stat", published)?;
+    }
     stats.set_item("embedded", embedded)?;
     stats.set_item("missing", missing)?;
     Ok(stats.into_any())
