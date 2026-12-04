@@ -972,6 +972,19 @@ impl Editor {
         let d = &data["selection"]["templateEditor"];
         let t = &d["template"];
         let count = rows(&t["types"]["rows"]).len();
+        let compact = ui.available_width() < 700.;
+        let name_pattern = |ui: &mut Ui, out: &mut Vec<String>| {
+            let pattern = t["types"]["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| {
+                match rows(&t["types"]["columns"]).first() {
+                    Some(c) => format!("{} {{{}}}", label(&t["name"]), label(&c["key"])),
+                    None => label(&t["name"]).to_owned(),
+                }
+            });
+            if let Some(v) = value_cell(ui, "type name pattern", &pattern, &Vocabulary::default(), 150.) {
+                op(out, "types_set", &Value::Null, json!({"name": v}));
+            }
+            kit::caption_plain(ui, "Name");
+        };
         // Head: what the table is, its tabs and layout, the name pattern, close.
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(crate::ui::tr("Types")).font(tokens::strong(tokens::TYPE_BODY)).color(tokens::INK));
@@ -992,18 +1005,14 @@ impl Editor {
                     self.layout = false;
                     send(out, "template.layout", json!(false));
                 }
-                let pattern = t["types"]["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| {
-                    match rows(&t["types"]["columns"]).first() {
-                        Some(c) => format!("{} {{{}}}", label(&t["name"]), label(&c["key"])),
-                        None => label(&t["name"]).to_owned(),
-                    }
-                });
-                if let Some(v) = value_cell(ui, "type name pattern", &pattern, &Vocabulary::default(), 150.) {
-                    op(out, "types_set", &Value::Null, json!({"name": v}));
-                }
-                kit::caption_plain(ui, "Name");
+                if !compact { name_pattern(ui, out); }
             });
         });
+        if compact {
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| name_pattern(ui, out));
+            });
+        }
         if self.layout && data["templateLayoutNext"].is_number() {
             send(
                 out,

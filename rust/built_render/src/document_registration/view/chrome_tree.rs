@@ -271,7 +271,12 @@ fn tree<'py>(a: &Args<'py>) -> Reply<'py> {
     let records = core.getattr("deliveries")?.call_method1("records", (&scene,))?;
     let geometric = !discover && (records.is_truthy()? || wants_readiness(&view)?);
     let content = scene.getattr("content_version")?;
-    let version = if geometric { content.clone() } else { direct(py, tree_version, (&win, &scene))? };
+    let template_problems = scene.getattr_opt("_linked_template_problems")?.unwrap_or_else(|| none(py));
+    let version = if geometric && template_problems.is_truthy()? {
+        (&content, &template_problems).into_bound_py_any(py)?
+    } else if geometric {
+        content.clone()
+    } else { direct(py, tree_version, (&win, &scene))? };
     let kinds = outliner_kinds(&win)?;
     let mut kind_ids = Vec::new();
     for kind in kinds.try_iter()? {
@@ -442,7 +447,7 @@ fn tree<'py>(a: &Args<'py>) -> Reply<'py> {
         } else {
             none(py)
         };
-        let cache_key = (id(&scene), &content, &profile).into_bound_py_any(py)?;
+        let cache_key = (id(&scene), &content, &profile, &template_problems).into_bound_py_any(py)?;
         let mut cache = attr(&view, "_ui_rules_cache")?;
         if !cache.is_truthy()? || cache.get_item(0)?.ne(&cache_key)? {
             let rules = module.call_method1("_problem_rules", (&scene, &registry, structure.call_method1("_nodes", (&registry,))?, &recipes, &unfiled, &profile))?;

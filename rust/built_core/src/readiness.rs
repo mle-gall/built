@@ -201,6 +201,7 @@ pub(crate) fn export_readiness(
         let label: String = r.get_item(2)?.extract()?;
         if !matches!(format.as_deref(), None | Some("ifc"))
             && !matches!(code.as_str(), "links" | "solid" | "solidcut")
+            && !code.starts_with("template:")
         {
             continue;
         }
