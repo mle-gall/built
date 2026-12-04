@@ -68,6 +68,87 @@ For the owner's **29.7 GB peak**, let D be the share attributable to fully redun
 
 Acceptance run: compare baseline and new release with source alone, source plus two hosts, then after closing each consumer. Record per-phase peak/steady bytes, reads per member, unique store pointers, pack count, queued-to-present latency and changed row/range counts. Run cold, warm and partially hydrated cases. Warm mount of an open document must return a traversable mount in **<50 ms**, including subscription and root publication; measure time to first complete draw separately. Index source metadata at load and expand rows on demand. A visible source edit must reach a presented host frame in **<1 display frame + measured incremental update cost**; timestamp commit, queue consumption, changed-data processing and presentation. Report p95 and max at the measured refresh rate. Exercise two transforms, alternating cameras, mixed tags and undo. Require zero full scene packs on ordinary edits, zero file reads on source save, one read per external replacement and the existing navigation and visibility budgets.
 
+### Slice G release replay
+
+Run `scripts/release_check.sh --shared-links RESULTS_DIR` on macOS with release builds of the launcher and both extensions. The directory receives the raw counters and individual frame samples, including samples that miss a budget. The replay ran on an Apple M5 Max with 64 GiB of unified memory, macOS 27.2.1 and a 120 Hz display. Times below are milliseconds. Memory uses decimal GB.
+
+The mixed-tag survey contains 2,028,000 grid faces, 3,000 grid finishes and 200 distinct textures. Its two nested files sit 500,000 and 1,000,000 units from the origin. Both hosts mount the same editor source in the shared run. The independent control copies the survey to two other filesystem identities on the same release. The small nested files retain their original identities in both runs. These are warm-filesystem measurements.
+
+| Model operation | One source identity | Three independent survey identities |
+| --- | ---: | ---: |
+| First editor open in a fresh process | 277.0 | 279.1 |
+| Mount first / second host, including first traversal and cursor installation | 41.17 / 19.24 | 381.50 / 384.50 |
+| First complete draw after link action, first / second host | 869.05 / 928.27 | 1187.50 / 1243.53 |
+| Survey stores / all geometry member reads / retained survey member bytes | 1 / 3,004 / 121 MB | 3 / 9,008 / 363 MB |
+| Release editor / one host / last host, including collection | 36.47 / 24.16 / 59.17 | 64.40 / 82.95 / 40.33 |
+
+The first subset of the equivalent leaf survey hydrated 4 members. Opening its editor promoted the same identity to 3,002 total reads. Its subsequent first and second host mounts took 39.34 / 20.03 ms. The nested-document reader requests full dependency coverage. Reopening after the last lease issued a new document ID.
+
+| Resident model replay | Shared RSS / footprint / lifetime peak | Independent RSS / footprint / lifetime peak |
+| --- | ---: | ---: |
+| Editor decoded | 0.29 / 0.26 / 0.26 | 0.29 / 0.25 / 0.25 |
+| Editor packed | 1.42 / 0.96 / 1.75 | 1.78 / 1.42 / 1.74 |
+| First host packed | 2.55 / 2.09 / 2.09 | 2.76 / 2.31 / 2.31 |
+| Second host packed | 3.50 / 3.04 / 3.04 | 3.95 / 3.49 / 3.49 |
+| Editor closed | 3.51 / 3.05 / 3.05 | 3.94 / 3.48 / 3.49 |
+| One host left | 3.51 / 3.05 / 3.05 | 2.03 / 1.18 / 3.49 |
+| Last host released | 0.93 / 0.31 / 3.05 | 2.02 / 1.17 / 3.49 |
+
+| Release window | Shared RSS / footprint / lifetime peak / Metal | Independent RSS / footprint / lifetime peak / Metal |
+| --- | ---: | ---: |
+| Source tab | 3.24 / 4.13 / 4.41 / 0.84 | 3.22 / 3.99 / 4.36 / 0.83 |
+| First mounted tab | 4.91 / 4.81 / 4.81 / 1.46 | 5.05 / 4.82 / 4.82 / 1.45 |
+| Second mounted tab | 6.72 / 6.62 / 6.63 / 1.46 | 7.04 / 6.84 / 6.84 / 1.46 |
+| Editor closed | 6.11 / 6.74 / 7.36 / 0.84 | 6.45 / 6.95 / 7.56 / 0.84 |
+| One host left | 6.70 / 7.33 / 7.96 / 0.84 | 7.04 / 7.50 / 8.16 / 0.84 |
+| Last host closed | 6.71 / 6.76 / 7.96 / 0.23 | 2.52 / 1.88 / 8.16 / 0.23 |
+| Two seconds after last close | 6.71 / 6.66 / 7.96 / 0.23 | 2.51 / 1.82 / 8.16 / 0.23 |
+
+| Shared window with edits and replacement | RSS / footprint / lifetime peak / Metal |
+| --- | ---: |
+| Second mounted tab | 6.31 / 6.23 / 6.23 / 1.46 |
+| After 40 edits and undos | 8.21 / 9.05 / 9.73 / 1.13 |
+| Source tab active and edited before save | 11.59 / 11.43 / 11.43 / 2.70 |
+| After source self-save | 11.31 / 11.46 / 14.83 / 0.85 |
+| Before external replacement, editor tab closed | 12.55 / 12.33 / 14.83 / 2.34 |
+| After external replacement | 12.61 / 13.68 / 14.83 / 2.34 |
+| Editor reference released | 5.89 / 6.05 / 14.83 / 0.84 |
+| One host left | 8.04 / 8.15 / 14.83 / 0.84 |
+| Last host closed | 8.02 / 7.55 / 14.83 / 0.23 |
+| Two seconds after last close | 8.02 / 7.09 / 14.83 / 0.23 |
+
+Each CPU draw pack retained 576.6 MB of vertices, 82.4 MB of indices and 26.0 MB of material records. The three views retained 1.73 GB of vertex buffers alone. Sharing removed two copies of the 121.0 MB survey member store. Metal allocations are a separate device counter and can contribute to the physical footprint. The two matched windows only opened and closed tabs. The third window also exercised both host cameras, source self-save and external replacement. Peaks retain earlier high-water marks. A positive final footprint includes the live application and its retained allocations. These counters do not identify their individual owners.
+
+The owner's reported 29.7 GB peak exceeds this synthetic replay. Source reuse, placement topology, simultaneous views and transient allocations in that session are unknown. This run measures the savings for its own three-consumer topology only.
+
+| Edit to host draw submission, 40 edits and undos across alternating host cameras | p95 | Max |
+| --- | ---: | ---: |
+| Commit return to cursor consumption | 0.15 | 0.20 |
+| Projection | 0.14 | 0.15 |
+| Resident update | 2.07 | 6.30 |
+| Commit return to host submission | 42.63 | 45.17 |
+
+At 120 Hz the allowance was 8.33 ms plus that frame's projection and update. 40 of 40 frames missed it. Timing ends when the renderer submits the host frame. The model replay changed one prototype and one resident row per host per edit, with zero visibility-range changes. The window recorded zero full packs on edits and zero host geometry work on source self-save through watcher settling. A single external replacement read 3,002 distinct survey members once apiece and reached both hosts.
+
+In a main-thread sample of the selected-wrapper edit, 412 samples ran through `selection_box_segments` and 362 of those gathered descendant placement points in `compute_obb`. The selection outline recomputes an exact oriented box after the edit, including unrelated grid definitions. An incremental fix needs retained per-definition extents in the selection frame and invalidation on transformed, removed or replaced occurrences. Reusing the old box can clip a growing link. The release assertion continues to expose this miss.
+
+The edited window reached 11.43 GB before saving and 14.83 GB during self-save. Replacing the disk file and refreshing both hosts left that high-water mark unchanged. Two seconds after the last close, Metal held 0.23 GB and the process footprint was 7.09 GB. In the matched unedited runs, the shared process retained 6.66 GB versus 1.82 GB for the independent control at the same point. Reopening obtained a fresh document identity in the model replay. The owner of the excess post-close window memory remains unidentified.
+
+A separate control cleared the selection in each host before editing. All 40 edits and undos reached host submission within the allowance, with an 8.36 ms p95 and a 10.02 ms maximum.
+
+The warm-mount profile put 218 main-thread samples in `MountLayout::prepare`, including 214 in the per-mesh projection closure. On the first host, the projection builds a namespaced layout and the cursor installation indexes its placements. The second host reuses the layout. The subscription change avoids redundant definition lookups. Two runs alongside compilation and the full four-worker suite recorded first warm mounts of 49.85 and 60.60 ms. The 50 ms gate applies to every measured warm mount.
+
+| Existing release checks | Measured | Budget |
+| --- | ---: | ---: |
+| Survey navigation, p95 / max | 7.41 / 12.80 | 33 / 100 |
+| Linked survey hide / show | 12.71 / 10.29 | 50 each |
+| 10,000 mixed prototypes, first hide | 77.83 | 50 |
+| Painted line / erase / move / push | 50.3 / 57.2 / 59.0 / 127.2 | 90 / 90 / 90 / 180 |
+| Painted far from the origin line / erase / move / push | 74.4 / 59.3 / 64.0 / 123.9 | 90 / 90 / 90 / 180 |
+| Live recipe commit, median of nine | 0.930 | Exactly 10 of 1,000 recipes changed |
+
+The separate 10,000-prototype tag test exceeded 50 ms on the first hide in the release batch. Its standalone rerun took 6.32 ms to hide and 4.05 ms to show. In a profiling run of 220 toggles, two exceeded 50 ms, with 11.75 ms p95 and 72.61 ms maximum. Of 575 main-thread samples, 257 ran through `PackedScene::filter_draws`, including 98 joining the parallel draw preparation in `tag_draws::apply`. The profile covers repeated toggles and cannot assign the entire first-hide delay to those joins. The resident pack stayed intact.
+
 ## 7. Implementation slices
 
 Sizes describe implementation and integration effort. A defines the entry/lease interface, B the mount-record contract and D the delta contract. Agree those interfaces first. Each row owns its files and a separate test module; consumers can develop against fixture implementations while prerequisites land.
