@@ -164,11 +164,8 @@ fn reset_link_tags(win: &Bound<'_, PyAny>, path: &Bound<'_, PyAny>) -> PyResult<
 fn pack_link(win: &Bound<'_, PyAny>, path: PathBuf, on: bool) -> PyResult<()> {
     let py = win.py();
     let scene = win.getattr("viewport")?.getattr("scene")?;
-    crate::host_context::core_module(py)?.call_method1("link_set_packed", (&scene, &path, on))?;
-    scene.setattr("version", scene.getattr("version")?.extract::<u64>()? + 1)?;
-    if !on && path.is_file() {
-        return reload_links(win, Some(path));
-    }
+    let command = crate::host_context::core_module(py)?.call_method1("PackLinkCommand", (&scene, &path, on))?;
+    win.getattr("viewport")?.getattr("history")?.call_method1("execute", (command,))?;
     let p = py.import("pathlib")?.call_method1("Path", (path,))?;
     let note = if on {
         named(win, "{name} will be saved inside this document", "name", &p)?.extract()?
