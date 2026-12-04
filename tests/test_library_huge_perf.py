@@ -891,18 +891,19 @@ def shared_window_setup(app, independent=False):
 @pytest.mark.window
 @pytest.mark.skipif(os.environ.get("BUILT_PERF") != "1" or os.environ.get("BUILT_WINDOW_TESTS") != "1",
                     reason="release measurement with a native window")
-@pytest.mark.parametrize("independent", [False, True], ids=["shared", "independent"])
-def test_shared_link_presented_edits(tmp_path, independent):
+@pytest.mark.parametrize("mode", ["shared", "shared-lifetime", "independent"])
+def test_shared_link_presented_edits(tmp_path, mode):
     import re
     import shutil
     import sys
     if sys.platform != "darwin":
         pytest.skip("window memory measurements use Metal and Darwin libproc")
     source = large_document(tmp_path, survey=True, face_tags=2)
+    independent = mode == "independent"
     if independent:
         for i in range(2):
             shutil.copyfile(source, source.with_name(f"copy-{i}.built"))
-    else:
+    elif mode == "shared":
         shutil.copyfile(source, source.with_suffix(".before"))
     profile = tmp_path / "profile"
     plugin = profile / "data/built/plugins/shared_window.py"
@@ -911,7 +912,7 @@ def test_shared_link_presented_edits(tmp_path, independent):
         "def shared_window_setup(app, independent=False):", f"def setup(app, independent={independent}):"))
     script = profile / "measure.txt"
     actions = [0]
-    if not independent:
+    if mode == "shared":
         for host in (1, 2, 1, 2):
             actions.extend([host, *([3] * 10)])
         actions.append(4)
@@ -930,8 +931,8 @@ def test_shared_link_presented_edits(tmp_path, independent):
     rate = re.search(r"\[built\] display refresh millihertz (\d+)", result.stderr)
     data["display_hz"] = int(rate[1]) / 1000 if rate else None
     report.write_text(json.dumps(data, indent=2))
-    record_link_measurement("window-independent" if independent else "window-shared", data)
-    if not independent:
+    record_link_measurement(f"window-{mode}", data)
+    if mode == "shared":
         if not data["display_hz"]:
             pytest.skip("display did not report a refresh rate for the submission budget")
         # Report host submission, since physical scanout is not exposed by wgpu.
