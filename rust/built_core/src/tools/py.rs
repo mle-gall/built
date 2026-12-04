@@ -261,7 +261,7 @@ impl ToolHost for PyHost<'_, '_> {
         let Some((ok, revision, face_delta, error)) = self.take::<(bool, u64, i64, Option<String>)>(v) else {
             return Answer::default();
         };
-        Answer { ok, revision, face_delta, error }
+        Answer { ok, revision, face_delta, error, edge_delta: None }
     }
     fn revision(&mut self) -> u64 {
         let v = self.call("revision", vec![]);

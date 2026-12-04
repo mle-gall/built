@@ -81,8 +81,8 @@ impl ViewportToolHost {
         );
         let scene = view.getattr("scene")?;
         let mut arguments = std::borrow::Cow::Borrowed(args);
-        let (before, faces) = if record {
-            (0, 0)
+        let (before, faces, edges) = if record {
+            (0, 0, 0)
         } else {
             let mesh = scene.getattr("mesh")?;
             if let Some(store) = mesh
@@ -100,6 +100,7 @@ impl ViewportToolHost {
             (
                 self.history_token(py)?,
                 scene.getattr("faces")?.len()? as i64,
+                scene.getattr("edges")?.len()? as i64,
             )
         };
         let kw = super::py::json_values(py, &arguments, false)?.cast_into::<PyDict>()?;
@@ -132,10 +133,12 @@ impl ViewportToolHost {
                 } else {
                     scene.getattr("faces")?.len()? as i64 - faces
                 };
+                let edge_delta = if record { None } else { Some(scene.getattr("edges")?.len()? as i64 - edges) };
                 Ok(Answer {
                     ok,
                     revision,
                     face_delta: delta,
+                    edge_delta,
                     error: answer.call_method1("get", ("error",))?.extract()?,
                 })
             }

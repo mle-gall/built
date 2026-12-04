@@ -8,6 +8,10 @@ struct Fake {
     log: Vec<String>,
     /// Face delta each `add_edge` answers, in order (0 once exhausted).
     faces: Vec<i64>,
+    /// Each add_edge's edge count change, when counted.
+    edges: Option<i64>,
+    /// Status messages the tool gave.
+    messages: Vec<String>,
     refuse: bool,
     token: u64,
     picks: Vec<Pick>,
@@ -24,7 +28,7 @@ impl ToolHost for Fake {
         }
         self.token += 1;
         let face_delta = if cmd.name == "add_edge" && !self.faces.is_empty() { self.faces.remove(0) } else { 0 };
-        Answer { ok: true, revision: self.token, face_delta, error: None }
+        Answer { ok: true, revision: self.token, face_delta, error: None, edge_delta: self.edges }
     }
     fn call(&mut self, verb: &str, args: serde_json::Value) -> serde_json::Value {
         if verb == "surface_path" {
@@ -33,6 +37,7 @@ impl ToolHost for Fake {
         serde_json::Value::Null
     }
     fn revision(&mut self) -> u64 { self.token }
+    fn message(&mut self, template: &str, _args: &[(&str, String)]) { self.messages.push(template.into()); }
     fn has(&mut self, what: &str) -> bool { what == "linework" }
     fn query(&mut self, what: &str, _px: [f64; 2]) -> Vec<(Pick, f64)> {
         let kind = match what {
@@ -145,6 +150,22 @@ fn line_retype_undoes_and_redraws_from_the_same_start() {
     t.event(&ToolEvent::Hover(at(5., 2., 0.)), &mut h);
     t.event(&ToolEvent::Value(Value::Length(1.0)), &mut h);
     assert!(h.log.last().unwrap().contains("\"a\":[5.0,0.0,0.0]"), "{:?}", h.log);
+}
+
+#[test]
+fn line_along_existing_edges_says_it_split_nothing_and_leaves_no_step() {
+    let mut h = Fake { edges: Some(0), ..Fake::default() };
+    let mut t = line::LineTool::default();
+    t.event(&ToolEvent::Click(at(0., 0., 0.)), &mut h);
+    let r = t.event(&ToolEvent::Click(at(1., 0., 0.)), &mut h);
+    assert!(!r.committed);
+    assert!(h.log.iter().any(|l| l.starts_with("undo")), "{:?}", h.log);
+    assert_eq!(h.messages, ["On an existing edge: nothing to split"]);
+    // The chain goes on from there: the next segment that adds an edge draws.
+    h.edges = Some(1);
+    let r = t.event(&ToolEvent::Click(at(1., 1., 0.)), &mut h);
+    assert!(r.committed);
+    assert!(h.log.last().unwrap().contains("\"a\":[1.0,0.0,0.0]"), "{:?}", h.log);
 }
 
 #[test]

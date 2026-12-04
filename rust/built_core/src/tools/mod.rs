@@ -215,6 +215,9 @@ pub struct Answer {
     pub revision: u64,
     /// Net change in the open mesh's face count.
     pub face_delta: i64,
+    /// Net change in the open mesh's edge count, when the host counted it
+    /// (a step that added no edge and no face changed nothing).
+    pub edge_delta: Option<i64>,
     pub error: Option<String>,
 }
 
