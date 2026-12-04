@@ -141,7 +141,8 @@ def test_material_removal_and_undo_preserve_material_uid(model):
     history.scene.materials[mat.name] = mat
     listener = cursor(wrapper)
     assert commands.run(history, "delete_material", name=mat.name)["ok"]
-    assert ("records", "material_uids", mat.uid) in listener.poll()["changes"]
+    removed = accept(listener)
+    assert ("records", "material_uids", mat.uid) in removed["changes"]
     assert history.undo()
     assert ("records", "material_uids", mat.uid) in listener.poll()["changes"]
 
