@@ -68,7 +68,7 @@ pub fn set_by_word(ui: &mut egui::Ui, word: &str, cycles: bool) -> bool {
 pub fn geometry_tag(painter: &egui::Painter, at: Pos2, text: &str, tone: Color32) -> Rect {
     let g = painter.layout_no_wrap(text.to_owned(), meta(), BRIGHT);
     let rect = Rect::from_min_size(at, g.size() + vec2(12.0, 6.0));
-    let fill = Color32::from_rgba_unmultiplied(tone.r(), tone.g(), tone.b(), 215);
+    let fill = tone.gamma_multiply(0.85);
     painter.rect_filled(rect, CornerRadius::same(R_INSET), fill);
     painter.galley(rect.min + vec2(6.0, 3.0), g, BRIGHT);
     rect
@@ -79,7 +79,7 @@ pub fn plane_quad(painter: &egui::Painter, corners: &[Pos2], tone: Color32) {
     if corners.len() != 4 {
         return;
     }
-    let fill = Color32::from_rgba_unmultiplied(tone.r(), tone.g(), tone.b(), 46);
+    let fill = tone.gamma_multiply(0.18);
     painter.add(egui::Shape::convex_polygon(corners.to_vec(), fill, Stroke::NONE));
     for i in 0..4 {
         painter.extend(egui::Shape::dashed_line(&[corners[i], corners[(i + 1) % 4]], Stroke::new(1.2_f32, tone), 6.0, 4.0));
