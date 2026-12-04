@@ -185,3 +185,28 @@ def test_copies_of_a_detailed_member_carry_no_cuts_until_the_detail_goes_along()
     assert cp.repeat_source_details(scene, REPEAT) == []
     apply(h, "undo")
     assert offered[0]["junction"] in {r["uid"] for r in cp.live_rows(scene)}
+
+
+def test_a_detail_at_two_of_the_sources_meetings_is_one_line_and_goes_along_once():
+    """A beam seated on two column caps, repeated: the Repeat names the cap
+    plate once (with both meetings), not once per meeting, and Apply along
+    on both ends replaces both of the source's uses in one step."""
+    from tests.test_cap_plate import CAP, frame, matches
+    scene, h = frame()
+    found = matches(scene)
+    assert len(found) == 2
+    apply(h, "junction_apply", detail=CAP, bindings=[s["roles"] for s in found])
+    beam = scene.groups_by_uid()[found[0]["roles"]["main"]["placement"]]     # the beam's flange seats them
+    repeat(h, beam, (0, 3, 0), count=2, step=3000)
+    offered = cp.repeat_source_details(scene, REPEAT)
+    assert [(d["detail"], len(d["uses"])) for d in offered] == [(CAP, 2)]
+    owner = row(scene, REPEAT)["owner"]
+    assert len(cp.live_repeat(scene, owner)["source_details"]) == 1
+    uses = [u["junction"] for u in offered[0]["uses"]]
+    along = {"end": "both", "replaces": uses}
+    apply(h, "junction_apply", detail=CAP, bindings=offered[0]["roles"], along=along)
+    left = {r["uid"] for r in cp.live_rows(scene)}
+    assert not left & set(uses)
+    assert cp.repeat_source_details(scene, REPEAT) == []
+    apply(h, "undo")
+    assert set(uses) <= {r["uid"] for r in cp.live_rows(scene)}

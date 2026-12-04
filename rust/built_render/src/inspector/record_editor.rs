@@ -67,16 +67,7 @@ fn pick(
     }
 }
 fn human_name(name: &str) -> String {
-    let mut words = String::new();
-    for c in name.trim_start_matches("Ifc").chars() {
-        if c.is_uppercase() && !words.is_empty() {
-            words.push(' ');
-            words.push(c.to_ascii_lowercase());
-        } else {
-            words.push(c);
-        }
-    }
-    words
+    built_types::kinds::class_words(name)
 }
 fn class_description(name: &str, domain: &str, types: &Value) -> String {
     match name {

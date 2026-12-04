@@ -283,18 +283,6 @@ const FUNCTIONS: &[Method] = &[
     ("pointer", Mode::Function, pointer, &["view", "kind", "event=None"], "", ""),
 ];
 
-/// Plain-language kinds for the IFC classes a node promises (provisional:
-/// the kinds catalogue in docs/project-structure.md replaces this).
-const KINDS: &[(&str, &str)] = &[
-    ("IfcSlab", "Floor / slab"), ("IfcWall", "Wall"), ("IfcWallStandardCase", "Wall"), ("IfcBeam", "Beam"), ("IfcColumn", "Column"),
-    ("IfcMember", "Member"), ("IfcPlate", "Plate"), ("IfcRailing", "Railing"), ("IfcStair", "Stair"), ("IfcStairFlight", "Stair flight"),
-    ("IfcRamp", "Ramp"), ("IfcRoof", "Roof"), ("IfcDoor", "Door"), ("IfcWindow", "Window"), ("IfcCovering", "Covering"),
-    ("IfcFooting", "Footing"), ("IfcPile", "Pile"), ("IfcCurtainWall", "Curtain wall"), ("IfcFurnishingElement", "Furniture"),
-    ("IfcFurniture", "Furniture"), ("IfcSpace", "Space"), ("IfcBuildingElementProxy", "Generic object"),
-    ("IfcDistributionElement", "Services"), ("IfcFlowSegment", "Pipe / duct"), ("IfcFlowFitting", "Fitting"),
-    ("IfcFlowTerminal", "Terminal"), ("IfcMechanicalFastener", "Fastener"), ("IfcDiscreteAccessory", "Accessory"),
-    ("IfcBuildingStorey", "Level"), ("IfcBuilding", "Building"), ("IfcSite", "Site"),
-];
 const TIPS: &[(&str, &str)] = &[
     ("Reference", "Reference — a linked file. Its contents are read from {path} and are never edited in this document: open the source to change them. Eye and lock here are this document's own overrides of the file's tags; the file itself is not touched."),
     ("Drawing only", "Drawing only — this node has no IFC class: its items are drawn, measured and printed, but not exported as building elements. Give it a kind to export them."),
@@ -347,7 +335,7 @@ pub(super) fn install_module(module: &Bound<PyModule>) -> PyResult<()> {
     module.add("_CTRL", py.None())?;
     let kinds = PyDict::new(py);
     kinds.set_item(py.None(), "Drawing only")?;
-    kinds.update(table(py, KINDS)?.as_mapping())?;
+    kinds.update(table(py, built_types::kinds::KINDS)?.as_mapping())?;
     module.add("KINDS", kinds)?;
     module.add("SEP", "\x1f")?;
     // Item rows shown per node, definition or item before a "Show more"

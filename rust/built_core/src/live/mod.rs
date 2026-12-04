@@ -1442,9 +1442,17 @@ impl Mutation {
                     // A detail applied along a Repeat in place of the one
                     // its source had at one meeting: that use goes in the
                     // same step (the along use covers the source too).
-                    if let Some(old) = request.joint.along["replaces"].as_str().filter(|_| request.kind == "junction") {
-                        if t.rows.get(old).is_some_and(|r| r.kind == "junction") {
-                            junction::hosting::remove_junction(scene, &mut t, old)?;
+                    // One use or several (the detail at more than one of the source's meetings).
+                    let replaced: Vec<String> = match &request.joint.along["replaces"] {
+                        serde_json::Value::String(old) => vec![old.clone()],
+                        serde_json::Value::Array(all) => all.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+                        _ => Vec::new(),
+                    };
+                    if request.kind == "junction" && !replaced.is_empty() {
+                        for old in &replaced {
+                            if t.rows.get(old).is_some_and(|r| r.kind == "junction") {
+                                junction::hosting::remove_junction(scene, &mut t, old)?;
+                            }
                         }
                         let mut request = request.clone();
                         if let Some(along) = request.joint.along.as_object_mut() {
@@ -2003,7 +2011,9 @@ fn live_repeat<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
 }
 /// The details a Repeat's source has at single meetings with members
 /// outside it (council FL3), which the Repeat step offers to apply along
-/// it: `[{junction, detail, name, roles, copies}]`.
+/// it: `[{junction, detail, name, roles, copies, uses}]`, one per detail;
+/// `uses` lists each meeting that has it (`{junction, end}`), `junction`
+/// and `roles` are the first one's.
 #[pyfunction]
 fn repeat_source_details<'p>(scene: &Obj<'p>, repeat: &str) -> PyResult<Obj<'p>> {
     let py = scene.py();
@@ -2028,8 +2038,15 @@ fn repeat_source_details<'p>(scene: &Obj<'p>, repeat: &str) -> PyResult<Obj<'p>>
                 continue;
             }
             let uid = j.joint.detail["uid"].as_str().unwrap_or_default().to_owned();
+            let used = serde_json::json!({"junction": j.uid, "end": roles.get("joining").and_then(|b| b["end"].as_str()).unwrap_or("end")});
+            // One entry per detail: the same detail at several meetings (a
+            // beam seated on two column caps) is one line and one offer.
+            if let Some(entry) = out.iter_mut().find(|e: &&mut serde_json::Value| e["detail"] == uid.as_str()) {
+                entry["uses"].as_array_mut().expect("uses").push(used);
+                continue;
+            }
             let name = presets::lookup(&t, &uid).map(|p| p.name.clone()).unwrap_or_else(|| "Detail".into());
-            out.push(serde_json::json!({"junction": j.uid, "detail": uid, "name": name, "roles": j.joint.roles, "copies": copies}));
+            out.push(serde_json::json!({"junction": j.uid, "detail": uid, "name": name, "roles": j.joint.roles, "copies": copies, "uses": [used]}));
         }
     }
     to_py(py, &out)

@@ -612,7 +612,7 @@ pub(crate) fn filing_rows<'py>(
         {
             return Ok(s);
         }
-        Ok(text(cls)?.trim_start_matches("Ifc").to_string())
+        Ok(built_types::kinds::kind_words(&text(cls)?))
     };
     let searching = !discover && !filter.trim().is_empty();
     let page = pages.get(SEARCH_PAGE_KEY).copied().unwrap_or(SEARCH_PAGE);
