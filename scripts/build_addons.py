@@ -10,7 +10,9 @@ A build refuses a folder whose files do not match the hashes in its
 pack.json. --rehash (needs the built_core module) lists any new rows/ file
 and any new items/<kind>/<id>.json Library item (schedules, set recipes,
 view templates, title blocks), recomputes every row's own hash and the
-manifest's file hashes, and rewrites only the files whose content changed.
+manifest's file hashes, names the features its rows and items need
+(`items.v1`, `template.plan_symbol.v1`), and rewrites only the files whose
+content changed.
 """
 import argparse
 import hashlib
@@ -68,6 +70,11 @@ def rehash(folder):
     for name in listed:
         path = folder / name
         row = json.loads(path.read_text(encoding="utf-8"))
+        # Plan symbol parts need a build that draws them.
+        if any("plan_symbol" in part for part in row.get("values", {}).get("contents", ())):
+            features = manifest["pack"].setdefault("requires", {}).setdefault("features", [])
+            if "template.plan_symbol.v1" not in features:
+                features.append("template.plan_symbol.v1")
         row["hash"] = command_protocol.pack_row_hash(row)
         if _write_if_changed(path, _text(row)):
             changed.append(path)

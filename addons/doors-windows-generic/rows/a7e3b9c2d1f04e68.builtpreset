@@ -3,7 +3,7 @@
   "name": "Window",
   "pack": "Doors and windows · generic",
   "primitive": "component",
-  "rev": 2,
+  "rev": 3,
   "record": {
     "class": "IfcWindow",
     "predefined_type": "WINDOW"
@@ -20,7 +20,6 @@
           "IfcWall",
           "IfcWallStandardCase"
         ],
-        "symbol": "sash",
         "sill": 900
       }
     },
@@ -225,6 +224,115 @@
           ]
         },
         "material": "glazing"
+      },
+      {
+        "key": "plan",
+        "name": "Plan symbol",
+        "plan_symbol": {
+          "detail": "fine",
+          "hides": [
+            "glass",
+            "mullion*"
+          ],
+          "pen": "thin",
+          "items": [
+            {
+              "line": {
+                "from": [
+                  "frame",
+                  "depth / 2 - 4"
+                ],
+                "to": [
+                  "bay",
+                  "depth / 2 - 4"
+                ]
+              },
+              "repeat": {
+                "count": "lights",
+                "step": [
+                  "bay",
+                  0
+                ]
+              }
+            },
+            {
+              "line": {
+                "from": [
+                  "frame",
+                  "depth / 2 + 4"
+                ],
+                "to": [
+                  "bay",
+                  "depth / 2 + 4"
+                ]
+              },
+              "repeat": {
+                "count": "lights",
+                "step": [
+                  "bay",
+                  0
+                ]
+              }
+            },
+            {
+              "polyline": {
+                "points": [
+                  [
+                    "bay",
+                    0
+                  ],
+                  [
+                    "bay + frame",
+                    0
+                  ],
+                  [
+                    "bay + frame",
+                    "depth"
+                  ],
+                  [
+                    "bay",
+                    "depth"
+                  ]
+                ],
+                "closed": true
+              },
+              "repeat": {
+                "count": "lights - 1",
+                "step": [
+                  "bay",
+                  0
+                ]
+              },
+              "when": "lights > 1"
+            }
+          ]
+        }
+      },
+      {
+        "key": "plan_coarse",
+        "name": "Plan symbol (coarse)",
+        "plan_symbol": {
+          "detail": "coarse",
+          "hides": [
+            "glass",
+            "mullion*"
+          ],
+          "pen": "thin",
+          "items": [
+            {
+              "line": {
+                "from": [
+                  "frame",
+                  "depth / 2"
+                ],
+                "to": [
+                  "W - frame",
+                  "depth / 2"
+                ]
+              }
+            }
+          ]
+        }
       }
     ],
     "ifc": {
@@ -351,5 +459,5 @@
     "created_with": "Built"
   },
   "depends": [],
-  "hash": "sha256:28fcd653f82b34f1a74e1edafb4f3d67487713b499c5be28d3f2e3c69ccac30c"
+  "hash": "sha256:49b5f11d3d70b165550bab07a041558a64e25bbae7870ab51d632b1ea57f04e8"
 }
