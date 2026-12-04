@@ -137,6 +137,79 @@ def build(folder, big=20000, *, suffix=".igz", scale=1.0):
     return dict(host=host, a=a, b=b, c=c, d=d)
 
 
+#: A ride whose tags were reorganised after its structure was proposed:
+#: folders keyed by path under "tags/Ride", tags keyed by path and named by
+#: label, three Reference tags whose old keys the structure's nodes still
+#: name, and a tag ("Ride Envelope") no node files by.
+REORGANISED = {
+    # old key (what the structure names) -> (new key, label, folder)
+    "Construction lines": ("ride/Reference/Construction/Lines", "Lines", "tags/Ride/Reference/Construction"),
+    "Reference images and planes": ("ride/Reference/Drawings/Images & Planes", "Images & Planes",
+                                    "tags/Ride/Reference/Drawings"),
+    "Reference models": ("ride/Reference/Imported Models/Models", "Models", "tags/Ride/Reference/Imported Models"),
+}
+
+
+def build_reorganised(folder, *, suffix=".igz", placements=40):
+    """A host linking a structured ride as its only file, so the ride's
+    filing shows at the host's top level (its one top node, Ride, is the
+    link's row), plus a second plain file. The ride's tags then move into
+    folders keyed by path and take labels (REORGANISED); "Ride Envelope" is
+    new in Ride > Reference > Clearance. Returns {"host", "ride", "other"}."""
+    from built_core import Vec3 as V, structure
+    from built_core.group import Group
+    from built_core.layers import Layer
+    from built_core.mesh import Mesh
+    from built_core.scene import Scene
+    from core import bim_registry
+    from formats import igz
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    s = Scene()
+    paths = ["tags/Ride", "tags/Ride/Track", "tags/Ride/Access", "tags/Ride/Reference",
+             "tags/Ride/Reference/Construction", "tags/Ride/Reference/Drawings",
+             "tags/Ride/Reference/Imported Models", "tags/Ride/Reference/Clearance"]
+    s.layer_folders = list(paths)
+    for p in paths:
+        if "/" in p[len("tags/"):]:
+            s.folder_parents[p] = p.rsplit("/", 1)[0]
+        s.layer_folder_names[p] = p.rsplit("/", 1)[-1]
+    first = {"Rails": "tags/Ride/Track", "Catwalk decks": "tags/Ride/Access"}
+    first.update({old: "tags/Ride/Reference" for old in REORGANISED})
+    for key, f in first.items():
+        s.layers.append(Layer(key, folder=f))
+
+    def place(key, i):
+        m = Mesh()
+        x = float(i)
+        m.add_face([V(x, 0, 0), V(x + .5, 0, 0), V(x + .5, .5, 0), V(x, .5, 0)])
+        g = Group(m, f"{key.rsplit('/', 1)[-1]} {i}")
+        g.layer = key
+        s.groups.append(g)
+        return g
+
+    placed = {key: [place(key, n * placements + i) for i in range(placements // 4)]
+              for n, key in enumerate(first)}
+    registry = bim_registry.get(s)
+    structure.apply_bootstrap(s, structure.bootstrap(s, registry)).do(s)
+    # Reorganised: the Reference tags take new keys, labels and folders.
+    for old, (key, label, f) in REORGANISED.items():
+        s.layers.append(Layer(label, key=key, folder=f))
+        for g in placed[old]:
+            g.layer = key
+    s.layers[:] = [ly for ly in s.layers if ly.key not in REORGANISED]
+    s.layers.append(Layer("Ride Envelope", key="ride/Reference/Clearance/Ride Envelope",
+                          folder="tags/Ride/Reference/Clearance"))
+    for i in range(3):
+        place("ride/Reference/Clearance/Ride Envelope", 1000 + i)
+    ride = folder / f"space_ride{suffix}"
+    igz.save_scene(s, ride)
+    other = _file(folder / f"Building{suffix}", {"Building": None}, {"Slabs": "Building"}, 10)
+    host = _file(folder / f"Composite{suffix}", {"Site works": None}, {"Paths": "Site works"}, 5,
+                 links_to=(ride, other))
+    return dict(host=host, ride=ride, other=other)
+
+
 if __name__ == "__main__":
     import sys
     out = build(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 20000)

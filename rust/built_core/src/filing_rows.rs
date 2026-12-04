@@ -803,6 +803,12 @@ pub(crate) fn filing_rows<'py>(
                 cls_name(&cls)?
             };
             let mut help = tips.get(&label).cloned().unwrap_or_default();
+            // A recipe naming a tag the file no longer has (renamed, moved):
+            // the row says what it looks for instead of quietly filing nothing.
+            if let Some(gone) = node.call_method1("get", ("missing_tag",))?.extract::<Option<String>>()? {
+                badge = format!("No tag «{gone}»");
+                help = format!("This node files by the tag «{gone}», which the file no longer has: it was renamed or moved. Edit the node's recipe to name the tag again.");
+            }
             if !path.is_empty() {
                 if !help.is_empty() {
                     help.push_str("\n\n");
