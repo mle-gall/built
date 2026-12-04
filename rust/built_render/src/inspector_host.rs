@@ -109,6 +109,7 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
         let out = PyDict::new(py);
         let inspector = session.getattr("inspector")?;
         inspector.set_item("results", session.getattr("type_values")?)?;
+        inspector.set_item("activeType",opt(&win.getattr("viewport")?,"_template_type"))?;
         out.set_item("templateSession",session.getattr("master")?.getattr("uid")?)?;
         out.set_item("templateEditor", inspector)?;
         out.set_item("templateError",opt(&win.getattr("viewport")?,"_template_error"))?;

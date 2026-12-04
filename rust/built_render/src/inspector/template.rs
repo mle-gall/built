@@ -105,7 +105,7 @@ fn parameters(ui: &mut Ui, data: &Value, out: &mut Vec<String>) {
         let k = &p["key"];
         ui.push_id(label(k), |ui| {
             let formula = p["scope"] == "formula";
-            let expression = text(&p["expr"]);
+            let expression = displayed_value(data, p);
             let name = p["name"].as_str().unwrap_or(label(k));
             let shown = if formula {
                 format!("={expression}")
@@ -113,7 +113,7 @@ fn parameters(ui: &mut Ui, data: &Value, out: &mut Vec<String>) {
                 expression
             };
             if let Some(value) = field(ui, name, &shown, &vocab) {
-                set_expression(out, p, &value);
+                set_expression(out, data, p, &value);
             }
             if formula {
                 for r in rows(&data["results"]) {
@@ -133,7 +133,31 @@ fn parameters(ui: &mut Ui, data: &Value, out: &mut Vec<String>) {
     }
 }
 
-fn set_expression(out: &mut Vec<String>, param: &Value, value: &str) {
+fn active_cell<'a>(data: &'a Value, p: &Value) -> Option<(&'a Value, &'a str)> {
+    if p["scope"] != "type" {
+        return None;
+    }
+    let table = &data["template"]["types"];
+    let row = rows(&table["rows"])
+        .iter()
+        .find(|row| row["id"] == data["activeType"])?;
+    let col = rows(&table["columns"]).iter().find(|c| {
+        c["drives"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(label(&c["key"]))
+            == label(&p["key"])
+    })?;
+    Some((row, label(&col["key"])))
+}
+
+fn displayed_value(data: &Value, p: &Value) -> String {
+    active_cell(data, p)
+        .and_then(|(r, k)| r["values"].get(k))
+        .map_or_else(|| text(&p["expr"]), text)
+}
+
+fn set_expression(out: &mut Vec<String>, data: &Value, param: &Value, value: &str) {
     if value.starts_with('=') {
         send(
             out,
@@ -144,7 +168,13 @@ fn set_expression(out: &mut Vec<String>, param: &Value, value: &str) {
         let literal = value
             .parse::<f64>()
             .map_or_else(|_| json!(value), |n| json!(n));
-        op(out, "param_set", &param["key"], json!({"expr":literal}));
+        if let Some((row, col)) = active_cell(data, param) {
+            let mut next = row.clone();
+            next["values"][col] = literal;
+            op(out, "type_row_set", &row["id"], next);
+        } else {
+            op(out, "param_set", &param["key"], json!({"expr":literal}));
+        }
     }
 }
 
@@ -194,12 +224,13 @@ fn parameter_table(ui: &mut Ui, data: &Value, out: &mut Vec<String>) {
                                     "expr" if p["scope"] == "formula" => {
                                         format!("={}", text(&p[key]))
                                     }
+                                    "expr" => displayed_value(data, p),
                                     "limits" => text(&p["limits"]["range"]),
                                     _ => text(&p[key]),
                                 };
                                 if let Some(value) = edit_cell(ui, None, &shown, &vocab) {
                                     if key == "expr" {
-                                        set_expression(out, p, &value);
+                                        set_expression(out, data, p, &value);
                                     } else if key == "limits" {
                                         if let Ok(range) = serde_json::from_str::<[f64; 2]>(&value)
                                         {
@@ -286,7 +317,7 @@ pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut V
                 continue;
             }
             if let Some(p) = rows(&d["params"]).iter().find(|p| p["key"] == g["key"]) {
-                egui::Area::new(egui::Id::new((
+                let area = egui::Area::new(egui::Id::new((
                     "template measure",
                     &d["template"]["uid"].as_str(),
                     i,
@@ -301,7 +332,7 @@ pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut V
                             ui.set_width(150.);
                             if let Some(v) = edit_cell(ui, None, &text(&p["expr"]), &vocabulary(d))
                             {
-                                set_expression(out, p, &v);
+                                set_expression(out, d, p, &v);
                                 editing = false;
                             }
                             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -316,6 +347,7 @@ pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut V
                     }
                     ui.data_mut(|d| d.insert_temp(id, editing));
                 });
+                kit::overlay_hit(ctx, area.response.rect);
             }
         }
     }
@@ -591,7 +623,7 @@ impl Editor {
                             .find(|c| c.key == col && !c.drives.is_empty())
                             .map_or(col.as_str(), |c| c.drives.as_str());
                         if let Some(p) = rows(&d["params"]).iter().find(|p| p["key"] == key) {
-                            set_expression(out, p, &v);
+                            set_expression(out, d, p, &v);
                             continue;
                         }
                     }

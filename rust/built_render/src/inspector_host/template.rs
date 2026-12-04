@@ -190,6 +190,7 @@ pub(super) fn action(
         }
         "choose" => {
             session.call_method1("choose_type", (value,))?;
+            vp.setattr("_template_type", value)?;
             view.getattr("tools")?.call_method1(
                 "begin_groups_preview",
                 (PyList::new(py, [session.getattr("copy")?])?, true),

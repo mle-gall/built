@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The in-place editor shares the template transaction with the viewport."""
+import os
+
+import pytest
+
 from built_core import command_protocol as live
 from built_core.history import History
 from built_core.scene import Scene
@@ -37,14 +41,12 @@ def test_drawer_hover_keeps_the_placement_and_history_unchanged():
     live.template_edit_cancel(session)
 
 
+@pytest.mark.window
+@pytest.mark.skipif(os.getenv("BUILT_WINDOW_TESTS") != "1", reason="requires native window")
 def test_window_dimension_files_width_and_command_z_restores_plain_copy(tmp_path):
-    import os
-    import pytest
     from formats import igz
     from tests.test_council_repeats_window import Session, DUMP
 
-    if os.getenv("BUILT_WINDOW_TESTS") != "1":
-        pytest.skip("requires native window")
     original, filed, undone = [tmp_path / f"{name}.built" for name in ("original", "filed", "undone")]
     scene = Scene()
     box_component(scene)
@@ -95,23 +97,21 @@ def inspect_hover(app):
         copy = app.scene.groups[0]
         record = {"preview": getattr(view, "_template_hover", None),
                   "type": copy.ext["built.component"]["type"],
-                  "undo": len(app.history.undo_stack)}
+                  "undo": len(app.viewport.history.undo_stack)}
         with Path(__file__).with_suffix(".jsonl").open("a") as stream:
             print(json.dumps(record), file=stream)
 
     app.add_menu_action("Read hover", snapshot)
 
 
+@pytest.mark.window
+@pytest.mark.skipif(os.getenv("BUILT_WINDOW_TESTS") != "1", reason="requires native window")
 def test_pointer_over_drawer_rows_previews_without_filing(tmp_path):
     import inspect
     import json
-    import os
-    import pytest
     from formats import igz
     from tests.test_council_repeats_window import Session, SETUP, VIEW
 
-    if os.getenv("BUILT_WINDOW_TESTS") != "1":
-        pytest.skip("requires native window")
     scene = Scene()
     place(History(scene), bench(), "1800")
     original = tmp_path / "bench.built"

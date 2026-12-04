@@ -196,6 +196,8 @@ fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
         scene.call_method1("begin_group_edit", (&context,))?;
         view.setattr("_template_context",&context)?;
         view.setattr("_template_error",py.None())?;
+        let initial_type=ext.get_item("built.component").and_then(|state|state.get_item("type")).ok();
+        view.setattr("_template_type",initial_type)?;
         view.setattr("_template_session", session)?;
         view.setattr("_template_placement", &group)?;
         view.setattr("_template_master_frame", original_frame)?;

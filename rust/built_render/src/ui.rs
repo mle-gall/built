@@ -3508,6 +3508,7 @@ impl Ui {
         raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale * zoom);
         let ctx = self.ctx.clone();
         let out = ctx.run(raw, |ctx| {
+            ctx.data_mut(|d|d.remove::<Vec<Rect>>(egui::Id::new("editor overlay hits")));
             if let Some(page) = &mut self.gallery { page.show(ctx); return; }
             self.panels.popup_layers.clear();
             if !sheet_up && !self.sheets.shown {
@@ -3615,6 +3616,7 @@ impl Ui {
                      ("kind_menu", model && self.column.as_ref().is_some_and(|c| c.kind_menu.is_some())),
                      ("head_menu", model && self.column.as_ref().is_some_and(|c| c.head_menu.is_some())),
                      ("prompt", model && self.column.as_ref().is_some_and(|c| c.prompt.is_some())),
+                     ("template dimension", work && model && self.active=="dimension" && self.panels.data["templateDimension"].is_array()),
                      ("terrain_profile", work && model && self.panels.data["terrain"].is_object()),
                      ("jobs", !self.jobs.is_empty() || self.activity_open),
                      ("notices", self.history.iter().any(|r| r.5 > 0.)),
@@ -3636,6 +3638,7 @@ impl Ui {
             .filter(|(_, on)| *on)
             .filter_map(|(n, _)| ctx.memory(|m| m.area_rect(egui::Id::new(*n))))
             .collect();
+        if let Some(overlays)=ctx.data(|d|d.get_temp::<Vec<Rect>>(egui::Id::new("editor overlay hits"))) { self.hit.extend(overlays); }
         if self.gallery.is_some() { self.hit = vec![screen]; }
         self.repaint_ms = out
             .viewport_output
