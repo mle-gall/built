@@ -39,7 +39,7 @@ impl Part {
 struct Outline {
     version: u64,
     axes: [DVec3; 3],
-    parts: HashMap<usize, Part>,
+    parts: HashMap<usize, Vec<Part>>,
 }
 
 pub(super) fn corners<'py>(view: &Obj<'py>, group: &Obj<'py>) -> PyResult<Option<Obj<'py>>> {
@@ -72,8 +72,8 @@ pub(super) fn corners<'py>(view: &Obj<'py>, group: &Obj<'py>) -> PyResult<Option
                         let axes = state.axes;
                         for item in swaps.try_iter()? {
                             let changed = item?.get_item(0)?;
-                            if let Some(part) = state.parts.get_mut(&(changed.as_ptr() as usize)) {
-                                part.measure(&changed, &axes)?;
+                            if let Some(placements) = state.parts.get_mut(&(changed.as_ptr() as usize)) {
+                                for part in placements { part.measure(&changed, &axes)?; }
                             }
                         }
                         state.version = version;
@@ -119,7 +119,7 @@ pub(super) fn corners<'py>(view: &Obj<'py>, group: &Obj<'py>) -> PyResult<Option
                 high: DVec3::ZERO,
             };
             part.measure(&group, &axes)?;
-            parts.insert(group.as_ptr() as usize, part);
+            parts.entry(group.as_ptr() as usize).or_insert_with(Vec::new).push(part);
         }
         let outline = Bound::new(
             py,
@@ -135,7 +135,7 @@ pub(super) fn corners<'py>(view: &Obj<'py>, group: &Obj<'py>) -> PyResult<Option
     let state = outline.borrow();
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
-    for part in state.parts.values() {
+    for part in state.parts.values().flatten() {
         lo = lo.min(part.low);
         hi = hi.max(part.high);
     }
