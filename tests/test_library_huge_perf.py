@@ -464,7 +464,8 @@ def test_tag_on_faces_of_ten_thousand_prototypes(native_host):
     view.set_scene(scene, focus=(0., 0., 0.))
     packed, packs = view.packed, view.full_packs
     assert len(packed.commands) == 10_000
-    for visible in (False, True):
+    assert view.renderer.tag_topology_bytes > 0
+    for visible in (False, True) * 3:
         start = perf_counter()
         commands.set_tag_state(native_host.viewport.history, tags=["Panels"], visible=visible)
         view.set_scene(scene)

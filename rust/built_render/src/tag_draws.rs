@@ -6,7 +6,7 @@ use super::*;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 fn upload_ranges(
     queue: &wgpu::Queue,
@@ -18,7 +18,7 @@ fn upload_ranges(
     let mut pending: Option<Range<usize>> = None;
     for r in ranges.into_iter().filter(|r| !r.is_empty()) {
         if let Some(p) = pending.as_mut() {
-            if r.start <= p.end + 128 {
+            if r.start <= p.end + 4096 {
                 p.end = p.end.max(r.end);
                 continue;
             }
@@ -37,7 +37,7 @@ struct Expansion<'a> {
     hidden: &'a [u32],
     records: Arc<Vec<u8>>,
 }
-type Expansions<'a> = Mutex<HashMap<(usize, usize, usize, usize), Expansion<'a>>>;
+type Expansions<'a> = HashMap<(usize, usize, usize, usize), Expansion<'a>>;
 
 struct Draw<'a> {
     code: usize,
@@ -52,7 +52,7 @@ fn prepare<'a>(
     draw: &[u32; 10],
     prototypes: usize,
     cached: Option<&Arc<Topology>>,
-    shared: &Expansions<'a>,
+    shared: &mut Expansions<'a>,
 ) -> PyResult<Draw<'a>> {
     let invalid = || PyValueError::new_err("invalid tagged draw range");
     let [code, base, faces, nf, edges, hard, ne, ghost, ghosts, ng] = *draw;
@@ -117,8 +117,7 @@ fn prepare<'a>(
         .filter(|t| Arc::strong_count(t) > 1)
         .map(|t| (Arc::as_ptr(t) as usize, nf, ne, ng));
     if let Some(key) = key {
-        let map = shared.lock().unwrap();
-        if let Some(reuse) = map
+        if let Some(reuse) = shared
             .get(&key)
             .filter(|r| r.faces == face && r.edges == edge && r.hidden == hidden)
         {
@@ -147,7 +146,7 @@ fn prepare<'a>(
     let records =
         Arc::new(topology.records(points, face, edge, hidden, edges - base, ghost - base));
     if let Some(key) = key {
-        shared.lock().unwrap().insert(
+        shared.insert(
             key,
             Expansion {
                 faces: face,
@@ -170,9 +169,6 @@ pub(super) fn install(scene: &mut Scene, vertices: &[u8], draws: &[[u32; 10]]) -
     use std::{collections::HashMap, hash::Hasher, sync::Arc};
     let mut shared: HashMap<_, Vec<(&[u8], Arc<Topology>)>> = HashMap::new();
     for &[code, base, faces, _, edges, hard, _, hidden, ghosts, _] in draws {
-        if faces < 192 {
-            continue;
-        }
         let (base, faces, edges, hard, hidden, ghosts) = (
             base as usize,
             faces as usize,
@@ -261,96 +257,46 @@ pub(super) fn apply(
             }
         }
     }
-    let shared = Expansions::default();
-    let build = |rows: &[[u32; 10]]| {
-        rows.iter()
-            .map(|draw| {
-                prepare(
-                    vertices,
-                    indices,
-                    draw,
-                    prototypes,
-                    s.tag_topology.get(&(draw[0] as usize)),
-                    &shared,
-                )
-            })
-            .collect::<PyResult<Vec<_>>>()
-    };
-    // Independent expansions run together. Batch by the amount of geometry,
-    // so temporary edge records never duplicate a large model in full.
-    let mut remaining = draws;
-    while !remaining.is_empty() {
-        let mut words = 0usize;
-        let batch = remaining
-            .iter()
-            .take_while(|d| {
-                let take = words < 262144;
-                words += d[3] as usize + d[6] as usize;
-                take
-            })
-            .count();
-        let (current, next) = remaining.split_at(batch);
-        remaining = next;
-        let jobs = if words >= 65536 && batch >= 4 {
-            std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
-        } else {
-            1
-        };
-        let prepared = if jobs == 1 {
-            vec![build(current)?]
-        } else {
-            std::thread::scope(|scope| {
-                let jobs = current
-                    .chunks(batch.div_ceil(jobs))
-                    .map(|chunk| scope.spawn(move || build(chunk)))
-                    .collect::<Vec<_>>();
-                jobs.into_iter()
-                    .map(|job| job.join().expect("edge range worker"))
-                    .collect::<PyResult<Vec<_>>>()
-            })?
-        };
-        for Draw {
-            code,
-            face,
-            records,
-            hard,
-        } in prepared.into_iter().flatten()
-        {
-            let nf = face.len();
-            let fc = &mut s.template_data[code * 20..][..20];
-            let mut cmd: Command = bytemuck::pod_read_unaligned(fc);
-            let dst = cmd.first as usize * 4;
-            let range = dst..dst + nf * 4;
-            let dst_ix = s.index_data.get_mut(range.clone()).ok_or_else(invalid)?;
-            let bytes = bytemuck::cast_slice(face);
-            if dst_ix != bytes {
-                dst_ix.copy_from_slice(bytes);
-                face_writes.push(range);
-            }
-            cmd.count = nf as u32;
-            fc.copy_from_slice(bytemuck::bytes_of(&cmd));
-            let ec = &mut s.template_data[(code + s.p as usize) * 20..][..20];
-            let mut cmd: [u32; 5] = bytemuck::pod_read_unaligned(ec);
-            let (offset, capacity) = s
-                .tag_edge_slots
-                .entry(code)
-                .or_insert((cmd[2] as usize / 6 * 48, cmd[0] as usize / 6 * 48));
-            if records.len() > *capacity {
-                *offset = s.edge_data.len();
-                *capacity = records.len().next_multiple_of(48);
-                s.edge_data.resize(*offset + *capacity, 0);
-            }
-            let range = *offset..*offset + records.len();
-            if s.edge_data[range.clone()] != **records {
-                s.edge_data[range.clone()].copy_from_slice(&records);
-                edge_writes.push(range);
-            }
-            cmd[0] = (records.len() / 48 * 6) as u32;
-            cmd[2] = (*offset / 48 * 6) as u32;
-            cmd[4] = hard;
-            ec.copy_from_slice(bytemuck::bytes_of(&cmd));
-            memo_changes.insert(code);
+    let mut shared = Expansions::default();
+    for draw in draws {
+        let Draw { code, face, records, hard } = prepare(
+            vertices, indices, draw, prototypes,
+            s.tag_topology.get(&(draw[0] as usize)), &mut shared,
+        )?;
+        let nf = face.len();
+        let fc = &mut s.template_data[code * 20..][..20];
+        let mut cmd: Command = bytemuck::pod_read_unaligned(fc);
+        let dst = cmd.first as usize * 4;
+        let range = dst..dst + nf * 4;
+        let dst_ix = s.index_data.get_mut(range.clone()).ok_or_else(invalid)?;
+        let bytes = bytemuck::cast_slice(face);
+        if dst_ix != bytes {
+            dst_ix.copy_from_slice(bytes);
+            face_writes.push(range);
         }
+        cmd.count = nf as u32;
+        fc.copy_from_slice(bytemuck::bytes_of(&cmd));
+        let ec = &mut s.template_data[(code + s.p as usize) * 20..][..20];
+        let mut cmd: [u32; 5] = bytemuck::pod_read_unaligned(ec);
+        let (offset, capacity) = s
+            .tag_edge_slots
+            .entry(code)
+            .or_insert((cmd[2] as usize / 6 * 48, cmd[0] as usize / 6 * 48));
+        if records.len() > *capacity {
+            *offset = s.edge_data.len();
+            *capacity = records.len().next_multiple_of(48);
+            s.edge_data.resize(*offset + *capacity, 0);
+        }
+        let range = *offset..*offset + records.len();
+        if s.edge_data[range.clone()] != **records {
+            s.edge_data[range.clone()].copy_from_slice(&records);
+            edge_writes.push(range);
+        }
+        cmd[0] = (records.len() / 48 * 6) as u32;
+        cmd[2] = (*offset / 48 * 6) as u32;
+        cmd[4] = hard;
+        ec.copy_from_slice(bytemuck::bytes_of(&cmd));
+        memo_changes.insert(code);
     }
     // The filtered records replaced the expansion's on the GPU. The memo
     // still describes the prototype's geometry: keep it for the next edit,
