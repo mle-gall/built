@@ -260,7 +260,6 @@ pub(crate) fn host(scene: &Obj<'_>, owner: &str) -> PyResult<()> {
     link.set_item("offset", 0.0)?;
     link.set_item("sill", 0.0)?;
     link.set_item("flipped", false)?;
-    link.set_item("symbol", &role.symbol)?;
     let ext = g.getattr("ext")?;
     let ext = if ext.is_none() { pyo3::types::PyDict::new(py).into_any() } else { ext.call_method0("copy")? };
     ext.set_item("wall_host", link)?;

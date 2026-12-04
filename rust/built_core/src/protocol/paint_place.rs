@@ -255,9 +255,6 @@ fn place_group<'py>(
             Ok(u) if !u.is_none() => glam::DVec3::from_array(u.extract()?),
             _ => crate::hosted_openings::face_up(n).unwrap_or_else(|| glam::DVec3::from_array(axes[2])),
         };
-        if link.get_item("symbol").is_err() {
-            link.set_item("symbol", &role.symbol)?;
-        }
         let reveal = host.get_item("offset")?.extract::<f64>()?;
         let matrix = crate::math::mat(&m)?;
         let profile = match host.get_item("outline") {

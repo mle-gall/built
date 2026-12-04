@@ -273,13 +273,13 @@ def test_every_override_of_a_family_copy_is_counted_and_reachable(sheet, tmp_pat
 
 # ---- I3 · a swap replaces what the item gives, keeps what the person set -------------------------
 
-def opening_item(uid, name, cls, symbol, pset, prop, hosts=("IfcWall",)):
-    """A hosted box: class, plan symbol and one mapped property of its own."""
+def opening_item(uid, name, cls, pset, prop, hosts=("IfcWall",)):
+    """A hosted box: class and one mapped property of its own."""
     return dict(
         uid=uid, name=name, pack="", primitive="component", rev=1, locks={},
         record={"class": cls, "predefined_type": cls.upper()[3:]},
         values=dict(
-            roles={"host": {"optional": True, "class": list(hosts), "symbol": symbol, "sill": 0}} if hosts else {},
+            roles={"host": {"optional": True, "class": list(hosts), "sill": 0}} if hosts else {},
             params=[dict(key="W", name="Width", kind="length", unit="mm", expr=900),
                     dict(key="H", name="Height", kind="length", unit="mm", expr=1200),
                     dict(key="note", name="Note", kind="text", expr="x")],
@@ -292,8 +292,8 @@ def test_a_swap_replaces_what_the_item_gives_and_keeps_what_the_person_set():
     h = History(scene)
     wall = box(scene, "Wall", "IfcWall", (6, .2, 2.7))
     other = box(scene, "Other wall", "IfcWall", (6, .2, 2.7), at=(0, 5, 0))
-    window = opening_item("00000000000000d1", "Glazed", "IfcWindow", "sash", "Pset_WindowCommon", "Reference")
-    door = opening_item("00000000000000d2", "Leaf", "IfcDoor", "swing", "Pset_DoorCommon", "Reference")
+    window = opening_item("00000000000000d1", "Glazed", "IfcWindow", "Pset_WindowCommon", "Reference")
+    door = opening_item("00000000000000d2", "Leaf", "IfcDoor", "Pset_DoorCommon", "Reference")
     # Its body is a frame wider than its leaf: what the cut follows.
     door["values"]["contents"][0]["box"]["size"] = ["W + 100", 60, "H + 50"]
 
@@ -316,7 +316,7 @@ def test_a_swap_replaces_what_the_item_gives_and_keeps_what_the_person_set():
     psets = dict(g.ifc["psets"])
     psets["Pset_Mine"] = {"Checked": True}
     g.ifc = dict(g.ifc, psets=psets)
-    assert g.ifc["class"] == "IfcWindow" and g.ext["wall_host"]["symbol"] == "sash"
+    assert g.ifc["class"] == "IfcWindow"
     full = solid_volume(other) + 0  # untouched
     depth = len(h.undo_stack)
     live.component_swap(h, [g.uid], door)
@@ -324,7 +324,6 @@ def test_a_swap_replaces_what_the_item_gives_and_keeps_what_the_person_set():
     assert g.ifc["class"] == "IfcDoor" and g.ifc["predefined_type"] == "DOOR"
     assert "Pset_WindowCommon" not in g.ifc["psets"] and g.ifc["psets"]["Pset_DoorCommon"]["Reference"] == "x"
     assert g.ifc["psets"]["Pset_Mine"] == {"Checked": True} and g.name == "W-01", "what the person set stays"
-    assert g.ext["wall_host"]["symbol"] == "swing"
     assert detail_of(g) == door_detail
     (opening,) = wall.ifc["openings"]
     left, sill, right, top = opening["wall_rect"]
@@ -332,7 +331,7 @@ def test_a_swap_replaces_what_the_item_gives_and_keeps_what_the_person_set():
     assert 6 * (right - left) == pytest.approx(1.0) and 2.7 * (top - sill) == pytest.approx(1.25), "the cut follows the door"
     assert solid_volume(other) == pytest.approx(full)
     apply(h, "undo")
-    assert g.ifc["class"] == "IfcWindow" and g.ext["wall_host"]["symbol"] == "sash" and detail_of(g) == window_detail
+    assert g.ifc["class"] == "IfcWindow" and detail_of(g) == window_detail
     apply(h, "redo")
     # A class the person set themselves is theirs: a swap keeps it.
     g.ifc = dict(g.ifc, **{"class": "IfcShadingDevice"})
@@ -340,7 +339,7 @@ def test_a_swap_replaces_what_the_item_gives_and_keeps_what_the_person_set():
     assert g.ifc["class"] == "IfcShadingDevice"
     # An item with no hosted role: the wall is mended, the link goes.
     before = solid_volume(wall)
-    plain = opening_item("00000000000000d3", "Panel", "IfcFurniture", "", "Pset_Panel", "Reference", hosts=())
+    plain = opening_item("00000000000000d3", "Panel", "IfcFurniture", "Pset_Panel", "Reference", hosts=())
     live.component_swap(h, [g.uid], plain)
     assert "wall_host" not in g.ext and "host_role" not in g.ext
     assert not wall.ifc.get("openings") and solid_volume(wall) > before

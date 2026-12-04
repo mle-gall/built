@@ -134,6 +134,7 @@ fn load_packs(files: &[&str]) -> Pack {
             let mut p: Preset = serde_json::from_value(row.clone()).expect("bundled preset");
             version_faces(&mut p, false);
             migrate_when(&mut p);
+            migrate_symbols(&mut p);
             // A format 2 pack names where its rows come from, with whom.
             if let Some(id) = file.pack["id"].as_str() {
                 p.source = Some(json!({"pack": id, "name": file.pack["name"], "version": file.pack["version"],
@@ -246,6 +247,44 @@ pub fn migrate_when(p: &mut Preset) -> bool {
     }
     changed
 }
+/// Hosted roles once named their opening's plan symbol (`symbol` on the
+/// host role) and the app drew it. That drawing is now template data (a
+/// `plan_symbol` part, live/plan_symbols.rs): a template whose host role
+/// still names one and that has no plan symbol part gets the part that
+/// draws the same shape, over its box parts' extent, and the role forgets
+/// the word. This table is the only place those words remain.
+const LEGACY_SYMBOLS: &[(&str, &str)] = &[
+    // The leaf opened square to the face, from the hinge at the copy's
+    // left, and the arc its tip draws back to the closed position.
+    ("swing", r#"{"detail": "fine", "hides": [], "items": [
+        {"line": {"from": ["x_min", "y_min"], "to": ["x_min", "y_min - (x_max - x_min)"]}},
+        {"arc": {"center": ["x_min", "y_min"], "r": "x_max - x_min", "from": -90, "to": 0}}]}"#),
+    // The glass line through the middle of the frame.
+    ("sash", r#"{"detail": "fine", "hides": [], "items": [
+        {"line": {"from": ["x_min", "(y_min + y_max) / 2"], "to": ["x_max", "(y_min + y_max) / 2"]}}]}"#),
+];
+
+pub fn migrate_symbols(p: &mut Preset) -> bool {
+    let Some(role) = p.values.get_mut("roles").and_then(|r| r.get_mut("host")).and_then(Value::as_object_mut) else {
+        return false;
+    };
+    let Some(word) = role.remove("symbol") else { return false };
+    let has_part = p.values.get("contents").and_then(Value::as_array).is_some_and(|c| c.iter().any(super::plan_symbols::is_symbol));
+    let shape = LEGACY_SYMBOLS.iter().find(|(w, _)| Some(*w) == word.as_str()).map(|(_, s)| s);
+    if let (false, Some(shape)) = (has_part, shape) {
+        let body: Value = serde_json::from_str(shape).expect("legacy plan symbol");
+        let contents = p.values.entry("contents".into()).or_insert_with(|| json!([]));
+        if let Some(items) = contents.as_array_mut() {
+            let mut key = "plan".to_owned();
+            while items.iter().any(|i| i["key"] == key.as_str()) {
+                key.push('_');
+            }
+            items.push(json!({"key": key, "name": "Plan symbol", "plan_symbol": body}));
+        }
+    }
+    true
+}
+
 /// A bundled preset or detail by uid.
 pub fn builtin(uid: &str) -> Option<Preset> {
     BUILTINS.rows.iter().find(|p| p.uid == uid).cloned()
@@ -455,6 +494,7 @@ pub fn embed(t: &mut LiveTable, presets: &[Preset]) -> PyResult<()> {
             bind_face_keys(t, &mut p);
             version_faces(&mut p, false);
             migrate_when(&mut p);
+            migrate_symbols(&mut p);
             Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p);
         }
     }
@@ -472,6 +512,7 @@ pub fn update(scene: &Obj<'_>, t: &mut LiveTable, presets: &[Preset]) -> PyResul
         bind_face_keys(t, &mut p);
         version_faces(&mut p, false);
         migrate_when(&mut p);
+        migrate_symbols(&mut p);
         p.rev = lookup(t, &p.uid).map_or(1, |v| v.rev.saturating_add(1));
         let followers: Vec<_> = t
             .rows

@@ -1,26 +1,26 @@
 {
   "examples/banca-pergola-yanque.igz": {
-    "first_save": {
-      "format": 2,
-      "members": {
-        "textures/3c7fd1a55c44e5a4-beech.jpg": "c6df15b4d2d346f31982d62307662e7cffed3ef391e6296eeb6386913b45d7f4",
-        "textures/928cd77719565dde-sumari.png": "f8c694e25a390d31d9711e22bfca7a265b09def6dc35cf9caa6501ad8918241b",
-        "textures/ae1ad9f06706c193-metal_dark.png": "d0b86ccb4da60c1473129b0e17a3935137c153697567cd73c74dacebe68c2794",
-        "textures/ea4d38dd30369ad3-concrete_smooth.png": "0a8b529dc85842c9b67f55ce1500403e8d27074ae0bef60c270da4516c09ce2e"
-      },
-      "scene": "9483fb81c3b0409dd9113bf3ff021d48872620ac0eb942521dc7a9720d3192ef"
-    },
     "original_format": 2,
     "original_version": "0.3.12",
-    "reopened_save": {
+    "first_save": {
       "format": 2,
+      "scene": "f4e1733b87293faca72dbd619004c28afdc355f219127a9381521d801acd3615",
       "members": {
         "textures/3c7fd1a55c44e5a4-beech.jpg": "c6df15b4d2d346f31982d62307662e7cffed3ef391e6296eeb6386913b45d7f4",
         "textures/928cd77719565dde-sumari.png": "f8c694e25a390d31d9711e22bfca7a265b09def6dc35cf9caa6501ad8918241b",
         "textures/ae1ad9f06706c193-metal_dark.png": "d0b86ccb4da60c1473129b0e17a3935137c153697567cd73c74dacebe68c2794",
         "textures/ea4d38dd30369ad3-concrete_smooth.png": "0a8b529dc85842c9b67f55ce1500403e8d27074ae0bef60c270da4516c09ce2e"
-      },
-      "scene": "9483fb81c3b0409dd9113bf3ff021d48872620ac0eb942521dc7a9720d3192ef"
+      }
+    },
+    "reopened_save": {
+      "format": 2,
+      "scene": "f4e1733b87293faca72dbd619004c28afdc355f219127a9381521d801acd3615",
+      "members": {
+        "textures/3c7fd1a55c44e5a4-beech.jpg": "c6df15b4d2d346f31982d62307662e7cffed3ef391e6296eeb6386913b45d7f4",
+        "textures/928cd77719565dde-sumari.png": "f8c694e25a390d31d9711e22bfca7a265b09def6dc35cf9caa6501ad8918241b",
+        "textures/ae1ad9f06706c193-metal_dark.png": "d0b86ccb4da60c1473129b0e17a3935137c153697567cd73c74dacebe68c2794",
+        "textures/ea4d38dd30369ad3-concrete_smooth.png": "0a8b529dc85842c9b67f55ce1500403e8d27074ae0bef60c270da4516c09ce2e"
+      }
     }
   },
   "tests/fixtures/links/five-parts.igz": {

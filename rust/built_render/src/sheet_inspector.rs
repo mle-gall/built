@@ -42,6 +42,9 @@ const UNITS: &[(&str, &str)] = &[("m", "m"), ("cm", "cm"), ("mm", "mm"), ("in", 
     ("ft-in", "ft-in"), ("in-frac", "in (fractions)"), ("ft-in-frac", "ft-in (fractions)")];
 const ENDS: &[(&str, &str)] = &[("tick", "Tick"), ("arrow", "Arrow"), ("none", "None")];
 const ALIGN: &[(&str, &str)] = &[("left", "Left"), ("center", "Centre"), ("right", "Right")];
+/// What a plan draws for a template's plan symbol part: the view's default
+/// (Fine, until view templates set it by scale), none, Coarse or Fine.
+const PLAN_SYMBOLS: &[(&str, &str)] = &[("", "Default (Fine)"), ("off", "Off"), ("coarse", "Coarse"), ("fine", "Fine")];
 const PAPERS: &[(&str, &str)] = &[("A4", "A4"), ("A3", "A3"), ("A2", "A2"), ("A1", "A1"), ("A0", "A0")];
 
 fn catalogue(kind: &str) -> &'static [Row] {
@@ -51,7 +54,7 @@ fn catalogue(kind: &str) -> &'static [Row] {
             ("h_mm", "Height", F::Num("mm")), ("rot_deg", "Rotation", F::Num("°")),
             ("perspective", "Perspective", F::Check), ("show_title", "View title", F::Check),
             ("paper_bg", "Paper background", F::Check), ("hidden_lines", "Hidden lines", F::Check),
-            ("profiles", "Profiles", F::Check), ("border", "Border", F::Check),
+            ("profiles", "Profiles", F::Check), ("plan_symbols", "Plan symbols", F::Pick(PLAN_SYMBOLS)), ("border", "Border", F::Check),
             ("locked", "Locked", F::Check), ("refresh", "Redraw now", F::Button)],
         "text" => &[("text", "Text", F::Multi), ("size_pt", "Size", F::Num("pt")), ("bold", "Bold", F::Check),
             ("italic", "Italic", F::Check), ("underline", "Underline", F::Check),
@@ -399,7 +402,7 @@ pub fn style_fields(kind: &str) -> &'static [&'static str] {
                      "km_step_m", "grid_m", "shadows", "sun_hour", "section_marks", "border", "border_mm",
                      "border_color", "title_style", "title_scale", "title_align", "title_pos", "title_mm",
                      "pen_cut_mm", "pen_profile_mm", "pen_edge_mm", "pen_hatch_mm", "profiles", "hidden_lines",
-                     "layer_colours", "cut_fill", "cut_fill_color", "cut_fill_by_layer", "cut_hatch_mm"],
+                     "plan_symbols", "layer_colours", "cut_fill", "cut_fill_color", "cut_fill_by_layer", "cut_hatch_mm"],
         "radial" => &["text_mm", "decimals", "units", "show_unit", "ends", "stroke_mm", "color", "text_color",
                       "offset_mm", "text_bg", "text_bg_opacity", "centre_mark"],
         "angular" => &["text_mm", "decimals", "ends", "stroke_mm", "color", "offset_mm", "text_color", "text_bg",

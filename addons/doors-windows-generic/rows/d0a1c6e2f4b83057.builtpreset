@@ -3,7 +3,7 @@
   "name": "Door single leaf",
   "pack": "Doors and windows · generic",
   "primitive": "component",
-  "rev": 2,
+  "rev": 3,
   "record": {
     "class": "IfcDoor",
     "predefined_type": "DOOR"
@@ -20,7 +20,6 @@
           "IfcWall",
           "IfcWallStandardCase"
         ],
-        "symbol": "swing",
         "sill": 0
       }
     },
@@ -240,6 +239,90 @@
         },
         "material": "Door handle",
         "when": "hand == 'Right'"
+      },
+      {
+        "key": "plan",
+        "name": "Plan symbol",
+        "plan_symbol": {
+          "detail": "fine",
+          "hides": [
+            "leaf",
+            "handle_*"
+          ],
+          "pen": "thin",
+          "items": [
+            {
+              "polyline": {
+                "points": [
+                  [
+                    "frame",
+                    0
+                  ],
+                  [
+                    "frame + leaf_t",
+                    0
+                  ],
+                  [
+                    "frame + leaf_t",
+                    "-(W - 2 * frame)"
+                  ],
+                  [
+                    "frame",
+                    "-(W - 2 * frame)"
+                  ]
+                ],
+                "closed": true
+              }
+            },
+            {
+              "arc": {
+                "center": [
+                  "frame",
+                  0
+                ],
+                "r": "W - 2 * frame",
+                "from": -90,
+                "to": 0
+              }
+            }
+          ],
+          "mirror": [
+            {
+              "when": "hand == 'Right'",
+              "x": "W / 2"
+            },
+            {
+              "when": "swing == 'In'",
+              "y": "depth / 2"
+            }
+          ]
+        }
+      },
+      {
+        "key": "plan_coarse",
+        "name": "Plan symbol (coarse)",
+        "plan_symbol": {
+          "detail": "coarse",
+          "hides": [
+            "leaf",
+            "handle_*"
+          ],
+          "pen": "thin",
+          "items": [
+            {
+              "line": {
+                "from": [
+                  "frame",
+                  "depth / 2"
+                ],
+                "to": [
+                  "W - frame",
+                  "depth / 2"
+                ]
+              }
+            }
+          ]
+        }
       }
     ],
     "ifc": {
@@ -375,5 +458,5 @@
     "created_with": "Built"
   },
   "depends": [],
-  "hash": "sha256:20b1212631168a936f5015c2cfb4543bcfb78ce634dd149cf5d236bb6d94c712"
+  "hash": "sha256:5479e89fe3813b769ac19985a3a1ba5454f2be8152a41413ef054405bd6dad47"
 }

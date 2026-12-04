@@ -357,7 +357,7 @@ def test_hosted_opening_on_a_pitched_wall_follows_its_placement(tmp_path):
     assert joint["detail"]["uid"] == "5c9f9bb202d14a8c"
     assert joint["contents"][0] == {"key": "opening", "row": cut["uid"]}
     assert cut["junction"] == joint["uid"]
-    assert len(outline["lines"]) == 14  # aperture prism and sash
+    assert len(outline["lines"]) == 12  # the aperture prism: a plain group has no plan symbol
     assert [d[1] for d in outline["dimensions"]] == pytest.approx([1., 1.])
     scene.show_all_cutters = False
     scene.select([window])

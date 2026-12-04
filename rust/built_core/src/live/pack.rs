@@ -23,6 +23,8 @@ pub const FEATURES: &[&str] = &[
     // Library items beside the rows (`items`: schedules, set recipes,
     // view templates, title blocks; docs/documentation.md §1.8).
     "items.v1",
+    // Template parts drawn in plans (`plan_symbol`, docs/documentation.md §2).
+    super::plan_symbols::FEATURE,
 ];
 
 /// The Library kinds a pack may carry as items, with the format their
@@ -942,6 +944,7 @@ fn features_of(p: &Value, out: &mut BTreeSet<&'static str>) {
         ("\"weld\"", "weld.v1"),
         ("\"glue\"", "glue.v1"),
         ("\"hosted_opening\"", "hosted.v1"),
+        ("\"plan_symbol\"", super::plan_symbols::FEATURE),
     ] {
         if text.contains(needle) {
             out.insert(feature);

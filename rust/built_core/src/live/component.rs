@@ -663,6 +663,8 @@ pub(crate) fn content_labels(scene: &Obj<'_>, copy: &Obj<'_>) -> PyResult<HashMa
             format!("Box · {}", size.iter().map(word).collect::<Vec<_>>().join(" × "))
         } else if !part["sweep"].is_null() {
             "Sweep".to_owned()
+        } else if super::plan_symbols::is_symbol(part) {
+            super::plan_symbols::label(part)
         } else {
             "Part".to_owned()
         };
@@ -677,6 +679,7 @@ pub(crate) fn content_labels(scene: &Obj<'_>, copy: &Obj<'_>) -> PyResult<HashMa
 fn checked(v: &Value) -> PyResult<presets::Preset> {
     let mut p: presets::Preset = serde_json::from_value(v.clone()).map_err(err)?;
     super::template::classify(&mut p);
+    presets::migrate_symbols(&mut p);
     if p.primitive != "component" {
         return Err(err("Expected a component template"));
     }
@@ -725,7 +728,18 @@ fn box_group<'p>(scene: &Obj<'p>, part: &Part) -> PyResult<Obj<'p>> {
     if let Some(m) = &part.material {
         g.setattr("material", part_material(scene, m)?)?;
     }
+    mark_part(&g, &part.key)?;
     Ok(g)
+}
+
+/// A part's group says which template part it is (`ext["built.part"]`), so
+/// a plan symbol can leave out the lines of the parts it hides.
+fn mark_part(g: &Obj<'_>, key: &str) -> PyResult<()> {
+    let py = g.py();
+    let ext = g.getattr("ext")?;
+    let ext = if ext.is_none() { PyDict::new(py).into_any() } else { ext.call_method0("copy")? };
+    ext.set_item(super::plan_symbols::PART_EXT, key)?;
+    g.setattr("ext", ext)
 }
 
 /// Move a mesh's vertices under the stretch planes; `to_local` maps the
@@ -911,8 +925,8 @@ pub(super) fn build_with_master<'p>(scene:&Obj<'p>,t:&presets::Preset,r:&Resolve
         if let Some(m) = &p.material {
             g.setattr("material", part_material(scene, m)?)?;
         }
+        mark_part(&g, &p.key)?;
         children.append(g)?;
-        let _ = p.key;
     }
     def.call_method1("adopt", (children,))?;
     def.setattr("component", true)?;
@@ -1951,6 +1965,16 @@ fn component_copy<'p>(
         _ => t.name.clone(),
     };
     def.setattr("name", name)?;
+    // What the place tool previews with it: its plan symbol, worked out
+    // here where the model is known (a copy being placed is not in it yet).
+    use super::plan_symbols as symbols;
+    let lines: Vec<[[f64; 3]; 2]> = symbols::chosen(&t, &r, symbols::Detail::Fine)
+        .ok()
+        .flatten()
+        .and_then(|s| symbols::evaluate(&t, &s, &r).ok())
+        .map(|l| symbols::segments(&l).into_iter().map(|s| s.map(|p| p.to_array())).collect())
+        .unwrap_or_default();
+    symbols::remember_preview(def.getattr("uid")?.extract().unwrap_or_default(), lines);
     Ok(def)
 }
 
@@ -2575,7 +2599,11 @@ fn swap_hosting(scene: &Obj<'_>, ext: &Obj<'_>, t: &presets::Preset, class: &str
         return Ok(Rehost::Detach);
     };
     let link = link.copy()?;
-    link.set_item("symbol", &role.symbol)?;
+    // Older links kept the role's symbol word; the template draws it now.
+    if link.contains("symbol")? {
+        link.del_item("symbol")?;
+    }
+    let _ = &role;
     ext.set_item("wall_host", &link)?;
     let picked = ext.call_method1("get", ("junction_picked",))?.is_truthy()?;
     if !picked {

@@ -253,7 +253,7 @@ impl Tool for Rotate {
             }
             ToolEvent::Value(Value::Length(v)) if v.is_finite() => {
                 if self.reference.is_some() {
-                    let current = host.call("swing_angle", Json::Null).as_f64().unwrap_or(0.);
+                    let current = host.call("turn_angle", Json::Null).as_f64().unwrap_or(0.);
                     return self.commit(if current < 0. { -v.abs() } else { v.abs() }, host);
                 }
                 return self.retype(Some(*v), None, host);

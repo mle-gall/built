@@ -88,6 +88,12 @@ addons/<pack-id>/
   attribute, on the type or the occurrence) and a type table in `types`
   whose columns set parameters. The pack requires `component.v1`. It is
   listed in Library › Components with its types.
+- A component may carry **plan symbols**: `plan_symbol` parts in
+  `values.contents` (docs/documentation.md §2), a Fine and a Coarse 2D
+  drawing (lines, arcs, polylines over its parameters) that a plan draws
+  instead of the parts listed in `hides`. A door's leaf and arc or a
+  window's glass lines are such parts, never app code. The pack requires
+  `template.plan_symbol.v1` (`--rehash` names it).
 - A detail that uses another row (a plate, a bolt) ships that row in the
   same pack. Several packs may carry the same row: same uid, same content.
 - **Library items** (docs/documentation.md §1.8) sit beside the rows:

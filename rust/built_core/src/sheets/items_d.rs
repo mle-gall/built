@@ -23,6 +23,11 @@ pub const KIND_EDGE: i8 = 0;
 pub const KIND_PROFILE: i8 = 1;
 pub const KIND_CUT: i8 = 2;
 pub const KIND_HIDDEN: i8 = 3;
+/// Plan symbol lines (live/plan_symbols.rs), by their pen: inked over the
+/// projection with the edge, profile or cut pen.
+pub const KIND_SYMBOL: i8 = 4;
+pub const KIND_SYMBOL_MEDIUM: i8 = 5;
+pub const KIND_SYMBOL_CUT: i8 = 6;
 
 /// What fills the frame: worked out elsewhere (sheets::geometry and the
 /// hidden-line pass, the renderer), handed to the painter.
@@ -72,7 +77,7 @@ pub struct LayerStyle {
 /// cut weight.
 pub fn layer_pen(base: &Pen, style: Option<&LayerStyle>, kind: i8) -> Pen {
     let Some(st) = style else { return base.clone() };
-    if kind == KIND_CUT {
+    if kind == KIND_CUT || kind == KIND_SYMBOL_CUT {
         return match st.cut_weight {
             Some(w) => Pen { width: w.max(0.05), ..base.clone() },
             None => base.clone(),
@@ -103,8 +108,8 @@ fn or(s: String, default: &str) -> String {
 pub fn vector_pen(f: &Fields, kind: i8) -> Pen {
     let edge = f.num("pen_edge_mm", 0.18);
     let w = match kind {
-        KIND_PROFILE => f.num("pen_profile_mm", 0.35),
-        KIND_CUT => f.num("pen_cut_mm", 0.5),
+        KIND_PROFILE | KIND_SYMBOL_MEDIUM => f.num("pen_profile_mm", 0.35),
+        KIND_CUT | KIND_SYMBOL_CUT => f.num("pen_cut_mm", 0.5),
         _ => edge,
     }.max(0.05);
     let pen = Pen::new(INK, w).cap(Cap::Round);
@@ -137,7 +142,7 @@ fn paint_lines(p: &mut Painter, f: &Fields, c: &FrameContent, segs: &[[f64; 4]])
         return;
     };
     let tags = c.tags.as_deref().filter(|t| t.len() == segs.len());
-    for kind in [KIND_HIDDEN, KIND_EDGE, KIND_PROFILE, KIND_CUT] {
+    for kind in [KIND_HIDDEN, KIND_EDGE, KIND_SYMBOL, KIND_PROFILE, KIND_SYMBOL_MEDIUM, KIND_CUT, KIND_SYMBOL_CUT] {
         let idx: Vec<usize> = (0..segs.len()).filter(|&i| k[i] == kind).collect();
         if idx.is_empty() {
             continue;

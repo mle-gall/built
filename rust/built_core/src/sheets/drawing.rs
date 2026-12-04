@@ -19,6 +19,11 @@ pub const KIND_EDGE: i8 = 0;
 pub const KIND_PROFILE: i8 = 1;
 pub const KIND_CUT: i8 = 2;
 pub const KIND_HIDDEN: i8 = 3;
+/// Plan symbol lines (live/plan_symbols.rs), by their pen: inked over the
+/// projection with the edge, profile or cut pen.
+pub const KIND_SYMBOL: i8 = 4;
+pub const KIND_SYMBOL_MEDIUM: i8 = 5;
+pub const KIND_SYMBOL_CUT: i8 = 6;
 
 /// The section cap: the stacked ring edges `p → q` (camera plane) and the
 /// cut plane's depth `abg` as an affine function of the camera plane.

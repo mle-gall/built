@@ -5,7 +5,6 @@
       "class": [
         "IfcWall"
       ],
-      "symbol": "swing",
       "sill": 0
     }
   },
@@ -15,7 +14,6 @@
       "class": [
         "IfcWall"
       ],
-      "symbol": "sash",
       "sill": 900
     }
   },
@@ -25,7 +23,6 @@
       "class": [
         "IfcWall"
       ],
-      "symbol": "",
       "sill": 300
     }
   },

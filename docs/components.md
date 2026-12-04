@@ -98,9 +98,13 @@ follows in the same step, and a plane that would invert a type is refused.
 
 A component is hosted when it **declares** a hosted role, never because of
 its class. `values.roles.host` names the host classes it sits in (`class`,
-walls when it names none, as every older copy did), the plan symbol drawn in
-its opening (`symbol`: `swing`, `sash` or none) and its default sill (`sill`,
-mm from the host face's lower edge). A copy carries it as `ext.host_role`
+walls when it names none, as every older copy did) and its default sill
+(`sill`, mm from the host face's lower edge). What a plan draws in its
+opening is not the role's: it is the template's plan symbol part
+(`plan_symbol`, docs/documentation.md §2), so a door's leaf and arc are data
+of the openings add-on. A role that still names a `symbol` (older files)
+is read once: its template gains the plan symbol part that draws the same
+shape and the role forgets the word (`live/presets.rs` `migrate_symbols`). A copy carries it as `ext.host_role`
 (`component_copy` writes it); a socket box in a wall, a vent in a roof, a
 sleeve in a slab or a hanger on a beam are hosted the same way as a door.
 The role can declare an `offset` in millimetres from the host face and bind
@@ -168,7 +172,7 @@ refused and put back when it would leave the face).
 
 Imported families read their role from the collection’s editable category mappings (§3). The bundled defaults place Doors and Windows in walls, Electrical Fixtures in walls with a
 300 mm sill. Older files whose copies were marked `library_host: "wall"`
-read their symbol and sill from a small legacy table, for those files only.
+read their sill from a small legacy table, for those files only.
 
 ## 2b. Drive from… (board B3)
 

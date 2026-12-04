@@ -4,12 +4,12 @@
   "pack": {
     "id": "5c2e8a91d7f346b0a18e6c4f2d9b7e13",
     "name": "Doors and windows · generic",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "author": {
       "name": "Built"
     },
     "licence": "CC0-1.0",
-    "description": "Generic parametric doors and windows: frame, leaf, mullions and glass drawn from their values, with their IFC mapping (Pset_DoorCommon, Pset_WindowCommon, operation and partitioning types). A starting point, not a product range.",
+    "description": "Generic parametric doors and windows: frame, leaf, mullions and glass drawn from their values, with their IFC mapping (Pset_DoorCommon, Pset_WindowCommon, operation and partitioning types), their plan symbols (a door's leaf and swing arc, a window's glass lines; Fine and Coarse) and a door and a window schedule. A starting point, not a product range.",
     "units": {
       "length": "mm",
       "angle": "deg"
@@ -17,16 +17,30 @@
     "requires": {
       "built": ">= 1.0",
       "features": [
-        "component.v1"
+        "component.v1",
+        "template.plan_symbol.v1",
+        "items.v1"
       ]
     },
     "files": {
-      "rows/d0a1c6e2f4b83057.builtpreset": "sha256:3302323f037ee046909473d72df485f872253bcd1ecdff37e4d5ed4555dd4434",
-      "rows/a7e3b9c2d1f04e68.builtpreset": "sha256:34faad12201a96f4b99815c32d60f9699e525e71bcdfbaf9ddc02358a38df41c"
+      "rows/d0a1c6e2f4b83057.builtpreset": "sha256:765bfbca74b2219a1ea351a4e2bccde6ca71a60a441d43b6d1b1129bf7ac39fc",
+      "rows/a7e3b9c2d1f04e68.builtpreset": "sha256:4d4b26b65fd8caa3233ec4be7c7353303b30fee71d64e8196384054626af02e9",
+      "items/schedules/door-schedule.json": "sha256:514348c73f6b2486660b9f8b17c5a56fda6e9d9db458e9bf2399c8d2d9406224",
+      "items/schedules/window-schedule.json": "sha256:8021f1973051ea5d1c5f9b58efb5e6e39a03f1568e6fd2070f132040e17ad83b"
     }
   },
   "rows": [
     "rows/d0a1c6e2f4b83057.builtpreset",
     "rows/a7e3b9c2d1f04e68.builtpreset"
+  ],
+  "items": [
+    {
+      "kind": "schedules",
+      "file": "items/schedules/door-schedule.json"
+    },
+    {
+      "kind": "schedules",
+      "file": "items/schedules/window-schedule.json"
+    }
   ]
 }

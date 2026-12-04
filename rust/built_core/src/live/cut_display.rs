@@ -458,14 +458,13 @@ fn outline(
                     ("Width", [corners[0], corners[1]]),
                     ("Height", [corners[1], corners[2]]),
                 ]);
+                // The fill's own plan symbol (its template's), where the
+                // copy stands: a door's leaf and arc, a window's glass line.
                 if let Some(fill) = group(scene.py(), t, uid) {
-                    let kind = crate::hosted_openings::symbol_of(&fill)?;
-                    let facing = reference::frame(t.groups[uid]).transform_vector3(-DVec3::Y);
-                    let front = world.inverse().transform_vector3(facing);
-                    let flipped = front.dot(frame.y_axis.truncate()) > 0.;
-                    lines.extend(crate::hosted_openings::symbol(
-                        corners, front, &kind, flipped,
-                    ));
+                    let to_host = world.inverse() * reference::frame(t.groups[uid]);
+                    for [a, b] in super::plan_symbols::of_group(scene, &fill, super::plan_symbols::Detail::Fine)? {
+                        lines.push([to_host.transform_point3(a), to_host.transform_point3(b)]);
+                    }
                 }
                 for corner in 0..8 {
                     let point = |index: usize| {

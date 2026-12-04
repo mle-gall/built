@@ -438,7 +438,7 @@ mod class_tests {
         assert_eq!(family_class(None, "door").as_deref(), Some("IfcDoor"));
         assert_eq!(family_class(None, "Plumbing Fixtures").as_deref(), Some("IfcSanitaryTerminal"));
         assert_eq!(family_class(Some(""), "Entourage"), None);
-        assert_eq!(family_host_role("Doors", Some("IfcDoor")).unwrap()["symbol"], "swing");
+        assert_eq!(family_host_role("Doors", Some("IfcDoor")).unwrap()["sill"], 0.);
         assert_eq!(family_host_role("Generic Models", Some("IfcWindow")).unwrap()["sill"], 900.);
         assert!(family_host_role("Furniture", Some("IfcFurniture")).is_none());
         assert!(family_host_role("Electrical Fixtures", None).is_some(), "a socket box is hosted too");

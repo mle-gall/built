@@ -278,8 +278,14 @@ fn emit(
     tagged: bool,
     crop: Option<&filter::Crop>,
     lines: bool,
+    cut: Option<&[[f64; 3]; 2]>,
     mut face: impl FnMut(u32) -> PyResult<(bool, Option<String>)>,
 ) -> PyResult<Option<[DVec3; 2]>> {
+    let below = |tri: &[[f64; 3]; 3]| {
+        cut.is_none_or(|[at, n]| {
+            tri.iter().all(|p| (DVec3::from_array(*p) - DVec3::from_array(*at)).dot(DVec3::from_array(*n)) < -1e-9)
+        })
+    };
     let st = &store.state;
     let mut shown = HashMap::new();
     let mut bounds = None;
@@ -340,7 +346,7 @@ fn emit(
                 let V3(x, y, z) = pos[i as usize];
                 [x, y, z]
             });
-            if crop.is_some_and(|c| !c.triangle(&tri)) {
+            if crop.is_some_and(|c| !c.triangle(&tri)) || !below(&tri) {
                 continue;
             }
             out.tris.push(tri);
@@ -435,6 +441,7 @@ pub fn collect(
             true,
             None,
             true,
+            None,
             |f| attrs.face(&store.inner, f),
         )?;
     }

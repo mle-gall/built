@@ -1,0 +1,69 @@
+{
+  "format": "built.library",
+  "v": 1,
+  "kind": "schedules",
+  "id": "door-schedule",
+  "rev": 1,
+  "name": "Door schedule",
+  "data": {
+    "format": "built.schedule",
+    "v": 1,
+    "name": "Door schedule",
+    "lists": "class == 'IfcDoor'",
+    "scope": {
+      "linked": true
+    },
+    "rows": "copy",
+    "columns": [
+      {
+        "key": "mark",
+        "title": "Mark",
+        "field": "copy.name",
+        "sort": "asc",
+        "total": "count"
+      },
+      {
+        "key": "type",
+        "title": "Type",
+        "field": "type.name"
+      },
+      {
+        "key": "w",
+        "title": "Width",
+        "field": "param.W",
+        "unit": "mm"
+      },
+      {
+        "key": "h",
+        "title": "Height",
+        "field": "param.H",
+        "unit": "mm"
+      },
+      {
+        "key": "hand",
+        "title": "Hand",
+        "field": "param.hand"
+      },
+      {
+        "key": "swing",
+        "title": "Swing",
+        "field": "param.swing"
+      },
+      {
+        "key": "fire",
+        "title": "Fire rating",
+        "field": "param.fire"
+      },
+      {
+        "key": "host",
+        "title": "Wall",
+        "field": "host.copy.name"
+      }
+    ],
+    "group": [],
+    "footer": {
+      "count": true,
+      "totals": true
+    }
+  }
+}

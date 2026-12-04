@@ -35,13 +35,13 @@ fn canonical(d: DVec3) -> DVec3 {
 }
 
 /// What a hosted copy declares (its `host_role`): the host classes it may
-/// sit in, the plan symbol drawn in its opening and its default sill. A
-/// copy without one is hosted the way older files were (by the legacy
+/// sit in and its default sill. What a plan draws in its opening is its
+/// template's plan symbol part (`live/plan_symbols.rs`), never a role's.
+/// A copy without one is hosted the way older files were (by the legacy
 /// table below), or not at all.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HostRole {
     pub hosts: Vec<String>,
-    pub symbol: String,
     /// Metres from the host face's lower edge.
     pub sill: f64,
     pub offset: f64,
@@ -57,10 +57,9 @@ pub(crate) struct HostRole {
 pub(crate) const DEFAULT_HOSTS: &[&str] = &["IfcWall"];
 
 /// Older files and copies placed before roles were declared: their hosted
-/// door or window took its symbol and sill from its class. Data for reading
-/// those files only; a new copy declares its role.
-const LEGACY_ROLES: &[(&str, &str, f64)] =
-    &[("IfcDoor", "swing", 0.), ("IfcWindow", "sash", 0.9), ("IfcOpeningElement", "", 0.)];
+/// fill took its sill from its class. Data for reading those files only; a
+/// new copy declares its role.
+const LEGACY_ROLES: &[(&str, f64)] = &[("IfcDoor", 0.), ("IfcWindow", 0.9), ("IfcOpeningElement", 0.)];
 
 /// An element drawn and classified before roles were declared (a box
 /// classed as a door standing in a wall): still found as hosted by the
@@ -81,7 +80,6 @@ impl HostRole {
             .unwrap_or_else(|| DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect());
         Some(Self {
             hosts,
-            symbol: o.get("symbol").and_then(|s| s.as_str()).unwrap_or("").to_owned(),
             sill: o.get("sill").and_then(|s| s.as_f64()).unwrap_or(0.) / 1000.,
             offset: o.get("offset").and_then(|v| v.as_f64()).unwrap_or(0.) / 1000.,
             class: o.get("fill_class").and_then(|s| s.as_str()).unwrap_or("").to_owned(),
@@ -90,7 +88,7 @@ impl HostRole {
         })
     }
     pub(crate) fn to_json(&self) -> serde_json::Value {
-        let mut v = serde_json::json!({"hosts": self.hosts, "symbol": self.symbol, "sill": self.sill * 1000.});
+        let mut v = serde_json::json!({"hosts": self.hosts, "sill": self.sill * 1000.});
         if self.offset != 0. { v["offset"] = (self.offset * 1000.).into(); }
         if !self.aperture.is_null() {
             v["aperture"] = self.aperture.clone();
@@ -104,9 +102,8 @@ impl HostRole {
         v
     }
     fn legacy(class: &str) -> Option<Self> {
-        LEGACY_ROLES.iter().find(|(c, ..)| *c == class).map(|&(_, symbol, sill)| Self {
+        LEGACY_ROLES.iter().find(|(c, ..)| *c == class).map(|&(_, sill)| Self {
             hosts: DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect(),
-            symbol: symbol.to_owned(),
             sill,
             offset: 0.,
             class: class.to_owned(),
@@ -136,7 +133,6 @@ impl HostRole {
             .unwrap_or_default();
         Ok(Some(Self::legacy(&class).unwrap_or(Self {
             hosts: DEFAULT_HOSTS.iter().map(|s| (*s).to_owned()).collect(),
-            symbol: String::new(),
             sill: 0.,
             offset: 0.,
             class,
@@ -170,42 +166,6 @@ pub(crate) fn aperture_size(g: &Obj, mut size: [f64; 2]) -> PyResult<[f64; 2]> {
         if let Some(value) = value { size[i] = value; }
     }
     Ok(size)
-}
-
-/// The symbol a hosted fill draws in its opening: its link's (written when
-/// placed), else its role's.
-pub(crate) fn symbol_of(fill: &Obj) -> PyResult<String> {
-    if let Some(link) = optional(&fill.getattr("ext")?, "wall_host")? {
-        if let Some(s) = optional(&link, "symbol")? {
-            return s.extract();
-        }
-    }
-    Ok(HostRole::of(fill)?.map(|r| r.symbol).unwrap_or_default())
-}
-/// Conventional opening symbol in the same frame as the fitted family.
-/// `kind` is the role's symbol: `swing` (a leaf's arc), `sash` (a sash's
-/// hinge lines), anything else none.
-pub(crate) fn symbol(corners: [DVec3; 4], front: DVec3, kind: &str, flipped: bool) -> Vec<[DVec3; 2]> {
-    let [a, b, c, d] = corners;
-    let (hinge, tip, high) = if flipped { (b, a, c) } else { (a, b, d) };
-    if kind != "swing" && kind != "sash" {
-        return vec![];
-    }
-    if kind == "sash" {
-        let latch = if flipped { (a + d) * 0.5 } else { (b + c) * 0.5 };
-        return vec![[hinge, latch], [latch, high]];
-    }
-    let radial = tip - hinge;
-    let forward = front.normalize_or_zero() * radial.length();
-    let mut lines = vec![[hinge, hinge + forward]];
-    let mut previous = tip;
-    for i in 1..=16 {
-        let angle = std::f64::consts::FRAC_PI_2 * i as f64 / 16.;
-        let next = hinge + radial * angle.cos() + forward * angle.sin();
-        lines.push([previous, next]);
-        previous = next;
-    }
-    lines
 }
 
 fn err() -> PyErr {

@@ -206,88 +206,102 @@ schedule*, and a steel pack a *Member list*.
 
 ### 2.1 The part
 
-A new content kind in templates (docs/templates.md §1.2, `contents[]`):
+A content kind in templates (docs/templates.md §1.2, `contents[]`), built
+in slice P1 (`live/plan_symbols.rs`):
 
 ```jsonc
 {"key": "plan", "name": "Plan symbol",
  "plan_symbol": {"detail": "fine",                  // coarse | fine
    "hides": ["leaf", "handle_*"],                   // part keys (or master child names) not drawn where this symbol draws
-   "pen": "thin",                                    // style pen class: thin | medium | cut
+   "pen": "thin",                                   // style pen class: thin | medium | cut
    "items": [
-     {"line": {"from": ["frame", "depth"], "to": ["frame", "depth + W - 2 * frame"]}},
-     {"arc":  {"center": ["frame", "depth"], "r": "W - 2 * frame", "from": 0, "to": 90}}],
-   "mirror": "hand == 'Right'"}}
+     {"polyline": {"points": [["frame", 0], ["frame + leaf_t", 0], ["frame + leaf_t", "-(W - 2 * frame)"], ["frame", "-(W - 2 * frame)"]], "closed": true}},
+     {"arc": {"center": ["frame", 0], "r": "W - 2 * frame", "from": -90, "to": 0}}],
+   "mirror": [{"when": "hand == 'Right'", "x": "W / 2"},
+              {"when": "swing == 'In'", "y": "depth / 2"}]}}
 ```
 
 Coordinates are template-local (x along the face, y through it, as the
-hosting frame in `hosted_openings.rs`), in the template's units, each a
-formula (`live/expr.rs`). Items are `line`, `arc`, `polyline`, `fill`
-(closed ring, brush from style). A template may hold one Coarse and one
-Fine part; a view asking Fine falls back to Coarse, and Coarse falls back
-to the projection. Show when applies as for any part. The editor draws
-them with the ordinary Line and Arc tools on the plan plane while editing
-(board *symbols*), each value taking `=`.
+hosting frame in `hosted_openings.rs`), in the template's units (mm), each
+a formula (`live/expr.rs`) over the template's parameters plus the extent
+of its box parts (`x_min`, `x_max`, `y_min`, `y_max`, unless a parameter
+has that key). Items are `line` (`from`, `to`), `arc` (`center`, `r`,
+`from` and `to` in degrees from +x), `polyline` (`points`, `closed`) and
+`fill` (a closed ring, drawn as its outline until a fill brush is wired),
+each with an optional `when`, `pen` and `repeat` (`{count, step: [dx,
+dy]}`, as a box part's). `mirror` reflects the whole symbol across `x = …`
+or `y = …` for each entry whose condition holds (a door's hand, the side it
+opens to). A template may hold one Coarse and one Fine part; a view asking
+Fine falls back to Coarse, and Coarse falls back to the projection. Show
+when applies as for any part. Drawing symbol parts with Line and Arc on the
+plan plane in the editor is slice P2.
 
-Rust: there is no part-kind enum; kinds are JSON keys tested in place. The
-new key `plan_symbol` gets a branch in `live/component.rs`
-`checked_parts` (validated, never built as geometry), `recipe_parts`
-(skipped), `content_labels` (*Plan symbol · 2D · n items*), in
-`live/template.rs` `Compiled::new` (compiled into `Compiled.symbols:
-Vec<PlanSymbol>`), and in `live/template/session.rs` `part_field` so the
-editor's `=` fields write it. The field is `hides`, not `replaces`, which
-already names a master child a recipe part lifts. `PlanSymbol { detail,
-hides: Vec<Glob>, pen, items: Vec<SymItem>, mirror: Option<Condition> }`
-holds pre-parsed expressions. `geometry_hash` ignores symbol parts, so
-editing a symbol rebuilds no 3D definition.
-`live/plan_symbols.rs::evaluate(copy) -> Vec<SymPrim>` returns 2D
-primitives in the copy's frame, cached by the copy's value key, so equal
-copies share one result.
+Rust: kinds are JSON keys tested in place. `plan_symbol` is never built as
+geometry (`checked_parts` and `recipe_parts` skip it); `content_labels`
+says *Plan symbol · 2D · Fine · n items*; `template.rs` `Compiled::new`
+compiles its formulas and conditions, and `evaluate_at` checks it reads for
+every type and Try case, naming the item ("Plan symbol item 2: radius −40
+mm"); `template/session.rs` `part_field` writes `plan_symbol.*` paths, so
+the editor's `=` fields reach it. `geometry_hash` ignores symbol parts, so
+editing a symbol rebuilds no 3D definition. Each part's group records its
+key (`ext["built.part"]`, set by `component.rs` `box_group` and the recipe
+part builder); a master's children match by name.
+`plan_symbols::evaluate` returns polylines in the copy's frame (arcs in 5°
+steps); a plan computes them once per value set (template, type, values).
 
 ### 2.2 How a view draws them
 
-In a frame whose resolved `plan_symbols` is not `off` and whose camera is a
-plan (looks down within 1°):
+A frame's detail is its `plan_symbols` field (`""` the view default,
+`off`, `coarse`, `fine`; the frame inspector's *Plan symbols*). The default
+is Fine until view templates (S2) carry `plan_symbols` and the owner
+settles the default by scale (§9 Q6): one constant,
+`sheet_frames/geometry.rs` `DEFAULT_PLAN_SYMBOLS`. In a frame whose detail
+is not `off` and whose camera is a plan (looks down within 1°):
 
-1. The HLR input (`sheets/geometry.rs` `sheet_frame_geometry`) excludes
-   the hard and soft edges of every part whose key matches `hides` of a
-   symbol that draws at this detail, for copies whose symbol is shown. The parts still
-   **occlude** (their triangles stay in `hlr.rs` `Occluders`), so nothing
-   behind a door leaf shows through it; only their own lines are dropped.
-   Each part's child group records its key (`ext["built.part"]`, new, set
-   by `component.rs` `box_group` and the recipe-part builder); a master's
-   children match by name.
-2. `sheets/symbols.rs::place(frame, copies)` transforms each copy's
-   `SymPrim`s by its world placement, projects them to the plan, clips them
-   to the crop, and appends them to the frame's `Drawing` as
-   `KIND_SYMBOL` rows with the copy's tag (so DWG layers follow tags) and a
-   `block` id (§5.2).
-3. The section cap is unchanged: symbols are ink over the cut.
+1. The capture (`sheets/redraw/capture.rs`, R1's hook) notes every template
+   copy its walk enters. When the walk ends it asks
+   `plan_symbols::place` for each copy's symbol at the frame's detail.
+   With a section plane, only copies the plane crosses draw a symbol (the
+   doors and windows of the storey being cut, not those above or below);
+   without one, every copy does.
+2. For those copies, the parts whose key matches `hides` draw **no
+   lines** and **no cut**: their faces the section plane crosses are left
+   out of the hidden-line input, so a closed leaf leaves no cut rectangle
+   in the opening; faces wholly below the plane stay and still occlude.
+3. The symbol's lines, transformed by the copy's world placement, are
+   projected like the drawing and appended to the frame's `Drawing` as
+   `KIND_SYMBOL` rows (`KIND_SYMBOL_MEDIUM`, `KIND_SYMBOL_CUT` for the
+   other pens) with the copy's tag, so tag styles and DWG layers follow
+   tags. The page paints them with the edge, profile or cut pen, over the
+   projection; PDF, SVG and DXF exports read the same stored drawing.
 
-Elevations, sections and 3D views ignore symbols. The model viewport also
-draws them in a plan camera when *View › Plan symbols* is on (the existing
-cut overlay, `live/cut_display.rs`, takes the same primitives instead of
-`hosted_openings::symbol`).
+Elevations, sections and 3D views ignore symbols. The model viewport's
+cut overlay of a selected opening (`live/cut_display.rs`) draws the fill's
+plan symbol, and the place tool previews the symbol of the copy being
+placed (`tools/place_group.rs`, `plan_symbol` from the adapter). A *View ›
+Plan symbols* toggle for every copy in a plan camera is left for later.
 
 ### 2.3 Migration out of `hosted_openings.rs`
 
-- `HostRole.symbol`, `LEGACY_ROLES`' symbol column, `symbol_of`, and
-  `symbol()` are **deleted**. `live/cut_display.rs:462` and
-  `tools/place_group.rs:347` draw the copy's plan symbol from 2.1 (the
-  place tool previews it from the template being placed).
-- The hosted role keeps `hosts`, `sill`, `offset` (geometry, not trade).
-- `addons/doors-windows-generic` (already CC0, `component.v1`) becomes the
-  **openings add-on**: its door gains a Fine part (leaf line + 90° arc,
-  mirrored by `hand`, flipped by `swing`) and a Coarse part (opening line);
-  its window gains a Fine part (sash lines at the glass plane, one per
-  `lights`) and a Coarse part. `hides` lists `leaf`, `handle_*` and
-  `glass`, `mullion_*`. Pack `version` 2.0.0, `requires.features`
-  `template.plan_symbol.v1`.
-- **Files from today** whose hosted copies say `symbol: swing|sash` and
-  whose template has no plan symbol: on open, each such template gets the
-  generated symbol part written into the model's preset (a migration in
-  `live/presets.rs`, the shapes `symbol()` draws today, as data), so the
-  viewport overlay keeps its swing and plans gain it. After this,
+- `HostRole.symbol`, `LEGACY_ROLES`' symbol column, `symbol_of` and
+  `symbol()` are deleted, and links (`ext.wall_host`) no longer carry a
+  `symbol`. The hosted role keeps `hosts`, `sill`, `offset` (geometry, not
+  trade).
+- `addons/doors-windows-generic` is the **openings add-on** 2.0.0
+  (`requires.features` `template.plan_symbol.v1`, `items.v1`): its door
+  has a Fine part (the open leaf and its 90° arc, mirrored by `hand`,
+  flipped by `swing`) and a Coarse part (a line across the opening), both
+  hiding `leaf` and `handle_*`; its window a Fine part (two glass lines per
+  light, the mullions' outlines) and a Coarse part, hiding `glass` and
+  `mullion*`. It ships *Door schedule* and *Window schedule* as pack items.
+- **Files from today** whose templates' host role says `symbol: swing |
+  sash` and which have no plan symbol part: on open (and on install), the
+  template gets a generated part (`live/presets.rs` `migrate_symbols`, the
+  shapes `symbol()` drew, as data over the box parts' extent) and the role
+  forgets the word. `import-defaults.json` names no symbol. After this,
   `rg -i "swing|sash" rust/` finds only that migration's table.
+- Imported .rfa families and plain groups classed as doors carry no
+  template, so they draw no symbol.
 
 ---
 

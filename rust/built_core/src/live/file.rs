@@ -320,6 +320,7 @@ fn load_rows(scene: &Obj<'_>, ext: &Bound<'_, PyDict>, rows: Vec<Row>) -> PyResu
                     presets::bind_face_keys(&t, &mut p);
                     presets::version_faces(&mut p, true);
                     presets::migrate_when(&mut p);
+                    presets::migrate_symbols(&mut p);
                     Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p);
                 }
                 ext.del_item("built.presets")?;
