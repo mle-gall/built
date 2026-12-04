@@ -83,7 +83,7 @@ fn igz_load_into<'p>(
     let count = codec.getattr("_repair_count")?;
     let finite_token = finite.call_method1("set", (vec![false],))?;
     let count_token = count.call_method1("set", (vec![0],))?;
-    let result = (|| -> PyResult<()> {
+    let load = || -> PyResult<()> {
         let cb = progress.filter(|c| c.is_truthy().unwrap_or(false));
         codec.call_method1(
             "_load_into_inner",
@@ -99,8 +99,18 @@ fn igz_load_into<'p>(
         if let Some(cb) = cb {
             cb.call1((1., "Finishing…"))?;
         }
+        let read = scene.getattr("_document_read")?;
+        let lease = read.cast::<crate::document_registry::DocumentRead>()?.get().publish(py, link_meshes.is_none())?;
+        scene.setattr("_document_lease", Py::new(py, lease)?)?;
         Ok(())
-    })();
+    };
+    let mut result = load();
+    if result.as_ref().is_err_and(|e| e.is_instance_of::<crate::document_registry::RevisionChanged>(py)) {
+        result = load();
+    }
+    if scene.hasattr("_document_read")? {
+        scene.delattr("_document_read")?;
+    }
     finite.call_method1("reset", (finite_token,))?;
     count.call_method1("reset", (count_token,))?;
     if suspend_gc {

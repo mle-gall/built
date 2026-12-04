@@ -112,6 +112,8 @@ pub struct LinkMeshes {
     previous: Py<PyDict>,
     #[pyo3(get)]
     reused: Py<PySet>,
+    selected_uids: Option<HashSet<String>>,
+    filter: Option<Py<PyAny>>,
     filtered: bool,
     #[pyo3(get)]
     proto_uids: HashMap<i64, String>,
@@ -127,15 +129,100 @@ fn entries<'p>(d: &Obj<'p>, name: &str) -> PyResult<Vec<Obj<'p>>> {
         rows.try_iter()?.collect()
     }
 }
+/// Evaluate file-metadata facets with the same expression engine as Navigator.
+/// Geometry-dependent facets use the normal scene index after hydration.
+fn metadata_filter(expr: &Obj) -> PyResult<bool> {
+    let Some(d) = expr.cast::<PyDict>().ok() else {
+        return Ok(false);
+    };
+    for key in ["all", "any"] {
+        if let Some(children) = d.get_item(key)? {
+            for child in children.try_iter()? {
+                if !metadata_filter(&child?)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+    }
+    if let Some(child) = d.get_item("not")? {
+        return metadata_filter(&child);
+    }
+    Ok(d.contains("text")?
+        || d.get_item("facet")?
+            .and_then(|v| v.extract::<String>().ok())
+            .is_some_and(|s| {
+                matches!(
+                    s.as_str(),
+                    "name" | "uid" | "path" | "depth" | "class" | "type" | "predefined_type"
+                )
+            }))
+}
+
+fn filtered_uids(payload: &Obj, filter: &Obj) -> PyResult<Option<HashSet<String>>> {
+    if !metadata_filter(filter)? {
+        return Ok(None);
+    }
+    let py = payload.py();
+    let rows = PyDict::new(py);
+    let mut stack: Vec<_> = entries(payload, "groups")?
+        .into_iter()
+        .map(|g| (g, String::new(), 0))
+        .collect();
+    while let Some((g, path, depth)) = stack.pop() {
+        let (Ok(uid), Ok(name)) = (g.get_item("uid"), g.get_item("name")) else {
+            return Ok(None);
+        };
+        if !name.is_truthy()? {
+            return Ok(None);
+        }
+        let row = PyDict::new(py);
+        row.set_item("uid", &uid)?;
+        row.set_item("name", &name)?;
+        row.set_item("path", &path)?;
+        row.set_item("depth", depth)?;
+        if let Some(ifc) = g
+            .get_item("ifc")
+            .ok()
+            .and_then(|v| v.cast_into::<PyDict>().ok())
+        {
+            for key in ["class", "type", "predefined_type"] {
+                row.set_item(key, ifc.get_item(key)?)?;
+            }
+        }
+        let prefix = if depth == 0 {
+            name.extract::<String>()?
+        } else {
+            format!("{path}/{}", name.str()?)
+        };
+        stack.extend(
+            entries(&g, "children")?
+                .into_iter()
+                .map(|c| (c, prefix.clone(), depth + 1)),
+        );
+        rows.set_item(rows.len(), row)?;
+    }
+    let mut wanted = HashSet::new();
+    for key in py
+        .import("built_core.facets")?
+        .call_method1("evaluate", (&rows, filter))?
+        .try_iter()?
+    {
+        wanted.insert(rows.get_item(key?)?.unwrap().get_item("uid")?.extract()?);
+    }
+    Ok(Some(wanted))
+}
 #[pymethods]
 impl LinkMeshes {
     #[new]
-    #[pyo3(signature=(path,registry,previous=None,*,filtered=false))]
+    #[pyo3(signature=(path,registry,previous=None,*,filtered=false,selected_uids=None,filter=None))]
     fn new(
         path: &Obj,
         registry: Py<PyAny>,
         previous: Option<&Obj>,
         filtered: bool,
+        selected_uids: Option<Vec<String>>,
+        filter: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
         let py = path.py();
         let cache = PyDict::new(py);
@@ -158,6 +245,8 @@ impl LinkMeshes {
             path: path.str()?.to_string(),
             registry,
             previous: cache.unbind(),
+            filter,
+            selected_uids: selected_uids.map(|ids| ids.into_iter().collect()),
             filtered,
             reused: PySet::empty(py)?.unbind(),
             proto_uids: HashMap::new(),
@@ -257,6 +346,67 @@ impl LinkMeshes {
         )
             .into_pyobject(py)
     }
+    /// Keep placement metadata intact for occurrence lookup and ancestor transforms.
+    /// Exact pools and nested wrappers require the existing full dependency reader.
+    pub(crate) fn restrict_members<'p>(&self, payload: &Obj<'p>) -> PyResult<HashSet<String>> {
+        let filtered;
+        let wanted = match &self.filter {
+            Some(f) => {
+                filtered = filtered_uids(payload, f.bind(payload.py()))?;
+                filtered.as_ref()
+            }
+            None => self.selected_uids.as_ref(),
+        };
+        let Some(wanted) = wanted else {
+            return Ok(HashSet::new());
+        };
+        let mut stack: Vec<_> = entries(payload, "groups")?
+            .into_iter()
+            .map(|g| (g, false))
+            .collect();
+        let mut blocks = vec![(payload.clone(), false)];
+        let mut protos = HashSet::new();
+        while let Some((g, parent)) = stack.pop() {
+            if g.call_method1("get", ("ext", PyDict::new(g.py())))?
+                .contains("link")?
+            {
+                return Ok(HashSet::new());
+            }
+            let uid = g.call_method1("get", ("uid", ""))?.str()?.to_string();
+            let keep = parent || wanted.contains(&uid);
+            if keep {
+                if let Ok(code) = g.get_item("proto") {
+                    protos.insert(code.extract::<usize>()?);
+                }
+            }
+            stack.extend(entries(&g, "children")?.into_iter().map(|c| (c, keep)));
+            blocks.push((g, keep));
+        }
+        blocks.extend(
+            entries(payload, "protos")?
+                .into_iter()
+                .enumerate()
+                .map(|(i, b)| (b, protos.contains(&i))),
+        );
+        if !entries(payload, "kept_components")?.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let mut skipped = HashSet::new();
+        let mut needed = HashSet::new();
+        for (block, keep) in blocks {
+            if let Ok(geom) = block.get_item("geom") {
+                let member = geom.get_item("member")?.extract::<String>()?;
+                if keep {
+                    needed.insert(member);
+                } else {
+                    skipped.insert(member);
+                    block.del_item("geom")?;
+                }
+            }
+        }
+        skipped.retain(|name| !needed.contains(name));
+        Ok(skipped)
+    }
     fn unchanged_members<'p>(&mut self, archive: &Obj<'p>, payload: &Obj<'p>) -> PyResult<Obj<'p>> {
         let py = payload.py();
         let protos = entries(payload, "protos")?
@@ -288,8 +438,16 @@ impl LinkMeshes {
                 .get_item("member")?
                 .extract::<String>()?;
             if !self.compressed.contains_key(&member) {
-                self.compressed
-                    .insert(member.clone(), compressed_stamp(archive, &member)?);
+                let read = || compressed_stamp(archive, &member);
+                let digest = if let Some(lease) = archive.getattr_opt("_document_lease")? {
+                    lease
+                        .cast::<crate::document_registry::DocumentRead>()?
+                        .get()
+                        .compressed_digest(py, &member, read)?
+                } else {
+                    read()?
+                };
+                self.compressed.insert(member.clone(), digest);
             }
             let identity = if b.is(payload) {
                 ("loose",).into_pyobject(py)?

@@ -81,42 +81,57 @@ fn igz_read_geometry_members<'p>(
     }
     let out = py.import("built_core")?.call_method0("GeometryMembers")?;
     out.setattr("built_format", built_format)?;
-    if !names.is_empty() {
-        let module = py.import("core._native")?.getattr("native")?;
-        if let Ok(reader) = module.getattr("igz_read_geometry") {
-            if !reader.is_none() {
-                if let Err(err) = codec.call_method1(
-                    "_read_geometry_native",
-                    (reader, archive, path, payload, &names, &out),
-                ) {
-                    if !err.is_instance_of::<pyo3::exceptions::PyException>(py) {
-                        return Err(err);
+    let read = |names: &Bound<PyList>| -> PyResult<()> {
+        if !names.is_empty() {
+            let module = py.import("core._native")?.getattr("native")?;
+            if let Ok(reader) = module.getattr("igz_read_geometry") {
+                if !reader.is_none() {
+                    if let Err(err) = codec.call_method1(
+                        "_read_geometry_native",
+                        (reader, archive, path, payload, &names, &out),
+                    ) {
+                        if !err.is_instance_of::<pyo3::exceptions::PyException>(py) {
+                            return Err(err);
+                        }
+                        py.import("logging")?
+                            .call_method1("getLogger", ("formats.igz",))?
+                            .call_method1(
+                                "warning",
+                                (
+                                    "Native geometry reader failed, using Python: %s",
+                                    err.value(py),
+                                ),
+                            )?;
+                        for name in names {
+                            if out.contains(&name)? {
+                                out.del_item(name)?;
+                            }
+                        }
+                        out.getattr("checked")?.call_method0("clear")?;
                     }
-                    py.import("logging")?
-                        .call_method1("getLogger", ("formats.igz",))?
-                        .call_method1(
-                            "warning",
-                            (
-                                "Native geometry reader failed, using Python: %s",
-                                err.value(py),
-                            ),
-                        )?;
-                    out.call_method0("clear")?;
-                    out.getattr("checked")?.call_method0("clear")?;
                 }
             }
         }
-    }
-    let missing = PyList::empty(py);
-    for n in names.iter() {
-        if !out.contains(&n)? {
-            missing.append(n)?
+        let missing = PyList::empty(py);
+        for n in names.iter() {
+            if !out.contains(&n)? {
+                missing.append(n)?
+            }
         }
+        out.call_method1(
+            "update",
+            (codec.call_method1("_read_members", (archive, missing))?,),
+        )?;
+        Ok(())
+    };
+    if let Some(lease) = archive.getattr_opt("_document_lease")? {
+        lease
+            .cast::<crate::document_registry::DocumentRead>()?
+            .get()
+            .hydrate(&names, &out, read)?;
+    } else {
+        read(&names)?;
     }
-    out.call_method1(
-        "update",
-        (codec.call_method1("_read_members", (archive, missing))?,),
-    )?;
     Ok(out)
 }
 #[pyfunction]
