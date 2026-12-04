@@ -348,6 +348,7 @@ def test_folder_overrides_and_aliases_saved_under_source_keys(tmp_path):
 @pytest.mark.perf
 @pytest.mark.skipif(not os.environ.get("BUILT_PERF"), reason="release performance budget")
 def test_first_warm_mount_of_open_survey(tmp_path):
+    import gc
     from time import perf_counter
     from tests.test_library_huge_perf import large_document
 
@@ -355,6 +356,10 @@ def test_first_warm_mount_of_open_survey(tmp_path):
     editor = Scene()
     igz.load_into(editor, path)
     hosts = [Scene(), Scene()]
+    # The fixture builder creates thousands of temporary Python records before
+    # the editor opens. Start with a settled heap, as when mounting an idle tab.
+    # Automatic collection remains enabled throughout both timed operations.
+    gc.collect()
     for host in hosts:
         start = perf_counter()
         wrapper = mount(host, path)
