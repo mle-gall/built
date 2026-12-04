@@ -1,5 +1,6 @@
 """Drawing ownership, revision freezing, placement scope and capture parity."""
 from concurrent.futures import ThreadPoolExecutor
+import os
 from types import SimpleNamespace
 from time import perf_counter
 
@@ -235,14 +236,17 @@ def test_a_document_with_only_shaded_plans_uses_the_same_edit_scope(monkeypatch)
 
 @pytest.fixture(scope="module", params=["painted", "survey"])
 def large_sheet_scene(request, tmp_path_factory):
+    return _storey_scene(tmp_path_factory.mktemp("sheet-capture"), request.param)
+
+
+def _storey_scene(folder, kind):
     from built_core import links
     from built_core.scene import Scene
     from formats import igz
     from tests.test_big_model_budgets import painted_model
     from tests.test_library_huge_perf import large_document
-    folder = tmp_path_factory.mktemp("sheet-capture")
     path = folder / "storey.built"
-    if request.param == "painted":
+    if kind == "painted":
         painted_model(path)
     else:
         host = Scene()
@@ -291,6 +295,7 @@ def test_storey_capture_slices_and_worker_budget(large_sheet_scene, direction):
     assert max(cpu) <= 4
     assert elapsed < 2
 
+
 def test_an_issued_legacy_sheet_keeps_each_frame_without_a_uid():
     from built_core.composition import MarcoVista
     from built_render import sheet_frames
@@ -306,3 +311,92 @@ def test_an_issued_legacy_sheet_keeps_each_frame_without_a_uid():
     data, _, _, errors = sheet_frames.frame_contents(reopened, [sheet])
     assert not errors
     assert not np.array_equal(data[first._doc_key]["segs"], data[second._doc_key]["segs"])
+
+
+@pytest.mark.perf
+def test_garage_plan_worker_budget():
+    from built_render import sheet_frames
+    from tests.test_big_model_budgets import _grid
+
+    view, _, frame, _, _ = fixture()
+    scene = view.source_viewport.scene
+    _grid(scene.mesh, 100)  # 20,000 triangles, all inside the paper crop.
+    frame.cam_target = (50., 50., 0.)
+    frame.w_mm = frame.h_mm = 220.
+    frame.scale_n = 500
+    samples = []
+    with ThreadPoolExecutor(1) as pool:
+        for _ in range(3):
+            task = sheet_frames.prepare_drawing(view.source_viewport, frame)
+            while not task.advance():
+                pass
+            start = perf_counter()
+            drawing = pool.submit(task.draw).result()
+            samples.append(1000 * (perf_counter() - start))
+            assert len(drawing["segs"]) > 0
+    print(f"20,000 triangles, worker times in ms {samples}")
+    assert np.median(samples) < 50
+
+
+@pytest.mark.perf
+@pytest.mark.slow
+@pytest.mark.skipif(os.environ.get("BUILT_PERF") != "1", reason="run the 80-view benchmark with BUILT_PERF=1")
+def test_background_set_finishes_the_front_sheet_first(tmp_path, monkeypatch):
+    import pickle
+    from time import sleep
+    from built_core import Vec3
+    from built_core.camera import OrbitCamera
+    from built_core.composition import Composicion, MarcoVista
+    from built_core.section import SectionPlane
+    from built_render import sheet_frames
+
+    scene = _storey_scene(tmp_path, "survey")
+    plane = SectionPlane(Vec3(0, 51.25, 0), Vec3(0, 1, 0))
+    scene.section_planes.append(plane)
+    scene.set_active_section(plane)
+    for level in range(40):
+        sheet = Composicion(name=f"Storey {level + 1}")
+        for direction in ("top", "front"):
+            sheet.frames.append(MarcoVista(view_key="std:" + direction, scale_n=100,
+                                w_mm=200, h_mm=150, cam_target=(52 + level / 20, 52, 0),
+                                style="vectorial"))
+        scene.compositions.append(sheet)
+    source = SimpleNamespace(scene=scene, camera=OrbitCamera())
+    view = SimpleNamespace(source_viewport=source, window=lambda: None)
+    front = scene.compositions[20]
+    original = sheet_frames.prepare_drawing
+    completions = []
+
+    class ObservedTask:
+        def __init__(self, source, frame, *args):
+            self.task = original(source, frame, *args)
+            self.key = frame._doc_key
+
+        def __getattr__(self, name):
+            return getattr(self.task, name)
+
+        def draw(self):
+            drawing = self.task.draw()
+            completions.append((self.key, perf_counter() - start, len(pickle.dumps(drawing, protocol=5))))
+            return drawing
+
+    monkeypatch.setattr(sheet_frames, "prepare_drawing", ObservedTask)
+    ticks = []
+    start = perf_counter()
+    while True:
+        tick_start = perf_counter()
+        pending = sheet_frames._redraw_tick(view, front)
+        tick = perf_counter() - tick_start
+        ticks.append(tick * 1000)
+        assert perf_counter() - start < 60
+        if not pending:
+            break
+        sleep(max(0, 1 / 60 - tick))
+    assert len(completions) == 80
+    assert [row[0] for row in completions[:2]] == [f._doc_key for f in front.frames]
+    largest = max(row[2] for row in completions)
+    print(f"Front sheet {completions[1][1]:.3f} s, set {perf_counter() - start:.3f} s, "
+          f"slowest model-thread tick {max(ticks):.3f} ms, largest drawing payload {largest:,} bytes")
+    assert completions[1][1] < 3
+    assert max(ticks) < 16
+    assert largest < 30_000_000
