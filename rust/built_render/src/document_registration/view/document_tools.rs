@@ -170,7 +170,10 @@ fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
     let placed = !ext.is_none() && ext.get_item("built.component").is_ok();
     if placed && ext.get_item("built.component")?.contains("linked_template")? {
         match api.call_method1("component_source_mount", (&scene, &group)) {
-            Ok(mount) if !mount.is_none() => { view.call_method1("_offer_link_source", (mount,))?; }
+            Ok(mount) if !mount.is_none() => {
+                let path = links.call_method1("link_of", (&mount,))?.get_item("path")?;
+                super::calls::open_link_source(&view.call_method0("window")?, &path, &mount)?;
+            }
             _ => { view.call_method1("flash_status", ("Linked template unavailable · see Problems",))?; }
         }
         return Ok(none(py));
