@@ -125,15 +125,12 @@ impl LineTool {
     }
 
     /// A segment along existing edges (both ends on vertices of a grid an
-    /// overview zoom snaps to) adds no edge and splits no face: its empty
-    /// step is taken back and the status line says so, never silence.
-    fn nothing_drawn(answer: &Answer, host: &mut dyn ToolHost) -> bool {
-        if !(answer.ok && answer.face_delta == 0 && answer.edge_delta == Some(0)) {
-            return false;
+    /// overview zoom snaps to) adds no edge and splits no face: the status
+    /// line says so, never silence. The chain goes on as after any segment.
+    fn say_if_nothing_drawn(answer: &Answer, host: &mut dyn ToolHost) {
+        if answer.ok && answer.face_delta == 0 && answer.edge_delta == Some(0) {
+            host.message("On an existing edge: nothing to split", &[]);
         }
-        host.run(&Command { name: "undo", args: serde_json::json!({}) });
-        host.message("On an existing edge: nothing to split", &[]);
-        true
     }
 
     fn retype_state(&self, start: P3, end: P3) -> Retype {
@@ -145,14 +142,7 @@ impl LineTool {
     fn draw_segment(&mut self, start: P3, end: P3, offset: P3, mut last: Retype, ended: bool,
                     host: &mut dyn ToolHost) -> bool {
         let answer = self.add_edge(start, end, Some(offset), host);
-        if Self::nothing_drawn(&answer, host) {
-            if let Some(c) = self.chain.as_mut() {
-                c.vertices.push(end);
-                c.start = end;
-                self.hover = Some(end);
-            }
-            return false;
-        }
+        Self::say_if_nothing_drawn(&answer, host);
         if !answer.ok {
             return false;
         }
@@ -188,16 +178,16 @@ impl LineTool {
             Some(p) => Self::add_path(p, host),
             None => self.add_edge(start, world, None, host),
         };
-        let empty = Self::nothing_drawn(&answer, host);
+        Self::say_if_nothing_drawn(&answer, host);
         let ended = kind == Some("close") || answer.face_delta > 0;
-        self.last = (answer.ok && !empty).then(|| Retype { ended, token: answer.revision, ..last });
+        self.last = answer.ok.then(|| Retype { ended, token: answer.revision, ..last });
         if ended {
             self.reset();
         } else if let Some(c) = self.chain.as_mut() {
             c.vertices.push(world);
             c.start = world;
         }
-        Reply { consumed: true, redraw: true, committed: answer.ok && !empty }
+        Reply { consumed: true, redraw: true, committed: answer.ok }
     }
 
     fn retype_ready(&mut self, host: &mut dyn ToolHost) -> bool {

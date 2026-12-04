@@ -153,13 +153,11 @@ fn line_retype_undoes_and_redraws_from_the_same_start() {
 }
 
 #[test]
-fn line_along_existing_edges_says_it_split_nothing_and_leaves_no_step() {
+fn line_along_existing_edges_says_it_split_nothing() {
     let mut h = Fake { edges: Some(0), ..Fake::default() };
     let mut t = line::LineTool::default();
     t.event(&ToolEvent::Click(at(0., 0., 0.)), &mut h);
-    let r = t.event(&ToolEvent::Click(at(1., 0., 0.)), &mut h);
-    assert!(!r.committed);
-    assert!(h.log.iter().any(|l| l.starts_with("undo")), "{:?}", h.log);
+    t.event(&ToolEvent::Click(at(1., 0., 0.)), &mut h);
     assert_eq!(h.messages, ["On an existing edge: nothing to split"]);
     // The chain goes on from there: the next segment that adds an edge draws.
     h.edges = Some(1);
