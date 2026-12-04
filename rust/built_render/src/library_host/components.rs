@@ -256,6 +256,15 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
             return none;
         }
         let mut d = val(py, &info)?;
+        if let Some(problems) = scene.getattr_opt("_linked_template_problems")? {
+            let mut messages = Vec::new();
+            for (reason, affected) in problems.cast::<PyDict>()? {
+                if groups.iter().any(|g| affected.contains(g).unwrap_or(false)) {
+                    messages.push(reason.extract::<String>()?);
+                }
+            }
+            d["linked_problems"] = json!(messages);
+        }
         let table = built_types::Table::from_value(&d["table"]).ok();
         let first = d["ids"][0].as_str().map(String::from);
         d["type_label"] = json!(match (&first, &table) {

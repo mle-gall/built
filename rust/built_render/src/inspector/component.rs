@@ -240,6 +240,14 @@ impl Component {
         let d = self.data.clone();
         let owners = d["owners"].clone();
         let n = owners.as_array().map_or(0, Vec::len);
+        if let Some(problems) = d["linked_problems"].as_array().filter(|p| !p.is_empty()) {
+            kit::disclosure(ui, "linked template problems", "Problems", true, |ui| {
+                for problem in problems {
+                    ui.label(egui::RichText::new(label(problem)).font(tokens::meta()).color(tokens::WARN));
+                }
+            });
+            if d["missing"] == true { return; }
+        }
         if d["missing"] == true {
             kit::disclosure(ui, "component record", "Component", true, |ui| {
                 ui.label(egui::RichText::new("Its template is missing from this model.").font(tokens::meta()).color(tokens::WARN));
