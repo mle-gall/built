@@ -22,6 +22,7 @@ pub(crate) use junction::hosting::{cut_for, hosted_choices, hosted_cut, hosted_l
 mod meetings;
 mod pack;
 mod presets;
+pub(crate) mod linked_templates;
 pub(crate) mod template;
 pub(crate) mod profile;
 mod profile_faces;

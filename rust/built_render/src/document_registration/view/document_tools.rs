@@ -168,6 +168,16 @@ fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
     let ext = optional(&group, "ext")?;
     let api = py.import("built_core.command_protocol")?;
     let placed = !ext.is_none() && ext.get_item("built.component").is_ok();
+    if placed && ext.get_item("built.component")?.contains("linked_template")? {
+        match api.call_method1("component_source_mount", (&scene, &group)) {
+            Ok(mount) if !mount.is_none() => {
+                let path = links.call_method1("link_of", (&mount,))?.get_item("path")?;
+                super::calls::open_link_source(&view.call_method0("window")?, &path, &mount)?;
+            }
+            _ => { view.call_method1("flash_status", ("Linked template unavailable · see Problems",))?; }
+        }
+        return Ok(none(py));
+    }
     let applied = !ext.is_none() && ext.get_item("built.live").is_ok()
         && api.call_method1("junction_record",(&scene,group.getattr("uid")?))
             .is_ok_and(|r| r.get_item("detail").is_ok_and(|d| !d.is_none()));

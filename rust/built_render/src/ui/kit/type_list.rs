@@ -450,6 +450,7 @@ pub fn type_grid_with_formulas(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, o
                         if c.kind == "try" && !cell.starts_with('✓') && !cell.is_empty() { cresp.on_hover_text(&cell); }
                         let mut job = egui::text::LayoutJob::single_section(cell, egui::TextFormat { font_id: body(), color, italics, ..Default::default() });
                         job.wrap.max_rows = 1;
+                        job.wrap.max_width = cw - 6.;
                         let g = ui.painter().layout_job(job);
                         leading(ui.painter(), cr, cr.min.x + 4.0, g, color);
                         continue;

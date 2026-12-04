@@ -70,7 +70,14 @@ pub(crate) fn library_items(ctx: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
         for t in proto(py)?.call_method1("component_templates", (scene,))?.try_iter()? {
             let t = val(py, &t?)?;
             if seen.insert(t["uid"].as_str().unwrap_or("").to_owned()) {
-                let mut it = item(&t, "model", "In this model");
+                let mut it = match t["linked_source"].as_str() {
+                    Some(label) => {
+                        let mut it = item(&t, "linked", label);
+                        it["file"] = t["linked_file"].clone();
+                        it
+                    }
+                    None => item(&t, "model", "In this model"),
+                };
                 it["uses"] = json!(uses(&t));
                 out.push(it);
             }
@@ -129,7 +136,7 @@ pub(crate) fn template_thumbnail(py: Python<'_>, scene: Option<&Bound<'_, PyAny>
     let id = table.as_ref().and_then(|tb| tb.sorted().get(tb.rows.len() / 2).map(|&i| tb.rows[i].id.clone()));
     // A drawn component's master lives in its model: built there (a
     // detached copy, nothing filed); pack templates in a scratch scene.
-    let scratch = match scene.filter(|_| t["values"]["master"].is_string()) {
+    let scratch = match scene.filter(|_| t["values"]["master"].is_string() || t["linked_template"].is_object()) {
         Some(s) => s.clone(),
         None => py.import("built_core.scene")?.getattr("Scene")?.call0()?,
     };
@@ -249,6 +256,15 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
             return none;
         }
         let mut d = val(py, &info)?;
+        if let Some(problems) = scene.getattr_opt("_linked_template_problems")? {
+            let mut messages = Vec::new();
+            for (reason, affected) in problems.cast::<PyDict>()? {
+                if groups.iter().any(|g| affected.contains(g).unwrap_or(false)) {
+                    messages.push(reason.extract::<String>()?);
+                }
+            }
+            d["linked_problems"] = json!(messages);
+        }
         let table = built_types::Table::from_value(&d["table"]).ok();
         let first = d["ids"][0].as_str().map(String::from);
         d["type_label"] = json!(match (&first, &table) {
@@ -587,6 +603,9 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
     let family = groups.iter().all(|g| ext_of(g, "library_family_type").ok().flatten().is_some()) && !groups.iter().any(|g| ext_of(g, "built.component").ok().flatten().is_some());
     let p = proto(py)?;
     match verb {
+        "duplicate_locally" => {
+            p.call_method1("component_duplicate_locally", (&history, &owners))?;
+        }
         "follow" if owners.len() == 1 => {
             let row = p.call_method1("live_repeat", (&scene, &owners[0]))?;
             if !row.is_none() {

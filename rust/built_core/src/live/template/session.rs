@@ -328,6 +328,9 @@ fn template_edit_begin<'p>(
     let table = current(py, root(&scene)?).unwrap_or_default();
     let mut plain_copy = false;
     let (state, working, junction, dims) = if let Some(state) = component::copy_state(&g)? {
+        if state.contains_key("linked_template") {
+            return Err(invalid("Edit this template in its source document, or duplicate it locally"));
+        }
         let uid = state
             .get("preset")
             .and_then(Value::as_str)
