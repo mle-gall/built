@@ -659,6 +659,15 @@ def replay(path, mode):
                 unique_stores=store_count, source_member_bytes=source_bytes, packed_bytes=packs)
 
 
+def record_link_measurement(name, data):
+    print(json.dumps(data), flush=True)
+    destination = os.environ.get("BUILT_LINK_RESULTS")
+    if destination:
+        folder = Path(destination)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{name}.json").write_text(json.dumps(data, indent=2) + "\n")
+
+
 @pytest.mark.perf
 @pytest.mark.skipif(os.environ.get("BUILT_PERF") != "1", reason="release measurement")
 def test_shared_link_release_matrix(tmp_path):
@@ -683,7 +692,7 @@ def test_shared_link_release_matrix(tmp_path):
                      cwd=ROOT, capture_output=True, text=True, timeout=600)
         assert result.returncode == 0, result.stderr
         data = json.loads(report.read_text())
-        print(json.dumps(data), flush=True)
+        record_link_measurement(f"model-{mode}", data)
         if mode != "independent":
             warm.extend(data["mounts_ms"])
     assert max(warm) < 50, warm
@@ -706,6 +715,7 @@ def shared_window_setup(app, independent=False):
     first_draw = []
     samples = []
     window_memory = {}
+    observed = set()
     pending = {}
     editor = None
 
@@ -728,7 +738,15 @@ def shared_window_setup(app, independent=False):
     def observe(host):
         view = host.stand_in
         win.activate_document(host)
+        site = hosts.index(host)
+        camera = host.viewport.camera
+        camera.set_view("iso" if site else "top")
+        offset = site * 500000.
+        camera.fit_to(built_core.Vec3(offset-8, -8, 0), built_core.Vec3(offset+8, 8, 0))
         assert win._host.frame() is not None
+        if site in observed:
+            return
+        observed.add(site)
         draw, set_scene = view.draw_frame, view.set_scene
 
         def update(*args, **kwargs):
@@ -783,11 +801,12 @@ def shared_window_setup(app, independent=False):
             accept(c)
         before = [doc.stand_in.full_packs for doc in hosts]
         with ExitStack() as checks:
-            for name in ("_read_geometry_members", "_read_geometry_native"):
-                checks.enter_context(patch.object(igz, name, side_effect=AssertionError(name)))
-            for doc in hosts:
-                for name in ("_upload", "set_scene"):
-                    checks.enter_context(patch.object(doc.stand_in, name, side_effect=AssertionError(name)))
+            observed_work = []
+            for target, names in [(igz, ("_read_geometry_members", "_read_geometry_native")),
+                                  *((doc.stand_in, ("_upload", "set_scene")) for doc in hosts)]:
+                for name in names:
+                    guard = patch.object(target, name, wraps=getattr(target, name))
+                    observed_work.append(checks.enter_context(guard))
             assert win._on_save()
             watcher = win._link_watcher()
             for delay in (1.05, .45):
@@ -795,6 +814,8 @@ def shared_window_setup(app, independent=False):
                 watcher.poll()
             assert all(c.poll() is None for c in cursors)
             assert not any(built_core.poll_mounted_sources(doc.viewport.scene) for doc in hosts)
+            for work in observed_work:
+                work.assert_not_called()
         assert before == [doc.stand_in.full_packs for doc in hosts]
 
         # Replace the saved source with its earlier synthetic revision while
@@ -822,9 +843,32 @@ def shared_window_setup(app, independent=False):
                       window_memory=window_memory)
         Path(__file__).with_suffix(".json").write_text(json.dumps(report))
 
-    def record_independent():
-        Path(__file__).with_suffix(".json").write_text(json.dumps(dict(window_memory=window_memory,
-                                                                     first_draw_ms=first_draw)))
+    def close_editor():
+        nonlocal editor
+        if editor in win.documents():
+            assert win.close_document(editor)
+        editor = None
+
+    def close_host():
+        from built_render import chrome_dialogs
+        doc = hosts.pop()
+        view = doc.stand_in
+        # Drop our bound callbacks along with the view they measured.
+        for method in ("draw_frame", "set_scene"):
+            if method in vars(view):
+                delattr(view, method)
+        with patch.object(chrome_dialogs, "ask", return_value="discard"):
+            assert win.close_document(doc)
+
+    def record_release():
+        import gc
+        gc.collect()
+        name = ("last_release", "one_host", "close_editor")[len(hosts)]
+        window_memory[name] = dict(**process_memory(), metal=metal_allocated_bytes())
+        report = Path(__file__).with_suffix(".json")
+        data = json.loads(report.read_text()) if report.exists() else dict(first_draw_ms=first_draw)
+        data["window_memory"] = window_memory
+        report.write_text(json.dumps(data))
 
     built_core.poll_mounted_sources = poll
     app.add_menu_action("Prepare mounted documents", prepare)
@@ -832,7 +876,9 @@ def shared_window_setup(app, independent=False):
     app.add_menu_action("Observe second host", lambda: observe(hosts[1]))
     app.add_menu_action("Edit source", edit)
     app.add_menu_action("Record shared edit frames", finish)
-    app.add_menu_action("Record independent stores", record_independent)
+    app.add_menu_action("Close source tab", close_editor)
+    app.add_menu_action("Close mounted host", close_host)
+    app.add_menu_action("Measure released resources", record_release)
 
 
 @pytest.mark.perf
@@ -858,7 +904,12 @@ def test_shared_link_presented_edits(tmp_path, independent):
     plugin.write_text(inspect.getsource(shared_window_setup).replace(
         "def shared_window_setup(app, independent=False):", f"def setup(app, independent={independent}):"))
     script = profile / "measure.txt"
-    actions = [0, 5] if independent else [0, 1, *([3] * 20), 2, *([3] * 20), 4]
+    actions = [0]
+    if not independent:
+        for host in (1, 2, 1, 2):
+            actions.extend([host, *([3] * 10)])
+        actions.append(4)
+    actions.extend([5, 7, 6, 7, 6, 7])
     steps = ["wait-open", "wait 800"]
     for action in actions:
         steps.extend([f"menu extension:shared_window:{action}", "wait 150"])
@@ -873,7 +924,7 @@ def test_shared_link_presented_edits(tmp_path, independent):
     rate = re.search(r"\[built\] display refresh millihertz (\d+)", result.stderr)
     data["display_hz"] = int(rate[1]) / 1000 if rate else None
     report.write_text(json.dumps(data, indent=2))
-    print(json.dumps(data))
+    record_link_measurement("window-independent" if independent else "window-shared", data)
     if not independent and data["display_hz"]:
         # Report host submission, since physical scanout is not exposed by wgpu.
         frame_ms = 1000 / data["display_hz"]
