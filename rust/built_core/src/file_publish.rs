@@ -124,12 +124,12 @@ fn contents<'p>(data: &Obj<'p>) -> PyResult<Obj<'p>> {
         Ok(data.clone())
     }
 }
-#[pyfunction]
-fn igz_write_atomic(py: Python<'_>, path: PathBuf, data: &Obj<'_>) -> PyResult<Py<PyAny>> {
+#[pyfunction(signature=(path,data,baseline=None))]
+fn igz_write_atomic(py: Python<'_>, path: PathBuf, data: &Obj<'_>, baseline: Option<&Obj<'_>>) -> PyResult<Py<PyAny>> {
     let api = codec(py)?;
     let native = api.call_method0("native_io")?;
     let fragment = api.getattr("Fragment")?;
-    writing(py, path, None, |file| {
+    writing(py, path, baseline, |file| {
         if let Some(writer) = native.getattr_opt("igz_write_plain")? {
             let range = slice(data, &fragment)?;
             writer.call1((
