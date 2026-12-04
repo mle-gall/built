@@ -103,7 +103,7 @@ and four filters.
 |---|---|---|
 | Component (`primitive: component`, registry `components`) | as is: no required role, or `roles.host` meets, attached | `ext["built.component"]` unchanged |
 | Junction detail (`primitive: junction`, `ext["built.presets"]`) | as is. Roles `main`, `joining`… become one meets role each. The match rule stays. | junction rows unchanged |
-| Hosted role (`values.roles.host` with `class`, `symbol`, `sill`) and the hosted detail (meeting `hosted`) | host is a meets role, `attached: true`. The detail stays a separate template, because what a host gets cut by is the detail's (components §2a). G9's two fields go on the detail: `may_choose_on`, `default_on`. | unchanged |
+| Hosted role (`values.roles.host` with `class`, `sill`; the plan symbol is a `plan_symbol` part, docs/documentation.md §2) and the hosted detail (meeting `hosted`) | host is a meets role, `attached: true`. The detail stays a separate template, because what a host gets cut by is the detail's (components §2a). G9's two fields go on the detail: `may_choose_on`, `default_on`. | unchanged |
 | Assembly role rule (`structure.assemblies` entry and built-in Stair) | a template with part-of many roles. Each `{key, label, when: band, class…}` becomes `{relation: part_of, count: many, takes: "band == '<band>'", files_as: {…}}`. `tags` and `classes` (which groups are this assembly) become `rule.assembly` = `{tags, classes}`, and `class` becomes `record.class`. | group membership, as today |
 | Member role rule (`structure.roles`, a preset's `values.roles`) | **not** a template: it is the fallback for members in no assembly (general-base, Member roles). It gains the same `takes` field (§2.1). | `ifc.role` unchanged |
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Hosting is a role, not a class (docs/components.md, Hosting): any
 component that declares `values.roles.host` (the classes it sits in, its
-plan symbol, its default sill) is placed into a face of its host, and its
+default sill) is placed into a face of its host, and its
 opening comes from the first hosted detail whose rule takes it, then the
 generic one. Nothing here is a door or a window: a socket box in a wall and
 a sleeve in a slab."""
@@ -72,7 +72,7 @@ def test_a_socket_box_declares_a_hosted_role_and_cuts_its_wall_by_the_generic_de
     j = junction(scene)
     # No detail names IfcOutlet: the generic hosted opening takes it.
     assert j["meeting"] == "hosted" and j["state"] == "ok" and j["detail"]["uid"] == GENERIC
-    assert g.ext["wall_host"]["symbol"] == "", "a socket box draws no swing or sash"
+    assert "symbol" not in g.ext["wall_host"], "what a plan draws is the template's plan symbol part"
     apply(h, "undo")
     assert not wall.ifc.get("openings") and solid_volume(wall) == pytest.approx(before)
     apply(h, "redo")
@@ -118,7 +118,7 @@ def test_a_door_without_a_named_detail_takes_the_one_whose_rule_takes_its_class(
     takes it; the generic opening is only the fallback."""
     from tests import addon_cases
     door = next(r for r in addon_cases.rows("doors-windows-generic") if r["name"] == "Door single leaf")
-    assert door["values"]["roles"]["host"]["symbol"] == "swing"
+    assert any("plan_symbol" in c for c in door["values"]["contents"])
     scene = Scene()
     h = History(scene)
     wall = box(scene, "Wall", "IfcWall", (4, .2, 2.7))

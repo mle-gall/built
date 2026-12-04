@@ -156,7 +156,9 @@ def test_portable_addon_installs_into_my_library(win, tmp_path, pack):
     first = archive.read_bytes()
     report = addon_cases.install(win, pack, tmp_path)
     assert first == archive.read_bytes()
-    assert report["ok"] == len(addon_cases.rows(pack))
+    import json
+    items = json.loads((addon_cases.ADDONS / pack / "pack.json").read_text()).get("items", [])
+    assert report["ok"] == len(addon_cases.rows(pack)) + len(items), "rows and Library items (schedules) together"
     installed = L.library_items("presets", scene)
     assert {r["preset"]["uid"] for r in installed} >= {r["uid"] for r in addon_cases.rows(pack)}
     from built_core.scene import Scene

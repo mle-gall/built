@@ -25,7 +25,8 @@ def test_every_trade_pack_is_a_source_folder_with_its_own_id():
         assert m["format"] == "built.presets" and m["v"] == 2
         assert m["pack"]["licence"] == "CC0-1.0"
         assert m["pack"]["description"] and m["pack"]["version"] and m["pack"]["requires"]["built"]
-        assert sorted(m["rows"]) == sorted(m["pack"]["files"])
+        listed = m["rows"] + [i["file"] for i in m.get("items", [])]
+        assert sorted(listed) == sorted(m["pack"]["files"])
     root = build_addons.ROOT / "resources"
     assert not any(root.rglob("*.builtpack"))
     assert not (root / "presets" / "packs" / "steel-connections-en.builtpreset").exists()

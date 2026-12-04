@@ -735,7 +735,7 @@ def test_invalid_hosted_preview_stays_red_and_click_warns(occupied):
     host = ViewportToolHost(view, None, tool)
     machine = ToolMachine("place_group")
     machine.set("load", ["family", [0,0,0], True, [[[-.1,0,0],[.1,0,.4]]]])
-    machine.set("host_role", {"symbol": "swing"})
+    machine.set("host_role", {"hosts": ["IfcWall"]})
     event = {"type": "hover", "px": (12,15)}
     machine.event(event, host)
     assert len(machine.preview_lines()) >= 4 and not notices
