@@ -547,7 +547,6 @@ fn flush_where(py: Python<'_>, node: Option<u64>) -> PyResult<()> {
     if let Ok(mut s) = STATS.lock() {
         s[if node.is_some() { 1 } else { 0 }] += 1;
     }
-    let deepcopy = module(py, "copy")?.getattr(intern!(py, "deepcopy"))?;
     let record = sent(py)?;
     let mut mine = Vec::new();
     {
@@ -599,7 +598,7 @@ fn flush_where(py: Python<'_>, node: Option<u64>) -> PyResult<()> {
                 continue;
             }
             for (sid, path, value) in sids {
-                record.set_item(sid, PyTuple::new(py, [anchor.clone().into_any(), path, deepcopy.call1((value,))?])?)?;
+                record.set_item(sid, PyTuple::new(py, [anchor.clone().into_any(), path, sent_copy(&value)?])?)?;
             }
         }
     } // no name holds a suspect
@@ -607,6 +606,41 @@ fn flush_where(py: Python<'_>, node: Option<u64>) -> PyResult<()> {
         promote(&suspect, &sid)?;
     }
     Ok(())
+}
+
+/// What was sent of a suspect, kept to tell a later change: a copy made
+/// without running Python code for plain values (dicts, lists, tuples,
+/// strings, numbers), so no other thread runs while it is taken. Python's
+/// `copy.deepcopy` let the open worker, filling the same table, run in
+/// the middle of it ("dictionary changed size during iteration").
+/// Anything else is copied by `copy.deepcopy`.
+fn sent_copy<'py>(value: &Obj<'py>) -> PyResult<Obj<'py>> {
+    let py = value.py();
+    if let Ok(d) = value.cast::<PyDict>() {
+        let out = PyDict::new(py);
+        for (k, v) in d.iter() {
+            out.set_item(k, sent_copy(&v)?)?;
+        }
+        return Ok(out.into_any());
+    }
+    if let Ok(l) = value.cast::<PyList>() {
+        let items = l.iter().map(|v| sent_copy(&v)).collect::<PyResult<Vec<_>>>()?;
+        return Ok(PyList::new(py, items)?.into_any());
+    }
+    if let Ok(t) = value.cast::<PyTuple>() {
+        let items = t.iter().map(|v| sent_copy(&v)).collect::<PyResult<Vec<_>>>()?;
+        return Ok(PyTuple::new(py, items)?.into_any());
+    }
+    if value.is_none()
+        || value.is_exact_instance_of::<PyString>()
+        || value.is_exact_instance_of::<pyo3::types::PyBool>()
+        || value.is_exact_instance_of::<pyo3::types::PyInt>()
+        || value.is_exact_instance_of::<pyo3::types::PyFloat>()
+        || value.is_exact_instance_of::<pyo3::types::PyBytes>()
+    {
+        return Ok(value.clone());
+    }
+    module(py, "copy")?.getattr(intern!(py, "deepcopy"))?.call1((value,))
 }
 
 /// `{"full", "node", "sent"}`: flushes of every suspect, of one node's, and
