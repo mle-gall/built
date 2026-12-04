@@ -705,6 +705,8 @@ def test_shared_link_release_matrix(tmp_path):
 
 def shared_window_setup(app, independent=False):
     import json
+    import weakref
+    import zipfile
     from pathlib import Path
     from time import perf_counter, sleep
     from contextlib import ExitStack
@@ -714,8 +716,6 @@ def shared_window_setup(app, independent=False):
     from formats import igz
     from tests.test_mount_changes import accept, edge
     from tests.test_library_huge_perf import process_memory, metal_allocated_bytes
-
-    import weakref
 
     win = app.window
     scenes = []
@@ -820,7 +820,11 @@ def shared_window_setup(app, independent=False):
                 for name in names:
                     guard = patch.object(target, name, wraps=getattr(target, name))
                     observed_work.append(checks.enter_context(guard))
+            editor_packs = editor.stand_in.full_packs
             assert win._on_save()
+            assert editor.stand_in.full_packs == editor_packs
+            with zipfile.ZipFile(editor.path) as archive:
+                assert archive.read("thumbnail.png").startswith(b"\x89PNG\r\n\x1a\n")
             watcher = win._link_watcher()
             for delay in (1.05, .45):
                 sleep(delay)
