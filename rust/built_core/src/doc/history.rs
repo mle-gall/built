@@ -3,6 +3,8 @@
 //! still implement Python inverses. Existing scripting clients edit these
 //! lists directly when folding a group-edit session or cancelling a preview.
 mod dispatch;
+mod presets;
+pub(super) use presets::preset_changes;
 pub(crate) use dispatch::in_frame;
 pub(crate) mod lifecycle;
 use super::py::PyTransaction;
@@ -267,6 +269,12 @@ impl DocumentHistory {
         result.map(|_| ())
     }
 
+    /// One independent source cursor for each live wrapper path in this projection.
+    #[staticmethod]
+    fn mount_changes(wrapper: &Bound<'_, PyAny>) -> PyResult<Vec<crate::mount_changes::MountCursor>> {
+        crate::mount_changes::subscribe(wrapper)
+    }
+
     /// Release the History borrow before host code (including extension
     /// inverses) runs. A failed dispatch restores the source stack.
     fn replay(
@@ -444,11 +452,14 @@ impl DocumentHistory {
     }
 
     /// Drop the mutable History borrow before invoking arbitrary subscribers.
+    #[pyo3(signature=(step, lease=None))]
     fn publish(
         mut slf: PyRefMut<'_, Self>,
         py: Python<'_>,
         step: &Bound<'_, PyAny>,
+        lease: Option<PyRef<'_, crate::document_registry::DocumentLease>>,
     ) -> PyResult<()> {
+        if let Some(lease) = lease { lease.publish_step(step)?; }
         let revision = slf.revision;
         if step.getattr("scene_fields")?.contains("units")? {
             slf.units_revision += 1;

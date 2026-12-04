@@ -388,17 +388,22 @@ fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_ne
             let root = src.getattr("_root")?;
             let configs = root.call_method0("_link_configs")?;
             if configs.is_truthy()? {
-                let deps = PyDict::new(py);
-                let walk = module(py, "built_core")?.getattr("purge_iter_groups")?;
-                for group in walk.call1((PyList::new(py, &groups)?,))?.try_iter()? {
-                    if let Some(record) = links::link_of(&group?)? {
+                let mounts = PyList::empty(py);
+                let mut pending = groups.clone();
+                while let Some(group) = pending.pop() {
+                    if let Some(record) = links::link_of(&group)? {
                         let config = links::definition_key(&record.get_item("path")?, &get(&record, "select")?,
                             &record.call_method1("get", ("include_nested", true))?)?;
                         let def = root.call_method1("_link_definition", (&config,))?;
-                        if !def.is_none() { deps.set_item(config, def.get_item(0)?)?; }
+                        if !def.is_none() {
+                            let child = def.get_item(0)?;
+                            mounts.append((group.getattr("uid")?, &child))?;
+                        }
+                    } else {
+                        pending.extend(group.getattr("children")?.try_iter()?.collect::<PyResult<Vec<_>>>()?);
                     }
                 }
-                comp.setattr("_dependencies", deps)?;
+                comp.setattr("_dependencies", mounts)?;
             }
         }
         if staged {

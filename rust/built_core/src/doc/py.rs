@@ -2916,7 +2916,7 @@ fn changes_dict<'py>(
     m.set_item("replaced", mx)?;
     out.set_item("materials", m)?;
     let sc = PyDict::new(py);
-    sc.set_item("modified", scene)?;
+    sc.set_item("modified", &scene)?;
     let record_keys = PyDict::new(py);
     for (key, handle) in records {
         let ty = handle.bind(py).get_type();
@@ -2935,6 +2935,12 @@ fn changes_dict<'py>(
             }
         };
         list.append(key)?;
+    }
+    if scene.contains(&"_live_table") {
+        let keys = super::history::preset_changes(py, ops);
+        if !keys.is_empty() {
+            record_keys.set_item("presets", keys)?;
+        }
     }
     sc.set_item("records", record_keys)?;
     out.set_item("scene", sc)?;

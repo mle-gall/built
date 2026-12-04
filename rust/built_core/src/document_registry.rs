@@ -102,6 +102,7 @@ impl DocumentModel {
     }
 }
 struct Entry {
+    journal: Arc<crate::mount_changes::Journal>,
     model: Py<DocumentModel>,
     id: u64,
     revision: Arc<Revision>,
@@ -123,6 +124,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 pub struct DocumentLease {
     locator: Arc<Locator>,
     editor: bool,
+    acquired_epoch: u64,
 }
 impl Drop for DocumentLease {
     fn drop(&mut self) {
@@ -211,6 +213,7 @@ impl DocumentRegistry {
                 .filter(|_| keep_old)
                 .map_or_else(fresh_id, |p| p.id);
             Arc::new(Entry {
+                journal: Default::default(),
                 model: Py::new(
                     py,
                     DocumentModel {
@@ -224,6 +227,7 @@ impl DocumentRegistry {
         if let Some(old) = &prior {
             if old.id == entry.id && !split.is_empty() {
                 let fork = Arc::new(Entry {
+                    journal: Default::default(),
                     model: old.model.clone_ref(py),
                     id: fresh_id(),
                     revision: old.revision.clone(),
@@ -236,6 +240,7 @@ impl DocumentRegistry {
         for slot in followers {
             *slot.entry.lock().unwrap() = entry.clone();
         }
+        let acquired_epoch = entry.journal.epoch;
         let locator = existing.unwrap_or_else(|| {
             Arc::new(Locator {
                 entry: Mutex::new(entry),
@@ -247,7 +252,7 @@ impl DocumentRegistry {
         if editor {
             locator.editors.fetch_add(1, Ordering::Relaxed);
         }
-        Ok(DocumentLease { locator, editor })
+        Ok(DocumentLease { locator, editor, acquired_epoch })
     }
 }
 
@@ -448,5 +453,20 @@ impl DocumentLease {
     }
     fn __deepcopy__(&self, _memo: &Bound<'_, PyDict>) -> Option<()> {
         None
+    }
+}
+
+impl DocumentLease {
+    pub(crate) fn journal(&self) -> (u64, Arc<crate::mount_changes::Journal>) {
+        let entry = self.locator.entry.lock().unwrap();
+        (entry.id, entry.journal.clone())
+    }
+
+    pub(crate) fn publish_step(&self, step: &Bound<'_, PyAny>) -> PyResult<()> {
+        let (_, journal) = self.journal();
+        if self.editor && journal.epoch == self.acquired_epoch {
+            journal.publish(step)?;
+        }
+        Ok(())
     }
 }
