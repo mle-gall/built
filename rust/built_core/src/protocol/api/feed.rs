@@ -90,7 +90,7 @@ pub(super) fn install(m: &Module<'_>, core: &Module<'_>) -> PyResult<()> {
     let py = m.py();
     for(name,base,slots,init)in[
  ("MeshChange","FeedMeshRecord","key _ref backing replaced created removed modified moved revision definition ids derived merged",wrap_pyfunction!(mesh_init,m)?),
- ("Step","FeedStepRecord","revision phase command meshes placements tags materials complete copies scene_fields records _reader_context document",wrap_pyfunction!(step_init,m)?),
+ ("Step","FeedStepRecord","revision phase command meshes placements tags materials complete copies scene_fields records _reader_context document _mesh_placement_hints",wrap_pyfunction!(step_init,m)?),
  ("ChangeFeed","HistoryFeed","",wrap_pyfunction!(connect,m)?)]{let ns=PyDict::new(py);if !slots.is_empty(){ns.set_item("__slots__",PyTuple::new(py,slots.split_whitespace().collect::<Vec<_>>())?)?}else{ns.set_item("maxlen",256)?}method(&ns,"__init__",init.into_any())?;class(m,name,vec![core.getattr(base)?],&ns)?;}
     m.add("ATTRS_COPY_MAX", 50_000)
 }

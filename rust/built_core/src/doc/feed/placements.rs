@@ -34,12 +34,11 @@ pub(super) fn known(
             .filter(|v| !v.is_none())
         {
             if !step.call_method1("mesh_change", (&def,))?.is_none() {
-                modified.call_method1(
-                    "extend",
-                    (scene
-                        .getattr("_root")?
-                        .call_method1("_definition_uids", (def,))?,),
-                )?;
+                let siblings = scene.getattr("_root")?.call_method1("_definition_uids", (def,))?;
+                let count = step.getattr_opt("_mesh_placement_hints")?
+                    .filter(|v| !v.is_none()).map(|v| v.extract::<usize>()).transpose()?.unwrap_or(0);
+                step.setattr("_mesh_placement_hints", count + siblings.len()?)?;
+                modified.call_method1("extend", (siblings,))?;
             }
         }
     }

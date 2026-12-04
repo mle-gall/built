@@ -269,12 +269,16 @@ impl DocumentRead {
     }
 
     pub fn editor(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
-        let weak = self.revision.editor_scene.lock().unwrap().as_ref().map(|w| w.clone_ref(py));
+        Self::revision_editor(&self.revision, py)
+    }
+
+    fn revision_editor(revision: &Arc<Revision>, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        let weak = revision.editor_scene.lock().unwrap().as_ref().map(|w| w.clone_ref(py));
         let editor = weak.map(|weak| weak.call0(py)).transpose()?;
         let Some(editor) = editor else { return Ok(None) };
         let matching = editor.bind(py).getattr_opt("_projection_revision")?
             .and_then(|v| v.cast_into::<DocumentModel>().ok())
-            .is_some_and(|model| Arc::ptr_eq(&model.get().revision, &self.revision));
+            .is_some_and(|model| Arc::ptr_eq(&model.get().revision, revision));
         Ok(matching.then_some(editor))
     }
 
@@ -457,6 +461,11 @@ impl DocumentLease {
 }
 
 impl DocumentLease {
+    pub(crate) fn current_editor(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        let revision = self.locator.entry.lock().unwrap().revision.clone();
+        DocumentRead::revision_editor(&revision, py)
+    }
+
     pub(crate) fn journal(&self) -> (u64, Arc<crate::mount_changes::Journal>) {
         let entry = self.locator.entry.lock().unwrap();
         (entry.id, entry.journal.clone())

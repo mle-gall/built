@@ -140,6 +140,9 @@ impl ReadMesh {
             let out = links
                 .bind(py)
                 .call_method1("read", (mesh, block, geom, identity))?;
+            // The archive key addresses edits in the source journal. The
+            // host-qualified UID below remains the identity used in host files.
+            out.setattr("_mount_source_definition", &uid)?;
             if crate::element_ids::known_definition_uid(&out)?.is_none() {
                 // A linked file's definitions, named apart from the host's.
                 let doc = self.doc_id.as_deref().unwrap_or("");

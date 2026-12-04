@@ -1480,8 +1480,18 @@ fn project_geometry<'py>(mesh: &Obj<'py>, scope: &Bound<'py, PyString>,
 pub(super) fn project_mesh<'py>(source: &Obj<'py>, scope: &Bound<'py, PyString>, name: &str,
     paint: &Bound<'py, PyDict>, layers: &Obj<'py>) -> PyResult<Obj<'py>> {
     let mesh = own_mesh(source)?;
+    let definition = match source.getattr_opt("_mount_source_definition")? {
+        Some(id) => id.extract::<String>()?,
+        None => crate::element_ids::definition_uid(source)?,
+    };
+    mesh.setattr("_mount_source_definition", definition)?;
     let mut rename = Rename::Prefix(name, HashMap::new());
     project_geometry(&mesh, scope, &mut rename, (!paint.is_empty()).then_some(paint), layers, &mut Shared::default())?;
+    // Keep an unchanged live prototype through membership, transform or
+    // palette reconciliation. A weak source handle does not pin the editor.
+    let origin = module(mesh.py(), "weakref")?.call_method1("ref", (source,))?;
+    mesh.setattr("_mount_input", ((origin, source.getattr("_mut_serial")?, source.getattr("revision")?, scope, paint),
+                                  mesh.getattr("revision")?))?;
     Ok(mesh)
 }
 
@@ -2163,6 +2173,7 @@ fn placement_fields(py: Python<'_>) -> Vec<Bound<'_, PyString>> {
 struct Populate<'py> {
     placement_uid: String,
     reconcile: bool,
+    placement_only: bool,
     previous: Bound<'py, PyDict>,
     ambiguous: HashSet<String>,
     installed: HashMap<usize, Obj<'py>>,
@@ -2183,20 +2194,16 @@ impl<'py> Populate<'py> {
         if let Some(m) = self.installed.get(&(mesh.as_ptr() as usize)) {
             return Ok(m.clone());
         }
-        let stamp = match old {
-            Some(o) => get(&o.getattr(pyo3::intern!(py, "__dict__"))?, "_link_geometry")?,
-            None => none(mesh.py()),
+        let matches = |old: &Obj<'py>, field: &str| -> PyResult<bool> {
+            let Some(stamp) = old.getattr_opt(field)?.filter(|s| !s.is_none()) else { return Ok(false); };
+            let Some(incoming) = mesh.getattr_opt(field)?.filter(|s| !s.is_none()) else { return Ok(false); };
+            Ok(stamp.get_item(1)?.eq(old.getattr(pyo3::intern!(py, "revision"))?)?
+                && stamp.get_item(0)?.eq(incoming.get_item(0)?)?)
         };
-        let incoming = get(&mesh.getattr(pyo3::intern!(py, "__dict__"))?, "_link_geometry")?;
         let keep = match old {
-            Some(o) => {
-                stamp.is_truthy()?
-                    && incoming.is_truthy()?
-                    && stamp.get_item(0)?.eq(incoming.get_item(0)?)?
-                    && stamp.get_item(1)?.eq(o.getattr(pyo3::intern!(py, "revision"))?)?
-                    && !self.claimed.contains(&(o.as_ptr() as usize))
-            }
-            None => false,
+            Some(o) if !self.claimed.contains(&(o.as_ptr() as usize)) =>
+                matches(o, "_link_geometry")? || (self.placement_only && matches(o, "_mount_input")?),
+            _ => false,
         };
         let to_use = if keep { old.unwrap().clone() } else { mesh.clone() };
         self.installed.insert(mesh.as_ptr() as usize, to_use.clone());
@@ -2314,6 +2321,11 @@ impl<'py> Populate<'py> {
 #[pyfunction]
 #[pyo3(name = "link_populate", signature = (placement, source, *, reconcile=false, selection=None))]
 pub fn populate<'py>(placement: &Obj<'py>, source: &Obj<'py>, reconcile: bool, selection: Option<&Obj<'py>>) -> PyResult<Option<Vec<(Obj<'py>, usize)>>> {
+    populate_revision(placement, source, reconcile, selection, false)
+}
+
+pub(super) fn populate_revision<'py>(placement: &Obj<'py>, source: &Obj<'py>, reconcile: bool,
+    selection: Option<&Obj<'py>>, placement_only: bool) -> PyResult<Option<Vec<(Obj<'py>, usize)>>> {
     let py = placement.py();
     if !reconcile {
         if let Some(layout) = source.getattr_opt("_projection_layout")? {
@@ -2355,6 +2367,7 @@ pub fn populate<'py>(placement: &Obj<'py>, source: &Obj<'py>, reconcile: bool, s
     let mut p = Populate {
         placement_uid: placement.getattr(pyo3::intern!(py, "uid"))?.extract()?,
         reconcile,
+        placement_only,
         previous,
         ambiguous,
         installed: HashMap::new(),
@@ -2553,6 +2566,7 @@ fn project_parts<'py>(copy: &Obj<'py>, comp: &Obj<'py>) -> PyResult<Bound<'py, P
     let mut p = Populate {
         placement_uid: copy.getattr(pyo3::intern!(py, "uid"))?.extract()?,
         reconcile: false,
+        placement_only: false,
         previous: PyDict::new(py),
         ambiguous: HashSet::new(),
         installed: HashMap::new(),

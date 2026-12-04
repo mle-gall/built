@@ -106,7 +106,8 @@ pub fn scene_clear(scene: &Obj<'_>) -> PyResult<()> {
             root.call_method1("_set_link_definition", (config?,))?;
         }
     }
-    for field in ["_projection_revision", "_document_lease"] {
+    for field in ["_projection_revision", "_document_lease", "_resident_mounts", "_link_mesh_changes",
+                  "_mounted_geometry_version", "_mounted_view_bumps"] {
         if scene.hasattr(field)? { scene.delattr(field)?; }
     }
     // A new document: a new identity at its first save.

@@ -22,6 +22,7 @@ pub mod linetypes;
 pub mod link_io;
 pub(crate) mod mount_archive;
 mod mount_layout;
+mod mount_views;
 pub mod links;
 pub mod link_meshes;
 pub mod placement_walks;
@@ -104,6 +105,8 @@ pub fn register_model(m: &Bound<'_, PyModule>) -> PyResult<()> {
     placement_walks::register(m)?;
     links::register(m)?;
     link_io::register(m)?;
+    m.add_function(wrap_pyfunction!(mount_views::poll_mounted_sources, m)?)?;
+    m.add_function(wrap_pyfunction!(mount_views::mounted_element, m)?)?;
     group_mesh::register(m)?;
     scene_revision::register(m)?;
     scene_clear::register(m)?;
