@@ -58,7 +58,7 @@ fn confirm_discard(win: &Bound<'_, PyAny>, prompt: &Bound<'_, PyAny>) -> PyResul
         win.call_method0("_on_save")?;
         return Ok(!win.call_method1("_doc_is_dirty", (doc,))?.is_truthy()?);
     }
-    answer.eq("discard")
+    Ok(answer.eq("discard")? && crate::document_disk::discard(win, &doc)?)
 }
 #[pyfunction]
 fn confirm_close_tab(win: &Bound<'_, PyAny>, doc: &Bound<'_, PyAny>, ask: bool) -> PyResult<bool> {
@@ -68,9 +68,10 @@ fn confirm_close_tab(win: &Bound<'_, PyAny>, doc: &Bound<'_, PyAny>, ask: bool) 
     {
         return Ok(false);
     }
-    if !ask || !win.call_method1("_doc_is_dirty", (doc,))?.is_truthy()? {
+    if !win.call_method1("_doc_is_dirty", (doc,))?.is_truthy()? {
         return Ok(true);
     }
+    if !ask { return crate::document_disk::discard(win, doc); }
     if !win.getattr("_doc")?.is(doc) {
         win.call_method1("activate_document", (doc,))?;
         if !win.getattr("_doc")?.is(doc) {
@@ -149,8 +150,13 @@ fn confirm_quit(win: &Bound<'_, PyAny>) -> PyResult<bool> {
             selected.append(doc)?;
         }
     }
-    win.call_method1("_save_all_or_stay", (selected, answer))?
-        .is_truthy()
+    if !win.call_method1("_save_all_or_stay", (&selected, &answer))?.is_truthy()? { return Ok(false); }
+    for doc in dirty {
+        if (answer.eq("discard")? || !selected.contains(&doc)?) && !crate::document_disk::discard(win, &doc)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 /// Confirm each window before Quit retires any recovery slots. A later
 /// window can cancel, leaving every earlier document open and recoverable.
@@ -166,8 +172,13 @@ fn confirm_window_close(win: &Bound<'_, PyAny>) -> PyResult<bool> {
     }
     if dialogs.call_method1("modal", (win,))?.is_truthy()?
         || (!win.getattr("_workspace")?.is_none() && !win.call_method0("leave_workspace")?.is_truthy()?)
-        || !win.call_method0("_confirm_quit")?.is_truthy()?
+
     {
+        return Ok(false);
+    }
+    win.setattr("_pending_discards", PyList::empty(win.py()))?;
+    if !win.call_method0("_confirm_quit")?.is_truthy()? {
+        win.setattr("_pending_discards", win.py().None())?;
         return Ok(false);
     }
     win.py().import("built_render.shell_project")?.call_method1("persist", (win,))?;
@@ -177,6 +188,12 @@ fn confirm_window_close(win: &Bound<'_, PyAny>) -> PyResult<bool> {
 #[pyfunction]
 fn finish_window_close(win: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = win.py();
+    if let Some(pending) = win.getattr_opt("_pending_discards")?.filter(|v| !v.is_none()) {
+        for scene in pending.try_iter()? {
+            crate::host_context::core_module(py)?.call_method1("install_disk_revision", (scene?,))?;
+        }
+        win.setattr("_pending_discards", py.None())?;
+    }
     let auto = win.getattr("__dict__")?.call_method1("get", ("_background_autosave",))?;
     if !auto.is_none() {
         auto.call_method0("cancel")?;
@@ -189,6 +206,7 @@ fn finish_window_close(win: &Bound<'_, PyAny>) -> PyResult<()> {
         // A stale recovery slot is preferable to blocking an accepted close.
         let _ = clear.call((doc.getattr("path")?,), Some(&args));
     }
+    win.call_method0("_link_watcher")?.call_method0("release")?;
     win.setattr("_closed", true)
 }
 

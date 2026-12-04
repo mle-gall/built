@@ -175,6 +175,7 @@ impl DocumentRegistry {
         py: Python<'_>,
         read: &DocumentRead,
         editor: bool,
+        continuing: Option<&DocumentLease>,
     ) -> PyResult<DocumentLease> {
         read.verify()?;
 
@@ -213,7 +214,9 @@ impl DocumentRegistry {
                 .filter(|_| keep_old)
                 .map_or_else(fresh_id, |p| p.id);
             Arc::new(Entry {
-                journal: Default::default(),
+                journal: prior.as_ref().filter(|old| old.id == id && continuing.is_some_and(|lease|
+                    existing.as_ref().is_some_and(|slot| Arc::ptr_eq(slot, &lease.locator))))
+                    .map(|old| old.journal.clone()).unwrap_or_default(),
                 model: Py::new(
                     py,
                     DocumentModel {
@@ -269,7 +272,33 @@ impl DocumentRead {
     }
 
     pub fn editor(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        // While a file-change question is outstanding (or after Keep Mine),
+        // new mounts still project the revision owned by the open editor.
+        let locator = DOCUMENTS.lock().unwrap().paths.get(&self.path).and_then(Weak::upgrade);
+        if let Some(slot) = locator {
+            let revision = slot.entry.lock().unwrap().revision.clone();
+            if !Arc::ptr_eq(&revision, &self.revision) {
+                if let Some(scene) = Self::revision_editor(&revision, py)? {
+                    if scene.bind(py).getattr_opt("_editor_open")?.is_some_and(|v| v.is_truthy().unwrap_or(false)) {
+                        return Ok(Some(scene));
+                    }
+                }
+            }
+        }
         Self::revision_editor(&self.revision, py)
+    }
+
+    pub fn mount_editor(&self, py: Python<'_>, scene: &Bound<'_, PyAny>) -> PyResult<DocumentLease> {
+        let lease = scene.getattr("_document_lease")?.extract::<Py<DocumentLease>>()?;
+        if scene.hasattr("_editor_open")? {
+            self.verify()?;
+            let lease = lease.get();
+            let slot = DOCUMENTS.lock().unwrap().paths.get(&self.path).and_then(Weak::upgrade);
+            if slot.as_ref().is_some_and(|s| Arc::ptr_eq(s, &lease.locator)) {
+                return Ok(DocumentLease { locator: lease.locator.clone(), editor: false, acquired_epoch: lease.acquired_epoch });
+            }
+        }
+        self.publish(py, false)
     }
 
     fn revision_editor(revision: &Arc<Revision>, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
@@ -291,7 +320,7 @@ impl DocumentRead {
 
     pub fn publish(&self, py: Python<'_>, editor: bool) -> PyResult<DocumentLease> {
         let mut members = self.revision.members.lock_py_attached(py).unwrap();
-        let lease = DOCUMENTS.lock().unwrap().publish(py, self, editor)?;
+        let lease = DOCUMENTS.lock().unwrap().publish(py, self, editor, None)?;
         members.loaded.extend(self.staged.lock().unwrap().drain());
 
         Ok(lease)
@@ -455,6 +484,11 @@ impl DocumentLease {
     fn source(&self, py: Python<'_>) -> Py<DocumentModel> {
         self.locator.entry.lock().unwrap().model.clone_ref(py)
     }
+    fn invalidate_projections(&self) {
+        let entry = self.locator.entry.lock().unwrap().clone();
+        *entry.revision.projections.lock().unwrap() = None;
+        entry.journal.invalidate();
+    }
     fn __deepcopy__(&self, _memo: &Bound<'_, PyDict>) -> Option<()> {
         None
     }
@@ -478,4 +512,22 @@ impl DocumentLease {
         }
         Ok(())
     }
+}
+
+/// Adopt the written inode without decoding it. Existing mounts of this path
+/// follow the new disk generation while retaining their journal position.
+#[pyfunction]
+pub fn document_written(scene: &Bound<'_, PyAny>, path: PathBuf) -> PyResult<()> {
+    let py = scene.py();
+    let read = DocumentRead::begin(&path)?;
+    let previous = scene.getattr_opt("_document_lease")?
+        .and_then(|v| v.extract::<Py<DocumentLease>>().ok());
+    let lease = DOCUMENTS.lock().unwrap().publish(py, &read, true, previous.as_ref().map(Py::get))?;
+    if let Some(old) = previous {
+        if old.get().document_id() != lease.document_id() {
+            old.get().journal().1.invalidate();
+        }
+    }
+    scene.setattr("_document_lease", Py::new(py, lease)?)?;
+    read.remember_editor(scene)
 }

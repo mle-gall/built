@@ -67,6 +67,14 @@ fn changes(step: &Bound<'_, PyAny>) -> PyResult<BTreeSet<Change>> {
 }
 
 impl Journal {
+    pub(crate) fn invalidate(&self) {
+        let mut log = self.log.lock().unwrap();
+        log.seq += 1;
+        log.last_incomplete = log.seq;
+        if log.entries.len() == RETAINED { log.entries.pop_front(); }
+        log.entries.push_back(BTreeSet::new());
+    }
+
     pub(crate) fn position(&self) -> (u64, u64) {
         (self.epoch, self.log.lock().unwrap().seq)
     }

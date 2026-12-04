@@ -681,6 +681,9 @@ impl Host {
             .import("built_render")?
             .call_method1("confirm_window_close", (slf.getattr("window")?,))
     }
+    fn cancel_window_close(slf: &Bound<'_, Self>) -> PyResult<()> {
+        slf.getattr("window")?.setattr("_pending_discards", slf.py().None())
+    }
     fn finish_window_close(slf: &Bound<'_, Self>) -> PyResult<()> {
         slf.py()
             .import("built_render")?

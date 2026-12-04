@@ -89,6 +89,12 @@ fn content_version<'py>(scene: &Obj<'py>) -> PyResult<Obj<'py>> {
         .getattr_opt("content_version")?
         .unwrap_or_else(|| scene.py().None().into_bound(scene.py())))
 }
+fn file_token<'p>(scene: &Obj<'p>, version: &Obj<'p>) -> PyResult<Obj<'p>> {
+    if let Some(record) = scene.getattr_opt("_file_content_state")? {
+        if record.get_item(0)?.eq(version)? { return record.get_item(1); }
+    }
+    Ok(version.clone())
+}
 fn dirty(host: &Obj<'_>) -> PyResult<()> {
     let txn = host.getattr("last_txn")?;
     if txn.is_none() {
@@ -162,6 +168,9 @@ pub(super) fn execute<'py>(host: &Obj<'py>, cmd: &Obj<'py>, nested: bool) -> PyR
         };
         host.getattr("_native")?.call_method1("push", (cmd, cap))?;
         DocumentHistory::refresh_dimensions(&scene)?;
+        if scene.hasattr("_editor_open")? {
+            cmd.setattr("_file_transition", (file_token(&scene, &before)?, content_version(&scene)?))?;
+        }
     }
     Ok(py.None().into_bound(py))
 }
@@ -174,6 +183,12 @@ pub(super) fn replay<'py>(host: &Obj<'py>, cmd: &Obj<'py>, undo: bool) -> PyResu
     dirty(host)?;
     keep_geometry_caches(host, cmd, &before)?;
     DocumentHistory::refresh_dimensions(&scene)?;
+    if let Some(pair) = cmd.getattr_opt("_file_transition")? {
+        let (from, to) = if undo { (1, 0) } else { (0, 1) };
+        if file_token(&scene, &before)?.eq(pair.get_item(from)?)? {
+            scene.setattr("_file_content_state", (content_version(&scene)?, pair.get_item(to)?))?;
+        }
+    }
     Ok(true.into_pyobject(py)?.to_owned().into_any())
 }
 

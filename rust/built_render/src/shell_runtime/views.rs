@@ -149,9 +149,14 @@ fn same_file(doc: &Obj<'_>, path: &Obj<'_>) -> PyResult<bool> {
     let own = constructor.call1((own,))?;
     let other = constructor.call1((path,))?;
     let compare = |method: &str| own.call_method0(method)?.eq(other.call_method0(method)?);
-    match compare("resolve") {
-        Err(e) if e.is_instance_of::<pyo3::exceptions::PyOSError>(py) => compare("absolute"),
-        other => other,
+    if match compare("resolve") {
+        Err(e) if e.is_instance_of::<pyo3::exceptions::PyOSError>(py) => compare("absolute")?,
+        result => result?,
+    } { return Ok(true); }
+    match own.call_method1("samefile", (&other,)) {
+        Ok(same) => same.is_truthy(),
+        Err(e) if e.is_instance_of::<pyo3::exceptions::PyOSError>(py) => Ok(false),
+        Err(e) => Err(e),
     }
 }
 

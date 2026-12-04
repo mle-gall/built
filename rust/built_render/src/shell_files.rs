@@ -630,6 +630,7 @@ fn finish_open<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, recovered:
         }
     }
     win.setattr("_current_path", path)?;
+    crate::document_disk::opened(&doc, path)?;
     if prepared.is_none() {
         win.call_method1("_remember_recent", (path,))?;
         host.call_method0("recent_changed")?;
@@ -1027,6 +1028,17 @@ fn do_save<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, copy: bool) ->
     let doc = win.getattr("_doc")?;
     let vp = doc.getattr("viewport")?;
     let scene = vp.getattr("scene")?;
+    if let Some((_, other)) = crate::document_disk::editor(win, &path)? {
+        if !other.is(&doc) || copy {
+            dialogs.call_method1("warning", (win, tr(py, "Save As")?, tr(py, "This file is open. Choose a different destination.")?))?;
+            return Ok(false);
+        }
+        if !crate::document_disk::resolve(win, &doc, &path, true)? { return Ok(false); }
+        if let Some(stamp) = doc.getattr_opt("_disk_stamp")? {
+            scene.setattr("_save_disk_baseline", (stamp,))?;
+        }
+    }
+    let saved_content = crate::window_document::file_token(&scene)?;
     let write = || -> PyResult<Any<'py>> {
         if !copy {
             project.call_method1("before_save", (win, &doc, &path))?;
@@ -1049,6 +1061,7 @@ fn do_save<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, copy: bool) ->
         })
     };
     let written = write();
+    if scene.hasattr("_save_disk_baseline")? { scene.delattr("_save_disk_baseline")?; }
     if copy && !doc.getattr("path")?.is_none() {
         // The copy's links were made relative to it: back to the document's own.
         if let Err(e) = crate::host_context::core_module(py)?.call_method1("link_refresh_paths", (&scene, path_of(py, &doc.getattr("path")?)?)) {
@@ -1068,6 +1081,10 @@ fn do_save<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, copy: bool) ->
         }
         Err(e) => return Err(e),
     };
+    if !copy {
+        let stat = stats.call_method1("get", ("_written_stat",))?;
+        crate::document_disk::written(win, &doc, &scene, &path, &stat)?;
+    }
     let int = |key: &str| -> PyResult<i64> { py.import("builtins")?.getattr("int")?.call1((stats.call_method1("get", (key, 0))?,))?.extract() };
     let (missing, embedded) = (int("missing")?, int("embedded")?);
     let backup_failed = truthy(&stats.call_method1("get", ("backup_failed",))?);
@@ -1090,10 +1107,14 @@ fn do_save<'py>(py: Python<'py>, win: &Any<'py>, path: &Any<'py>, copy: bool) ->
         let text = if embedded != 0 { trf(py, if embedded == 1 { "Saved — {n} texture packed into the document." } else { "Saved — {n} textures packed into the document." }, &[("n", obj(py, embedded)?.into_bound(py))])? } else { trf(py, "Saved {name}", &[("name", name)])? };
         status(win, text)?;
     }
+    let original = doc.getattr("path")?;
+    let changed_path = original.is_none() || path_of(py, &original)?.call_method0("resolve")?.ne(path.call_method0("resolve")?)?;
     doc.setattr("path", &path)?;
     win.call_method1("_remember_recent", (&path,))?;
     win.getattr("_host")?.call_method0("recent_changed")?;
     win.setattr("_saved_version", scene.getattr("version")?)?;
+    doc.setattr("saved_content", saved_content)?;
+    if changed_path { win.call_method0("_link_watcher")?.call_method0("refresh")?; }
     project.call_method1("saved", (win, &doc))?;
     win.call_method0("_update_title")?;
     Ok(true)

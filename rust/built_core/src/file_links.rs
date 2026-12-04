@@ -55,13 +55,14 @@ fn report<'p>(
     .transpose()
 }
 #[pyfunction]
-#[pyo3(signature=(scene,path,progress=None,*,include_links=true,link_meshes=None))]
+#[pyo3(signature=(scene,path,progress=None,*,include_links=true,link_meshes=None,stage_only=false))]
 fn igz_load_into<'p>(
     scene: &Obj<'p>,
     path: &Obj<'p>,
     progress: Option<&Obj<'p>>,
     include_links: bool,
     link_meshes: Option<&Obj<'p>>,
+    stage_only: bool,
 ) -> PyResult<()> {
     let py = scene.py();
     let codec = api(py)?;
@@ -101,6 +102,7 @@ fn igz_load_into<'p>(
             cb.call1((1., "Finishing…"))?;
         }
         let read = scene.getattr("_document_read")?;
+        if stage_only { return read.cast::<crate::document_registry::DocumentRead>()?.get().verify(); }
         let lease = read.cast::<crate::document_registry::DocumentRead>()?.get().publish(py, link_meshes.is_none())?;
         scene.setattr("_document_lease", Py::new(py, lease)?)?;
         if link_meshes.is_none() && include_links {
@@ -112,7 +114,7 @@ fn igz_load_into<'p>(
     if result.as_ref().is_err_and(|e| e.is_instance_of::<crate::document_registry::RevisionChanged>(py)) {
         result = load();
     }
-    if scene.hasattr("_document_read")? {
+    if (!stage_only || result.is_err()) && scene.hasattr("_document_read")? {
         scene.delattr("_document_read")?;
     }
     finite.call_method1("reset", (finite_token,))?;
@@ -122,6 +124,18 @@ fn igz_load_into<'p>(
     }
     result
 }
+#[pyfunction]
+fn install_disk_revision(scene: &Obj<'_>) -> PyResult<()> {
+    let py = scene.py();
+    let staged = scene.getattr("_document_read")?;
+    let read = staged.cast::<crate::document_registry::DocumentRead>()?.get();
+    scene.setattr("_document_lease", Py::new(py, read.publish(py, true)?)?)?;
+    read.remember_editor(scene)?;
+    scene.delattr("_document_read")?;
+    scene.getattr("_document_lease")?.call_method0("invalidate_projections")?;
+    Ok(())
+}
+
 #[pyfunction]
 #[pyo3(signature=(scene,path,include_links,progress=None))]
 fn igz_load_links<'p>(
@@ -276,6 +290,8 @@ fn igz_release_in_steps(data: &Obj<'_>, pump: &Obj<'_>) -> PyResult<()> {
     Ok(())
 }
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(install_disk_revision, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::document_registry::document_written, m)?)?;
     m.add_function(wrap_pyfunction!(igz_load_into, m)?)?;
     m.add_function(wrap_pyfunction!(igz_load_links, m)?)?;
     m.add_function(wrap_pyfunction!(igz_unpack_photo_mesh, m)?)?;

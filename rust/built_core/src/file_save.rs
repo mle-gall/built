@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Prepare and publish explicit saves and detached autosave snapshots.
-use pyo3::types::{PyList, PySet};
+use pyo3::types::{PyList, PySet, PyTuple};
 use pyo3::{
     exceptions::{PyStopIteration, PyTypeError, PyUnicodeEncodeError, PyValueError},
     prelude::*,
@@ -83,7 +83,7 @@ fn igz_save_scene_inner<'p>(
         .is_truthy()?
         && !compatibility;
     let prepare = |stream: Option<&Obj<'p>>| {
-        igz_prepare_and_write(py, scene, path, backup, stream, confirm_loss, progress)
+        igz_prepare_and_write(py, scene, path, backup, stream, confirm_loss, progress, register_member)
     };
     let result = if native || compatibility || api.call_method1("_large_document", (scene,))?.is_truthy()? {
         let kwargs = PyDict::new(py);
@@ -105,7 +105,7 @@ fn igz_save_scene_inner<'p>(
     Ok(result)
 }
 #[pyfunction]
-#[pyo3(signature=(scene,path,backup,stream=None,confirm_loss=None,progress=None))]
+#[pyo3(signature=(scene,path,backup,stream=None,confirm_loss=None,progress=None,track_write=false))]
 fn igz_prepare_and_write<'p>(
     py: Python<'p>,
     scene: &Obj<'p>,
@@ -114,6 +114,7 @@ fn igz_prepare_and_write<'p>(
     stream: Option<&Obj<'p>>,
     confirm_loss: Option<&Obj<'p>>,
     progress: Option<&Obj<'p>>,
+    track_write: bool,
 ) -> PyResult<Obj<'p>> {
     let api = api(py)?;
     tick(progress, 0.02, "Preparing the document…")?;
@@ -163,6 +164,9 @@ fn igz_prepare_and_write<'p>(
     let kw = PyDict::new(py);
     kw.set_item("stream", stream)?;
     kw.set_item("meter", meter)?;
+    if track_write {
+        kw.set_item("publication", scene.getattr_opt("_save_disk_baseline")?.unwrap_or_else(|| PyTuple::empty(py).into_any()))?;
+    }
     let work = py.import("functools")?.call_method(
         "partial",
         (api.getattr("write_prepared")?, prepared, path),
@@ -267,7 +271,7 @@ fn encode<'p>(
         .call_method("dumps", (data,), Some(&opts))
 }
 #[pyfunction]
-#[pyo3(signature=(prepared,path,background=false,*,stream=None,meter=None,recovery_base=None))]
+#[pyo3(signature=(prepared,path,background=false,*,stream=None,meter=None,recovery_base=None,publication=None))]
 fn igz_write_prepared<'p>(
     py: Python<'p>,
     prepared: &Obj<'p>,
@@ -276,6 +280,7 @@ fn igz_write_prepared<'p>(
     stream: Option<&Obj<'p>>,
     meter: Option<&Obj<'p>>,
     recovery_base: Option<&Obj<'p>>,
+    publication: Option<&Obj<'p>>,
 ) -> PyResult<Obj<'p>> {
     let api = api(py)?;
     if background {
@@ -286,14 +291,14 @@ fn igz_write_prepared<'p>(
         )?;
         scratch(api.call_method("SaveStream", (), Some(&kw))?, |s| {
             if let Some(base) = recovery_base { s.setattr("recovery_base", base)?; }
-            igz_write_prepared_inner(py, prepared, path, true, Some(s), meter)
+            igz_write_prepared_inner(py, prepared, path, true, Some(s), meter, publication)
         })
     } else {
-        igz_write_prepared_inner(py, prepared, path, false, stream, meter)
+        igz_write_prepared_inner(py, prepared, path, false, stream, meter, publication)
     }
 }
 #[pyfunction]
-#[pyo3(signature=(prepared,path,background,stream=None,meter=None))]
+#[pyo3(signature=(prepared,path,background,stream=None,meter=None,publication=None))]
 fn igz_write_prepared_inner<'p>(
     py: Python<'p>,
     prepared: &Obj<'p>,
@@ -301,6 +306,7 @@ fn igz_write_prepared_inner<'p>(
     background: bool,
     stream: Option<&Obj<'p>>,
     meter: Option<&Obj<'p>>,
+    publication: Option<&Obj<'p>>,
 ) -> PyResult<Obj<'p>> {
     let api = api(py)?;
     let [payload, mut geom, large, mut survey]: [Obj<'p>; 4] = prepared.extract()?;
@@ -409,7 +415,8 @@ fn igz_write_prepared_inner<'p>(
             encode(&api, &data, large)
         },
     )?;
-    if container {
+    let baseline = publication.filter(|v| !v.is_empty().unwrap_or(true));
+    let published = if container {
         // Compact manifests are already cheap to query. Larger ones carry
         // a separate index so the Start worker never decompresses geometry.
         let size = if let Some(n) = doc.getattr_opt("size")? {
@@ -425,6 +432,7 @@ fn igz_write_prepared_inner<'p>(
             blobs.set_item("start-summary.json", pyo3::types::PyBytes::new(py, &summary))?;
         }
         let kw = PyDict::new(py);
+        if let Some(baseline) = baseline { kw.set_item("baseline", baseline)?; }
         kw.set_item("fast", large)?;
         kw.set_item("deflated", geom)?;
         if let Some(m) = meter {
@@ -435,16 +443,23 @@ fn igz_write_prepared_inner<'p>(
                 if let Some(base) = s.getattr_opt("recovery_base")? { kw.set_item("recovery_base", base)?; }
             }
         }
-        api.call_method("_write_container", (path, doc, &blobs), Some(&kw))?;
+        api.call_method("_write_container", (path, doc, &blobs), Some(&kw))?
     } else {
         let bytes = if doc.is_instance_of::<pyo3::types::PyString>() {
             doc.call_method1("encode", ("utf-8",))?
         } else {
             doc
         };
-        api.call_method1("_write_atomic", (path, bytes))?;
-    }
+        if let Some(baseline) = baseline {
+            api.call_method1("_write_atomic", (path, bytes, baseline))?
+        } else {
+            api.call_method1("_write_atomic", (path, bytes))?
+        }
+    };
     let stats = PyDict::new(py);
+    if publication.is_some() {
+        stats.set_item("_written_stat", published)?;
+    }
     stats.set_item("embedded", embedded)?;
     stats.set_item("missing", missing)?;
     Ok(stats.into_any())
