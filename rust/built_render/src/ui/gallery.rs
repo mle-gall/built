@@ -865,6 +865,20 @@ impl Gallery {
                     if let Some(next) = super::kit::condition_field(ui, &text) { ui.data_mut(|d| d.insert_temp(id,next)); }
                 });
                 type_grid(ui, "gallery grid", &grid, &mut Vec::new());
+                // A schedule: copy values in ink, a type value in the accent,
+                // a formula faint, a linked row marked, totals under it.
+                let table: super::kit::ScheduleTable = serde_json::from_value(serde_json::json!({
+                    "columns": [{"key": "mark", "title": "Mark"}, {"key": "type", "title": "Type"}, {"key": "w", "title": "Width", "unit": "mm"},
+                                {"key": "leaf", "title": "Leaf", "unit": "mm"}],
+                    "groups": [{"label": "Ground", "count": 3, "rows": [
+                        {"key": "d1", "elements": ["d1"], "cells": [{"text": "D1", "source": "copy_value"}, {"text": "Door 900", "source": "computed"},
+                            {"text": "900", "source": "type_value", "reason": "Width is set by the type 900"}, {"text": "820", "source": "formula", "reason": "Leaf follows W - 2 * frame"}]},
+                        {"key": "d2", "elements": ["d2"], "cells": [{"text": "D2", "source": "copy_value"}, {"text": "Door 1000", "source": "computed"},
+                            {"text": "1000", "source": "copy_value"}, {"text": "varies", "source": "varies"}]},
+                        {"key": "d3", "elements": ["d3"], "linked": "Annex", "cells": [{"text": "D3", "source": "linked"}, {"text": "Door 900", "source": "linked"},
+                            {"text": "900", "source": "linked"}, {"text": "820", "source": "linked"}]}]}],
+                    "totals": ["3", "", "2800", ""], "count": 3, "selected": "d2"})).unwrap_or_default();
+                super::kit::schedule_table(ui, "gallery schedule", &table, &mut Vec::new());
                 // The template editor: a section with its add action, the Types
                 // link, how a value is set, a Try verdict, a popover head and
                 // the tags and plane drawn on the geometry.

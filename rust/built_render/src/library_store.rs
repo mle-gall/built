@@ -3,8 +3,8 @@
 //! (docs/library.md).
 //!
 //! Every kind that can be saved (materials, components, profiles, presets,
-//! styles, scene templates, title blocks; a drawn sketch is a profile
-//! whatever tool it is for) goes to one of the same destinations:
+//! styles, scene templates, title blocks, schedules, set recipes; a drawn
+//! sketch is a profile whatever tool it is for) goes to one of the same destinations:
 //!
 //! - **This model**: inside the open file (the document keeps the entries,
 //!   `library_host/destinations.rs`);
@@ -49,6 +49,10 @@ pub const KINDS: &[Kind] = &[
     Kind { id: "styles", label: "Styles", model_first: false },
     Kind { id: "scenes", label: "View templates", model_first: true },
     Kind { id: "title_blocks", label: "Title blocks", model_first: false },
+    // Documentation (docs/documentation.md §1.8): a schedule's lists,
+    // columns and totals; a sheet set's rules. Add-on packs ship both.
+    Kind { id: "schedules", label: "Schedules", model_first: false },
+    Kind { id: "recipes", label: "Set recipes", model_first: false },
     // Types saved beside an item's own rows (docs/general-base.md, Types):
     // `{"item": uid, "rows": [...], "hidden": [ids]}`, one entry per item.
     Kind { id: "types", label: "Types", model_first: false },

@@ -133,7 +133,7 @@ def test_providers_are_data_shaped_and_profiles_have_sweep_actions():
     ids = [p.id for p in L.PROVIDERS]
     # No Families tab (UX pass 8): imported families are Components.
     assert ids == ["materials", "components", "profiles", "presets", "styles",
-                   "scenes", "title_blocks"]
+                   "scenes", "title_blocks", "schedules", "recipes"]
     assert L.provider("profiles").ready
     assert any(p["key"] == "basic/i" and "apply" in p["verbs"]
                for p in L.provider("profiles").items(None))

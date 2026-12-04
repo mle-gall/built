@@ -11,6 +11,8 @@ mod bevel_curve;
 pub use bevel_curve::CurveEditor;
 pub mod view_gizmo;
 pub mod type_list;
+pub mod schedule_table;
+pub use schedule_table::{schedule_table, ScheduleEvent, ScheduleTable};
 mod editor;
 pub use editor::{geometry_tag, plane_quad, popover_head, section_head, section_link, set_by_word, try_cell};
 /// Register a floating field outside the fixed dock and drawer with native pointer routing.

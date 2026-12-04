@@ -223,6 +223,7 @@ pub(crate) fn register(root: &Bound<'_, PyModule>) -> PyResult<()> {
     drawing::register(&m)?;
     keys::register(&m)?;
     crate::live::register(&m)?;
+    crate::schedules::register(&m)?;
     queries::register(&m)?;
     reference::register(&m)?;
     annotations::register(&m)?;

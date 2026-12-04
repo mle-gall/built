@@ -173,6 +173,24 @@ fn model_edit(py: Python<'_>, vp: &Bound<'_, PyAny>, scene: &Bound<'_, PyAny>, e
     Ok(())
 }
 
+/// Keep `entries` in the model in one History step (a pack's items).
+pub(crate) fn model_put_entries(py: Python<'_>, vp: &Bound<'_, PyAny>, scene: &Bound<'_, PyAny>, entries: Vec<store::Entry>) -> PyResult<()> {
+    let mut values = Vec::new();
+    let held = |kind: &str| model_entries(py, scene, kind);
+    for mut e in entries {
+        e.check().map_err(err)?;
+        let old = held(&e.kind)?.into_iter().find(|o| o.id == e.id);
+        e.rev = store::next_revision(old.as_ref(), e.rev);
+        let value = serde_json::to_value(&e).map_err(|x| err(x.to_string()))?;
+        values.push((e, value));
+    }
+    model_edit(py, vp, scene, |map| {
+        for (e, value) in values {
+            model_put(map, &e, value);
+        }
+    })
+}
+
 // ---- migration -------------------------------------------------------------------------------
 
 /// Where the old saved profiles and presets were (still read).
@@ -449,6 +467,14 @@ pub(crate) fn items(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&
             }
             "styles" => {
                 row["hex"] = json!(hex_of(&e.data["face_color"]));
+            }
+            "schedules" | "recipes" => {
+                // Nothing to apply: a schedule shows its table in the
+                // detail, a recipe is read by Generate set; Copy to… keeps
+                // either in the model.
+                let mut v = verbs.clone();
+                v.retain(|x| *x != "apply");
+                row["verbs"] = json!(v);
             }
             _ => {}
         }

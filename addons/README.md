@@ -14,6 +14,7 @@ All pack content is **CC0-1.0**.
 addons/<pack-id>/
   pack.json                 manifest, pack format 2 (docs/junctions.md §10, Portable detail packs)
   rows/<uid>.builtpreset    one preset row per file, named by its uid
+  items/<kind>/<id>.json    optional Library items: schedules, set recipes, view templates, title blocks
 ```
 
 - `<pack-id>` is the folder name and the file name of the built
@@ -89,6 +90,18 @@ addons/<pack-id>/
   listed in Library › Components with its types.
 - A detail that uses another row (a plate, a bolt) ships that row in the
   same pack. Several packs may carry the same row: same uid, same content.
+- **Library items** (docs/documentation.md §1.8) sit beside the rows:
+  `items/<kind>/<id>.json` holds one Library item (`format:
+  "built.library"`, `v: 1`, `kind`, `id`, `rev`, `name`, `data`) of kind
+  `schedules` (`built.schedule`: what it lists, its columns by field),
+  `recipes` (`built.set_recipe`), `scenes` (`built.view_template`) or
+  `title_blocks` (`built.title_block`). The manifest lists them as
+  `items: [{"kind", "file"}]`, each file hashed in `files` like a row, and
+  `requires.features` names `items.v1`. A pack may hold items only. An
+  item names a class or a parameter key, never a pack, so an openings pack
+  ships its door and window schedules and a steel pack its member list.
+  Import pack… checks every file first and keeps rows and items at the
+  chosen destination together: all or none.
 
 ## Generated profile packs
 
@@ -125,8 +138,8 @@ python3 scripts/build_addons.py --dist DIR steel-profiles-en
 ```
 
 `--rehash` needs the built_core module, so run it with the repo's venv. It
-lists new `rows/*.builtpreset` files in the manifest and updates the row
-and file hashes. It rewrites only the files whose content changed. A build
+lists new `rows/*.builtpreset` and `items/<kind>/*.json` files in the
+manifest and updates the row and file hashes. It rewrites only the files whose content changed. A build
 refuses a folder whose files do not match their hashes. Archives are
 deterministic: the same sources give the same bytes.
 

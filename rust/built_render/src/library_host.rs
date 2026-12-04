@@ -16,9 +16,13 @@ pub(crate) mod components;
 pub(crate) mod destinations;
 mod packs;
 mod presets;
+pub(crate) mod recipes;
+pub(crate) mod schedules;
 pub(crate) mod types;
 pub(crate) mod views;
 use presets::PresetsProvider;
+use recipes::RecipesProvider;
+use schedules::SchedulesProvider;
 use views::{TitleBlocksProvider, ViewTemplatesProvider};
 pub(crate) use presets::capture_preset;
 use std::path::PathBuf;
@@ -2571,6 +2575,16 @@ impl LibrarySheet {
         let prov = provider(py, &st.get_item("type")?.str()?.to_string())?;
         let prov_id: String = prov.getattr("id")?.extract()?;
         let (mut items, counts) = me._items(py, ctx)?;
+        // A schedule just made is the one shown (its table, its settings).
+        if let Some(id) = st.call_method1("get", ("focus_new",))?.extract::<Option<String>>()? {
+            let prefix = format!("saved:{}:{id}:", st.get_item("type")?.str()?);
+            let keys: Vec<String> = st.get_item("items")?.try_iter()?.filter_map(|k| k.ok()?.extract().ok()).collect();
+            if let Some(k) = keys.into_iter().find(|k| k.starts_with(&prefix)) {
+                st.set_item("cursor", k)?;
+                st.set_item("force_focus", true)?;
+                st.del_item("focus_new")?;
+            }
+        }
         let target = me.paint_target.bind(py).clone();
         drop(me);
         let has_target = !target.is_none();
@@ -2646,7 +2660,7 @@ impl LibrarySheet {
         } else {
             loads(py, &render(py)?.call_method1("library_sheet", (dumps(py, spec.as_any())?,))?)?
         };
-        if !native || matches!(prov_id.as_str(),"profiles"|"presets"|"scenes"|"title_blocks") {
+        if !native || matches!(prov_id.as_str(),"profiles"|"presets"|"scenes"|"title_blocks"|"schedules"|"recipes") {
             if prov_id != "families" {
                 for path in out.get_item("thumbs")?.try_iter()? { thumb(&view, &path?)?; }
             } else if let Some(key) = out.get_item("cursor")?.extract::<Option<String>>()? {
@@ -2693,6 +2707,11 @@ impl LibrarySheet {
             sheet.call_method1("verb",("typeact:save","Save view as template…"))?;
         }else if prov_id=="title_blocks" {
             sheet.call_method1("verb",("typeact:save","Save title block…"))?;
+        }else if prov_id=="schedules" {
+            sheet.call_method1("verb",("typeact:new","New schedule…"))?;
+            sheet.call_method1("verb",("typeact:import","Import pack…"))?;
+        }else if prov_id=="recipes" {
+            sheet.call_method1("verb",("typeact:import","Import pack…"))?;
         }else if !has_target && prov_id=="components" {
             sheet.call_method1("verb", ("import-collection", "Import .rfa folder…"))?;
         }
@@ -2772,7 +2791,8 @@ impl LibrarySheet {
         let previous = st.call_method1("get", ("cursor",))?;
         let moved = previous.is_truthy()? && !previous.eq(out.get_item("cursor")?)?;
         st.set_item("cursor", out.get_item("cursor")?)?;
-        let detail = sheet.call_method("detail", (), Some(&[("width", (if faceted {260i32} else {340}).into_pyobject(py)?.into_any()), ("empty", s(py, "Pick an item to see it here."))].into_py_dict(py)?))?;
+        let width = if faceted { 260i32 } else if prov_id == "schedules" { 560 } else { 340 };
+        let detail = sheet.call_method("detail", (), Some(&[("width", width.into_pyobject(py)?.into_any()), ("empty", s(py, "Pick an item to see it here."))].into_py_dict(py)?))?;
         let cursor = st.call_method1("get", ("cursor",))?;
         if has_target {
             detail.call_method1("fields", (&target, "tree-paint"))?;
@@ -2790,6 +2810,20 @@ impl LibrarySheet {
             bulk::detail(&st,&detail)?;
         } else if !e.is_none() && prov_id == "components" {
             slf.call_method1("_component_detail", (&detail, &prov, ctx, &e))?;
+        } else if !e.is_none() && prov_id == "schedules" {
+            // Its table is its picture: the tile would push it below the fold.
+            let kept = PyList::empty(py);
+            for b in detail.getattr("blocks")?.try_iter()? {
+                let b = b?;
+                if !b.get_item("kind").is_ok_and(|k| k.eq("picture").unwrap_or(false)) {
+                    kept.append(b)?;
+                }
+            }
+            detail.setattr("blocks", &kept)?;
+            let blocks = detail.getattr("blocks")?;
+            for b in schedules::detail_blocks(py, &ctx_of(py, &ctx.getattr("win")?, &view)?, &st)? {
+                blocks.call_method1("append", (loads(py, &s(py, &b.to_string()))?,))?;
+            }
         }
         let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false) || (r.contains("type_item").unwrap_or(false) && !r.get_item("source").is_ok_and(|s| s.eq("bundled").unwrap_or(false))))) { "More profiles and details come as packs: Import pack…" } else if prov_id == "profiles" { "Click an item to see its types · double-click, Enter or drag a type to place · Esc back to the model" } else if matches!(prov_id.as_str(), "components" | "families") { "Click or drag to place · … for actions · Esc back to the model" } else { "Click to use · … for actions · Esc back to the model" };
         let links = PyList::empty(py);
@@ -3030,6 +3064,10 @@ impl LibrarySheet {
                 return Ok(());
             }
         }
+        // A schedule's cells edit the model: ⌘Z on its tab undoes that.
+        if st.get_item("type")?.eq("schedules")? && (verb.starts_with("sched") || verb == "undo" || (verb == "verb" && arg.starts_with("sched"))) && schedules::act(&lctx, &st, verb, &args)? {
+            return Ok(());
+        }
         if (verb.starts_with("type") || verb == "undo") && types::act(&lctx, &st, verb, &args)? {
             return Ok(());
         }
@@ -3044,7 +3082,7 @@ impl LibrarySheet {
                 }
                 if ok {
                     st.set_item("type", &arg)?;
-                    st.set_item("scope", if matches!(arg.as_str(), "styles") {"s:bundled"} else if matches!(arg.as_str(), "families" | "presets" | "profiles" | "scenes" | "title_blocks") { "s:all" } else { "s:model" })?;
+                    st.set_item("scope", if matches!(arg.as_str(), "styles") {"s:bundled"} else if matches!(arg.as_str(), "families" | "presets" | "profiles" | "scenes" | "title_blocks" | "schedules" | "recipes") { "s:all" } else { "s:model" })?;
                     st.set_item("cursor", py.None())?;
                     _save_state(&st)?;
                 }
@@ -3266,7 +3304,7 @@ fn open_library(py: Python<'_>, win: &Bound<'_, PyAny>, type_id: Option<String>,
     let search = if families { Some(search.filter(|s| !s.is_empty()).unwrap_or_else(|| "source:imported".into())) } else { search };
     let type_id = if families { Some("components".to_owned()) } else { type_id };
     if let Some(t) = type_id.filter(|t| !t.is_empty()) {
-        if matches!(t.as_str(), "profiles" | "presets" | "scenes" | "title_blocks") && !st.get_item("type")?.eq(&t)? { st.set_item("scope", "s:all")?; }
+        if matches!(t.as_str(), "profiles" | "presets" | "scenes" | "title_blocks" | "schedules" | "recipes") && !st.get_item("type")?.eq(&t)? { st.set_item("scope", "s:all")?; }
         st.set_item("type", t)?;
     }
     if let Some(sc) = scope.filter(|s| !s.is_empty() && !families) {
@@ -3684,8 +3722,12 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         Bound::new(py, StylesProvider::new())?.into_any(),
         Bound::new(py, ViewTemplatesProvider::new())?.into_any(),
         Bound::new(py, TitleBlocksProvider::new())?.into_any(),
+        Bound::new(py, SchedulesProvider::new())?.into_any(),
+        Bound::new(py, RecipesProvider::new())?.into_any(),
     ])?;
     views::register(&sub)?;
+    schedules::register(&sub)?;
+    recipes::register(&sub)?;
     for f in [
         wrap_pyfunction!(_hex, &sub)?,
         wrap_pyfunction!(material_uses, &sub)?,

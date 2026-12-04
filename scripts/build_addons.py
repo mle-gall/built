@@ -7,9 +7,10 @@ Each folder under addons/ is one pack (see addons/README.md):
     python3 scripts/build_addons.py --rehash     # after editing or adding rows
 
 A build refuses a folder whose files do not match the hashes in its
-pack.json. --rehash (needs the built_core module) lists any new rows/ file,
-recomputes every row's own hash and the manifest's file hashes, and
-rewrites only the files whose content changed.
+pack.json. --rehash (needs the built_core module) lists any new rows/ file
+and any new items/<kind>/<id>.json Library item (schedules, set recipes,
+view templates, title blocks), recomputes every row's own hash and the
+manifest's file hashes, and rewrites only the files whose content changed.
 """
 import argparse
 import hashlib
@@ -48,6 +49,21 @@ def rehash(folder):
     listed.extend(sorted(p.relative_to(folder).as_posix() for p in (folder / "rows").glob("*.builtpreset")
                          if p.relative_to(folder).as_posix() not in listed))
     files = manifest["pack"].setdefault("files", {})
+    # Library items: items/<kind>/<id>.json, listed by kind and file.
+    items = manifest.setdefault("items", [])
+    known = {i["file"] for i in items}
+    for path in sorted((folder / "items").glob("*/*.json")):
+        name = path.relative_to(folder).as_posix()
+        if name not in known:
+            items.append({"kind": path.parent.name, "file": name})
+    if not items:
+        del manifest["items"]
+    for item in items:
+        files[item["file"]] = _sha256((folder / item["file"]).read_bytes())
+    if items:
+        features = manifest["pack"].setdefault("requires", {}).setdefault("features", [])
+        if "items.v1" not in features:
+            features.append("items.v1")
     changed = []
     for name in listed:
         path = folder / name
@@ -67,7 +83,8 @@ def build(folder, dist):
     manifest_bytes = (folder / "pack.json").read_bytes()
     manifest = json.loads(manifest_bytes)
     listed = manifest["pack"]["files"]
-    if manifest["v"] != 2 or not set(manifest["rows"]).issubset(listed):
+    items = {i["file"] for i in manifest.get("items", ())}
+    if manifest["v"] != 2 or not set(manifest["rows"]).issubset(listed) or not items.issubset(listed):
         raise ValueError(f"Invalid manifest in {folder.name}")
     dist.mkdir(parents=True, exist_ok=True)
     output = dist / (folder.name + ".builtpack")
