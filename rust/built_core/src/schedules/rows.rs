@@ -940,7 +940,8 @@ mod tests {
         let d9 = &t.groups[0].rows[2];
         assert_eq!(d9.key, "a/d9");
         let sources: Vec<Source> = d9.cells.iter().map(|c| c.source).collect();
-        assert_eq!(sources, [Source::Copy, Source::Computed, Source::Type, Source::Formula, Source::Copy, Source::Computed]);
+        // The six columns, then Source (one door is linked).
+        assert_eq!(sources, [Source::Copy, Source::Computed, Source::Type, Source::Formula, Source::Copy, Source::Computed, Source::Computed]);
         assert_eq!(d9.cells[2].reason, "Width is set by the type 900");
         assert!(d9.cells[3].reason.contains("W - 2 * frame"));
         assert_eq!(d9.cells[4].text, "EI30");
