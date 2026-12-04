@@ -60,7 +60,7 @@ impl Catalog {
 #[pyclass]
 #[derive(Default)]
 pub(crate) struct ProjectSheets {
-    read: Option<(Key, u64)>,
+    read: Option<(Key, u64, i64)>,
     version: u64,
     catalog: Catalog,
 }
@@ -89,18 +89,23 @@ impl ProjectSheets {
         Self::default()
     }
 
+    /// Read the catalogue again when the document or the scene changed
+    /// since the last read; otherwise nothing (it runs every frame the
+    /// tree is drawn, and a flush of held suspects costs a millisecond).
     fn refresh(&mut self, scene: &Bound<'_, PyAny>) -> PyResult<u64> {
         let root = scene.getattr("_root")?.getattr("_doc_key")?.extract()?;
-        // Publish in-place saved-view and frame edits before sampling the revision.
-        scene.py().import("built_core.doc_model")?.call_method0("flush")?;
-        let serial = doc::lock().serial;
-        if self.read != Some((root, serial)) {
+        let content: i64 = scene.getattr("content_version")?.extract().unwrap_or(i64::MIN);
+        let key = (root, doc::lock().serial, content);
+        if self.read != Some(key) {
+            // Publish in-place saved-view and frame edits before reading.
+            doc::py::fresh(scene.py())?;
             let catalog = Catalog::read(scene)?;
             if self.catalog != catalog {
                 self.catalog = catalog;
                 self.version += 1;
             }
-            self.read = Some((root, serial));
+            // The flush may have written: the key is what it left.
+            self.read = Some((root, doc::lock().serial, content));
         }
         Ok(self.version)
     }

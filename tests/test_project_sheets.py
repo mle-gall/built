@@ -103,3 +103,24 @@ def test_double_click_shows_a_scene_and_opens_a_sheet(project, native_host, monk
     p.scene.compositions.pop()
     p.action("open", frame)
     assert opened == [1, 0, 1]
+
+
+def test_the_sheet_catalogue_reads_again_only_on_a_change(project):
+    """The tree asks the catalogue every frame it draws: with nothing
+    changed it neither flushes the document nor reads the sheets again
+    (each flush of a held suspect cost 0.5-1 ms per frame); a change is
+    read at once."""
+    import built_core
+    import built_core.doc_model as dm
+    scene = project.scene
+    keep = scene.plugin_data["probe"] = {f"k{i}": {"v": [i]} for i in range(2000)}   # a held suspect
+    catalog = built_core.ProjectSheets()
+    first = catalog.refresh(scene)
+    dm._flush_stats()
+    for _ in range(50):
+        assert catalog.refresh(scene) == first
+    assert dm._flush_stats()["full"] == 0
+    scene.saved_views.append(SavedView.capture("South elevation", scene, OrbitCamera()))
+    assert catalog.refresh(scene) == first + 1
+    assert any(r[0][1] == "South elevation" for r in catalog.rows("", {"saved-scenes:all"}))
+    assert keep
