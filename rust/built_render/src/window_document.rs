@@ -188,7 +188,13 @@ pub fn saved_content(doc: &Bound<'_, PyAny>, version: i64) -> PyResult<i64> {
     let view_version = if version >= 0 {
         doc.getattr("viewport")
             .and_then(|vp| vp.getattr("scene"))
-            .and_then(|s| s.getattr("view_version"))
+            .and_then(|s| {
+                let view = s.getattr("view_version")?;
+                match s.getattr_opt("_mounted_view_bumps")? {
+                    Some(bumps) => view.add(bumps),
+                    None => Ok(view),
+                }
+            })
             .map_or(Ok(0), |v| v.extract())?
     } else {
         0

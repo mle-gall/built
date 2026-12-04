@@ -176,7 +176,7 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
     } else {
         none(py)
     };
-    let delta = if !delta.is_none() && wide_focus::frames_edited(&view, &tracker)? {
+    let delta = if !delta.is_none() && !truthy(&tracker, "mounted_replacement")? && wide_focus::frames_edited(&view, &tracker)? {
         // Refresh the recorded source bounds and world placement on a model edit.
         none(py)
     } else { delta };
@@ -199,7 +199,24 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
         // Prototypes new from this edit far from the origin: the tools see
         // their meshes in the view frame like the others' (GeometryFrame).
         let remote = attr(&tracker, "remote")?;
-        if remote.is_truthy()? {
+        if truthy(&tracker, "mounted_replacement")? {
+            let retired = tracker.getattr("mounted_retired")?;
+            let known = PyDict::new(py);
+            for item in view.getattr("_remote_meshes")?.try_iter()? {
+                let item = item?;
+                let id = item.get_item(0)?.as_ptr() as usize;
+                if !retired.contains(id)? { known.set_item(id, item)?; }
+            }
+            for item in tracker.getattr("changed")?.try_iter()? {
+                let item = item?;
+                let anchor = packed.getattr("prototype_origins")?.get_item(item.get_item(2)?)?;
+                if any_of(py, &anchor)? {
+                    let mesh = item.get_item(0)?;
+                    known.set_item(mesh.as_ptr() as usize, (mesh, anchor))?;
+                }
+            }
+            view.setattr("_remote_meshes", known.values().to_tuple())?;
+        } else if remote.is_truthy()? {
             let known = PyList::empty(py);
             let before = attr(&view, "_remote_meshes")?;
             if !before.is_none() {

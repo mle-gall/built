@@ -65,7 +65,7 @@ pub(super) fn schedule(view: &Obj<'_>, packed: &Obj<'_>, origin: &Obj<'_>) -> Py
     let token = (
         packed.as_ptr() as usize,
         origin,
-        view.getattr("scene")?.getattr("content_version")?,
+        view.getattr("scene")?.getattr("display_version")?,
         view.getattr("_source_pose")?.get_item(2)?,
     )
         .into_bound_py_any(py)?;
@@ -164,7 +164,7 @@ fn current(view: &Obj<'_>, token: &Obj<'_>) -> PyResult<bool> {
         && packed.getattr("origin")?.eq(token.get_item(1)?)?
         && view
             .getattr("scene")?
-            .getattr("content_version")?
+            .getattr("display_version")?
             .eq(token.get_item(2)?)?)
 }
 
