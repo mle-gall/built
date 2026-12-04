@@ -137,7 +137,9 @@ impl Topology {
         let Some(hidden_runs) = crate::align::runs_by(self.hidden.len(), ng, same_hidden, WINDOW, 4) else { return false };
         let paired = |runs: &[(usize, usize, usize)]| runs.iter().map(|r| r.2).sum::<usize>();
         let unpaired = (nt - paired(&tri_runs)) + (nh - paired(&hard_runs)) + (ng - paired(&hidden_runs));
-        if unpaired > 4096 + nt / 16 {
+        // Sides no triangle uses any more pile up over many edits: past a
+        // bound, a fresh build drops them.
+        if unpaired > 4096 + nt / 16 || self.endpoints.len() > 2 * nt + nh + ng + 65536 {
             return false;
         }
         // Each new element: the paired old one's entry, else looked up.

@@ -1093,7 +1093,8 @@ pub(super) fn apply(
                 if r.getattr_opt("incremental_profile_exclusions")?
                     .is_some_and(|a| a.is_truthy().unwrap_or(false))
                 {
-                    if !local.is_empty() {
+                    // A ranged prototype's tag filter below sends them.
+                    if !local.is_empty() && !l.ranged {
                         r.call_method1("set_profile_exclusions", (&local,))?;
                     }
                 } else {
@@ -1119,6 +1120,8 @@ pub(super) fn apply(
         cmd.set_item("count", n)?;
         first += n;
     }
+    p.setattr("profile_exclusions", pairs.to_tuple())?;
+    // After the exclusions: the filter re-sorts this prototype's records by them.
     if let Some(part) = &part {
         let source_edges = edges.iter().map(|&e| edge_tag(e)).collect();
         let next = super::element_ranges::Part::from_tags(part.names().to_vec(), source_edges, tag_runs);
@@ -1132,7 +1135,6 @@ pub(super) fn apply(
         }
         p.setattr("_range_changes", changes)?;
     }
-    p.setattr("profile_exclusions", pairs.to_tuple())?;
     p.getattr("bounds")?.set_item(code, bounds)?;
     p.getattr("material_updates")?
         .set_item(code, (flag, live))?;

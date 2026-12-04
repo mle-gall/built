@@ -357,7 +357,7 @@ pub(super) fn apply(
     // which then uploads its records whole before filtering them again.
     for (code, memo) in s.edge_memos.iter_mut() {
         if memo_changes.contains(code) {
-            memo.profiles_reordered = true;
+            memo.tag_filtered = true;
         }
     }
     if s.edge_data.len() as u64 > s.edge_records.size() {

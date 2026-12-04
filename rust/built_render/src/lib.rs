@@ -1363,10 +1363,11 @@ impl Renderer {
             let mut memo = match held {
                 Some(mut memo) => match memo.update(v, faces as usize) {
                     Some((faces, mut records)) => {
-                        if memo.profiles_reordered {
+                        if memo.profiles_reordered || memo.tag_filtered {
                             records.moves.clear();
                             records.upload = vec![0..memo.records.len()];
                             memo.profiles_reordered = false;
+                            memo.tag_filtered = false;
                         }
                         patch = Some((faces, records));
                         memo
@@ -1988,9 +1989,10 @@ impl Renderer {
             let command: [u32; 5] = bytemuck::pod_read_unaligned(&s.template_data[offset..offset + 20]);
             // Canonical records already put profile candidates behind the hard
             // edges. A soft source edge absent from the hard stream cannot
-            // move a record across this boundary.
+            // move a record across this boundary. Tag-filtered records keep
+            // some of those hard edges first: the same holds for them.
             if s.edge_memos.iter().any(|(id,m)| *id==prototype && !m.profiles_reordered
-                && command[4] as usize == m.hard*6 && keys.iter().all(|k| !m.has_hard_edge(k))) {
+                && (m.tag_filtered || command[4] as usize == m.hard*6) && keys.iter().all(|k| !m.has_hard_edge(k))) {
                 continue;
             }
             let range = (command[2] / 6) as usize * 48..((command[2] + command[0]) / 6) as usize * 48;
