@@ -268,7 +268,8 @@ pub fn load_source<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_nest
         };
         let kw = PyDict::new(py);
         kw.set_item("name", path_of(py, path)?.getattr("stem")?)?;
-        let comp = module(py, "built_core.group")?.getattr("Group")?.call((mesh,), Some(&kw))?;
+        let comp = module(py, "built_core.group")?.getattr("LinkedDefinition")?.call((mesh,), Some(&kw))?;
+        if let Some(lease) = src.getattr_opt("_document_lease")? { comp.setattr("_document_lease", lease)?; }
         comp.call_method1("adopt", (PyList::new(py, groups)?,))?;
         Ok((comp, tags.into_any(), materials.into_any()))
     })();
@@ -307,6 +308,10 @@ pub fn read_definition<'py>(registry: &Obj<'py>, path: &Obj<'py>, select: &Obj<'
     let filtered = !select.is_none() && select.contains("filter")?;
     let kw = PyDict::new(py);
     kw.set_item("filtered", filtered)?;
+    if filtered { kw.set_item("filter", select.get_item("filter")?)?; }
+    if let Ok(ids) = select.get_item("uids").and_then(|v| v.extract::<Vec<String>>()) {
+        kw.set_item("selected_uids", ids)?;
+    }
     let reader = module(py, "built_core.link_meshes")?.getattr("LinkMeshes")?
         .call((path, registry, previous.map_or_else(|| none(py), |p| p.clone())), Some(&kw))?;
     let read = load_source(path, Some(select), include_nested.is_truthy()?, Some(&reader), progress)?;

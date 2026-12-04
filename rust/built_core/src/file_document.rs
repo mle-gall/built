@@ -216,6 +216,8 @@ fn igz_load_into_inner<'p>(
                 .call_method0("wanted")?
                 .is_truthy()?,
     )?;
+    let lease = Py::new(py, crate::document_registry::DocumentRead::begin(&path.extract::<std::path::PathBuf>()?)?)?;
+    kw.set_item("document_read", lease.bind(py))?;
     let (data, archive): (Obj<'p>, Obj<'p>) = codec
         .call_method("_read_document", (path,), Some(&kw))?
         .extract()?;
@@ -263,6 +265,7 @@ fn igz_load_into_inner<'p>(
                 py.None().into_bound(py),
             ));
         }
+        archive.setattr("_document_lease", lease.bind(py))?;
         if archive
             .call_method0("namelist")?
             .contains("thumbnail.png")?
@@ -284,7 +287,13 @@ fn igz_load_into_inner<'p>(
             None
         };
         let skip = if let Some(links) = link_meshes.filter(|_| planes.is_none()) {
-            links.call_method1("unchanged_members", (&archive, &payload))?
+            let omitted = if let Ok(reader) = links.cast::<crate::model::link_meshes::LinkMeshes>() {
+                reader.borrow().restrict_members(&payload)?
+            } else { Default::default() };
+            let skip = links.call_method1("unchanged_members", (&archive, &payload))?;
+            if omitted.is_empty() { skip } else {
+                pyo3::types::PySet::new(py, omitted)?.call_method1("union", (skip,))?
+            }
         } else {
             PyTuple::empty(py).into_any()
         };
@@ -510,6 +519,8 @@ fn igz_load_into_inner<'p>(
             (data, meter(py, progress, 0.98, 0., finishing, None)?),
         )?;
     }
+    lease.get().verify()?;
+    scene.setattr("_document_read", lease)?;
     scene.setattr("version", scene.getattr("version")?.add(1)?)?;
     Ok(())
 }

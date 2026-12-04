@@ -69,6 +69,7 @@ mod file_document;
 mod file_blocks;
 mod file_prepare;
 mod reader_compat;
+mod document_registry;
 mod file_links;
 mod file_mesh;
 mod file_scene;

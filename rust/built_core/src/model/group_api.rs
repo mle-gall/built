@@ -1048,6 +1048,12 @@ pub(crate) fn install(m: &Bound<'_, PyModule>) -> PyResult<()> {
     })?;
     m.add("Group", group.bind(py))?;
 
+    // Only the root of a mounted definition owns a lease. Its placements
+    // use the ordinary Group layout, including in history and saved files.
+    let ns = PyDict::new(py);
+    ns.set_item("__slots__", ("_document_lease",))?;
+    m.add("LinkedDefinition", class(py, MODULE, "LinkedDefinition", &[group.bind(py).clone()], &ns)?)?;
+
     let proxy = PROXY_CLASS.get_or_try_init(py, || -> PyResult<Py<PyAny>> {
         let ns = PyDict::new(py);
         ns.set_item("__doc__", "A placement the VIEWPORT makes (one per nested part, carrying its\ncomposed world matrix, inherited tag and paint): a ``Group`` to every\ndraw, pick and ``isinstance``, and no part of the document. Every field\nis a Python slot of its own (they shadow the document's descriptors) and\nthe handle names no node (``_detached``), so building thousands of them\nper pack writes nothing into the document and reads at slot speed.")?;

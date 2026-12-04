@@ -182,13 +182,14 @@ impl ReadPulse {
     }
 }
 #[pyfunction]
-#[pyo3(signature=(path,pump=None,read_progress=None,*,placements=false))]
+#[pyo3(signature=(path,pump=None,read_progress=None,*,placements=false,document_read=None))]
 fn igz_read_document<'p>(
     py: Python<'p>,
     path: &Obj<'p>,
     pump: Option<&Obj<'p>>,
     read_progress: Option<&Obj<'p>>,
     placements: bool,
+    document_read: Option<&crate::document_registry::DocumentRead>,
 ) -> PyResult<Obj<'p>> {
     let m = api(py)?;
     let io = m.call_method0("native_io")?;
@@ -238,25 +239,35 @@ fn igz_read_document<'p>(
         opts.set_item("cancel", r.getattr("cancel").ok())?;
         m.call_method("_in_worker", (run, pulse), Some(&opts))
     };
+    let flag = m.getattr("_finite_flag")?.call_method0("get")?;
+    let indexed = |load: &mut dyn FnMut() -> PyResult<Obj<'p>>| {
+        if let Some(read) = document_read {
+            read.descriptor(&flag, load)
+        } else {
+            load()
+        }
+    };
     let stream = path.call_method1("open", ("rb",))?;
     let plain = (|| -> PyResult<_> {
         let magic = m.getattr("_ZIP_MAGIC")?;
         if stream.call_method1("read", (magic.len()?,))?.eq(magic)? {
             return Ok(None);
         }
-        let fd = stream.call_method0("fileno")?;
-        let size = py
-            .import("os")?
-            .call_method1("fstat", (&fd,))?
-            .getattr("st_size")?
-            .extract()?;
-        let decoded = decode(fd, 0, size, size, 0, None)?;
-        let tree = if decoded.is_none() {
-            stream.call_method1("seek", (0,))?;
-            m.call_method1("_parse_document", (stream.getattr("read")?, pump))?
-        } else {
-            decoded
-        };
+        let tree = indexed(&mut || {
+            let fd = stream.call_method0("fileno")?;
+            let size = py
+                .import("os")?
+                .call_method1("fstat", (&fd,))?
+                .getattr("st_size")?
+                .extract()?;
+            let decoded = decode(fd, 0, size, size, 0, None)?;
+            if decoded.is_none() {
+                stream.call_method1("seek", (0,))?;
+                m.call_method1("_parse_document", (stream.getattr("read")?, pump))
+            } else {
+                Ok(decoded)
+            }
+        })?;
         Ok(Some((tree, py.None()).into_pyobject(py)?.into_any()))
     })();
     stream.call_method0("close")?;
@@ -270,8 +281,11 @@ fn igz_read_document<'p>(
         py.import("zipfile")?.call_method1("ZipFile", (path,))?
     };
     let entry = m.getattr("_DOC_ENTRY")?;
-    let tree = (|| {
-        crate::archive_limits::check_archive(&archive, &path.getattr("name")?.extract::<String>()?)?;
+    let tree: PyResult<Obj> = indexed(&mut || {
+        crate::archive_limits::check_archive(
+            &archive,
+            &path.getattr("name")?.extract::<String>()?,
+        )?;
         let info = archive.call_method1("getinfo", (&entry,))?;
         let size = info.getattr("file_size")?.extract::<u64>()?;
         if reader.is_some()
@@ -309,7 +323,7 @@ fn igz_read_document<'p>(
             partial.call1((m.getattr("_read_member_flat")?, &archive, &entry))?
         };
         m.call_method1("_parse_document", (read, pump))
-    })();
+    });
     match tree {
         Ok(data) => Ok((data, archive).into_pyobject(py)?.into_any()),
         Err(e) => {
