@@ -72,6 +72,7 @@ fn subscriptions<'p>(scene: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
                     }
                 }
                 let leaf = chain.last().unwrap();
+                let lease = leaf.getattr("_document_lease")?;
                 let occurrence = |uid: &str, ancestors: &[String]| {
                     ancestors.iter().rev().fold(uid.to_owned(), |id, parent| {
                         links::stable_uid_of(parent, &id)
@@ -97,21 +98,23 @@ fn subscriptions<'p>(scene: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
                         };
                         group
                     };
-                    if !local_path.is_empty() && links::is_linked(&part)? {
+                    // linked_groups already flushed the source records for this walk.
+                    if !local_path.is_empty() && links::is_linked_as_stored(&part)? {
                         continue;
                     }
                     let mesh = part.getattr("mesh")?;
-                    let key = mesh
-                        .getattr_opt("_mount_source_definition")?
-                        .or(crate::element_ids::known_definition_uid(&mesh)?
-                            .map(|s| PyString::new(py, &s).into_any()));
+                    let key = match mesh.getattr_opt("_mount_source_definition")? {
+                        Some(key) => Some(key),
+                        None => crate::element_ids::known_definition_uid(&mesh)?
+                            .map(|s| PyString::new(py, &s).into_any()),
+                    };
                     if let Some(key) = key {
                         index
                             .call_method1("setdefault", (&key, PyList::empty(py)))?
                             .call_method1("append", (&group,))?;
                         picks.set_item(
                             &group,
-                            (leaf.getattr("_document_lease")?, &path, &local_path, key),
+                            (&lease, &path, &local_path, key),
                         )?;
                     }
                     for child in part.getattr("children")?.try_iter()? {
