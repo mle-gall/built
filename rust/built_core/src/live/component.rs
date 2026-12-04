@@ -23,6 +23,10 @@ use super::*;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod linked;
+pub(crate) use linked::refresh_linked;
+use linked::linked_stamp;
+
 pub(crate) const EXT_COMPONENT: &str = "built.component";
 
 fn err(e: impl ToString) -> PyErr {
@@ -1289,6 +1293,18 @@ fn plan<'p>(
             }
         };
         let state = PyDict::new(py);
+        if let Some(old) = &old_state {
+            if old.get_item("preset").is_ok_and(|uid| uid.eq(&t.uid).unwrap_or(false)) {
+                if let Ok(reference) = old.get_item("linked_template") {
+                    let reference = reference.call_method0("copy")?;
+                    reference.set_item("type_key", &type_id)?;
+                    state.set_item("linked_template", reference)?;
+                    state.set_item("source_name", &t.name)?;
+                    state.set_item("source_stamp", linked_stamp(&t))?;
+                    state.set_item("source_type_name", type_label(t, type_id.as_deref()))?;
+                }
+            }
+        }
         state.set_item("preset", &t.uid)?;
         state.set_item("rev", t.rev)?;
         state.set_item("type", &type_id)?;
@@ -1321,9 +1337,12 @@ fn plan<'p>(
         };
         let old_type = old_type.as_deref();
         let current: Option<String> = g.getattr("name")?.extract().ok().flatten();
-        let name = (old_type != type_id.as_deref()
+        let linked_label = old_state.as_ref().and_then(|s| s.get_item("source_type_name").ok()).and_then(|s| s.extract::<String>().ok());
+        let name = if linked_label.is_some() && linked_label == current {
+            Some(type_label(t, type_id.as_deref()))
+        } else { (old_type != type_id.as_deref()
             && current.as_deref() == Some(type_label(t, old_type).as_str()))
-        .then(|| type_label(t, type_id.as_deref()));
+        .then(|| type_label(t, type_id.as_deref())) };
         let ext = if old_ext.is_none() {
             PyDict::new(py).into_any()
         } else {
@@ -1529,6 +1548,9 @@ pub(super) fn groups_of<'p>(history: &Obj<'p>, placements: &Obj<'p>) -> PyResult
         if g.is_none() {
             return Err(err("Unknown placement"));
         }
+        if crate::model::links::linked_ancestor(&g)?.is_some() {
+            return Err(err("Edit this component in its source document"));
+        }
         out.push(g);
     }
     let _ = py;
@@ -1542,7 +1564,14 @@ fn run_step<'p>(
     template: Option<&presets::Preset>,
     master: Option<&Obj<'p>>,
 ) -> PyResult<Bound<'p, PyDict>> {
-    let py = history.py();
+    let cmd = change_command(history.py(), changes, registry, template, master)?;
+    crate::protocol::execute(history, &cmd)
+}
+
+fn change_command<'p>(
+    py: Python<'p>, changes: Vec<Change<'p>>, registry: &Obj<'p>,
+    template: Option<&presets::Preset>, master: Option<&Obj<'p>>,
+) -> PyResult<Obj<'p>> {
     let step = Bound::new(py, ComponentStep)?;
     let s = step.as_any();
     if let Some(t) = template {
@@ -1594,8 +1623,7 @@ fn run_step<'p>(
         api.call_method1("SetRegistryCommand", (registry,))?,
         s.clone(),
     ]);
-    let cmd = api.call_method1("CompoundCommand", (steps,))?;
-    crate::protocol::execute(history, &cmd)
+    api.call_method1("CompoundCommand", (steps,))
 }
 
 /// Set copies' type and values in one History step (the inspector's Type
@@ -1652,8 +1680,13 @@ fn component_set<'p>(history: &Obj<'p>, placements: &Obj<'p>, values: Option<&Ob
     }
     let mut changes = Vec::new();
     for (uid, gs) in by_template {
-        let t = template(&scene, &uid)?.ok_or_else(|| err("The component's template is missing from this model"))?;
-        changes.extend(plan(&scene, &gs, &t, Some(&t), set_type.then(|| type_id.clone()), &values, keep, &registry, None, false)?);
+        let linked = copy_state(&gs[0])?.and_then(|s| s.get("linked_template").cloned());
+        let (t, master) = if let Some(raw) = linked {
+            super::linked_templates::resolve(&scene, &serde_json::from_value(raw).map_err(err)?)?
+        } else {
+            (template(&scene, &uid)?.ok_or_else(|| err("The component's template is missing from this model"))?, None)
+        };
+        changes.extend(plan(&scene, &gs, &t, Some(&t), set_type.then(|| type_id.clone()), &values, keep, &registry, master.as_ref(), false)?);
     }
     run_step(history, changes, &registry, None, None)
 }
@@ -1689,6 +1722,7 @@ pub(super) fn commit_template<'p>(
         None => Vec::new(),
     };
     let mut copies = Vec::new();
+    let mounted = scene.getattr("_root")?.call_method0("_link_configs")?.is_truthy()?;
     for g in py
         .import("built_core")?
         .call_method1("purge_iter_groups", (scene.getattr("groups")?,))?
@@ -1700,7 +1734,8 @@ pub(super) fn commit_template<'p>(
             .get_item(EXT_COMPONENT)
             .and_then(|s| s.get_item("preset"))
             .is_ok_and(|id| id.eq(&t.uid).unwrap_or(false));
-        if follows && !moved.iter().any(|m| m.is(&g)) {
+        if follows && !moved.iter().any(|m| m.is(&g))
+            && (!mounted || crate::model::links::linked_ancestor(&g)?.is_none()) {
             copies.push(g);
         }
     }
@@ -1801,7 +1836,12 @@ fn component_copy<'p>(
     values: Option<&Obj<'p>>,
 ) -> PyResult<Obj<'p>> {
     let py = scene.py();
-    let t = checked(&super::json(template)?)?;
+    let raw: Value = super::json(template)?;
+    let reference = raw.get("linked_template").map(|v| serde_json::from_value::<super::linked_templates::Reference>(v.clone()).map_err(err)).transpose()?;
+    let (t, master) = match &reference {
+        Some(reference) => super::linked_templates::resolve(scene, reference)?,
+        None => (checked(&raw)?, None),
+    };
     let values: Map<String, Value> = match values {
         Some(v) if !v.is_none() => super::json::<Value>(v)?
             .as_object()
@@ -1814,7 +1854,7 @@ fn component_copy<'p>(
         .as_ref()
         .and_then(|rows| Some((rows, rows.presets.get(&t.uid)?)))
     {
-        Some((rows, p)) if p.rev >= t.rev => (
+        Some((rows, p)) if reference.is_none() && p.rev >= t.rev => (
             p.clone(),
             rows.template_cache
                 .get(&rows.presets, &t.uid)
@@ -1848,7 +1888,7 @@ fn component_copy<'p>(
     let prototype = match cache.get_item(&key)? {
         Some(g) => g,
         None => {
-            let def = build(scene, &t, &r)?;
+            let def = build_with_master(scene, &t, &r, master.as_ref())?;
             if cache.len() >= 256 {
                 cache.clear();
             }
@@ -1876,6 +1916,15 @@ fn component_copy<'p>(
         py,
         &json!({"preset": t.uid, "rev": t.rev, "type": type_id, "values": values, "key": key, "template": t}),
     )?;
+    if let Some(reference) = reference {
+        state.del_item("template")?;
+        let reference = super::to_py(py, &reference)?;
+        reference.set_item("type_key", &type_id)?;
+        state.set_item("linked_template", reference)?;
+        state.set_item("source_name", &t.name)?;
+        state.set_item("source_stamp", linked_stamp(&t))?;
+        state.set_item("source_type_name", type_label(&t, type_id.as_deref()))?;
+    }
     state.set_item("registry_types", reg.get_item("types")?)?;
     ext.set_item(EXT_COMPONENT, state)?;
     // A component that declares a hosted role (`values.roles.host`: the
@@ -1914,6 +1963,7 @@ pub(crate) fn file_template<'p>(scene: &Obj<'p>, g: &Obj<'p>, registry: &Obj<'p>
     }
     let mut changed = false;
     let raw = state.call_method1("get", ("template",))?;
+    if state.contains("linked_template")? { scene.setattr("_has_linked_templates", true)?; }
     let mut store = None;
     if !raw.is_none() {
         let t = checked(&super::json(&raw)?)?;
@@ -1988,7 +2038,12 @@ fn component_info<'p>(scene: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Obj<'p>
     if states.iter().any(|(_, s)| s.get("preset").and_then(Value::as_str) != Some(uid.as_str())) {
         return to_py_value(py, &json!({"mixed": true, "owners": states.iter().map(|s| &s.0).collect::<Vec<_>>()}));
     }
-    let Some(t) = template(scene, &uid)? else {
+    let linked = first.1.get("linked_template");
+    let resolved = match linked {
+        Some(raw) => super::linked_templates::resolve(scene, &serde_json::from_value(raw.clone()).map_err(err)?).ok().map(|(p, _)| p),
+        None => template(scene, &uid)?,
+    };
+    let Some(t) = resolved else {
         return to_py_value(py, &json!({"missing": true, "owners": states.iter().map(|s| &s.0).collect::<Vec<_>>()}));
     };
     let cols = columns(&t);
@@ -2074,7 +2129,7 @@ fn component_info<'p>(scene: &Obj<'p>, placements: &Obj<'p>) -> PyResult<Obj<'p>
         .collect();
     to_py_value(py, &json!({
         "owners": states.iter().map(|s| &s.0).collect::<Vec<_>>(),
-        "repeat":repeat_copy, "template": t.uid, "name": t.name, "shown": shown, "custom": custom_n,
+        "linked":linked.is_some(), "repeat":repeat_copy, "template": t.uid, "name": t.name, "shown": shown, "custom": custom_n,
         "ids": distinct_ids, "type_values": type_values, "copy_values": copy_values,
         "table": table.map(|tb| tb.to_value()), "failures": failures, "drawn": t.values.get("master").is_some(),
         "hosts": t.values.get("roles").and_then(|r| r.get("host")).and_then(crate::hosted_openings::HostRole::from_json).map(|r| r.hosts),
@@ -2655,7 +2710,9 @@ fn component_swap_preview<'p>(scene: &Obj<'p>, placement: &Obj<'p>, item: &Obj<'
 fn component_templates<'p>(scene: &Obj<'p>) -> PyResult<Obj<'p>> {
     let py = scene.py();
     let t = current(py, root(scene)?).unwrap_or_default();
-    super::to_py(py, &t.presets.values().filter(|p| p.primitive == "component").collect::<Vec<_>>())
+    let mut rows: Vec<_> = t.presets.values().filter(|p| p.primitive == "component").map(|p| json!(p)).collect();
+    rows.extend(super::linked_templates::catalogue(scene)?);
+    super::to_py(py, &rows)
 }
 
 /// Where a master's drawn sweep keeps its recipe (captured by Make
@@ -2964,6 +3021,8 @@ fn component_drive<'p>(history: &Obj<'p>, placement: &Obj<'p>, part: &str, field
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ComponentStep>()?;
+    m.add_function(wrap_pyfunction!(linked::component_duplicate_locally, m)?)?;
+    m.add_function(wrap_pyfunction!(linked::component_source_mount, m)?)?;
     m.add_function(wrap_pyfunction!(component_parts, m)?)?;
     m.add_function(wrap_pyfunction!(component_drive, m)?)?;
     m.add_function(wrap_pyfunction!(component_set, m)?)?;

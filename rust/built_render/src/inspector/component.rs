@@ -261,9 +261,13 @@ impl Component {
             return;
         }
         let family = d["kind"] == "family";
+        let local_template = !family && d["linked"] != true;
         let custom = d["custom"].as_u64().unwrap_or(0);
         let has_table = d["table"].is_object() && d["repeat"]["nested"] != true;
         kit::disclosure(ui, "component record", "Component", true, |ui| {
+            if d["linked"] == true && kit::quiet(ui, "Duplicate locally").clicked() {
+                send(out, "component.duplicate_locally", json!({"owners": owners}));
+            }
             kit::property_control(ui, "Component", |ui| {
                 let (_, b) = kit::split_type(ui, label(&d["name"]), label(&d["shown"]), custom > 0 && n == 1, has_table);
                 if b.clicked() && has_table {
@@ -327,7 +331,7 @@ impl Component {
             // Hosting is a role the component declares (docs/components.md
             // §2a): free, or placed onto any element of the classes picked
             // here (several at once), the model's most used first.
-            if !family && d["kind"] == "component" {
+            if local_template && d["kind"] == "component" {
                 self.hosted_in(ui, out, &d, &owners, layers);
             }
             // What a placed copy does to its host is its hosted detail's:
@@ -384,21 +388,21 @@ impl Component {
                     if kit::quiet(ui, &words).clicked() {
                         send(out, "component.revert", json!({"owners": owners}));
                     }
-                    if n == 1 && !family && kit::quiet(ui, "Save as type…").clicked() {
+                    if n == 1 && local_template && kit::quiet(ui, "Save as type…").clicked() {
                         send(out, "component.save_type", json!({"owners": owners}));
                     }
                 }
                 if kit::quiet(ui, "Select same type").clicked() {
                     send(out, "component.select", json!({"owners": owners, "same": "type"}));
                 }
-                if !family && d["can_swap"] == true && kit::quiet(ui, "Swap component…").clicked() {
+                if local_template && d["can_swap"] == true && kit::quiet(ui, "Swap component…").clicked() {
                     send(out, "component.swap_item", json!({"owners": owners}));
                 }
-                if !family && kit::quiet(ui, "Try values").clicked() {
+                if local_template && kit::quiet(ui, "Try values").clicked() {
                     send(out, "component.try", json!({"owners": owners}));
                 }
                 // Board B2: a plane bound to a parameter, drawn on the copy.
-                if !family && n == 1 && d["drawn"] == true && kit::quiet(ui, "Add stretch plane")
+                if local_template && n == 1 && d["drawn"] == true && kit::quiet(ui, "Add stretch plane")
                     .on_hover_text("Click a face of the copy, then click or type how far in the plane goes · Tab: which side moves · S: symmetric").clicked() {
                     send(out, "component.stretch_tool", json!({"owners": owners}));
                 }

@@ -272,6 +272,11 @@ pub(super) fn screen_rows<'p>(
         boxes.get_item(1)?.extract::<PyReadonlyArray2<f64>>()?,
     );
     let (lo, hi) = (lo.as_array(), hi.as_array());
+    // A subset can contribute template metadata without any draw rows.
+    // Its empty structured buffer need not have an aligned info column.
+    if lo.nrows() == 0 {
+        return Ok(Vec::<i64>::new().into_pyarray(index.py()).into_any());
+    }
     let info = packed
         .getattr("instances")?
         .get_item("info")?

@@ -388,6 +388,7 @@ fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_ne
         let kw = PyDict::new(py);
         kw.set_item("name", path_of(py, path)?.getattr("stem")?)?;
         let comp = module(py, "built_core.group")?.getattr("LinkedDefinition")?.call((mesh,), Some(&kw))?;
+        crate::live::linked_templates::attach(&src, &comp, path)?;
         if live {
             comp.setattr("_document_lease", Py::new(py, revision.mount_editor(py, &src)?)?)?;
         } else if let Some(lease) = lease { comp.setattr("_document_lease", lease)?; }

@@ -450,7 +450,11 @@ fn igz_load_into_inner<'p>(
     let groups = py.import("built_core")?.getattr("FileGroups")?;
     let names = PyList::empty(py);
     for r in groups.call_method1("records", (&payload,))?.try_iter()? {
-        let name = r?.call_method1("get", ("name",))?;
+        let record = r?;
+        if record.cast::<PyDict>()?.get_item("ext")?.and_then(|e| e.get_item("built.component").ok()).is_some_and(|c| c.contains("linked_template").unwrap_or(false)) {
+            scene.setattr("_has_linked_templates", true)?;
+        }
+        let name = record.call_method1("get", ("name",))?;
         if name.is_truthy()? {
             names.append(name)?
         }

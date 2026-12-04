@@ -621,6 +621,11 @@ fn problem_rules<'py>(a: &Args<'py>) -> Reply<'py> {
         }
     }
     rules.append(("Needs attention", "links", "Linked file changed or missing", stale))?;
+    if let Some(problems) = scene.getattr_opt("_linked_template_problems")? {
+        for (label, groups) in problems.cast::<PyDict>()? {
+            rules.append(("Needs attention", format!("template:{}", label.str()?), label, groups))?;
+        }
+    }
     let [leaky, checked, total] = unpack::<3>(&py.import("built_core")?.call_method1("solid_problem_targets", (&scene,))?)?;
     rules.append(("Needs attention", "solid", "Solid geometry problems", leaky))?;
     if checked.lt(&total)? {

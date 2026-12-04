@@ -140,6 +140,15 @@ fn subscriptions<'p>(scene: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
 
 #[pyfunction]
 pub(super) fn poll_mounted_sources(scene: &Obj<'_>) -> PyResult<bool> {
+    let mounted = poll_geometry(scene)?;
+    if !scene.hasattr("_has_linked_templates")? { return Ok(mounted); }
+    let before = scene.getattr("display_version")?;
+    let updated = crate::live::component::refresh_linked(scene)?;
+    if updated { mark_display_change(scene, &before)?; }
+    Ok(mounted || updated)
+}
+
+fn poll_geometry(scene: &Obj<'_>) -> PyResult<bool> {
     let py = scene.py();
     if !scene.hasattr("_root")? {
         return Ok(false);
