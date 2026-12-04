@@ -447,7 +447,10 @@ impl Ui {
                 glass(Surface::Raised).inner_margin(Margin::same(6)).show(ui, |ui| {
                     ui.set_width(anchor.width().max(160.0));
                     ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
-                    egui::ScrollArea::vertical().id_salt("sheets_pick_rows").max_height(320.0).show(ui, |ui| {
+                    // Every choice shows up to 320 px: a short list never
+                    // hides its last rows behind a scroll with no cue.
+                    let rows = (options.len() as f32 * (ROW_H + 1.0)).min(320.0);
+                    egui::ScrollArea::vertical().id_salt("sheets_pick_rows").max_height(320.0).min_scrolled_height(rows).show(ui, |ui| {
                         for (i, label) in options.iter().enumerate() {
                             let row = (String::new(), label.clone(), String::new(), "check".to_owned(), if i == at { 1 } else { 0 }, true);
                             if menu_row(ui, &row) { chosen = Some(i); }
