@@ -83,7 +83,7 @@ Isolate is left out: it shows placements, and loose geometry has none.
 |---|---|---|---|
 | header | `Box A` · Group · `Building A › Level 2 › Catwalk` *(its node path, or Unfiled)* | `Door` · Component · `n instances` · path | `n items` · `g groups, c components` |
 | 1 | Repeat … | Repeat … | Repeat … |
-| 2 | Open for editing | Open for editing | Hide \| Erase |
+| 2 | Open for editing | Edit template | Hide \| Erase |
 | 3 | Rename… | Rename… | Isolate |
 | 4 | Hide \| Isolate | Hide \| Isolate | Lock *(Unlock when all are locked)* |
 | 5 | Lock \| Erase *(Unlock when locked)* | Lock \| Erase *(Unlock when locked)* | Zoom to \| Reveal selection \| Tag… |

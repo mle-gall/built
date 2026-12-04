@@ -12,7 +12,7 @@ pub use bevel_curve::CurveEditor;
 pub mod view_gizmo;
 pub mod type_list;
 /// Register a floating field outside the fixed dock and drawer with native pointer routing.
-pub fn overlay_hit(ctx: &egui::Context, rect: egui::Rect) {
+pub(crate) fn overlay_hit(ctx: &egui::Context, rect: egui::Rect) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<egui::Rect>>(egui::Id::new("editor overlay hits")).push(rect));
 }
 

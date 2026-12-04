@@ -104,7 +104,7 @@ fn document_tools_resume_tool<'py>(a: &Args<'py>) -> Reply<'py> {
 
 fn begin_template_edit<'py>(a: &Args<'py>) -> Reply<'py> {
     let view = a.get_item(0)?;
-    view.setattr("_opening_template",true)?;
+    view.setattr("_opening_template", if a.get_item(2)?.is_truthy()? {2} else {1})?;
     let result = document_tools_begin_group_edit(a);
     view.setattr("_opening_template",false)?;
     result
@@ -174,7 +174,13 @@ fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
     let assembly = !placed && !applied && optional(&group,"children")?.is_truthy()?
         && api.call_method1("assembly_roles", (&scene, group.getattr("uid")?))?
             .get_item("assembly").is_ok_and(|a| !a.is_none());
-    if placed || applied || assembly || attr_flag(&view,"_opening_template",false)? {
+    let live_recipe = !ext.is_none() && ext.get_item("built.live").is_ok();
+    let plain_copy = if attr_flag(&view, "_opening_template", false)? && !live_recipe && !placed && !assembly {
+        optional(&view,"_opening_template")?.eq(2)? || !optional(&group, "children")?.is_truthy()?
+            || !py.import("built_core.kept_components")?.call_method1("kept_template", (&scene, group.getattr("mesh")?))?.is_none()
+            || view.call_method1("_mesh_shared_elsewhere", (&group,))?.is_truthy()?
+    } else { false };
+    if placed || applied || assembly || plain_copy {
         if !scene.getattr("edit_group")?.is_none() {
             view.call_method0("end_group_edit")?;
         }
@@ -500,7 +506,7 @@ pub(super) const DOCUMENT_TOOLS: &[Method] = &[
     ("_init_document", Mode::Method, document_tools_init_document, &["self"], "", ""),
     ("set_active_tool", Mode::Method, document_tools_set_active_tool, &["self", "tool:Optional[Tool]"], "None", ""),
     ("_resume_tool", Mode::Method, document_tools_resume_tool, &["self", "tool:Tool"], "None", "Back from a camera mode to the tool it suspended, as it was: the\nfirst point placed, the rubber band, the locks. Only the camera\ndrag ends."),
-    ("begin_template_edit", Mode::Method, begin_template_edit, &["self","group"], "None", ""),
+    ("begin_template_edit", Mode::Method, begin_template_edit, &["self","group","explicit=False"], "None", ""),
     ("begin_group_edit", Mode::Method, document_tools_begin_group_edit, &["self", "group"], "None", "Enter a group for editing (double-click-into-group). A\ncomponent's tools work in the frame of the selected occurrence.\n\nA locked group (the Browser's padlock), or one inside a locked\ngroup, does not open — whichever road asks: a double-click, the\nright-click's Edit Group or a part clicked in the Parts tab."),
     ("_mesh_shared_elsewhere", Mode::Method, document_tools_mesh_shared_elsewhere, &["self", "group"], "bool", "Whether another placement — top level or nested at any depth —\ndraws ``group``'s mesh. A group exploded out of a component copy\nshares its mesh with the group still inside the other copies\n(issue #97), and the top-level scan alone did not see it."),
     ("edit_path_text", Mode::Method, document_tools_edit_path_text, &["self"], "str", "Where you are, as a path: ``Plaza ▸ Jardinera ▸ Banca``.\n\nNesting without this reads as a broken program: you click outside,\nthe program correctly steps up ONE level into a parent that is also\na container, everything is still faded, and nothing seems to have\nhappened («hago clic en ese grupo que me sale atenuado y sigue así»,\nMarco, 2026-09-11 — he was two levels deep and had no way to know)."),
