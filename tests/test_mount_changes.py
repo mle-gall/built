@@ -133,18 +133,20 @@ def test_preset_revision_and_undo_name_source_key(model):
 
 
 def test_material_removal_and_undo_preserve_material_uid(model):
+    from built_core.element_ids import material_uid
     from built_core.materials import Material
     from built_core.protocol import commands
 
     _, history, _, wrapper = model
     mat = Material("Sample paint")
     history.scene.materials[mat.name] = mat
+    uid = material_uid(mat)
     listener = cursor(wrapper)
     assert commands.run(history, "delete_material", name=mat.name)["ok"]
     removed = accept(listener)
-    assert ("records", "material_uids", mat.uid) in removed["changes"]
+    assert ("records", "material_uids", uid) in removed["changes"]
     assert history.undo()
-    assert ("records", "material_uids", mat.uid) in listener.poll()["changes"]
+    assert ("records", "material_uids", uid) in listener.poll()["changes"]
 
 
 @pytest.mark.perf
