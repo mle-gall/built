@@ -70,9 +70,12 @@ impl EditSession {
             .collect();
         to_py(py, &results)
     }
-    /// A preview group's extent in its parent's frame (m): `(lo, hi)`, or None.
-    fn extent(&self, group: &Obj<'_>) -> PyResult<Option<([f64; 3], [f64; 3])>> {
+    /// A preview group's extent in its parent's frame (m): `(lo, hi)`, or
+    /// None; `local`: in its own frame.
+    #[pyo3(signature=(group, local=false))]
+    fn extent(&self, group: &Obj<'_>, local: bool) -> PyResult<Option<([f64; 3], [f64; 3])>> {
         let to = match group.getattr("xform")? {
+            _ if local => DMat4::IDENTITY,
             x if x.is_none() => DMat4::IDENTITY,
             x => crate::math::mat(&x)?,
         };

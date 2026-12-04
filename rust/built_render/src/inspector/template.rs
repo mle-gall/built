@@ -161,7 +161,7 @@ fn active_cell<'a>(data: &'a Value, p: &Value) -> Option<(&'a Value, &'a str)> {
 fn displayed_value(data: &Value, p: &Value) -> String {
     active_cell(data, p)
         .and_then(|(r, k)| r["values"].get(k))
-        .map_or_else(|| text(&p["expr"]), text)
+        .map_or_else(|| built_types::show(&p["expr"]), built_types::show)
 }
 
 fn set_expression(out: &mut Vec<String>, data: &Value, param: &Value, value: &str) {
@@ -440,6 +440,20 @@ fn readers(t: &Value, key: &str) -> Vec<String> {
 /// A number or `=` formula in a row: completion floats under the field
 /// (it never pushes the rows below), Enter or leaving the field commits.
 fn value_cell(ui: &mut Ui, salt: &str, source: &str, vocab: &Vocabulary, width: f32) -> Option<String> {
+    value_cell_in(ui, salt, source, vocab, width, None)
+}
+
+/// A suggestion as the board lists it: a parameter with its name and value
+/// for the edited copy; anything else as completion gives it.
+fn suggestion_words(data: Option<&Value>, label_: &str, insert: &str) -> String {
+    let Some(d) = data else { return label_.to_owned() };
+    match rows(&d["params"]).iter().find(|p| p["key"] == insert) {
+        Some(p) => format!("{insert} · {} {}", p["name"].as_str().unwrap_or(insert), displayed_value(d, p)),
+        None => label_.to_owned(),
+    }
+}
+
+fn value_cell_in(ui: &mut Ui, salt: &str, source: &str, vocab: &Vocabulary, width: f32, context: Option<(&Value, &str)>) -> Option<String> {
     let id = ui.make_persistent_id(("template value", salt));
     let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| source.to_owned());
     let resp = ui.add_sized(
@@ -466,10 +480,20 @@ fn value_cell(ui: &mut Ui, salt: &str, source: &str, vocab: &Vocabulary, width: 
                         ui.set_max_width(240.);
                         kit::caption_plain(ui, "Parameters and functions");
                         for candidate in matches.iter().take(8) {
-                            if kit::chip_button(ui, &candidate.label) {
+                            if kit::chip_button(ui, &suggestion_words(context.map(|c| c.0), &candidate.label, &candidate.insert)) {
                                 text.replace_range(candidate.replace.clone(), &candidate.insert);
                                 ui.memory_mut(|m| m.request_focus(id));
                                 picking = true;
+                            }
+                        }
+                        // What the formula gives at each type, as it was last applied.
+                        if let Some((d, key)) = context {
+                            let per: Vec<String> = rows(&d["results"]).iter()
+                                .filter_map(|r| r["values"].get(key).map(|v| format!("{} → {}", label(&r["type"]), built_types::show(v))))
+                                .collect();
+                            if !per.is_empty() {
+                                kit::caption_plain(ui, "Result at the types");
+                                ui.add(egui::Label::new(egui::RichText::new(per.join(" · ")).font(tokens::meta()).color(tokens::INK_2)).wrap());
                             }
                         }
                     });
@@ -542,7 +566,7 @@ fn parameter_row(ui: &mut Ui, data: &Value, p: &Value, out: &mut Vec<String>) {
         ui.spacing_mut().item_spacing.x = 4.;
         let suffix = result.as_ref().map(|r| format!("= {r}")).unwrap_or_else(|| unit.to_owned());
         let sw = if suffix.is_empty() { 0. } else { ui.painter().layout_no_wrap(suffix.clone(), tokens::meta(), tokens::FAINT).size().x + 4. };
-        if let Some(v) = value_cell(ui, k, &shown, &vocab, (value_rect.width() - sw).max(40.)) {
+        if let Some(v) = value_cell_in(ui, k, &shown, &vocab, (value_rect.width() - sw).max(40.), Some((data, k))) {
             set_expression(out, data, p, &v);
         }
         if !suffix.is_empty() {
@@ -563,7 +587,8 @@ fn parameter_row(ui: &mut Ui, data: &Value, p: &Value, out: &mut Vec<String>) {
     // A type this parameter's value breaks is said under it (board A6).
     let broken = rows(&data["results"]).iter().find_map(|r| {
         let why = r["reason"].as_str()?;
-        least_value(why).filter(|(key, _)| key == k).map(|_| format!("Type {} fails · {why}", label(&r["type"])))
+        least_value(why).map(|(key, _)| key).or_else(|| outside_range(why).map(|(key, ..)| key))
+            .filter(|key| key == k).map(|_| format!("Type {} fails · {why}", label(&r["type"])))
     });
     if let Some(line) = broken {
         ui.horizontal(|ui| {
@@ -695,11 +720,14 @@ impl Editor {
                     k => k,
                 };
                 let what = format!("{kind} · {}", scope_word(p));
-                kit::prop_row(
-                    ui,
-                    &format!("{} · {what}", p["name"].as_str().unwrap_or(label(&p["key"]))),
-                    &choices.join(" · "),
-                );
+                ui.horizontal(|ui| {
+                    ui.add_space(8.);
+                    let mut words = format!("{} · {what}", p["name"].as_str().unwrap_or(label(&p["key"])));
+                    if !choices.is_empty() {
+                        words = format!("{words} · {}", choices.join(" · "));
+                    }
+                    ui.add(egui::Label::new(egui::RichText::new(words).font(tokens::meta()).color(tokens::INK_2)).wrap());
+                });
             }
         }
     }
@@ -756,6 +784,15 @@ impl Editor {
         if params.is_empty() && self.adding.is_none() {
             hint_row(ui, "↔", "Measure it to make one: Dimension (D) between two faces, then name the value.");
             hint_row(ui, "ƒ", "Or type = in any number of a part.");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.;
+                ui.add_space(8.);
+                ui.label(egui::RichText::new("↗").font(tokens::meta()).color(tokens::ACCENT));
+                if kit::row_link(ui, "Propose from its size").clicked() {
+                    send(out, "template.propose", Value::Null);
+                }
+                kit::caption_plain(ui, "(Width, Depth, Height)");
+            });
         }
         for p in params {
             ui.push_id(label(&p["key"]), |ui| parameter_row(ui, d, p, out));
@@ -859,6 +896,7 @@ impl Editor {
         let lost = rows(&d["assembly"]["unassigned"]);
         if !lost.is_empty() {
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.;
                 ui.add_space(8.);
                 ui.label(egui::RichText::new("●").font(tokens::meta()).color(tokens::ERROR));
                 ui.label(egui::RichText::new("No role").font(tokens::body()).color(tokens::ERROR));
@@ -868,7 +906,7 @@ impl Editor {
             });
         }
         if !roles.is_empty() {
-            hint_row(ui, "↧", "Roles are tried top to bottom: the first that takes a member wins. A manual role on a member still wins.");
+            hint_row(ui, "↓", "Roles are tried top to bottom: the first that takes a member wins. A manual role on a member still wins.");
         }
         if let Some(mut name) = self.adding_role.take() {
             let mut keep = true;
@@ -1022,7 +1060,7 @@ impl Editor {
                 for r in &mut grid.rows {
                     let result = rows(&d["results"]).iter().find(|v| v["type"] == r.id);
                     r.cells.push(
-                        result.map_or_else(String::new, |v| text(&v["values"][label(&p["key"])])),
+                        result.map_or_else(String::new, |v| built_types::show(&v["values"][label(&p["key"])])),
                     );
                 }
             }
@@ -1202,6 +1240,19 @@ impl Editor {
                     .and_then(|tb| tb.find(id).map(|(_, r)| tb.type_name(label(&t["name"]), r)))
                     .unwrap_or_else(|| id.clone());
                 ui.label(egui::RichText::new(format!("{name} fails · {why}")).font(tokens::meta()).color(tokens::INK_2));
+                // A value outside the parameter's range: widen the range to take it.
+                if let Some((key, lo, hi)) = outside_range(why) {
+                    let v = type_rows.iter().find(|r| r["id"] == id.as_str()).and_then(|r| r["values"][key.as_str()].as_f64());
+                    if let (Some(v), Some(p)) = (v, rows(&d["params"]).iter().find(|p| p["key"] == key.as_str())) {
+                        let shown = p["name"].as_str().unwrap_or(&key);
+                        let way = if v < lo { "down" } else { "up" };
+                        if kit::chip_button(ui, &format!("Let {shown} go {way} to {}", crate::ui::value_field::grouped(v))) {
+                            let mut limits = if p["limits"].is_object() { p["limits"].clone() } else { json!({}) };
+                            limits["range"] = json!([lo.min(v), hi.max(v)]);
+                            op(out, "param_set", &p["key"], json!({"limits": limits}));
+                        }
+                    }
+                }
                 if let Some((key, least)) = least_value(why) {
                     if let Some(p) = rows(&d["params"]).iter().find(|p| p["key"] == key.as_str()) {
                         let shown = p["name"].as_str().unwrap_or(&key);
@@ -1232,6 +1283,16 @@ impl Editor {
             ui.label(egui::RichText::new("✓ Every type fits").font(tokens::meta()).color(tokens::OK));
         }
     }
+}
+
+/// The parameter and range a value fell outside ("W outside [1200,2400]").
+pub(crate) fn outside_range(why: &str) -> Option<(String, f64, f64)> {
+    let at = why.find(" outside [")?;
+    let key = why[..at].rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).next()?;
+    let inner = why[at + " outside [".len()..].split(']').next()?;
+    let (lo, hi) = inner.split_once(',')?;
+    let (lo, hi) = (lo.trim().parse().ok()?, hi.trim().parse().ok()?);
+    (!key.is_empty()).then(|| (key.to_owned(), lo, hi))
 }
 
 /// The parameter and least value a failure asks for ("… (W is 600,
@@ -1337,6 +1398,7 @@ mod tests {
     fn a_failure_names_the_least_value_and_a_type_is_labelled_on_its_copy() {
         assert_eq!(least_value("Right leg: W >= 900 (W is 600, expected a value at least 900)"), Some(("W".into(), 900.)));
         assert_eq!(least_value("Unknown name missing"), None);
+        assert_eq!(outside_range("W outside [1200,2400]"), Some(("W".into(), 1200., 2400.)));
         let d = json!({"template":{"name":"Workbench","types":{"v":1,"columns":[{"key":"W","kind":"length"}],"rows":[{"id":"1200","values":{"W":1200}}]}},
             "params":[{"key":"N","name":"Shelf slats","scope":"formula"}],"results":[{"type":"1200","values":{"N":7}}]});
         assert_eq!(hover_words(&d, "1200"), "Workbench 1200 · 7 shelf slats");

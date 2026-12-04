@@ -122,10 +122,99 @@ def test_pointer_over_drawer_rows_previews_without_filing(tmp_path):
     plugin.write_text(inspect.getsource(inspect_hover).replace("def inspect_hover(", "def setup("))
     sample = "menu extension:hover:0"
     window.launch([SETUP, VIEW, "wait 250", f"double {window.px[0]}", "wait 350",
-                   "click 982 360", "wait 250", "click 980 435", "wait 350",
-                   "move 430 705", "wait 300", sample,
-                   "move 430 731", "wait 300", sample,
+                   "click 1190 618", "wait 350",  # Types · Open table
+                   "move 211 672", "wait 300", sample,
+                   "move 211 700", "wait 300", sample,
                    "move 650 500", "wait 300", sample])
     seen = [json.loads(row) for row in plugin.with_suffix(".jsonl").read_text().splitlines()]
     assert [r["preview"] for r in seen] == ["1200", "1800", False]
     assert all(r["type"] == "1800" and r["undo"] == seen[0]["undo"] for r in seen)
+
+
+def _context_labels(scene, group):
+    import built_core
+    scene.begin_group_edit(group)
+    try:
+        return {row[0][1]: row[0][2] for row in built_core.project_context_rows(scene, "", set())}
+    finally:
+        scene.end_group_edit()
+
+
+def test_the_tree_inside_an_edit_says_each_parts_recipe():
+    from built_core.history import MakeComponentOfCommand, MakeNestedGroupCommand
+    from tests.test_live_recipes import apply
+    scene = Scene()
+    history = History(scene)
+    flat = lambda w, h: {"library": "basic/flat", "family": "rectangle", "params": {"width": w, "height": h, "web": 0, "flange": 0}}
+    apply(history, "create_sweeps", sweeps=[dict(profile=flat(1800, 700), path=dict(points=[[0, 0, .86]], depth=40, dir=[0, 0, 1]),
+                                                 attachment="bottom_left")])
+    top = scene.groups[-1]
+    top.name = "Top"
+    apply(history, "create_sweeps", sweeps=[dict(profile=flat(30, 100), path=dict(points=[[0, 0, .7], [1.8, 0, .7]]))
+                                            for _ in range(2)])
+    rails = scene.groups[-2:]
+    make = MakeNestedGroupCommand([], [], rails, name="Rails")
+    history.execute(make)
+    history.execute(MakeComponentOfCommand([], [], [top, make.container], name="Workbench"))
+    labels = _context_labels(scene, scene.groups[-1])
+    assert labels["Top"] == "Extrude · 40"
+    assert labels["Rails"] == "Group"
+    # A template copy's generated parts are named by its contents.
+    copy = place(history, bench(), "1800")
+    labels = _context_labels(scene, copy)
+    assert labels["Top"] == "Box · W × D × 40"
+    assert labels["Shelf slat"] == "Repeat · 11"
+    assert labels["Drawer left"] == "Box · 500 × 400 × 150 · Show when drawer == 'Left' or drawer == 'Both'"
+
+
+def test_a_measured_parameter_keeps_its_short_key_and_a_tenth_of_a_millimetre():
+    scene = Scene()
+    history = History(scene)
+    copy = box_component(scene)
+    session = live.template_edit_begin(history, copy)
+    live.template_param_from_dimension(session, {"point": [0, 0, 0], "normal": [-1, 0, 0]},
+                                       {"point": [1799.99996, 0, 0], "normal": [1, 0, 0]}, "W")
+    live.template_edit_op(session, {"op": "param_rename", "key": "W", "value": "Width"})
+    reply = live.template_edit_op(session, {"op": "types_set", "value": {"name": "Bench {W}"}})
+    width, = reply["inspector"]["params"]
+    assert (width["key"], width["name"], width["expr"]) == ("W", "Width", 1800.0)
+    assert reply["inspector"]["template"]["types"]["name"] == "Bench {W}"
+    assert session.copies["count"] == 1
+    live.template_edit_cancel(session)
+
+
+def inspect_selection(app):
+    import json
+    from pathlib import Path
+
+    def snapshot():
+        names = [getattr(s, "name", None) for s in app.scene.selection]
+        with Path(__file__).with_suffix(".jsonl").open("a") as stream:
+            print(json.dumps(names), file=stream)
+
+    app.add_menu_action("Read selection", snapshot)
+
+
+@pytest.mark.window
+@pytest.mark.skipif(os.getenv("BUILT_WINDOW_TESTS") != "1", reason="requires native window")
+def test_a_click_on_a_generated_part_opens_it_in_the_inspector(tmp_path):
+    """A template's parts are drawn from the template, not picked from the
+    document: a click on the drawer still selects the drawer."""
+    import inspect
+    import json
+    from formats import igz
+    from tests.test_council_repeats_window import Session, SETUP, VIEW
+
+    scene = Scene()
+    place(History(scene), bench(), "1800")
+    original = tmp_path / "bench.built"
+    igz.save_scene(scene, original)
+    window = Session(tmp_path / "window", original, [[.9, .35, .9], [.37, 0, .78]],
+                     [[-.8, -.4, -.3], [2.5, 1.3, 1.4]], {"kind": "iso"})
+    plugin = window.plugins / "selection.py"
+    plugin.write_text(inspect.getsource(inspect_selection).replace("def inspect_selection(", "def setup("))
+    copy, drawer = window.px
+    window.launch([SETUP, VIEW, "wait 250", f"double {copy}", "wait 400", f"move {drawer}", "wait 200",
+                   f"click {drawer}", "wait 400", "menu extension:selection:0"])
+    seen = [json.loads(row) for row in plugin.with_suffix(".jsonl").read_text().splitlines()]
+    assert seen == [["Drawer left"]]
