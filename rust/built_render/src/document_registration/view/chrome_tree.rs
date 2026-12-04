@@ -54,7 +54,7 @@ pub(super) fn kind_of<'py>(a: &Args<'py>) -> Reply<'py> {
         return kinds.get_item(&class);
     }
     if class.is_truthy()? {
-        class.str()?.call_method1("removeprefix", ("Ifc",))
+        built_types::kinds::kind_words(&class.str()?.to_cow()?).into_bound_py_any(py)
     } else {
         "Drawing only".into_bound_py_any(py)
     }
@@ -468,6 +468,8 @@ fn tree<'py>(a: &Args<'py>) -> Reply<'py> {
         } else {readiness};
         renderer.call_method1("ui_panel_set", ("readiness", readiness))?;
     }
+    // A search's deep matches: chains holding one match fold into one row.
+    let rows = if flt.is_truthy()? { core.call_method1("fold_single_chains", (rows,))? } else { rows };
     let rows = core.call_method1("mark_filing_selection", (rows,))?;
     let layer_lists = PyDict::new(py);
     for entry in node_layers.call_method0("items")?.try_iter()? {

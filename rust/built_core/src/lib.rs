@@ -606,6 +606,7 @@ fn built_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(filing_rows::refresh_unfiled, m)?)?;
     m.add_function(wrap_pyfunction!(filing_rows::filing_rows, m)?)?;
     m.add_function(wrap_pyfunction!(filing_rows::mark_filing_selection, m)?)?;
+    m.add_function(wrap_pyfunction!(filing_rows::fold_single_chains, m)?)?;
     m.add_function(wrap_pyfunction!(selection_identity::selection_identity, m)?)?;
     m.add_function(wrap_pyfunction!(project_tree::project_name_matches, m)?)?;
     m.add_function(wrap_pyfunction!(project_tree::project_item_matches, m)?)?;

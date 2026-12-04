@@ -200,6 +200,15 @@ pub fn dock_width(wanted: f32, window: f32) -> f32 {
     let minimum = DOCK_MIN_W + DESTINATION_STRIP_W;
     wanted.clamp(minimum, (window * DOCK_MAX_SHARE).max(minimum))
 }
+/// The tree's height in a dock column `available` high while an
+/// inspector shares it: the inspector's identity fields and actions keep
+/// twelve rows when there is room, but the tree never drops below 14 rows
+/// (or 60 % of a short column, 45 % of a tall one); the inspector scrolls.
+pub fn tree_room(available: f32) -> f32 {
+    let wanted = (available * 0.6).min(available - ROW_H * 12.);
+    let floor = (ROW_H * 14.).min(available * 0.6).max(available * 0.45);
+    wanted.max(floor)
+}
 // Type scale (design pass 2026-11-23): four sizes. Meta 11 for labels,
 // captions, counts and shortcuts; body 12 for values and controls; title 13
 // semibold for a panel's subject; heading 16 semibold for a sheet. Weight
@@ -396,5 +405,23 @@ mod chrome_token_tests {
         let (r, g, b, a) = super::chrome_token("DESK").unwrap();
         assert_eq!((r, g, b, a), (19, 19, 19, 255));
         assert!(super::chrome_token("NOPE").is_none());
+    }
+}
+
+#[cfg(test)]
+mod tree_room_tests {
+    use super::{tree_room, ROW_H};
+
+    #[test]
+    fn an_inspector_never_leaves_the_tree_a_handful_of_rows() {
+        // A 1180 × 760 window: the dock column below its head is ~520 px.
+        for available in [420.0_f32, 520.0, 620.0, 900.0] {
+            let rows = (tree_room(available) - ROW_H) / ROW_H;
+            assert!(rows >= 11.0 || tree_room(available) >= available * 0.6 - 0.01, "{available}: {rows} rows");
+            assert!(tree_room(available) <= available * 0.6 + 0.01);
+        }
+        assert!((tree_room(520.) - ROW_H) / ROW_H >= 12.0);
+        // A tall column keeps the identity rows' twelve and the 60 % cap.
+        assert!((tree_room(1400.) - 840.).abs() < 0.01);
     }
 }

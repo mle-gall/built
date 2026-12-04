@@ -612,7 +612,7 @@ pub(crate) fn filing_rows<'py>(
         {
             return Ok(s);
         }
-        Ok(text(cls)?.trim_start_matches("Ifc").to_string())
+        Ok(built_types::kinds::kind_words(&text(cls)?))
     };
     let searching = !discover && !filter.trim().is_empty();
     let page = pages.get(SEARCH_PAGE_KEY).copied().unwrap_or(SEARCH_PAGE);
@@ -803,6 +803,12 @@ pub(crate) fn filing_rows<'py>(
                 cls_name(&cls)?
             };
             let mut help = tips.get(&label).cloned().unwrap_or_default();
+            // A recipe naming a tag the file no longer has (renamed, moved):
+            // the row says what it looks for instead of quietly filing nothing.
+            if let Some(gone) = node.call_method1("get", ("missing_tag",))?.extract::<Option<String>>()? {
+                badge = format!("No tag «{gone}»");
+                help = format!("This node files by the tag «{gone}», which the file no longer has: it was renamed or moved. Edit the node's recipe to name the tag again.");
+            }
             if !path.is_empty() {
                 if !help.is_empty() {
                     help.push_str("\n\n");
@@ -927,6 +933,41 @@ pub(crate) fn filing_rows<'py>(
     Ok(rows)
 }
 
+/// A search's results deep in a model: a row whose only child row is shown
+/// folds into that child, which is then named by the path from the row
+/// above ("Ride 0.0 › Ride 0.1", "Ride tag 0060 › Ride-4160") and sits at
+/// the folded row's depth, so a match is not indented out of the column
+/// (the dock paints the path with its last name whole). Linked files and
+/// the search's own rows (more results, select all) stay rows of their own.
+/// It runs on the whole tree a search shows, linked files' rows included.
+#[pyfunction]
+pub(crate) fn fold_single_chains(mut rows: Vec<Row>) -> Vec<Row> {
+    // Only deep in the tree, where the indent cuts names: the first levels
+    // (files, Not filed, top nodes) keep their own rows and controls.
+    const FROM_DEPTH: i64 = 3;
+    let plain = |r: &Row| matches!(r.1[4], 0..=2) && !r.0[4].starts_with("file:") && r.1[0] >= FROM_DEPTH;
+    let mut gone = vec![false; rows.len()];
+    for i in 0..rows.len() {
+        let depth = rows[i].1[0];
+        let child = i + 1;
+        if !plain(&rows[i]) || child >= rows.len() || rows[child].1[0] != depth + 1 || !plain(&rows[child]) {
+            continue;
+        }
+        // The child's subtree, and nothing else at the child's level.
+        let end = (child + 1..rows.len()).find(|&j| rows[j].1[0] <= depth + 1).unwrap_or(rows.len());
+        if end < rows.len() && rows[end].1[0] > depth {
+            continue;
+        }
+        gone[i] = true;
+        let name = format!("{} › {}", rows[i].0[1], rows[child].0[1]);
+        rows[child].0[1] = name;
+        for r in &mut rows[child..end] {
+            r.1[0] -= 1;
+        }
+    }
+    rows.into_iter().zip(gone).filter(|(_, g)| !g).map(|(r, _)| r).collect()
+}
+
 /// The rows a search shows at first, and the page key its
 /// "Show more results" row adds to (`_ui_pages`).
 pub(crate) const SEARCH_PAGE: usize = 200;
@@ -973,4 +1014,42 @@ pub(crate) fn mark_filing_selection(mut rows: Vec<Row>) -> Vec<Row> {
         parents.push(i);
     }
     rows
+}
+
+#[cfg(test)]
+mod fold_tests {
+    use super::fold_single_chains;
+    use crate::project_tree::row;
+
+    #[test]
+    fn a_chain_holding_one_match_is_one_row_named_by_its_path() {
+        let mut file = row("n:link:ride".into(), "Ride.igz".into(), "", "", 0, 0, 3, 0);
+        file.0[4] = "file:resolved".into();
+        let rows = vec![
+            file,
+            row("n:r".into(), "Ride".into(), "", "", 1, 0, 3, 0),
+            row("n:s".into(), "Supports".into(), "", "", 2, 0, 3, 0),
+            row("n:a".into(), "Ride 0.0".into(), "", "", 3, 0, 3, 0),
+            row("n:b".into(), "Ride 0.1".into(), "", "", 4, 0, 3, 0),
+            row("n:t1".into(), "Ride tag 0060".into(), "", "", 5, 0, 1, 0),
+            row("i:1".into(), "Ride-4160".into(), "", "group", 6, 1, 0, 0),
+            row("n:t2".into(), "Ride tag 0066".into(), "", "", 5, 0, 2, 0),
+            row("i:2".into(), "Ride-4166".into(), "", "group", 6, 1, 0, 0),
+            row("i:3".into(), "Ride-4167".into(), "", "group", 6, 1, 0, 0),
+            row("sm:search".into(), "Select all matches".into(), "", "", 0, 4, 3, 0),
+        ];
+        let folded: Vec<(String, i64)> = fold_single_chains(rows).into_iter().map(|r| (r.0[1].clone(), r.1[0])).collect();
+        // The first levels keep their rows; deeper, a row with one child folds into it.
+        assert_eq!(folded, [
+            ("Ride.igz", 0),
+            ("Ride", 1),
+            ("Supports", 2),
+            ("Ride 0.0 › Ride 0.1", 3),
+            ("Ride tag 0060 › Ride-4160", 4),
+            ("Ride tag 0066", 4),
+            ("Ride-4166", 5),
+            ("Ride-4167", 5),
+            ("Select all matches", 0),
+        ].map(|(n, d)| (n.to_string(), d)));
+    }
 }

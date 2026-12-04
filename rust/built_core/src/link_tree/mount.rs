@@ -225,6 +225,35 @@ pub(super) fn file(tree: &Obj<'_>, s: &[String], path: &Obj<'_>) -> PyResult<()>
         }
     }
     let single = tops.first().filter(|_| tops.len() == 1);
+    // The file's tags by label, for recipes written when a tag's name was
+    // its key; a label two tags share names neither.
+    let prefix = format!("{base}{sep}");
+    let mut by_label: HashMap<String, Option<String>> = HashMap::new();
+    for ly in scene.getattr("layers")?.try_iter()? {
+        let ly = ly?;
+        let k = ly.getattr("key")?.extract::<String>()?;
+        if k.starts_with(&prefix) {
+            if let Ok(label) = ly.getattr("name")?.extract::<String>() {
+                let label = label.strip_prefix(&prefix).unwrap_or(&label).to_owned();
+                by_label.entry(label).and_modify(|v| *v = None).or_insert(Some(k));
+            }
+        }
+    }
+    let by_label: HashMap<String, String> = by_label.into_iter().filter_map(|(l, k)| Some((l, k?))).collect();
+    // A folder node's recipe names its tag folder by label ("Track").
+    let tag_edits = crate::model::module(py, "built_core")?.getattr("tag_edits")?;
+    let mut folder_labels = HashSet::new();
+    for f in scene.getattr("layer_folders")?.try_iter()? {
+        let f = f?;
+        let Ok(k) = f.extract::<String>() else { continue };
+        if let Some(rest) = k.strip_prefix(&prefix) {
+            folder_labels.insert(rest.rsplit('/').next().unwrap_or(rest).to_owned());
+            if let Ok(label) = tag_edits.call_method1("folder_label", (&scene, &f))?.extract::<String>() {
+                let label = label.strip_prefix(&prefix).unwrap_or(&label);
+                folder_labels.insert(label.rsplit('/').next().unwrap_or(label).to_owned());
+            }
+        }
+    }
     for (k, n) in own.iter() {
         let recipe = fallback(get(&n, "recipe")?, get(&n, "source_recipe")?)?;
         let recipe = if recipe.is_truthy()? {
@@ -233,10 +262,20 @@ pub(super) fn file(tree: &Obj<'_>, s: &[String], path: &Obj<'_>) -> PyResult<()>
             PyDict::new(py).into_any()
         };
         let tag = get(&recipe, "tag")?;
+        let mut missing = None;
         let tag = if tag.is_truthy()? {
-            let tag = format!("{base}{sep}{}", tag.extract::<String>()?);
-            filed.insert(tag.clone());
+            let wanted = tag.extract::<String>()?;
+            let mut tag = format!("{base}{sep}{wanted}");
             if scene.call_method1("layer_by_key", (&tag,))?.is_none() {
+                // Named before tags had keys: the tag of that label, if one.
+                match by_label.get(wanted.as_str()) {
+                    Some(k) => tag = k.clone(),
+                    None if folder_labels.contains(&wanted) => {}
+                    None => missing = Some(wanted),
+                }
+            }
+            filed.insert(tag.clone());
+            if missing.is_some() {
                 nil.clone()
             } else {
                 tag.into_pyobject(py)?.into_any()
@@ -260,20 +299,21 @@ pub(super) fn file(tree: &Obj<'_>, s: &[String], path: &Obj<'_>) -> PyResult<()>
             } else {
                 format!("{key}/{}", parent.extract::<String>()?)
             };
-        nodes.set_item(
-            display,
-            node(
-                &name,
-                parent.into_pyobject(py)?.as_any(),
-                &n.call_method1("get", ("order", 0))?,
-                "node",
-                path,
-                stems.as_any(),
-                &recipe,
-                &tag,
-                &nil,
-            )?,
+        let row = node(
+            &name,
+            parent.into_pyobject(py)?.as_any(),
+            &n.call_method1("get", ("order", 0))?,
+            "node",
+            path,
+            stems.as_any(),
+            &recipe,
+            &tag,
+            &nil,
         )?;
+        // A recipe that names a tag the file no longer has files nothing:
+        // the row says which tag it was looking for.
+        row.set_item("missing_tag", missing)?;
+        nodes.set_item(display, row)?;
     }
     tags(tree, &stems, path, &key, &base, &sep, &linked_name, Some(&filed))
 }
@@ -376,6 +416,12 @@ fn tags(
                     named.entry((parent, name)).or_insert(k);
                 }
             }
+        }
+        // The file's one top node shown as its row ("Ride"): a tag folder of
+        // that name at the file's top is that row, so Ride > Reference >
+        // Clearance lands in the filing's own Reference, not in a second Ride.
+        if let Ok(merged) = nodes.get_item(key)?.get_item("merged")?.extract::<String>() {
+            named.entry((key.to_owned(), merged)).or_insert_with(|| key.to_owned());
         }
     }
     let under = |shown_as: &HashMap<String, String>, p: &str| {

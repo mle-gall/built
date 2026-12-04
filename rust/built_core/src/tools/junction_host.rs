@@ -137,12 +137,13 @@ fn ply_triangles(face: &Obj<'_>, matrix: &Obj<'_>) -> PyResult<Vec<[[f64; 3]; 3]
 }
 
 /// The Apply along the Repeat panel (every copy, both ends or this end;
-/// or this meeting only), its first choice ready. `replaces`: the use the
-/// Repeat's source already has at this meeting, which an along use
-/// replaces in the same step (council FL3); kept when the person keeps
+/// or this meeting only), its first choice ready. `replaces`: the uses the
+/// Repeat's source already has of this detail (`(junction, end)`), which an
+/// along use replaces in the same step (council FL3): every one for both
+/// ends, those at the chosen end for this end; kept when the person keeps
 /// this meeting only, and said so.
 #[allow(clippy::too_many_arguments)]
-fn ask_along(win: &Obj<'_>, history: &Obj<'_>, detail: String, name: &str, note: String, defs: Py<PyAny>, bindings: Value, replaces: Option<String>) -> PyResult<()> {
+fn ask_along(win: &Obj<'_>, history: &Obj<'_>, detail: String, name: &str, note: String, defs: Py<PyAny>, bindings: Value, replaces: Vec<(String, String)>) -> PyResult<()> {
     let py = win.py();
     let items = vec![tr(py, "Every copy, both ends")?, tr(py, "Every copy, this end")?, tr(py, "This meeting only")?];
     let end = bindings["joining"]["end"].as_str().unwrap_or("end").to_string();
@@ -158,7 +159,7 @@ fn ask_along(win: &Obj<'_>, history: &Obj<'_>, detail: String, name: &str, note:
             Some(c) if c == choices[1] => Some(json!({"end": end})),
             _ => None,
         };
-        if along.is_none() && replaces.is_some() {
+        if along.is_none() && !replaces.is_empty() {
             // Already applied at the source's meeting: nothing to do, but
             // never silently.
             win.call_method1("notify", ("info", &kept))?;
@@ -172,7 +173,9 @@ fn ask_along(win: &Obj<'_>, history: &Obj<'_>, detail: String, name: &str, note:
         kw.set_item("definitions", defs.bind(py))?;
         kw.set_item("bindings", to_py(py, &bindings)?)?;
         if let Some(mut along) = along {
-            if let Some(old) = &replaces {
+            let at = along["end"].as_str().unwrap_or("both").to_owned();
+            let old: Vec<&String> = replaces.iter().filter(|(_, e)| at == "both" || *e == at).map(|(j, _)| j).collect();
+            if !old.is_empty() {
                 along["replaces"] = json!(old);
             }
             kw.set_item("along", to_py(py, &along)?)?;
@@ -215,7 +218,10 @@ pub fn offer_along(view: &Obj<'_>, repeat: &str, only: Option<&str>) -> PyResult
     let history = view.getattr("history")?;
     let rows = catalog(&scene)?;
     for d in found.as_array().into_iter().flatten() {
-        if only.is_some_and(|j| d["junction"] != j) {
+        let uses: Vec<(String, String)> = d["uses"].as_array().into_iter().flatten()
+            .map(|u| (u["junction"].as_str().unwrap_or_default().to_owned(), u["end"].as_str().unwrap_or("end").to_owned()))
+            .collect();
+        if only.is_some_and(|j| d["junction"] != j && !uses.iter().any(|(u, _)| u == j)) {
             continue;
         }
         let detail = d["detail"].as_str().unwrap_or_default().to_string();
@@ -223,7 +229,7 @@ pub fn offer_along(view: &Obj<'_>, repeat: &str, only: Option<&str>) -> PyResult
         let copies = d["copies"].as_u64().unwrap_or(0);
         let preset = by_uid(&scene, &detail)?;
         let defs = api(py)?.call_method1("junction_definitions", (to_py(py, &preset)?, to_py(py, &json!(rows))?))?.unbind();
-        let (bindings, old) = (d["roles"].clone(), d["junction"].as_str().map(str::to_owned));
+        let (bindings, old) = (d["roles"].clone(), uses);
         let note = tr(py, "{name} · on the Repeat's source")?.replace("{name}", &name);
         if only.is_some() {
             ask_along(&win, &history, detail, &name, note, defs, bindings, old)?;
@@ -447,7 +453,7 @@ impl ViewportToolHost {
                 if arg["repeat"] == true && arg["force"] != true {
                     let name = by_uid(&scene, &detail)?["name"].as_str().unwrap_or("Junction").to_string();
                     let note = format!("{name} · {}", tr(py, "on a Repeat copy")?);
-                    ask_along(&win, &history, detail, &name, note, defs, arg["bindings"].clone(), None)?;
+                    ask_along(&win, &history, detail, &name, note, defs, arg["bindings"].clone(), Vec::new())?;
                     return Ok(json!({"ok": true, "asked": true, "message": "Choose where to apply"}));
                 }
                 let kw = PyDict::new(py);

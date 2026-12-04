@@ -255,7 +255,7 @@ pub(crate) fn selection_identity(
             Some(c) => kinds
                 .get_item(&c)?
                 .and_then(|v| v.extract().ok())
-                .unwrap_or_else(|| c.trim_start_matches("Ifc").into()),
+                .unwrap_or_else(|| built_types::kinds::kind_words(&c)),
             None if obj.hasattr("is_component")? && obj.call_method0("is_component")?.is_truthy()? => "Component".into(),
             None => match obj.get_type().name()?.to_str()? {
                 "EdgeView" => "Edge",

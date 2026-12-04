@@ -47,16 +47,7 @@ pub(super) fn typed_number(text: &str, unit: &str) -> Option<f64> {
 
 /// "IfcBuildingElementProxy" → "Building element proxy".
 pub(crate) fn class_words(name: &str) -> String {
-    let mut words = String::new();
-    for c in name.trim_start_matches("Ifc").chars() {
-        if c.is_uppercase() && !words.is_empty() {
-            words.push(' ');
-            words.push(c.to_ascii_lowercase());
-        } else {
-            words.push(c);
-        }
-    }
-    words
+    built_types::kinds::class_words(name)
 }
 
 /// What a hosted detail cuts, said plainly.

@@ -151,7 +151,8 @@ def test_a_search_shows_a_page_and_select_all_takes_every_match(small):
     assert len(got) <= 200 + 2
     # A narrower query keeps only what the wider one matched.
     got, _ = search("enveloppe")
-    names = {r["name"] for r in got}
+    # A row holding one match folds into it, named by its path: the match is its last name.
+    names = {r["name"].split(" › ")[-1] for r in got}
     assert "Gabarit d'enveloppe dégagement" in names and "Enveloppe vide" in names
     # `is:` words read live state: the full walk answers them.
     got, _ = search("is:hidden")

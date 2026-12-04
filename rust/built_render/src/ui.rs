@@ -2607,8 +2607,10 @@ impl Ui {
                     } else if tag_focus {
                         available * 0.5
                     } else if !col.identity.is_empty() {
-                        // Keep the identity fields and their actions together in short windows.
-                        (available * 0.6).min(available - ROW_H * 12.)
+                        // Keep the identity fields and their actions together in short windows,
+                        // but never at the tree's cost: it keeps its share and the inspector
+                        // below scrolls (a large selection left nine rows in a 760 px window).
+                        tree_room(available)
                     } else {
                         available * 0.6
                     };
@@ -2874,10 +2876,16 @@ impl Ui {
                                 }
                                 let name = n.name.clone();
                                 let full = name.clone();
-                                let g = ui.painter().layout_job(one_line(name, font, ink, right - tx));
+                                // A search result folded with the placements above it is a
+                                // path: its last name stays whole, the middle gives way.
+                                let shown = if name.contains(PATH_SEP) {
+                                    let fits = |t: &str| ui.painter().layout_no_wrap(t.to_owned(), font.clone(), ink).size().x <= right - tx;
+                                    path_fit(&name, fits)
+                                } else { name };
+                                let g = ui.painter().layout_job(one_line(shown.clone(), font, ink, right - tx));
                                 let name_w = g.size().x;
                                 // A name cut at the column shows whole on hover.
-                                let cut = g.elided || name_w >= right - tx - 1.0;
+                                let cut = shown != full || g.elided || name_w >= right - tx - 1.0;
                                 let resp = if failure {
                                     resp.on_hover_text(format!("{full}\n{}", n.badge))
                                 } else if cut { resp.on_hover_text(full) }
@@ -3949,6 +3957,47 @@ fn text_button_response(ui: &mut egui::Ui, label: &str, key: &str, enabled: bool
     let ink = if enabled { INK } else { OFF };
     ui.painter().galley(pos2(rect.min.x + 12.0, rect.center().y - galley.size().y / 2.0), galley, ink);
     if key.is_empty() { resp } else { resp.on_hover_text(key) }
+}
+
+/// How a row's name joins a path ("Ride-416 › Supports › Column 12").
+const PATH_SEP: &str = " › ";
+
+/// A path that fits (`fits`): whole, else its first name, an ellipsis and
+/// as many of its last names as fit ("Ride-416 › … › Column 12"), else the
+/// ellipsis and the last name; the last name is never dropped (the row
+/// cuts its end only when it alone is too long).
+fn path_fit(path: &str, fits: impl Fn(&str) -> bool) -> String {
+    let parts: Vec<&str> = path.split(PATH_SEP).collect();
+    if parts.len() < 2 || fits(path) {
+        return path.to_owned();
+    }
+    let n = parts.len();
+    for keep in (1..n - 1).rev() {
+        let candidate = format!("{}{PATH_SEP}…{PATH_SEP}{}", parts[0], parts[n - keep..].join(PATH_SEP));
+        if fits(&candidate) {
+            return candidate;
+        }
+    }
+    for keep in (1..n).rev() {
+        let candidate = format!("…{PATH_SEP}{}", parts[n - keep..].join(PATH_SEP));
+        if fits(&candidate) || keep == 1 {
+            return candidate;
+        }
+    }
+    parts[n - 1].to_owned()
+}
+
+#[test]
+fn a_path_keeps_its_last_name_and_gives_way_in_the_middle() {
+    let path = "Ride-416 › Supports › Bay 12 › Column 12";
+    let width = |w: usize| move |t: &str| t.chars().count() <= w;
+    assert_eq!(path_fit(path, width(80)), path);
+    assert_eq!(path_fit(path, width(33)), "Ride-416 › … › Bay 12 › Column 12");
+    assert_eq!(path_fit(path, width(26)), "Ride-416 › … › Column 12");
+    assert_eq!(path_fit(path, width(22)), "… › Bay 12 › Column 12");
+    assert_eq!(path_fit(path, width(20)), "… › Column 12");
+    assert_eq!(path_fit(path, width(5)), "… › Column 12");
+    assert_eq!(path_fit("Column 12", width(3)), "Column 12");
 }
 
 /// A palette tool: 30 × 30 cell, glyph about 18 pt (the icon art carries

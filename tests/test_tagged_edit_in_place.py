@@ -132,7 +132,9 @@ def test_a_new_tag_on_an_edited_face_takes_the_bake(tagged):
 
     def retag(s):
         face.attrs["layer"] = "Fresh"
-        s.mesh.move_vertex(s.mesh.vertex_at(V(lo[0], lo[1], 0.)), V(lo[0] + .1, lo[1] + .1, 0.))
+        # move_vertex takes an offset: the corner moves 0.1 along x and y
+        # (an absolute target here stretched the neighbours over the cell).
+        s.mesh.move_vertex(s.mesh.vertex_at(V(lo[0], lo[1], 0.)), V(.1, .1, 0.))
 
     host.viewport.history.execute(SnapshotMutation(retag))
     view.set_scene(scene)
@@ -141,4 +143,40 @@ def test_a_new_tag_on_an_edited_face_takes_the_bake(tagged):
     from built_core import pack_scene
     fresh = pack_scene(scene)
     assert [_hit(packed, x, y), _hit(packed, x + 1, y + 1)] == [_hit(fresh, x, y), _hit(fresh, x + 1, y + 1)]
+    assert not _hit(fresh, x, y) and _hit(fresh, x + 1, y)      # (31, 30) is a Panels cell
     assert np.isfinite(packed.bounds[code]).all()
+
+
+@pytest.mark.parametrize("moved", [False, True], ids=["as drawn", "a corner moved"])
+@pytest.mark.parametrize("n", [40, N], ids=["small mesh", "ranged mesh"])
+def test_a_face_hidden_by_its_own_tag_is_not_drawn_picked_or_snapped_on_a_fresh_pack(n, moved):
+    """A face of a table-tagged mesh given a hidden tag through its own
+    attributes: a fresh pack leaves it out of the draw, the pick and the
+    snap index, and every other cell answers as its tag says."""
+    from built_core import Vec3 as V, pack_scene, packed_surface, resident_prepare, surface_hit
+    from built_core.scene import Scene
+    global N
+    keep, N = N, n
+    try:
+        scene = Scene()
+        scene.layers.extend([L.Layer("Panels"), L.Layer("Concealed", visible=False), L.Layer("Fresh", visible=False)])
+        _grid(scene)
+    finally:
+        N = keep
+    face = scene.mesh.faces[30 * n + 30]           # the cell at (30, 30)
+    face.attrs["layer"] = "Fresh"
+    if moved:
+        scene.mesh.move_vertex(scene.mesh.vertex_at(V(30., 30., 0.)), V(.1, .1, 0.))
+    packed = pack_scene(scene)
+    code = int(packed.instances["info"][0, 0])
+    concealed = sum(1 for j in range(n) if j % 7 == 3) * n
+    assert int(packed.commands["count"][code]) == (n * n - concealed - 1) * 6
+    index = resident_prepare(packed, scene)
+
+    def answers(x, y):
+        ray = (V(x, y, 4), V(0, 0, -1))
+        return packed_surface(packed, 0, *ray) is not None, surface_hit(index, 0, *ray) is not None
+
+    assert answers(30.6, 30.6) == (False, False)
+    for i, j in [(31, 30), (30, 31), (29, 29), (31, 31)]:
+        assert answers(i + .5, j + .5) == ((j % 7 != 3),) * 2, (i, j)

@@ -124,6 +124,15 @@ impl LineTool {
         host.run(&Command { name: "add_edges", args: serde_json::json!({"segments": segments}) })
     }
 
+    /// A segment along existing edges (both ends on vertices of a grid an
+    /// overview zoom snaps to) adds no edge and splits no face: the status
+    /// line says so, never silence. The chain goes on as after any segment.
+    fn say_if_nothing_drawn(answer: &Answer, host: &mut dyn ToolHost) {
+        if answer.ok && answer.face_delta == 0 && answer.edge_delta == Some(0) {
+            host.message("On an existing edge: nothing to split", &[]);
+        }
+    }
+
     fn retype_state(&self, start: P3, end: P3) -> Retype {
         Retype { start, end, chain: self.chain.clone(), work_plane: self.work_plane, ended: false, token: 0 }
     }
@@ -133,6 +142,7 @@ impl LineTool {
     fn draw_segment(&mut self, start: P3, end: P3, offset: P3, mut last: Retype, ended: bool,
                     host: &mut dyn ToolHost) -> bool {
         let answer = self.add_edge(start, end, Some(offset), host);
+        Self::say_if_nothing_drawn(&answer, host);
         if !answer.ok {
             return false;
         }
@@ -168,6 +178,7 @@ impl LineTool {
             Some(p) => Self::add_path(p, host),
             None => self.add_edge(start, world, None, host),
         };
+        Self::say_if_nothing_drawn(&answer, host);
         let ended = kind == Some("close") || answer.face_delta > 0;
         self.last = answer.ok.then(|| Retype { ended, token: answer.revision, ..last });
         if ended {
