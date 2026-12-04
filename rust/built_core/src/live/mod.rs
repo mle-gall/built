@@ -2660,43 +2660,51 @@ pub(crate) fn repeat_labels(scene: &Obj<'_>) -> PyResult<HashMap<String, String>
 }
 
 /// What each recipe is, in the words of the tree ("Extrude · 40",
-/// "Sweep · 30 × 100", "Repeat · 11×"), keyed by row uid and by owner uid
-/// (a copy of a part keeps its row's uid in `ext`).
-pub(crate) fn part_labels(scene: &Obj<'_>) -> PyResult<HashMap<String, String>> {
-    let mut labels = repeat_labels(scene)?;
-    let Some(k) = scene
-        .getattr_opt("_root")?
-        .and_then(|r| r.getattr("_doc_key").ok())
-        .and_then(|v| v.extract().ok())
-    else {
-        return Ok(labels);
-    };
-    let Some(t) = current(scene.py(), k) else { return Ok(labels) };
-    for (uid, row) in t.rows.iter() {
-        let label = match row.kind.as_str() {
+/// "Sweep · 30 × 100", "Repeat · 11×"), looked up by row uid or owner uid
+/// (a copy of a part keeps its row's uid in `ext`): one row per part asked.
+pub(crate) struct PartLabels(Option<LiveTable>);
+
+impl PartLabels {
+    pub(crate) fn of(scene: &Obj<'_>) -> PyResult<Self> {
+        let key = scene
+            .getattr_opt("_root")?
+            .and_then(|r| r.getattr("_doc_key").ok())
+            .and_then(|v| v.extract().ok());
+        Ok(Self(key.and_then(|k| current(scene.py(), k))))
+    }
+
+    pub(crate) fn get(&self, key: &str) -> Option<String> {
+        let t = self.0.as_ref()?;
+        let row = t.rows.get(key).or_else(|| t.owners.get(key).and_then(|u| t.rows.get(u)))?;
+        match row.kind.as_str() {
             "sweep" => {
-                let Some(s) = row.sweep.as_deref() else { continue };
+                let s = row.sweep.as_deref()?;
                 let p = &s.profile;
                 let size = match (p.params.get("width"), p.params.get("height")) {
                     (Some(w), Some(h)) if p.type_ref.is_none() => Some(format!("{} × {}", built_types::show_number(*w), built_types::show_number(*h))),
                     _ => p.type_ref.as_ref().map(|r| r.name.clone()).filter(|n| !n.is_empty()).or_else(|| p.name().map(str::to_owned)),
                 };
-                match (s.path.depth, size) {
+                Some(match (s.path.depth, size) {
                     (Some(d), _) => format!("Extrude · {}", built_types::show_number(d.abs())),
                     (None, Some(size)) => format!("Sweep · {size}"),
                     (None, None) => "Sweep".into(),
-                }
+                })
             }
-            "repeat" => match labels.get(&row.owner) {
-                Some(l) => l.clone(),
-                None => continue,
-            },
-            _ => continue,
-        };
-        labels.insert(uid.clone(), label.clone());
-        labels.insert(row.owner.clone(), label);
+            "repeat" => {
+                let rule = &row.repeat.rule;
+                Some(if let Some(n) = rule.get("count") {
+                    format!("Repeat · {n}×")
+                } else if let Some(n) = rule.get("divide") {
+                    format!("Repeat · /{n}")
+                } else if let Some(n) = rule.get("fit_max") {
+                    format!("Repeat · ≤{n}")
+                } else {
+                    format!("Repeat · {}", rule["spacing"])
+                })
+            }
+            _ => None,
+        }
     }
-    Ok(labels)
 }
 
 pub(crate) fn cut_labels(

@@ -127,7 +127,7 @@ pub(crate) fn row(
 
 /// A part's recipe words: its live row's, the recipe a template part
 /// keeps, else what it is (a library or plain component, a group).
-fn part_recipe(g: &Bound<'_, PyAny>, recipes: &HashMap<String, String>, kind: &str) -> PyResult<String> {
+fn part_recipe(g: &Bound<'_, PyAny>, recipes: &crate::live::PartLabels, kind: &str) -> PyResult<String> {
     let ext = g.getattr("ext")?;
     if !ext.is_none() {
         for key in ["built.live", "built.repeat"] {
@@ -137,7 +137,7 @@ fn part_recipe(g: &Bound<'_, PyAny>, recipes: &HashMap<String, String>, kind: &s
             }
             if let Ok(uid) = link.call_method1("get", ("row",)).and_then(|u| u.extract::<String>()) {
                 if let Some(label) = recipes.get(&uid) {
-                    return Ok(label.clone());
+                    return Ok(label);
                 }
             }
         }
@@ -149,7 +149,7 @@ fn part_recipe(g: &Bound<'_, PyAny>, recipes: &HashMap<String, String>, kind: &s
         }
     }
     if let Some(label) = recipes.get(&g.getattr("uid")?.extract::<String>()?) {
-        return Ok(label.clone());
+        return Ok(label);
     }
     Ok(match kind {
         "component" => "Component",
@@ -327,7 +327,7 @@ pub(crate) fn project_context_rows(
     rows.extend(loose(scene, 0, query)?);
     let cuts=crate::live::cut_labels(scene)?;
     // Inside an edit, each part says what it is: its recipe, else group or component.
-    let recipes = crate::live::part_labels(scene)?;
+    let recipes = crate::live::PartLabels::of(scene)?;
     // A template copy's generated parts are named by its contents.
     let contents = crate::live::component::content_labels(scene, &group)?;
     let mut named: HashMap<String, usize> = HashMap::new();
