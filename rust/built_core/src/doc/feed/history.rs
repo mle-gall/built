@@ -180,7 +180,7 @@ impl HistoryFeed {
             ),
         )?;
         Ok(Some(
-            slf.getattr("_native")?.call_method1("publish", (step,))?,
+            slf.getattr("_native")?.call_method1("publish", (step, h.getattr("scene")?.getattr_opt("_document_lease")?))?,
         ))
     }
 }

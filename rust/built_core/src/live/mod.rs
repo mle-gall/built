@@ -52,7 +52,8 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, OnceLock},
 };
-use table::{Key, LiveTable, Reference, Row};
+pub(crate) use table::LiveTable;
+use table::{Key, Reference, Row};
 type Obj<'p> = Bound<'p, PyAny>;
 const EXT: &str = "built.live";
 const TABLE: &str = "_live_table";

@@ -2853,6 +2853,7 @@ fn changes_dict<'py>(
     root: Option<Key>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let records;
+    let mut material_uids = std::collections::BTreeSet::new();
     let scene: Vec<&'static str>;
     let registry: [Vec<String>; 3];
     let groups: Vec<Vec<Result<Py<PyAny>, String>>> = {
@@ -2869,6 +2870,28 @@ fn changes_dict<'py>(
             std::mem::take(&mut c.materials_removed),
             std::mem::take(&mut c.materials_replaced),
         ];
+        let mut material_uid = |k| {
+            if let Some(super::Data::Material(m)) = d.node(k).map(|node| &node.data) {
+                material_uids.extend(m.uid.iter().cloned());
+            }
+        };
+        for &key in &c.materials_modified {
+            material_uid(key);
+        }
+        let names: HashSet<_> = registry.iter().flatten().collect();
+        if !names.is_empty() {
+            for op in ops {
+                if let Op::Reg { owner, old, new } = op {
+                    if root.is_none_or(|k| k == *owner) {
+                        for (name, key) in old.iter().chain(new) {
+                            if names.contains(name) {
+                                material_uid(*key);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         [
             &c.created,
             &c.removed,
@@ -2916,7 +2939,7 @@ fn changes_dict<'py>(
     m.set_item("replaced", mx)?;
     out.set_item("materials", m)?;
     let sc = PyDict::new(py);
-    sc.set_item("modified", scene)?;
+    sc.set_item("modified", &scene)?;
     let record_keys = PyDict::new(py);
     for (key, handle) in records {
         let ty = handle.bind(py).get_type();
@@ -2935,6 +2958,15 @@ fn changes_dict<'py>(
             }
         };
         list.append(key)?;
+    }
+    if !material_uids.is_empty() {
+        record_keys.set_item("material_uids", Vec::from_iter(material_uids))?;
+    }
+    if scene.contains(&"_live_table") {
+        let keys = super::history::preset_changes(py, ops);
+        if !keys.is_empty() {
+            record_keys.set_item("presets", keys)?;
+        }
     }
     sc.set_item("records", record_keys)?;
     out.set_item("scene", sc)?;
