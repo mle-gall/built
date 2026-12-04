@@ -166,7 +166,7 @@ def test_unknown_built_version_is_refused(tmp_path):
     path = tmp_path / "a.built"
     igz.save_scene(sc, path)
     data = manifest(path)
-    data["built_format"] = 4
+    data["built_format"] += 1
     bad = tmp_path / "future.built"
     with zipfile.ZipFile(path) as src, zipfile.ZipFile(bad, "w") as dst:
         for info in src.infolist():
