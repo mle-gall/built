@@ -117,6 +117,12 @@ pub struct SheetCapture {
     prototypes: HashMap<usize, Prototype>,
     instances: Vec<Instance>,
     finished: bool,
+    /// Plan symbols (docs/documentation.md §2.2): the detail a plan frame
+    /// draws them at and its section plane; the copies the walk met; the
+    /// symbol lines once the walk ends.
+    symbols: Option<(crate::live::plan_symbols::Detail, Option<[[f64; 3]; 2]>)>,
+    copies: Vec<crate::live::plan_symbols::Copy>,
+    symbol_lines: Option<Vec<([[f64; 3]; 2], String, crate::live::plan_symbols::Pen)>>,
 }
 
 #[pymethods]
@@ -172,6 +178,9 @@ impl SheetCapture {
             prototypes: HashMap::new(),
             instances: Vec::new(),
             finished: false,
+            symbols: None,
+            copies: Vec::new(),
+            symbol_lines: None,
         })
     }
 
@@ -182,6 +191,33 @@ impl SheetCapture {
     /// Plan symbols replace a placement's ink but leave its opaque faces.
     fn exclude_lines(&mut self, placements: Vec<Key>) {
         self.hidden_lines = placements.into_iter().collect();
+    }
+
+    /// Draw the copies' plan symbols at `detail` (`off`, `coarse`, `fine`)
+    /// in this plan, cut by `plane` (a point and its normal) if any.
+    #[pyo3(signature = (detail, plane=None))]
+    fn plan_symbols(&mut self, detail: &str, plane: Option<[[f64; 3]; 2]>) -> PyResult<()> {
+        use crate::live::plan_symbols::Detail;
+        let detail = Detail::parse(detail)
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err(format!("unknown plan symbol detail {detail}")))?;
+        self.symbols = (detail != Detail::Off).then_some((detail, plane));
+        Ok(())
+    }
+
+    /// The symbol lines the walk found (world), their tags and line kinds.
+    fn symbol_lines(&self) -> (Vec<[[f64; 3]; 2]>, Vec<String>, Vec<i8>) {
+        use crate::live::plan_symbols::Pen;
+        let mut out = (Vec::new(), Vec::new(), Vec::new());
+        for (seg, tag, pen) in self.symbol_lines.iter().flatten() {
+            out.0.push(*seg);
+            out.1.push(tag.clone());
+            out.2.push(match pen {
+                Pen::Thin => crate::sheets::drawing::KIND_SYMBOL,
+                Pen::Medium => crate::sheets::drawing::KIND_SYMBOL_MEDIUM,
+                Pen::Cut => crate::sheets::drawing::KIND_SYMBOL_CUT,
+            });
+        }
+        out
     }
 
     fn advance(&mut self, py: Python<'_>) -> PyResult<bool> {
@@ -316,9 +352,15 @@ impl SheetCapture {
                 self.parts.pop_front();
             } else {
                 if self.stack.is_empty() {
+                    if let (Some((detail, plane)), None) = (self.symbols, &self.symbol_lines) {
+                        let placed = crate::live::plan_symbols::place(py, self.root, &self.copies, detail, plane);
+                        self.hidden_lines.extend(placed.hidden);
+                        self.symbol_lines = Some(placed.lines);
+                    }
                     self.finished = true;
                     return Ok(true);
                 }
+                let depth = self.stack.len();
                 self.parts.extend(next_part(
                     py,
                     &doc::lock(),
@@ -327,6 +369,18 @@ impl SheetCapture {
                     &self.tags,
                     &self.view,
                 ));
+                // A placement just entered: a template copy draws its symbol.
+                if self.symbols.is_some() && self.stack.len() > depth {
+                    let top = self.stack.last().unwrap();
+                    let copy = doc::attr_id("ext").is_ok_and(|ext| crate::live::plan_symbols::is_copy(&doc::lock(), top.key, ext));
+                    if copy {
+                        self.copies.push(crate::live::plan_symbols::Copy {
+                            key: top.key,
+                            world: top.world.unwrap_or(DMat4::IDENTITY),
+                            tag: top.owner.clone(),
+                        });
+                    }
+                }
             }
             if start.elapsed() >= SLICE {
                 return Ok(false);
@@ -582,6 +636,9 @@ impl SheetCapture {
         let tagged = self.tagged;
         let crop = self.crop;
         let exclude = std::mem::take(&mut self.hidden_lines);
+        // A part a symbol stands in for draws no cut either: its faces the
+        // section plane crosses are left out, those wholly below occlude.
+        let cut = self.symbols.and_then(|(_, plane)| plane);
         let (c, rows) = py.detach(move || -> PyResult<_> {
             let mut out = Collected::default();
             let mut rows = Vec::new();
@@ -602,6 +659,7 @@ impl SheetCapture {
                     tagged,
                     crop.as_ref(),
                     lines,
+                    if lines { None } else { cut.as_ref() },
                     |f| Ok(ink.face(store, f)),
                 )?;
                 if let (Some((uid, key, leaf)), Some(local)) = (inst.occurrence, bounds) {

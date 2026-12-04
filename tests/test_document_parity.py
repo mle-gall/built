@@ -69,11 +69,28 @@ def test_affine_instance_edit_agrees(runs):
     assert norm(rs["rotated_edit"]) == norm(py["rotated_edit"])
 
 
+# Sheet frame fields added after the Python reference was recorded, at
+# their defaults: the reference's frames gain them where they lack them.
+ADDED_FRAME_FIELDS = {"plan_symbols": ""}
+
+
+def _added_fields(x):
+    if isinstance(x, dict):
+        out = {k: _added_fields(v) for k, v in x.items()}
+        if "view_key" in out and "scale_n" in out:
+            for k, v in ADDED_FRAME_FIELDS.items():
+                out.setdefault(k, v)
+        return out
+    if isinstance(x, list):
+        return [_added_fields(v) for v in x]
+    return x
+
+
 def test_every_state_agrees(runs):
     py, rs = runs
     assert len(py["states"]) == len(rs["states"])
     for i, (a, b) in enumerate(zip(py["states"], rs["states"])):
-        assert norm(a) == norm(b), f"state {i}"
+        assert norm(_added_fields(a)) == norm(b), f"state {i}"
 
 
 def test_undoing_a_move_is_exact(runs):
@@ -102,9 +119,14 @@ def test_feed_records_agree(runs):
 def test_the_same_document_saves_the_same_bytes(runs):
     py, rs = runs
     # Built format 2 (persistent ids) has no Python reference: its bytes are
-    # checked against the recorded rust/*.built archives in `run`.
+    # checked against the recorded rust/*.built archives in `run`. So are a
+    # .igz's once the Rust schema has fields the reference never wrote
+    # (ADDED_FRAME_FIELDS): the recorded rust/initial-doc.igz.
+    import hashlib
+    with zipfile.ZipFile(ROOT / "tests/fixtures/document-parity.zip") as archive:
+        recorded = hashlib.sha256(archive.read("rust/initial-doc.igz")).hexdigest()
     for name in ("doc.igz",):
-        assert py["initial"][name]["file_hash"] == rs["initial"][name]["file_hash"], name
+        assert rs["initial"][name]["file_hash"] == recorded, name
 
 
 def _persistent_id_changes(py, rs):
@@ -139,7 +161,7 @@ def test_reopened_documents_agree(runs):
     py, rs = runs
     for when in ("initial", "final", "shared"):
         for name in ("doc.igz", "doc.built"):
-            expected = _persistent_id_changes(py[when][name]["reopened"], rs[when][name]["reopened"])
+            expected = _persistent_id_changes(_added_fields(py[when][name]["reopened"]), rs[when][name]["reopened"])
             assert norm(expected) == norm(rs[when][name]["reopened"]), (when, name)
 
 

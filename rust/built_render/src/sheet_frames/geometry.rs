@@ -294,6 +294,17 @@ pub(super) fn prepare_drawing<'py>(
     if crop {
         capture.call_method1("set_crop", (basis, [paper.half_w, paper.half_h], cut_plane))?;
     }
+    // A plan (looking down within 1°) draws its copies' plan symbols
+    // instead of the parts they hide (docs/documentation.md §2.2).
+    let fwd: [f64; 3] = core(py)?.call_method1("hlr_camera_basis", (&camera,))?.get_item(3)?.extract()?;
+    if !flag(frame, "perspective", false)? && -fwd[2] >= 1f64.to_radians().cos() {
+        let detail = opt(frame, "plan_symbols")
+            .map(|v| v.extract::<String>())
+            .transpose()?
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| DEFAULT_PLAN_SYMBOLS.to_owned());
+        capture.call_method1("plan_symbols", (detail, cut_plane))?;
+    }
     let follows_bounds = view.is_none()
         && frame
             .getattr("view_key")?
@@ -312,6 +323,11 @@ pub(super) fn prepare_drawing<'py>(
         by_layer,
     }))
 }
+
+/// The detail a plan frame draws plan symbols at when it names none: one
+/// view-template default until the owner settles the detail by scale
+/// (docs/documentation.md §9, question 6).
+pub(crate) const DEFAULT_PLAN_SYMBOLS: &str = "fine";
 
 #[pymethods]
 impl DrawingTask {
@@ -384,13 +400,24 @@ impl DrawingTask {
         let looks = self.looks.bind(py);
         let out = PyDict::new(py);
         let mut segs = values(&d.getattr("segs")?)?;
+        let mut kinds: Vec<i8> = d.getattr("kinds")?.call_method0("tolist")?.extract()?;
+        let mut world = values(&d.getattr("world")?)?;
+        // Plan symbols: ink over the drawing, projected like it.
+        let (symbol, symbol_tags, symbol_kinds): (Vec<[[f64; 3]; 2]>, Vec<String>, Vec<i8>) =
+            self.capture.bind(py).call_method0("symbol_lines")?.extract()?;
+        let [eye, right, up] = self.basis;
+        for seg in &symbol {
+            for p in seg {
+                let v = [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]];
+                segs.extend([dot(v, right), dot(v, up)]);
+                world.extend(p);
+            }
+        }
+        kinds.extend(&symbol_kinds);
         paper.project(&mut segs);
+        let n = kinds.len();
         out.set_item("segs", array(py, segs, 4)?)?;
-        out.set_item(
-            "kinds",
-            py.import("numpy")?
-                .call_method1("asarray", (d.getattr("kinds")?, "int8"))?,
-        )?;
+        out.set_item("kinds", py.import("numpy")?.call_method1("asarray", (kinds, "int8"))?)?;
         let rings = PyList::empty(py);
         for r in d.getattr("loops")?.try_iter()? {
             let mut pts = values(&r?)?;
@@ -398,11 +425,14 @@ impl DrawingTask {
             rings.append(array(py, pts, 2)?)?;
         }
         out.set_item("fills", rings)?;
-        out.set_item("world", d.getattr("world")?)?;
+        out.set_item("world", world.into_pyarray(py).reshape([n, 2, 3])?)?;
         if let Some(tags) = opt(&d, "layers") {
             let labels = PyList::empty(py);
             for tag in tags.try_iter()? {
                 labels.append(tag?.str()?)?;
+            }
+            for tag in &symbol_tags {
+                labels.append(tag)?;
             }
             out.set_item("tags", labels)?;
             out.set_item("styles", looks.get_item("styles")?)?;

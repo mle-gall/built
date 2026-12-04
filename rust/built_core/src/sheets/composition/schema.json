@@ -47,6 +47,7 @@
     ["pen_edge_mm", "float", 0.18],
     ["profiles", "bool", true],
     ["hidden_lines", "bool", false],
+    ["plan_symbols", "str", ""],
     ["layer_colours", "bool", false],
     ["cut_fill", "str", "solid"],
     ["cut_fill_color", "str", "#595e69"],
