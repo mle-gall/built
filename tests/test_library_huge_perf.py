@@ -15,7 +15,7 @@ BUDGET_MS = {"open": 200, "components": 100, "materials": 100, "close": 50,
              "first_press": 50, "line_commit": 150, "erase_commit": 150}
 
 
-def large_document(folder, *, survey=False, face_tags=0):
+def large_document(folder, *, survey=False, face_tags=0, nested_links=True):
     """3,000 distinct, painted 26x26 grids in four-deep assemblies, plus two links."""
     from built_core import Matrix4, Vec3 as V, links
     from built_core.group import Group
@@ -55,7 +55,7 @@ def large_document(folder, *, survey=False, face_tags=0):
             if face_tags:
                 f.attrs["layer"] = f"Surface {(26*y + x) % face_tags:02}"
     seed.groups.append(grid)
-    for i in range(2):
+    for i in range(2 if nested_links else 0):
         linked = Scene()
         linked.groups.append(Group(name=f"Linked part {i}"))
         name = f"Linked finish {i}"
@@ -286,6 +286,7 @@ def test_survey_navigation_budget(tmp_path):
     assert data["packs"] == 0, data["packs"]
     frames = sorted(data["frames"])
     p95 = frames[math.ceil(.95 * len(frames)) - 1]
+    print(f"survey navigation p95 {p95:.2f} ms, max {max(frames):.2f} ms")
     assert p95 < 33 and max(frames) < 100, (p95, max(frames), data["frames"])
 
 
@@ -389,6 +390,7 @@ def test_survey_link_visibility_and_recovery_budget(tmp_path):
         data = json.loads(report.read_text())
         assert data["packs"] == 0, data["packs"]
         assert data["hidden"][0] - data["hidden"][1] >= minimum_hidden, data["hidden"]
+        print(f"{path.name} hide/show ms {data['toggles']}")
         assert max(data["toggles"]) < 50, data["toggles"]
         return data
 
@@ -471,3 +473,416 @@ def test_tag_on_faces_of_ten_thousand_prototypes(native_host):
         assert (packed.commands["count"] == (6 if visible else 3)).all()
         print(f"10,000 mixed prototypes, visible={visible}, {elapsed:.2f} ms")
         assert elapsed < 50
+
+
+def process_memory():
+    import ctypes
+
+    # Darwin's stable rusage_info_v4 ABI (sys/resource.h). Values are bytes.
+    class Usage(ctypes.Structure):
+        _fields_ = [("uuid", ctypes.c_uint8 * 16), ("before_rss", ctypes.c_uint64 * 6),
+                    ("rss", ctypes.c_uint64), ("footprint", ctypes.c_uint64),
+                    ("before_peak", ctypes.c_uint64 * 20), ("peak", ctypes.c_uint64),
+                    ("tail", ctypes.c_uint64 * 6)]
+
+    usage = Usage()
+    lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    if lib.proc_pid_rusage(os.getpid(), 4, ctypes.byref(usage)):
+        raise OSError(ctypes.get_errno(), "proc_pid_rusage")
+    assert usage.peak >= usage.footprint > 0
+    return dict(rss=usage.rss, footprint=usage.footprint, peak=usage.peak)
+
+
+
+def metal_allocated_bytes():
+    """Live resources allocated on the process's default Metal device."""
+    import ctypes
+
+    metal = ctypes.CDLL("/System/Library/Frameworks/Metal.framework/Metal")
+    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    metal.MTLCreateSystemDefaultDevice.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.objc_msgSend.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    objc.objc_msgSend.restype = ctypes.c_uint64
+    objc.objc_release.argtypes = [ctypes.c_void_p]
+    objc.objc_release.restype = None
+    device = metal.MTLCreateSystemDefaultDevice()
+    if not device:
+        return None
+    try:
+        return objc.objc_msgSend(device, objc.sel_registerName(b"currentAllocatedSize"))
+    finally:
+        objc.objc_release(device)
+
+def replay(path, mode):
+    """Run each ownership case in a fresh process for independent high-water marks."""
+    from collections import Counter
+    import gc
+    from time import perf_counter
+    from unittest.mock import patch
+
+    import built_core
+    from built_core.history import History
+    from built_core.scene import Scene
+    from formats import igz
+    from tests.test_mount_changes import edge
+    from tests.test_mount_projections import mount
+
+    reads = Counter()
+    read = igz._read_geometry_native
+
+    def counted(reader, archive, file, payload, names, out):
+        reads.update((str(file), name) for name in names)
+        return read(reader, archive, file, payload, names, out)
+
+    phases = {}
+    packs = {}
+    pack_times = {}
+    lifetime_ms = {}
+    mounts = []
+    updates = []
+    with zipfile.ZipFile(path) as archive:
+        members = [n for n in archive.namelist() if n.startswith("geom/")]
+
+    def phase(name):
+        phases[name] = dict(**process_memory(), member_reads=reads.total(), packs=len(packs))
+
+    def pack(key, scene):
+        start = perf_counter()
+        packed = built_core.pack_scene(scene)
+        packs[key] = {field: getattr(packed, field).nbytes for field in
+                      ("vertices", "indices", "materials", "instances", "commands")}
+        pack_times[key] = (perf_counter() - start) * 1000
+        return packed
+
+    def lease(host):
+        return built_core.link_definition(host.groups[0])[0]._document_lease
+
+    with patch.object(igz, "_read_geometry_native", counted):
+        phase("start")
+        if mode == "partial":
+            subset = Scene()
+            mount(subset, path, select={"uids": ["0000000000000001"]})
+            partial = lease(subset).member_count
+            phase("partial")
+        editor = Scene()
+        start = perf_counter()
+        igz.load_into(editor, path)
+        lifetime_ms["open_editor"] = (perf_counter() - start) * 1000
+        identity = editor._document_lease.document_id
+        if mode == "partial":
+            assert lease(subset).document_id == identity
+            assert 0 < partial < lease(subset).member_count
+            del subset
+        phase("source")
+        source_pack = pack("source", editor)
+        phase("source_resident")
+        source_reads = reads.total()
+        hosts = []
+        for i in range(2):
+            host = Scene()
+            source = path if mode != "independent" else path.with_name(f"copy-{i}.built")
+            gc.collect()
+            start = perf_counter()
+            wrapper = mount(host, source)
+            assert len(wrapper.children) == len(editor.groups)
+            transform = built_core.Matrix4()
+            transform.translate(i * 500000., 0., 0.)
+            wrapper.xform = transform
+            # The first poll installs host cursors and occurrence indexes. This
+            # and the first traversal must be inside the warm-mount budget.
+            assert not built_core.poll_mounted_sources(host)
+            mounts.append((perf_counter() - start) * 1000)
+            tracker = built_core.InstanceUpdates(host, pack(f"host{i+1}", host))
+            tracker.observe(History(host))
+            assert not built_core.poll_mounted_sources(host)
+            hosts.append((host, tracker))
+            phase(f"host{i+1}")
+        del host, wrapper, tracker
+        stores = {id(s): s for s in [editor._document_lease.source, *(lease(h).source for h, _ in hosts)]}
+        source_bytes = sum(len(data) for s in stores.values() for m in members
+                           if (data := s.member(m)) is not None)
+        store_count = len(stores)
+        del stores, data
+        assert store_count == (3 if mode == "independent" else 1)
+        if mode != "independent":
+            assert reads.total() == source_reads
+            assert max(reads.values()) == 1
+            history = History(editor)
+            for i in range(8):
+                if i % 2:
+                    assert history.undo()
+                else:
+                    edge(history, 4)
+                committed = perf_counter()
+                for host, tracker in hosts[::1 if i % 2 else -1]:
+                    start = perf_counter()
+                    assert built_core.poll_mounted_sources(host)
+                    projected = perf_counter()
+                    delta = tracker.diff(host)
+                    assert delta is not None
+                    tracker.apply(*delta)
+                    done = perf_counter()
+                    changed_rows = sum(len(rows) for rows in tracker.changed_code_rows.values())
+                    assert len(tracker.changed) == changed_rows == 1
+                    assert len(host.groups[0].mesh.edges) == len(editor.mesh.edges)
+                    updates.append(dict(queue_ms=(start-committed)*1000,
+                                        projection_ms=(projected-start)*1000,
+                                        resident_ms=(done-projected)*1000,
+                                        changed=len(tracker.changed), changed_rows=changed_rows,
+                                        range_changes=len(getattr(tracker.packed, "_range_changes", ()))))
+            del history, host, tracker, delta
+        else:
+            assert reads.total() == source_reads + 2 * len(members)
+        start = perf_counter()
+        del editor, source_pack
+        gc.collect()
+        lifetime_ms["close_editor"] = (perf_counter() - start) * 1000
+        phase("close_editor")
+        start = perf_counter()
+        hosts.pop()
+        gc.collect()
+        lifetime_ms["close_host"] = (perf_counter() - start) * 1000
+        phase("one_host")
+        if mode != "independent":
+            assert lease(hosts[0][0]).document_id == identity
+        start = perf_counter()
+        hosts.clear()
+        gc.collect()
+        lifetime_ms["last_release"] = (perf_counter() - start) * 1000
+        phase("last_release")
+        reopened = Scene()
+        igz.load_into(reopened, path)
+        assert reopened._document_lease.document_id != identity
+    return dict(mode=mode, phases=phases, lifetime_ms=lifetime_ms, pack_ms=pack_times, mounts_ms=mounts, edits=updates,
+                unique_stores=store_count, source_member_bytes=source_bytes, packed_bytes=packs)
+
+
+@pytest.mark.perf
+@pytest.mark.skipif(os.environ.get("BUILT_PERF") != "1", reason="release measurement")
+def test_shared_link_release_matrix(tmp_path):
+    import shutil
+    import sys
+
+    if sys.platform != "darwin":
+        pytest.skip("physical footprint measurement uses Darwin libproc")
+    source = large_document(tmp_path, survey=True, face_tags=2)
+    # Independent filesystem identities force three actual source stores. The
+    # small nested links still resolve relative to the same parent directory.
+    for i in range(2):
+        shutil.copyfile(source, tmp_path / f"copy-{i}.built")
+    warm = []
+    for mode in ("shared", "independent", "partial"):
+        if mode == "partial":
+            # Nested descriptors require full dependency coverage. Use the
+            # same grid payload as a leaf to exercise actual partial hydration.
+            source = large_document(tmp_path / "leaf", survey=True, face_tags=2, nested_links=False)
+        report = tmp_path / f"{mode}.json"
+        result = run([sys.executable, "-m", "tests.test_library_huge_perf", source, mode, report],
+                     cwd=ROOT, capture_output=True, text=True, timeout=600)
+        assert result.returncode == 0, result.stderr
+        data = json.loads(report.read_text())
+        print(json.dumps(data), flush=True)
+        if mode != "independent":
+            warm.extend(data["mounts_ms"])
+    assert max(warm) < 50, warm
+
+
+def shared_window_setup(app, independent=False):
+    import json
+    from pathlib import Path
+    from time import perf_counter, sleep
+    from contextlib import ExitStack
+    from unittest.mock import patch
+
+    import built_core
+    from formats import igz
+    from tests.test_mount_changes import accept, edge
+    from tests.test_library_huge_perf import process_memory, metal_allocated_bytes
+
+    win = app.window
+    hosts = []
+    first_draw = []
+    samples = []
+    window_memory = {}
+    pending = {}
+    editor = None
+
+    def prepare():
+        nonlocal editor
+        editor = win._doc
+        window_memory["editor"] = dict(**process_memory(), metal=metal_allocated_bytes())
+        for i in range(2):
+            host = win.new_document()
+            start = perf_counter()
+            source = Path(editor.path)
+            if independent:
+                source = source.with_name(f"copy-{i}.built")
+            win.link_igz_path(source, at=(i * 500000., 0., 0.))
+            assert win._host.frame() is not None
+            first_draw.append((perf_counter() - start) * 1000)
+            hosts.append(host)
+            window_memory[f"host{i+1}"] = dict(**process_memory(), metal=metal_allocated_bytes())
+
+    def observe(host):
+        view = host.stand_in
+        win.activate_document(host)
+        assert win._host.frame() is not None
+        draw, set_scene = view.draw_frame, view.set_scene
+
+        def update(*args, **kwargs):
+            start = perf_counter()
+            result = set_scene(*args, **kwargs)
+            if pending.get("view") is view:
+                pending["update_ms"] += (perf_counter()-start)*1000
+            return result
+
+        def frame():
+            result = draw()
+            submitted = perf_counter()
+            if result is not None and pending.get("view") is view:
+                assert pending.get("polled"), "frame returned without consuming the edit"
+                assert view.full_packs == pending["packs"]
+                assert len(host.viewport.scene.groups[0].mesh.edges) == len(editor.viewport.scene.mesh.edges)
+                samples.append(dict(queue_ms=pending["queue_ms"], projection_ms=pending["projection_ms"],
+                                    update_ms=pending["update_ms"], present_ms=(submitted-pending["commit"])*1000))
+                pending.clear()
+            return result
+
+        view.draw_frame = frame
+        view.set_scene = update
+
+    original = built_core.poll_mounted_sources
+    def poll(scene):
+        start = perf_counter()
+        changed = original(scene)
+        if changed and pending and pending["scene"] is scene:
+            pending.update(polled=True, queue_ms=(start-pending["commit"])*1000,
+                           projection_ms=(perf_counter()-start)*1000)
+        return changed
+
+    def edit():
+        assert not pending, "previous edit did not reach a frame"
+        if len(samples) % 2:
+            assert editor.viewport.history.undo()
+        else:
+            edge(editor.viewport.history, 4)
+        pending.update(commit=perf_counter(), view=win._host.view, scene=win._doc.viewport.scene,
+                       packs=win._host.view.full_packs, update_ms=0.)
+        # Return to winit. The history feed requests the next normal redraw.
+
+    def finish():
+        assert not pending and len(samples) == 40
+        win.activate_document(editor)
+        edge(editor.viewport.history, 8)
+        for host in hosts:
+            built_core.poll_mounted_sources(host.viewport.scene)
+        cursors = [c for doc in hosts for c in built_core.DocumentHistory.mount_changes(doc.viewport.scene.groups[0])]
+        for c in cursors:
+            accept(c)
+        before = [doc.stand_in.full_packs for doc in hosts]
+        with ExitStack() as checks:
+            for name in ("_read_geometry_members", "_read_geometry_native"):
+                checks.enter_context(patch.object(igz, name, side_effect=AssertionError(name)))
+            for doc in hosts:
+                for name in ("_upload", "set_scene"):
+                    checks.enter_context(patch.object(doc.stand_in, name, side_effect=AssertionError(name)))
+            assert win._on_save()
+            watcher = win._link_watcher()
+            for delay in (1.05, .45):
+                sleep(delay)
+                watcher.poll()
+            assert all(c.poll() is None for c in cursors)
+            assert not any(built_core.poll_mounted_sources(doc.viewport.scene) for doc in hosts)
+        assert before == [doc.stand_in.full_packs for doc in hosts]
+
+        # Replace the saved source with its earlier synthetic revision while
+        # only mounts remain. Both hosts must see the replacement.
+        from collections import Counter
+        import os
+        source = Path(editor.path)
+        assert win.close_document(editor)
+        old_edges = len(hosts[0].viewport.scene.groups[0].mesh.edges)
+        reads = Counter()
+        read = igz._read_geometry_native
+        def count(reader, archive, path, payload, names, out):
+            if Path(path).resolve() == source.resolve():
+                reads.update(names)
+            return read(reader, archive, path, payload, names, out)
+
+        with patch.object(igz, "_read_geometry_native", count):
+            os.replace(source.with_suffix(".before"), source)
+            for delay in (1.05, .45, 1.05):
+                sleep(delay)
+                watcher.poll()
+            assert all(len(doc.viewport.scene.groups[0].mesh.edges) == old_edges-1 for doc in hosts)
+            assert reads and max(reads.values()) == 1, reads
+        report = dict(first_draw_ms=first_draw, samples=samples, replacement_members=reads.total(),
+                      window_memory=window_memory)
+        Path(__file__).with_suffix(".json").write_text(json.dumps(report))
+
+    def record_independent():
+        Path(__file__).with_suffix(".json").write_text(json.dumps(dict(window_memory=window_memory,
+                                                                     first_draw_ms=first_draw)))
+
+    built_core.poll_mounted_sources = poll
+    app.add_menu_action("Prepare mounted documents", prepare)
+    app.add_menu_action("Observe first host", lambda: observe(hosts[0]))
+    app.add_menu_action("Observe second host", lambda: observe(hosts[1]))
+    app.add_menu_action("Edit source", edit)
+    app.add_menu_action("Record shared edit frames", finish)
+    app.add_menu_action("Record independent stores", record_independent)
+
+
+@pytest.mark.perf
+@pytest.mark.window
+@pytest.mark.skipif(os.environ.get("BUILT_PERF") != "1" or os.environ.get("BUILT_WINDOW_TESTS") != "1",
+                    reason="release measurement with a native window")
+@pytest.mark.parametrize("independent", [False, True], ids=["shared", "independent"])
+def test_shared_link_presented_edits(tmp_path, independent):
+    import re
+    import shutil
+    import sys
+    if sys.platform != "darwin":
+        pytest.skip("window memory measurements use Metal and Darwin libproc")
+    source = large_document(tmp_path, survey=True, face_tags=2)
+    if independent:
+        for i in range(2):
+            shutil.copyfile(source, source.with_name(f"copy-{i}.built"))
+    else:
+        shutil.copyfile(source, source.with_suffix(".before"))
+    profile = tmp_path / "profile"
+    plugin = profile / "data/built/plugins/shared_window.py"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text(inspect.getsource(shared_window_setup).replace(
+        "def shared_window_setup(app, independent=False):", f"def setup(app, independent={independent}):"))
+    script = profile / "measure.txt"
+    actions = [0, 5] if independent else [0, 1, *([3] * 20), 2, *([3] * 20), 4]
+    steps = ["wait-open", "wait 800"]
+    for action in actions:
+        steps.extend([f"menu extension:shared_window:{action}", "wait 150"])
+    script.write_text("\n".join([*steps, "state", "quit", ""]))
+    binary = Path(os.environ.get("BUILT_BINARY", ROOT / "rust/built_app/target/release/built"))
+    result = run([binary, "--new-instance", "--root", ROOT, "--venv", ROOT / ".venv",
+                  "--size", "900x650", "--script", script, source],
+                 settings=profile, capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0 and plugin.with_suffix(".json").exists(), result.stderr
+    report = plugin.with_suffix(".json")
+    data = json.loads(report.read_text())
+    rate = re.search(r"\[built\] display refresh millihertz (\d+)", result.stderr)
+    data["display_hz"] = int(rate[1]) / 1000 if rate else None
+    report.write_text(json.dumps(data, indent=2))
+    print(json.dumps(data))
+    if not independent and data["display_hz"]:
+        # Report host submission, since physical scanout is not exposed by wgpu.
+        frame_ms = 1000 / data["display_hz"]
+        overruns = [s for s in data["samples"]
+                    if s["present_ms"] >= frame_ms + s["projection_ms"] + s["update_ms"]]
+        assert not overruns, (frame_ms, overruns)
+
+
+if __name__ == "__main__":
+    import sys
+    file, mode, report = sys.argv[1:]
+    Path(report).write_text(json.dumps(replay(Path(file), mode), indent=2))

@@ -9,6 +9,18 @@
 #
 # Measure the release binary and replay input against the same document twice.
 set -euo pipefail
+# Synthetic shared-link acceptance can run without a previous tag or an input document.
+if [[ "${1:-}" == --shared-links ]]; then
+  root="$(cd "$(dirname "$0")/.." && pwd)"
+  cd "$root"
+  profile="$(mktemp -d)"
+  trap 'rm -rf "$profile"' EXIT
+  export BUILT_SETTINGS_DIR="$profile/settings" BUILT_LOG_DIR="$profile/logs" BUILT_BACKGROUND=1
+  export BUILT_PERF=1 BUILT_WINDOW_TESTS=1
+  "${PYO3_PYTHON:-$root/.venv/bin/python}" -m pytest -s -q \
+    tests/test_library_huge_perf.py tests/test_big_model_budgets.py
+  exit
+fi
 PREV="${1:?previous tag}"
 DOC="${2:?document path}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"

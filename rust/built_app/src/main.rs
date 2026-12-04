@@ -948,6 +948,11 @@ impl App {
         if self.args.background() { native::send_window_back(ns_view); }
         let size = window.inner_size();
         let scale = window.scale_factor();
+        if perf::on() {
+            if let Some(rate) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
+                eprintln!("[built] display refresh millihertz {rate}");
+            }
+        }
         let host = python::Host::new(
             (window_id, display, platform),
             size.width as f64 / scale,
