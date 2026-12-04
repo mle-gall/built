@@ -113,6 +113,9 @@ pub(crate) struct Memo {
     /// The GPU records were partitioned by explicit profile exclusions.
     /// The adjacency and face data still describe the canonical input.
     pub(crate) profiles_reordered: bool,
+    /// A tag filter replaced the GPU records by a subset of these (its
+    /// hard records are some of the memo's hard edges).
+    pub(crate) tag_filtered: bool,
     pub(crate) hard: usize,
     soft: Vec<[u8; 24]>,
     soft_at: FastMap<Words, u32>,
@@ -268,6 +271,7 @@ impl Memo {
         face_vertices.extend_from_slice(&v[..faces*28]);
         let mut memo = Memo {
             profiles_reordered: false,
+            tag_filtered: false,
             face_vertices,
             shards,
             records: Vec::new(),

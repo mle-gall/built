@@ -51,13 +51,25 @@ pub(super) fn owned_room(
         )
     };
     let prototypes = tables[0].len() / COMMAND_BYTES;
+    // Hidden tags compact a ranged prototype's draws; its slots hold all.
+    let full = match slf.as_any().getattr_opt("_range_plan")? {
+        Some(plan) => plan
+            .cast_into::<super::element_ranges::ElementRanges>()?
+            .borrow()
+            .part(code)
+            .map(|part| part.counts()),
+        None => None,
+    };
     if code < prototypes {
-        let owned: usize = tables.iter().map(|t| count_of(t, code)).sum();
+        let owned: usize = match full {
+            Some(counts) => counts.iter().map(|&n| n as usize).sum(),
+            None => tables.iter().map(|t| count_of(t, code)).sum(),
+        };
         let base = base_of(code);
         // Two codes never share a range in the bake; check anyway,
         // a shared one must not be overwritten for both.
         let sharing = (0..prototypes)
-            .filter(|c| base_of(*c) == base && tables.iter().any(|t| count_of(t, *c) > 0))
+            .filter(|c| base_of(*c) == base && ((*c == code && full.is_some()) || tables.iter().any(|t| count_of(t, *c) > 0)))
             .count();
         // Large bakes leave a gap before the next live prototype.
         // Its draw commands retain their actual counts as it grows.

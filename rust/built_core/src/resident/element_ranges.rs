@@ -139,6 +139,46 @@ impl Part {
         }
         out
     }
+
+    /// A part whose faces and drawn edges each carry one tag code (0 is
+    /// untagged), in draw order: `tables[k]` holds (tag, index words) for
+    /// table k. This is the layout of an edit that rewrote the prototype in
+    /// place, where every ring side is an explicit edge.
+    pub(crate) fn from_tags(names: Vec<String>, source_edges: Vec<u32>, tables: [Vec<(u32, u32)>; 4]) -> Self {
+        let mut out = Self {
+            names,
+            edge_count: source_edges.len(),
+            source_edges: if source_edges.iter().any(|&tag| tag != 0) { source_edges } else { Vec::new() },
+            ..Self::default()
+        };
+        let mut rule_of = HashMap::<u32, u32>::new();
+        for (k, table) in tables.into_iter().enumerate() {
+            for (tag, len) in table {
+                if len == 0 {
+                    continue;
+                }
+                out.counts[k] += len;
+                let code = *rule_of.entry(tag).or_insert_with(|| {
+                    out.rules.push(Rule { explicit: if tag == 0 { vec![] } else { vec![tag] }, adjacent: vec![] });
+                    (out.rules.len() - 1) as u32
+                });
+                match out.runs[k].last_mut() {
+                    Some((last, n)) if *last == code => *n += len,
+                    _ => out.runs[k].push((code, len)),
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// Index words of each of the four draws before any tag is hidden.
+    pub(crate) fn counts(&self) -> [u32; 4] {
+        self.counts
+    }
 }
 
 #[pyclass(module = "built_core")]
@@ -218,6 +258,17 @@ impl ElementRanges {
 }
 
 impl ElementRanges {
+    pub(crate) fn part(&self, code: usize) -> Option<std::sync::Arc<Part>> {
+        self.parts.get(&code).cloned()
+    }
+
+    /// Install the runs of a prototype rewritten in place. Its next
+    /// `apply` writes the whole index range of `code` again.
+    pub(crate) fn set_part(&mut self, code: usize, part: Part) {
+        self.dirty.insert(code);
+        self.parts.insert(code, std::sync::Arc::new(part));
+    }
+
     pub(crate) fn replace_part(&mut self, code: usize, other: Option<(&ElementRanges, usize)>) {
         self.parts.remove(&code);
         if let Some(part) = other.and_then(|(plan, staged)| plan.parts.get(&staged).cloned()) {
