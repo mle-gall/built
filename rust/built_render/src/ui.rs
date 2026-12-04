@@ -2599,7 +2599,12 @@ impl Ui {
                     } else { &col.ordered };
                     let nodes_len = if self.fix_rows { order.len() } else { col.nodes.len() };
                     if nodes_len > 0 && !col.filter.trim().is_empty() {
-                        kit::caption_plain(ui, &format!("{} shown", built_types::words::counted(nodes_len, "row")));
+                        let rows = format!("{} shown", built_types::words::counted(nodes_len, "row"));
+                        // A search's Select all row carries how many items match in all.
+                        match col.nodes.iter().rev().find(|n| n.key == "sm:search") {
+                            Some(all) => kit::caption_plain(ui, &format!("{} {} · {rows}", all.count, if all.count == 1 { "match" } else { "matches" })),
+                            None => kit::caption_plain(ui, &rows),
+                        }
                     }
                     if nodes_len == 0 {
                         empty_state(ui, if self.fix_rows { "No rows to fix" } else { "No matching rows" });

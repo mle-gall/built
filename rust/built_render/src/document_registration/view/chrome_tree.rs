@@ -187,6 +187,25 @@ fn open_line_type<'py>(a: &Args<'py>) -> Reply<'py> {
     Ok(opened)
 }
 
+/// How long one frame reads on in the search index (ms).
+const SEARCH_SLICE_MS: f64 = 12.0;
+
+/// Whether the dock's filter field has the keyboard.
+fn renderer_wants_search(view: &Obj<'_>) -> PyResult<bool> {
+    let renderer = view.getattr("renderer")?;
+    Ok(renderer.hasattr("ui_filter_focused")? && renderer.call_method0("ui_filter_focused")?.is_truthy()?)
+}
+
+/// The view's search index (`_ui_tree_search`), made on first use.
+pub(super) fn search_index<'py>(view: &Obj<'py>) -> Reply<'py> {
+    if let Some(search) = own(view, "_ui_tree_search")?.filter(|s| !s.is_none()) {
+        return Ok(search);
+    }
+    let search = view.py().import("built_core")?.getattr("FilingSearch")?.call0()?;
+    view.setattr("_ui_tree_search", &search)?;
+    Ok(search)
+}
+
 fn sync_project_rows<'py>(a: &Args<'py>) -> Reply<'py> {
     let py = a.py();
     let (view, win) = (a.get_item(0)?, a.get_item(1)?);
@@ -259,6 +278,36 @@ fn tree<'py>(a: &Args<'py>) -> Reply<'py> {
         kind_ids.push(id(&kind?));
     }
     let filtering = flt.is_truthy()?;
+    // A search reads every placement once per model version, a slice per
+    // frame (built_core filing_search.rs); the rows follow once it is read.
+    let search = if filtering && !discover { Some(search_index(&view)?) } else { None };
+    // With the tree last shown, the nodes' filed lists are read too.
+    let shown = || -> Reply<'py> {
+        Ok(match own(&view, "_ui_tree")? {
+            Some(shown) if !shown.is_none() => shown.call_method1("get", ("tree",))?,
+            _ => none(py),
+        })
+    };
+    let indexed = match &search {
+        Some(search) => {
+            let shown = shown()?;
+            let ready = search.call_method1("advance", (&scene, attr(&win, "_outliner_kinds")?, SEARCH_SLICE_MS, shown))?.is_truthy()?;
+            if !ready {
+                view.call_method0("update")?;
+            }
+            ready
+        }
+        None => {
+            // The field has the keyboard: read ahead, so the first letter finds every item.
+            if !discover && renderer_wants_search(&view)? {
+                let search = search_index(&view)?;
+                if !search.call_method1("advance", (&scene, attr(&win, "_outliner_kinds")?, SEARCH_SLICE_MS, shown()?))?.is_truthy()? {
+                    view.call_method0("update")?;
+                }
+            }
+            false
+        }
+    };
     let sig = PyTuple::new(
         py,
         [
@@ -276,6 +325,7 @@ fn tree<'py>(a: &Args<'py>) -> Reply<'py> {
             scene.getattr("show_section_planes")?,
             sheet_revision,
             PyTuple::new(py, kind_ids)?.into_any(),
+            indexed.into_bound_py_any(py)?,
         ],
     )?;
     if !discover {
@@ -357,6 +407,7 @@ fn tree<'py>(a: &Args<'py>) -> Reply<'py> {
             module.getattr("TIPS")?,
             module.getattr("FILE_STATES")?,
             attr(&win, "_outliner_kinds")?,
+            search.clone().unwrap_or_else(|| none(py)),
         ],
     )?)?;
     let path = current_path(&win)?;

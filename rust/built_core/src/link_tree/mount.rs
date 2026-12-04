@@ -212,17 +212,12 @@ pub(super) fn file(tree: &Obj<'_>, s: &[String], path: &Obj<'_>) -> PyResult<()>
     };
     tables.set_item(&stems, &table)?;
     let own = own(&table, &linked)?;
+    let linked_name = linked.extract::<String>()?;
     if own.is_empty() {
-        return tags(
-            tree,
-            &stems,
-            path,
-            &key,
-            &base,
-            &sep,
-            &linked.extract::<String>()?,
-        );
+        return tags(tree, &stems, path, &key, &base, &sep, &linked_name, None);
     }
+    // The tags its filing nodes file by; the others are listed after them.
+    let mut filed = HashSet::new();
     let mut tops = vec![];
     for (k, n) in own.iter() {
         if !own.contains(get(&n, "parent")?)? {
@@ -240,6 +235,7 @@ pub(super) fn file(tree: &Obj<'_>, s: &[String], path: &Obj<'_>) -> PyResult<()>
         let tag = get(&recipe, "tag")?;
         let tag = if tag.is_truthy()? {
             let tag = format!("{base}{sep}{}", tag.extract::<String>()?);
+            filed.insert(tag.clone());
             if scene.call_method1("layer_by_key", (&tag,))?.is_none() {
                 nil.clone()
             } else {
@@ -279,8 +275,12 @@ pub(super) fn file(tree: &Obj<'_>, s: &[String], path: &Obj<'_>) -> PyResult<()>
             )?,
         )?;
     }
-    Ok(())
+    tags(tree, &stems, path, &key, &base, &sep, &linked_name, Some(&filed))
 }
+/// A file's tags in their folders under its row. With `filed` (a file with
+/// a filing structure) only the tags no node files by, in the folders that
+/// hold them, after the nodes: every tag of a linked file has a row.
+#[allow(clippy::too_many_arguments)]
 fn tags(
     tree: &Obj<'_>,
     stems: &Bound<'_, PyTuple>,
@@ -289,6 +289,7 @@ fn tags(
     base: &str,
     sep: &str,
     linked_name: &str,
+    filed: Option<&HashSet<String>>,
 ) -> PyResult<()> {
     let py = tree.py();
     let scene = tree.getattr("scene")?;
@@ -315,11 +316,6 @@ fn tags(
             }
         }
     }
-    let tops = dirs
-        .iter()
-        .filter(|(_, p)| p == base)
-        .map(|(c, _)| c)
-        .collect::<Vec<_>>();
     let layers = scene.getattr("layers")?;
     let mut mine = vec![];
     let mut other = false;
@@ -333,24 +329,62 @@ fn tags(
         let Some(folder) = ly.getattr("folder")?.extract::<Option<String>>()? else {
             continue;
         };
+        if filed.is_some_and(|filed| filed.contains(&k) || k == untagged) {
+            continue;
+        }
         if folder == base || found.contains(&folder) {
             other |= folder == base && k != untagged;
             mine.push((i, ly, k, folder));
         }
     }
+    if filed.is_some() {
+        // Only the folders on the way to a listed tag.
+        let parent_of: HashMap<&str, &str> = dirs.iter().map(|(c, p)| (c.as_str(), p.as_str())).collect();
+        let mut wanted = HashSet::new();
+        for (.., folder) in &mine {
+            let mut at = folder.as_str();
+            while at != base && wanted.insert(at.to_owned()) {
+                let Some(up) = parent_of.get(at) else { break };
+                at = up;
+            }
+        }
+        dirs.retain(|(c, _)| wanted.contains(c));
+    }
+    let tops = dirs
+        .iter()
+        .filter(|(_, p)| p == base)
+        .map(|(c, _)| c)
+        .collect::<Vec<_>>();
+    // Nodes come first in a structured file; its tags follow them.
+    let (folder_order, tag_order) = if filed.is_some() { (100_000, 200_000) } else { (0, 1000) };
     let single = tops
         .first()
-        .filter(|_| tops.len() == 1 && !other)
+        .filter(|_| tops.len() == 1 && !other && filed.is_none())
         .map(|v| v.as_str());
-    let under = |p: &str| {
+    let nil = none(py);
+    let nodes = tree.getattr("nodes")?;
+    // A structured file's folder that its filing already has as a node of
+    // that name, at that place, is that node: no second row of the name.
+    let mut shown_as: HashMap<String, String> = HashMap::new();
+    let mut named: HashMap<(String, String), String> = HashMap::new();
+    if filed.is_some() {
+        let mine = format!("{key}/");
+        for (k, n) in nodes.cast::<PyDict>()?.iter() {
+            let Ok(k) = k.extract::<String>() else { continue };
+            if k.starts_with(&mine) && get(&n, "kind")?.eq("node")? {
+                if let (Ok(parent), Ok(name)) = (get(&n, "parent")?.extract::<String>(), get(&n, "name")?.extract::<String>()) {
+                    named.entry((parent, name)).or_insert(k);
+                }
+            }
+        }
+    }
+    let under = |shown_as: &HashMap<String, String>, p: &str| {
         if p == base || Some(p) == single {
             key.to_owned()
         } else {
-            format!("{key}/tf:{p}")
+            shown_as.get(p).cloned().unwrap_or_else(|| format!("{key}/tf:{p}"))
         }
     };
-    let nil = none(py);
-    let nodes = tree.getattr("nodes")?;
     let tag_edits = crate::model::module(py, "built_core")?.getattr("tag_edits")?;
     for (i, (f, p)) in dirs.iter().enumerate() {
         let label = tag_edits.call_method1("folder_label", (&scene, f))?;
@@ -366,12 +400,19 @@ fn tags(
             nodes.get_item(key)?.set_item("merged", label)?;
             continue;
         }
+        let parent = under(&shown_as, p);
+        if let Some(same) = named.get(&(parent.clone(), label.to_owned())) {
+            tree.getattr("alias")?.set_item(&display, same)?;
+            shown_as.insert(f.clone(), same.clone());
+            continue;
+        }
+        shown_as.insert(f.clone(), display.clone());
         nodes.set_item(
             display,
             node(
                 label.into_pyobject(py)?.as_any(),
-                under(p).into_pyobject(py)?.as_any(),
-                i.into_pyobject(py)?.as_any(),
+                parent.into_pyobject(py)?.as_any(),
+                (folder_order + i).into_pyobject(py)?.as_any(),
                 "tagfolder",
                 path,
                 stems.as_any(),
@@ -395,8 +436,8 @@ fn tags(
             format!("{key}/tag:{k}"),
             node(
                 name.into_pyobject(py)?.as_any(),
-                under(&f).into_pyobject(py)?.as_any(),
-                (1000 + i).into_pyobject(py)?.as_any(),
+                under(&shown_as, &f).into_pyobject(py)?.as_any(),
+                (tag_order + i).into_pyobject(py)?.as_any(),
                 "tag",
                 path,
                 stems.as_any(),

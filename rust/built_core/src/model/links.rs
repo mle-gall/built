@@ -360,6 +360,16 @@ pub fn is_linked(group: &Obj<'_>) -> PyResult<bool> {
     }
 }
 
+/// `is_linked` from the document as it is, without publishing in-place
+/// edits first (`fresh_for`): for indexes kept per model version, where
+/// a flush per placement cost more than the read.
+pub fn is_linked_as_stored(group: &Obj<'_>) -> PyResult<bool> {
+    match doc_link(group) {
+        Some(found) => Ok(found.is_some()),
+        None => is_linked(group),
+    }
+}
+
 #[pyfunction]
 #[pyo3(name = "link_of")]
 fn py_link_of<'py>(group: &Obj<'py>) -> PyResult<Option<Obj<'py>>> {

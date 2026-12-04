@@ -209,6 +209,9 @@ pub(super) fn show_menu(
         Some("sections") => &[("toggle", "Expand"), ("eye", "Hide")],
         Some("geometry") => &[("item", "Select items"), ("eye", "Hide"), ("lock", "Lock")],
         Some("m") => &[("loose", "Show more")],
+        // A search's Select all row and its notice while every item is read.
+        Some("sm") => &[("loose", "Select all")],
+        Some("searching") => &[],
         Some("n") if key.starts_with("n:link") => link_menu,
         Some("n") if key == "n:" => &[
             ("node", "Select items"),

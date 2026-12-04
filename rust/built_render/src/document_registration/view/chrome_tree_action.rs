@@ -837,7 +837,24 @@ impl<'a, 'py> Row<'a, 'py> {
             self.rebuild()?;
         } else if self.is(&["filter"]) {
             view.setattr("_ui_filter", &rk)?;
+            // A new query starts on its first page of results.
+            if let Some(pages) = own(view, "_ui_pages")?.filter(|p| !p.is_none()) {
+                pages.call_method1("pop", ("search", py.None()))?;
+            }
             self.rebuild()?;
+        } else if self.is(&["loose"]) && self.kind == "sm" {
+            // Select all: every item the search matches, shown or not.
+            let query: String = own(view, "_ui_filter")?.map(|q| q.extract()).transpose()?.unwrap_or_default();
+            let found = super::chrome_tree::search_index(view)?.call_method1("matches", (query,))?;
+            if !found.is_none() {
+                let total = found.len()?;
+                self.select(found)?;
+                // Hidden items are never selected: say what was left out.
+                let picked = self.scene.getattr("selection")?.len()?;
+                if picked < total {
+                    win.call_method1("notify", ("info", format!("Selected {picked} of {total} matches: hidden items stay unselected")))?;
+                }
+            }
         } else if self.is(&["sort"]) {
             let order = py.get_type::<pyo3::types::PyInt>().call1((&rk,))?;
             py.import("built_core.settings")?.call_method0("settings")?.call_method1("setValue", ("ui/project_tree_sort", order))?;
