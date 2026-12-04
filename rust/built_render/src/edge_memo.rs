@@ -110,8 +110,9 @@ pub(crate) struct Memo {
     /// The edge records: one per hard edge in input order, then the
     /// profile candidates (`soft`, by key).
     pub(crate) records: Vec<u8>,
-    /// The GPU records were partitioned by explicit profile exclusions.
-    /// The adjacency and face data still describe the canonical input.
+    /// The GPU records were partitioned by explicit profile exclusions or
+    /// replaced by a tag filter's. The adjacency and face data still
+    /// describe the canonical input.
     pub(crate) profiles_reordered: bool,
     pub(crate) hard: usize,
     soft: Vec<[u8; 24]>,

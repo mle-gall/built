@@ -184,6 +184,9 @@ struct TimingSlot {
 struct Scene {
     tag_edge_slots: std::collections::HashMap<usize, (usize, usize)>,
     tag_topology: std::collections::HashMap<usize, std::sync::Arc<tag_draws_topology::Topology>>,
+    /// A replaced prototype's last topology: its next tag filter patches it
+    /// (`Topology::update`) instead of building it again.
+    tag_topology_replaced: std::collections::HashMap<usize, std::sync::Arc<tag_draws_topology::Topology>>,
     material_shifts: Vec<i64>,
     material_data: Vec<u8>,
     material_layout_dirty: bool,
@@ -1223,6 +1226,7 @@ impl Renderer {
         self.scene = Some(Scene {
             tag_edge_slots: Default::default(),
             tag_topology: Default::default(),
+            tag_topology_replaced: Default::default(),
             edge_data: expanded_v,
             edge_records,
             viewpoints,
@@ -1334,7 +1338,10 @@ impl Renderer {
         let (v, ix, bounds) = (vertices.as_slice()?, indices.as_slice()?, bounds.as_slice()?);
         let s = self.scene.as_mut().ok_or_else(|| PyValueError::new_err("set_scene first"))?;
         s.tag_edge_slots.remove(&id);
-        s.tag_topology.remove(&id);
+        match s.tag_topology.remove(&id) {
+            Some(old) => { s.tag_topology_replaced.insert(id, old); }
+            None => { s.tag_topology_replaced.remove(&id); }
+        }
         if id > s.p as usize || v.len()%28 != 0 || ix.len()%4 != 0 || bounds.len()!=32 || faces as usize > ix.len()/4 {
             return Err(PyValueError::new_err("invalid prototype"));
         }

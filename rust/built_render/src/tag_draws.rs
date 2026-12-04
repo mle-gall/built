@@ -242,6 +242,25 @@ pub(super) fn apply(
     let old_len = s.edge_data.len();
     let mut memo_changes = HashSet::new();
     let prototypes = s.p as usize;
+    // A prototype replaced since its last filter: patch the topology it had.
+    for draw in draws {
+        let code = draw[0] as usize;
+        if s.tag_topology.contains_key(&code) {
+            continue;
+        }
+        let Some(mut old) = s.tag_topology_replaced.remove(&code) else { continue };
+        let [_, base, faces, _, edges, hard, _, ghost, ghosts, _] = (*draw).map(|v| v as usize);
+        if edges < base || ghost < base || faces % 3 != 0 || hard % 2 != 0 || ghosts % 2 != 0 {
+            continue;
+        }
+        let n = (ghost + ghosts).max(edges + hard).max(base + faces) - base;
+        let Some(points) = vertices.get(base * 28..(base + n) * 28) else { continue };
+        if let Some(topology) = std::sync::Arc::get_mut(&mut old) {
+            if topology.update(points, faces, edges - base..edges - base + hard, ghost - base..ghost - base + ghosts) {
+                s.tag_topology.insert(code, old);
+            }
+        }
+    }
     let shared = Expansions::default();
     let build = |rows: &[[u32; 10]]| {
         rows.iter()
@@ -333,8 +352,14 @@ pub(super) fn apply(
             memo_changes.insert(code);
         }
     }
-    s.edge_memos
-        .retain(|(code, _)| !memo_changes.contains(code));
+    // The filtered records replaced the expansion's on the GPU. The memo
+    // still describes the prototype's geometry: keep it for the next edit,
+    // which then uploads its records whole before filtering them again.
+    for (code, memo) in s.edge_memos.iter_mut() {
+        if memo_changes.contains(code) {
+            memo.profiles_reordered = true;
+        }
+    }
     if s.edge_data.len() as u64 > s.edge_records.size() {
         s.edge_records = grown_buffer(
             &renderer.device,
