@@ -1792,7 +1792,8 @@ impl Renderer {
         self.see_through.ids.clone()
     }
     /// Edit context bits are independent of visibility, selection and tint.
-    fn set_rest(&mut self, rows: Vec<usize>, mode: &str) -> PyResult<()> {
+    #[pyo3(signature=(rows, mode, replace_subject=false))]
+    fn set_rest(&mut self, rows: Vec<usize>, mode: &str, replace_subject: bool) -> PyResult<()> {
         self.sun.invalidate();
         let bits = match mode {
             "fade" => 64, "hide" => 64 | 128, "none" | "normal" => 0,
@@ -1806,7 +1807,7 @@ impl Renderer {
             for row in rows { rest[row] = true; }
             let mut changed = false;
             for (i, flag) in s.flags.iter_mut().enumerate() {
-                let next = (*flag & !(64 | 128)) | if rest[i] { bits } else { 0 };
+                let next = (*flag & !(64 | 128)) | if rest[i] { bits } else if replace_subject { 64 | 128 } else { 0 };
                 changed |= next != *flag;
                 *flag = next;
                 s.rows[i*80+72..i*80+76].copy_from_slice(&next.to_le_bytes());

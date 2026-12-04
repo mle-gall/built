@@ -938,6 +938,7 @@ fn glue(
                 }
             }
         }
+        "edittemplate" => { vp.call_method1("begin_template_edit",(first()?,true))?; }
         "savepreset" => crate::library_host::capture_preset(win,first()?)?,
         "editprofile" => {
             let uid: String = first()?.getattr("uid")?.extract()?;

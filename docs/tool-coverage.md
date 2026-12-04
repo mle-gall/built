@@ -37,7 +37,7 @@ registry. Regenerate it from that function after adding a tool.
 | chamfer | ChamferTool | native | Rust state machine, rubber_band_lines |
 | texture_position | TexturePositionTool | native | shared viewport / tool base |
 | paint | PaintTool | native | Rust state machine |
-| dimension | DimensionTool | native | Rust state machine, rubber_band_lines |
+| dimension | DimensionTool | native | Rust state machine, pick_face_placement, rubber_band_lines |
 | eraser | EraserTool | native | Rust state machine, rubber_band_lines |
 | tape | TapeMeasureTool | native | Rust state machine, pick_axis, pick_edge_any, pick_guide |
 | protractor | ProtractorTool | native | Rust state machine, rubber_band_lines |

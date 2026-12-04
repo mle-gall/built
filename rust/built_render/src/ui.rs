@@ -41,7 +41,7 @@ mod activity;
 mod plugins;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DrawerMode { Fillet, Form, Pinned }
+enum DrawerMode { Fillet, Form, Pinned, Template }
 
 impl DrawerMode {
     fn resolve(form: bool, fillet: bool, pinned: bool) -> Option<Self> {
@@ -87,7 +87,7 @@ pub mod command_palette;
 /// The tool rail's deterministic layout (two columns, three, then scroll).
 mod rail;
 /// The value field on the geometry and its readback after Enter (B1).
-mod value_field;
+pub(crate) mod value_field;
 mod site_map;
 mod view_overlay;
 mod tasks;
@@ -118,7 +118,7 @@ pub struct Form {
 }
 
 #[cfg(test)]
-fn test_context()->egui::Context{
+pub(crate) fn test_context()->egui::Context{
     let ctx=egui::Context::default();
     let mut fonts=egui::FontDefinitions::empty();
     let data=include_bytes!("../../../resources/fonts/inter/Inter-Regular.ttf");
@@ -1713,6 +1713,7 @@ impl Ui {
         let mut groups = Vec::new();
         self.cluster_buttons.clear();
         let sheet_up = self.lsheet.open;
+        let template_edit = self.panels.data["selection"]["templateEditor"].is_object();
         let lights = self.projects.as_ref().map_or(tokens::LIGHTS_ROOM, |p| p.0);
         #[cfg(any(target_os="linux", windows))]
         egui::Area::new("desktop_menu".into()).fixed_pos(Pos2::ZERO).order(egui::Order::Foreground)
@@ -1754,6 +1755,11 @@ impl Ui {
                                 bar_divider(ui);
                             }
                             if sheet_up { return; }
+                            if template_edit {
+                                let name=self.panels.data["selection"]["templateEditor"]["template"]["name"].as_str().unwrap_or("");
+                                kit::caption_plain(ui,name);
+                                return;
+                            }
                             if self.sketch.shown {
                                 self.sketch_crumbs(ui);
                                 return;
@@ -1784,6 +1790,20 @@ impl Ui {
                         });
                         groups.push(left.response.rect);
                         if sheet_up { return; }
+                        if template_edit {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let done = if self.panels.data["selection"]["templateError"].is_string() { "Done without it" } else { "Done" };
+                                let finish = kit::panel_button(ui, &tr(done), "", 1, None);
+                                let cancel = kit::quiet(ui, "Cancel");
+                                kit::caption_plain(ui, "Editing template");
+                                for (key, response) in [("template.done",finish),("template.cancel",cancel)] {
+                                    self.cluster_buttons.push((key.into(),response.rect.center().into()));
+                                    groups.push(response.rect);
+                                    if response.clicked() { self.actions.push(format!("panel:{}",serde_json::json!([key,null]))); }
+                                }
+                            });
+                            return;
+                        }
                         if self.sketch.shown {
                             ui.add_space((ui.available_width() - self.top_right_w).max(0.0));
                             let right = ui.horizontal(|ui| self.sketch_bar_right(ui));
@@ -2296,6 +2316,7 @@ impl Ui {
     fn bevel_active(&self) -> bool { matches!(self.active.as_str(), "fillet" | "chamfer") }
 
     fn drawer_mode(&self) -> Option<DrawerMode> {
+        if self.panels.template.drawer && self.dialog.is_none() { return Some(DrawerMode::Template); }
         DrawerMode::resolve(self.dialog.as_ref().is_some_and(|d| d.in_drawer()),
                             self.bevel_active() && self.panels.data["bevel"].is_object(),
                             self.plugins.has_pinned())
@@ -2322,6 +2343,7 @@ impl Ui {
                     ui.push_id(&self.active, |ui| self.panels.bevel(ui, &mut self.actions));
                 }
                 DrawerMode::Form => self.drawer_form(ui),
+                DrawerMode::Template => { ui.push_id(self.panels.data["selection"]["templateSession"].as_str(), |ui| self.panels.template.table(ui,&self.panels.data,&mut self.actions)); }
             }
         });
     }
@@ -2578,7 +2600,9 @@ impl Ui {
                     // The split follows what is in focus, never the columns.
                     let available = ui.available_height();
                     let tag_focus = col.mode.is_empty() && col.styles.active() && !col.tag_from_node;
-                    let room = if !col.mode.is_empty() && col.inspector.is_empty() {
+                    let room = if self.panels.data["selection"]["templateEditor"].is_object() {
+                        available.min(ROW_H * 6.)
+                    } else if !col.mode.is_empty() && col.inspector.is_empty() {
                         available - 44.0
                     } else if tag_focus {
                         available * 0.5
@@ -3067,6 +3091,12 @@ impl Ui {
                         dialog::fields(ui, d, &mut self.actions);
                         return;
                     }
+                    if self.panels.data["selection"]["templateEditor"].is_object() {
+                        egui::ScrollArea::vertical().id_salt("template inspector").auto_shrink([false,false]).show(ui, |ui| {
+                            ui.push_id(self.panels.data["selection"]["templateSession"].as_str(),|ui| self.panels.template.inspector(ui,&self.panels.data["selection"],&mut cmds));
+                        });
+                        return;
+                    }
                     // A line type being edited takes the inspector until it is saved or closed.
                     if col.mode.is_empty() && col.styles.catalog.editing_line() {
                         egui::ScrollArea::vertical().id_salt("line type editor").auto_shrink([false, false]).show(ui, |ui| {
@@ -3512,6 +3542,7 @@ impl Ui {
         raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale * zoom);
         let ctx = self.ctx.clone();
         let out = ctx.run(raw, |ctx| {
+            ctx.data_mut(|d|d.remove::<Vec<Rect>>(egui::Id::new("editor overlay hits")));
             if let Some(page) = &mut self.gallery { page.show(ctx); return; }
             self.panels.popup_layers.clear();
             if !sheet_up && !self.sheets.shown {
@@ -3567,7 +3598,19 @@ impl Ui {
                 }
                 if !self.review && !sheet_up { self.junction_review_panel(ctx, screen); }
                 if !self.review && !sheet_up { self.junction_capture_layer(ctx, screen); }
-                if !sheet_up { self.cursor_value(ctx, screen); }
+                if !sheet_up {
+                    self.cursor_value(ctx, screen);
+                    if self.panels.data["selection"]["templateEditor"].is_object() {
+                        let bounds=self.drawer_bounds(ctx,screen);
+                        crate::inspector::template::guides(ctx,bounds,&self.panels.data,&mut self.actions);
+                    }
+                    let pos = &self.panels.data["templateDimension"];
+                    if self.active == "dimension" && self.panels.data["selection"]["templateEditor"].is_object() {
+                        if let (Some(x),Some(y)) = (pos.get(0).and_then(|v|v.as_f64()),pos.get(1).and_then(|v|v.as_f64())) {
+                            value_field::template_dimension(ctx,pos2(x as f32,y as f32),pos.get(2).and_then(|v|v.as_f64()),&mut self.actions);
+                        }
+                    }
+                }
                 if !sheet_up { self.keystrokes(ctx, screen); }
                 if !self.review && !sheet_up { self.task_pins(ctx, screen); }
                 self.view_overlay(ctx);
@@ -3607,6 +3650,7 @@ impl Ui {
                      ("kind_menu", model && self.column.as_ref().is_some_and(|c| c.kind_menu.is_some())),
                      ("head_menu", model && self.column.as_ref().is_some_and(|c| c.head_menu.is_some())),
                      ("prompt", model && self.column.as_ref().is_some_and(|c| c.prompt.is_some())),
+                     ("template dimension", work && model && self.active=="dimension" && self.panels.data["templateDimension"].is_array()),
                      ("terrain_profile", work && model && self.panels.data["terrain"].is_object()),
                      ("jobs", !self.jobs.is_empty() || self.activity_open),
                      ("notices", self.history.iter().any(|r| r.5 > 0.)),
@@ -3628,6 +3672,7 @@ impl Ui {
             .filter(|(_, on)| *on)
             .filter_map(|(n, _)| ctx.memory(|m| m.area_rect(egui::Id::new(*n))))
             .collect();
+        if let Some(overlays)=ctx.data(|d|d.get_temp::<Vec<Rect>>(egui::Id::new("editor overlay hits"))) { self.hit.extend(overlays); }
         if self.gallery.is_some() { self.hit = vec![screen]; }
         self.repaint_ms = out
             .viewport_output

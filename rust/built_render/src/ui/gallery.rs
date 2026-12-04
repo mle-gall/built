@@ -859,6 +859,11 @@ impl Gallery {
                     "columns": [{"key": "b", "label": "b", "sub": "length · mm", "pick": 1}, {"key": "h", "label": "h", "sub": "length · mm", "pick": 2}],
                     "rows": [{"id": "90x180", "cells": ["90", "180"]}, {"id": "90x225", "cells": ["90", "36O"], "bad": ["h"]}],
                     "problems": ["row 2: h “36O” is not a length"]})).unwrap_or_default();
+                ui.push_id("condition example", |ui| {
+                    let id = ui.id();
+                    let text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| "side == 'Left'".into());
+                    if let Some(next) = super::kit::condition_field(ui, &text) { ui.data_mut(|d| d.insert_temp(id,next)); }
+                });
                 type_grid(ui, "gallery grid", &grid, &mut Vec::new());
                 let id = ui.make_persistent_id("gallery-export");
                 let mut open = ui.data_mut(|d| *d.get_persisted_mut_or(id, true));

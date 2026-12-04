@@ -102,6 +102,14 @@ fn document_tools_resume_tool<'py>(a: &Args<'py>) -> Reply<'py> {
     Ok(none(py))
 }
 
+fn begin_template_edit<'py>(a: &Args<'py>) -> Reply<'py> {
+    let view = a.get_item(0)?;
+    view.setattr("_opening_template", if a.get_item(2)?.is_truthy()? {2} else {1})?;
+    let result = document_tools_begin_group_edit(a);
+    view.setattr("_opening_template",false)?;
+    result
+}
+
 fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
     let py = a.py();
     let view = a.get_item(0)?;
@@ -141,6 +149,76 @@ fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
     }
     if !linked.is_none() && linked.is_truthy()? {
         view.call_method1("_offer_link_source", (linked,))?;
+        return Ok(none(py));
+    }
+    if let Some(session) = view.getattr_opt("_template_session")?.filter(|s| !s.is_none()) {
+        // Generated parts are edited as template data. Picking their document
+        // occurrence must never start a second transaction on the live mesh.
+        let name=group.getattr("name")?;
+        for part in session.getattr("copy")?.getattr("children")?.try_iter()? {
+            let part=part?;
+            if part.getattr("name")?.eq(&name)? {
+                scene.call_method1("select",(PyList::new(py,[part])?,))?;
+                view.call_method0("notify_scene_changed")?;
+                break;
+            }
+        }
+        return Ok(none(py));
+    }
+    let ext = optional(&group, "ext")?;
+    let api = py.import("built_core.command_protocol")?;
+    let placed = !ext.is_none() && ext.get_item("built.component").is_ok();
+    let applied = !ext.is_none() && ext.get_item("built.live").is_ok()
+        && api.call_method1("junction_record",(&scene,group.getattr("uid")?))
+            .is_ok_and(|r| r.get_item("detail").is_ok_and(|d| !d.is_none()));
+    let assembly = !placed && !applied && optional(&group,"children")?.is_truthy()?
+        && api.call_method1("assembly_roles", (&scene, group.getattr("uid")?))?
+            .get_item("assembly").is_ok_and(|a| !a.is_none());
+    let live_recipe = !ext.is_none() && ext.get_item("built.live").is_ok();
+    let plain_copy = if attr_flag(&view, "_opening_template", false)? && !live_recipe && !placed && !assembly {
+        optional(&view,"_opening_template")?.eq(2)? || !optional(&group, "children")?.is_truthy()?
+            || !py.import("built_core.kept_components")?.call_method1("kept_template", (&scene, group.getattr("mesh")?))?.is_none()
+            || view.call_method1("_mesh_shared_elsewhere", (&group,))?.is_truthy()?
+    } else { false };
+    if placed || applied || assembly || plain_copy {
+        if !scene.getattr("edit_group")?.is_none() {
+            view.call_method0("end_group_edit")?;
+        }
+        let session = api.call_method1("template_edit_begin", (view.getattr("history")?, &group))?;
+        let master = session.getattr("master")?;
+        let original_frame = master.getattr("xform")?;
+        let inspector = session.getattr("inspector")?;
+        let has_master = inspector.get_item("template")?.get_item("values")?.get_item("master").is_ok();
+        let context = if has_master { master.clone() } else {
+            // Generated parts are private occurrences. Loose geometry drawn
+            // beside them belongs to the master, separate from those parts.
+            let copy = session.getattr("copy")?;
+            copy.setattr("mesh",master.getattr("mesh")?)?;
+            copy
+        };
+        context.setattr("xform", group.getattr("xform")?)?;
+        context.setattr("name", group.getattr("name")?)?;
+        let before = module.call_method1("_context_stamp", (&view,))?;
+        scene.call_method1("begin_group_edit", (&context,))?;
+        view.setattr("_template_context",&context)?;
+        view.setattr("_template_error",py.None())?;
+        let initial_type=ext.get_item("built.component").and_then(|state|state.get_item("type")).ok();
+        view.setattr("_template_type",initial_type)?;
+        view.setattr("_template_session", session)?;
+        view.setattr("_template_placement", &group)?;
+        view.setattr("_template_master_frame", original_frame)?;
+        if let Some(display) = view.getattr_opt("keys_stand_in")?.filter(|d| !d.is_none()) {
+            display.setattr("_template_hover",false)?;
+            display.setattr("_template_dimensions",py.None())?;
+            display.setattr("_template_boxes",py.None())?;
+            display.setattr("_template_guide_key",py.None())?;
+            if let Some(tools) = display.getattr_opt("tools")? {
+                let copy = view.getattr("_template_session")?.getattr("copy")?;
+                tools.call_method1("begin_groups_preview",(PyList::new(py,[copy])?,true))?;
+            }
+        }
+        module.call_method1("_ctx_changed", (&view, before))?;
+        view.call_method0("notify_scene_changed")?;
         return Ok(none(py));
     }
     let parent = scene.getattr("edit_group")?;
@@ -337,6 +415,18 @@ fn document_tools_leave_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
     } else {
         PyDict::new(py).into_any()
     };
+    if let Some(session) = view.getattr_opt("_template_session")?.filter(|s| !s.is_none()) {
+        if scene.getattr("edit_group")?.is(&view.getattr("_template_context")?) {
+            // Esc, leaving the model and changing documents discard the private edit.
+            py.import("built_core.command_protocol")?.call_method1("template_edit_cancel", (&session,))?;
+            if let Some(tools) = optional(&view,"keys_stand_in")?.getattr_opt("tools")?.filter(|t|!t.is_none()) {
+                tools.call_method0("end_groups_preview")?;
+            }
+            view.setattr("_template_context",py.None())?;
+            view.setattr("_template_session", py.None())?;
+            view.setattr("_template_placement", py.None())?;
+        }
+    }
     let share = level.call_method1("pop", ("share", py.None()))?;
     let closing = scene.getattr("edit_group")?;
     let module = py.import("views.document_tools")?;
@@ -416,6 +506,7 @@ pub(super) const DOCUMENT_TOOLS: &[Method] = &[
     ("_init_document", Mode::Method, document_tools_init_document, &["self"], "", ""),
     ("set_active_tool", Mode::Method, document_tools_set_active_tool, &["self", "tool:Optional[Tool]"], "None", ""),
     ("_resume_tool", Mode::Method, document_tools_resume_tool, &["self", "tool:Tool"], "None", "Back from a camera mode to the tool it suspended, as it was: the\nfirst point placed, the rubber band, the locks. Only the camera\ndrag ends."),
+    ("begin_template_edit", Mode::Method, begin_template_edit, &["self","group","explicit=False"], "None", ""),
     ("begin_group_edit", Mode::Method, document_tools_begin_group_edit, &["self", "group"], "None", "Enter a group for editing (double-click-into-group). A\ncomponent's tools work in the frame of the selected occurrence.\n\nA locked group (the Browser's padlock), or one inside a locked\ngroup, does not open — whichever road asks: a double-click, the\nright-click's Edit Group or a part clicked in the Parts tab."),
     ("_mesh_shared_elsewhere", Mode::Method, document_tools_mesh_shared_elsewhere, &["self", "group"], "bool", "Whether another placement — top level or nested at any depth —\ndraws ``group``'s mesh. A group exploded out of a component copy\nshares its mesh with the group still inside the other copies\n(issue #97), and the top-level scan alone did not see it."),
     ("edit_path_text", Mode::Method, document_tools_edit_path_text, &["self"], "str", "Where you are, as a path: ``Plaza ▸ Jardinera ▸ Banca``.\n\nNesting without this reads as a broken program: you click outside,\nthe program correctly steps up ONE level into a parent that is also\na container, everything is still faded, and nothing seems to have\nhappened («hago clic en ese grupo que me sale atenuado y sigue así»,\nMarco, 2026-09-11 — he was two levels deep and had no way to know)."),

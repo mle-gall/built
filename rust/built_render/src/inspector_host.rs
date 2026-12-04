@@ -9,6 +9,7 @@
 //! (`built_core.protocol.records`, `core.bim_registry`, `built_core.structure`). The
 //! document, camera and tools are reached through their attributes.
 mod terrain;
+mod template;
 use pyo3::{
     prelude::*,
     types::{IntoPyDict, PyDict, PyList, PyTuple},
@@ -75,6 +76,7 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = view.py();
     let scene = win.getattr("viewport")?.getattr("scene")?;
     let selected = scene.getattr("selection")?;
+    if let Some(session) = opt(&win.getattr("viewport")?, "_template_session") { template::project_guides(view, &session)?; }
     let focus = opt(view, "_ui_insp_node").filter(|f| f.is_truthy().unwrap_or(false));
     let stamp = selection_stamp(&scene)?;
     let focused = match &focus {
@@ -103,6 +105,22 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
         return Ok(());
     }
     view.setattr("_panel_selection_sig", &sig)?;
+    if let Some(session) = opt(&win.getattr("viewport")?, "_template_session") {
+        let out = PyDict::new(py);
+        let inspector = session.getattr("inspector")?;
+        inspector.set_item("results", session.getattr("type_values")?)?;
+        inspector.set_item("activeType",opt(&win.getattr("viewport")?,"_template_type"))?;
+        out.set_item("templateSession",session.getattr("master")?.getattr("uid")?)?;
+        out.set_item("templateEditor", inspector)?;
+        out.set_item("templateError",opt(&win.getattr("viewport")?,"_template_error"))?;
+        out.set_item("selection_count", selected.len()?)?;
+        if selected.len()? == 1 {
+            if let Some(entity) = selected.try_iter()?.next().transpose()? {
+                out.set_item("partName", opt(&entity, "name"))?;
+            }
+        }
+        return send(view, "selection", out.as_any());
+    }
     view.setattr("_assembly_drag", py.None())?;
     // Only the placements are read one by one: a select-all's faces and
     // edges are counted, never walked.
@@ -865,6 +883,7 @@ fn inspector_action(win: &Bound<'_, PyAny>, view: &Bound<'_, PyAny>, payload: &s
             vp.call_method0("notify_scene_changed")?;
             Ok(())
         }
+        "template" => template::action(view, &vp, verb, &v),
         "record" => record_edit(view, &vp, verb, &v),
         "rule" => rule_edit(view, &vp, verb, &v),
         "parts" => parts_edit(win, view, &vp, verb, &v),

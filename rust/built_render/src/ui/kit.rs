@@ -5,10 +5,17 @@
 //! [`paint_state`]: hover and press are neutral washes, selection is a quiet
 //! accent wash (rows add a leading marker), focus is a thin ring outside the
 //! control and never a fill.
+mod condition;
+pub use condition::condition_field;
 mod bevel_curve;
 pub use bevel_curve::CurveEditor;
 pub mod view_gizmo;
 pub mod type_list;
+/// Register a floating field outside the fixed dock and drawer with native pointer routing.
+pub(crate) fn overlay_hit(ctx: &egui::Context, rect: egui::Rect) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<egui::Rect>>(egui::Id::new("editor overlay hits")).push(rect));
+}
+
 pub use type_list::{filter_chip, split_type, type_grid, type_list, GridEvent, TypeEvent, TypeGrid, TypeList};
 use super::tokens::*;
 use egui::{pos2, vec2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke};
