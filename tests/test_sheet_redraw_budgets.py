@@ -231,3 +231,62 @@ def test_a_document_with_only_shaded_plans_uses_the_same_edit_scope(monkeypatch)
     history.execute(MoveGroupCommand(inside, Vec3(1, 0, 0)))
     settle()
     assert renders == [frame._doc_key] * 2
+
+
+@pytest.fixture(scope="module", params=["painted", "survey"])
+def large_sheet_scene(request, tmp_path_factory):
+    from built_core import links
+    from built_core.scene import Scene
+    from formats import igz
+    from tests.test_big_model_budgets import painted_model
+    from tests.test_library_huge_perf import large_document
+    folder = tmp_path_factory.mktemp("sheet-capture")
+    path = folder / "storey.built"
+    if request.param == "painted":
+        painted_model(path)
+    else:
+        host = Scene()
+        host.groups.append(links.make_link(host, large_document(folder, survey=True), host_path=path))
+        igz.save_scene(host, path)
+    scene = Scene()
+    igz.load_into(scene, path)
+    return scene
+
+
+@pytest.mark.perf
+@pytest.mark.parametrize("direction", ["top", "front"])
+def test_storey_capture_slices_and_worker_budget(large_sheet_scene, direction):
+    from time import thread_time
+    from built_core import Vec3
+    from built_core.camera import OrbitCamera
+    from built_core.composition import MarcoVista
+    from built_core.section import SectionPlane
+    from built_render import sheet_frames
+    scene = large_sheet_scene
+    if direction == "front":
+        plane = SectionPlane(Vec3(0, 51.25, 0), Vec3(0, 1, 0))
+        scene.section_planes.append(plane)
+        scene.set_active_section(plane)
+    frame = MarcoVista(view_key="std:" + direction, scale_n=100, w_mm=200, h_mm=150,
+                       cam_target=(52, 52, 0), style="vectorial")
+    source = SimpleNamespace(scene=scene, camera=OrbitCamera())
+    cpu, wall = [], []
+    def measured(call, *args):
+        start, own = perf_counter(), thread_time()
+        value = call(*args)
+        cpu.append((thread_time() - own) * 1000)
+        wall.append((perf_counter() - start) * 1000)
+        return value
+    task = measured(sheet_frames.prepare_drawing, source, frame)
+    while not measured(task.advance):
+        pass
+    with ThreadPoolExecutor(1) as pool:
+        start = perf_counter()
+        data = pool.submit(task.draw).result()
+        elapsed = perf_counter() - start
+    assert len(data["segs"]) > 0
+    print(f"{direction}: {len(cpu)} slices, max {max(cpu):.3f} ms CPU / "
+          f"{max(wall):.3f} ms wall, worker {elapsed:.3f} s")
+    # Other application windows and suite workers can deschedule this thread.
+    assert max(cpu) <= 4
+    assert elapsed < 2
