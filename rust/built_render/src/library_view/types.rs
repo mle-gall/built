@@ -211,7 +211,7 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
         lines.push(about.1.clone());
     }
     let prov = t.provisional();
-    let mut count = format!("{} type{}", t.rows.len(), if t.rows.len() == 1 { "" } else { "s" });
+    let mut count = built_types::words::counted(t.rows.len(), "type");
     let own = t.rows.iter().filter(|r| r.origin.is_empty()).count();
     if own != t.rows.len() && !pack.is_empty() {
         count.push_str(&format!(" · {own} from {pack}"));
@@ -275,7 +275,7 @@ pub(crate) fn detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
 fn editor(e: &Item, t: &Table, st: &State, mut out: Vec<Value>) -> Vec<Value> {
     use crate::ui::kit::type_list::{GridCol, GridRow, TypeGrid};
     let drives: Vec<String> = t.columns.iter().filter(|c| !c.drives.is_empty()).map(|c| format!("{} = {}", c.drives, c.key)).collect();
-    out.push(block("text", json!({"text": format!("Editing · {} types · {} pick key{} · drives {}", t.rows.len(), t.picks().len(), if t.picks().len() == 1 { "" } else { "s" }, if drives.is_empty() { "nothing yet".into() } else { drives.join(", ") }), "tone": "faint"})));
+    out.push(block("text", json!({"text": format!("Editing · {} · {} · drives {}", built_types::words::counted(t.rows.len(), "type"), built_types::words::counted(t.picks().len(), "pick key"), if drives.is_empty() { "nothing yet".into() } else { drives.join(", ") }), "tone": "faint"})));
     let undo_n = st.undo.get(&e.key).map_or(0, Vec::len);
     let mut first = vec![verb("typerowadd", "Row", "", 0), verb("typerowdup", "Duplicate", "", 0), verb("typecoladd", "Column", "", 0)];
     if undo_n > 0 {
@@ -327,7 +327,7 @@ pub(crate) fn rule_blocks(inp: &Input, e: &Item, out: &mut Vec<Value>) {
         let n = ticked.len();
         let range = r["range"].as_str().unwrap_or("");
         out.push(block("text", json!({"text": format!("{} · {}{}", r["name"].as_str().unwrap_or(role),
-            if n == 0 { "no types ticked".to_owned() } else { format!("{n} type{} ticked", if n == 1 { "" } else { "s" }) },
+            if n == 0 { "no types ticked".to_owned() } else { format!("{} ticked", built_types::words::counted(n as usize, "type")) },
             if range.is_empty() { String::new() } else { format!(" · {range} for custom sections") }), "tone": "faint"})));
         let chips: Vec<Value> = items.iter().map(|i| json!({"id": format!("ruleitem|{role}|{}", i["uid"].as_str().unwrap_or("")), "label": i["name"], "on": i["uid"].as_str() == shown.as_deref()})).collect();
         if !chips.is_empty() {

@@ -13,7 +13,7 @@ Python 3.12 or later.
 git clone https://github.com/<your-user>/built.git
 cd built
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements-dev.txt   # runtime + test-only (IFC readback)
 VENV=.venv scripts/build_native.sh          # the Rust core and renderer, into .venv
 cargo build --release --manifest-path rust/built_app/Cargo.toml
 rust/built_app/target/release/built         # run the app

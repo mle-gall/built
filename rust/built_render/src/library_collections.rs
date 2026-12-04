@@ -638,7 +638,7 @@ pub(crate) fn family_items(manifests: &[Value]) -> Vec<Value> {
             let facet = geometry_facet(&refs, stretched);
             let catalog_only = refs.iter().filter(|s| **s == "none").count();
             let n = rows.len();
-            let mut sub = format!("{n} type{}", if n == 1 { "" } else { "s" });
+            let mut sub = built_types::words::counted(n as usize, "type");
             if catalog_only > 0 && catalog_only < n {
                 sub.push_str(&format!(" · {catalog_only} catalog-only"));
             }

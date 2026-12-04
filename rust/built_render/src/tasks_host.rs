@@ -580,7 +580,7 @@ pub fn task_revert(win: &Obj<'_>, guid: &str) -> PyResult<()> {
     }
     let own = later == 0;
     if !own && steps.iter().any(|c| opt(c, "_task_txn").is_none() || opt(c, "_task_loose").is_some_and(|l| l.is_truthy().unwrap_or(true))) {
-        return Err(err(format!("{later} later step{} would have to be undone first: this task drew loose geometry.", if later == 1 { "" } else { "s" })));
+        return Err(err(format!("{} would have to be undone first: this task drew loose geometry.", built_types::words::counted(later as usize, "later step"))));
     }
     let before = task.to_bcf().to_string();
     let mut reverted = task.clone();

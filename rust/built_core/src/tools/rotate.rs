@@ -38,6 +38,8 @@ impl Rotate {
         self.centre = None;
         self.reference = None;
         self.copy = false;
+        // A Ctrl held across the end of the operation was its own.
+        self.ctrl_pressed = false;
     }
 
     fn commit(&mut self, angle: f64, host: &mut dyn ToolHost) -> Reply {

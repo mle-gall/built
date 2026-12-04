@@ -5,8 +5,8 @@
 The structural tests in test_ifc_export.py check what we wrote; these check
 that an independent IFC implementation can actually read it — parse, schema
 validation, spatial containment, quantity sets and geometry tessellation.
-ifcopenshell is a dev-only dependency (deliberately not in requirements.txt);
-the whole module skips when it isn't installed.
+ifcopenshell is a dev-only dependency (requirements-dev.txt, not
+requirements.txt); the whole module skips, saying so, when it isn't installed.
 """
 from __future__ import annotations
 
@@ -15,8 +15,9 @@ import logging
 import pytest
 from built_core import ScreenPoint as QPointF, Input as Qt
 from built_core import Vec3 as QVector3D
+from tests.dev_deps import need
 
-ifcopenshell = pytest.importorskip("ifcopenshell")
+ifcopenshell = need("ifcopenshell")
 import ifcopenshell.geom  # noqa: E402
 import ifcopenshell.util.element  # noqa: E402
 import ifcopenshell.validate  # noqa: E402

@@ -17,6 +17,7 @@ from built_core import Vec3 as V
 from built_core.materials import Material
 from built_render import chrome_sheet as cs
 from built_render import wgpu_library as L
+from tests.dev_deps import need
 
 
 class Renderer:
@@ -631,7 +632,7 @@ def test_hosted_window_through_cut_history_and_ifc(win, tmp_path):
     from core.bim import face_set_volume
     from formats.ifc import save_ifc
     from tests.test_geometry_arrays import CUBE
-    pytest.importorskip("ifcopenshell")
+    need("ifcopenshell")
     import ifcopenshell.geom
     import numpy as np
 

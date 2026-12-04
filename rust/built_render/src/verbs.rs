@@ -98,7 +98,7 @@ pub type Entry = (String, String, String, bool, i8);
 pub type Row = (String, Vec<Entry>);
 
 fn plural(n: usize, word: &str) -> String {
-    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+    built_types::words::counted(n, word)
 }
 
 /// The kind of a selection (docs/context-menu.md).
@@ -148,7 +148,7 @@ pub fn header(f: &Facts, kind: &str) -> (String, String) {
                 // A member named after its type reads it once.
                 let mut what = f.member.strip_prefix(&format!("{name} · ")).unwrap_or(&f.member).to_owned();
                 if f.instances > 1 {
-                    what = format!("{what} · {}", plural(f.instances, "copy").replace("copys", "copies"));
+                    what = format!("{what} · {}", built_types::words::count(f.instances, "copy", "copies"));
                 }
                 return (name, format!("{what} · {}", f.filed));
             }

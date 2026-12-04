@@ -690,7 +690,7 @@ impl MaterialsProvider {
         } else {
             let k = usage.get_item(1)?.len()?;
             if k != 0 {
-                acts.append(("name", format!("Name these: {k} unnamed colour{}", if k == 1 { "" } else { "s" })))?;
+                acts.append(("name", format!("Name these: {}", built_types::words::counted(k as usize, "unnamed colour"))))?;
             }
             let n: usize = usage.get_item(4)?.extract()?;
             if n > 0 {
@@ -3205,7 +3205,7 @@ fn before_frame(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()>
             win.setattr("_family_import_job", py.None())?;
             let kw = PyDict::new(py);
             if let Some(n) = status.imported {
-                kw.set_item("result_title", format!("Imported {n} {}", if n == 1 { "type" } else { "types" }))?;
+                kw.set_item("result_title", format!("Imported {}", built_types::words::counted(n as usize, "type")))?;
             } else {
                 kw.set_item("failed", true)?;
             }

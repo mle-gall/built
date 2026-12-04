@@ -7,6 +7,7 @@ from built_core.solids import solid_volume
 from formats import igz
 from tests.test_persistent_ids import all_ids
 from tests.test_sketch_rows import apply, extent, member, rows_of
+from tests.dev_deps import need
 
 
 def make_member(history, points):
@@ -190,6 +191,7 @@ def test_profile_placed_on_a_face_follows_its_shared_drawing_after_reopen(tmp_pa
 def test_plain_plane_and_exact_body_cut_interchange(tmp_path):
     from tests.test_geometry_arrays import cube
     from formats.ifc import save_ifc
+    need("ifcopenshell")
     import ifcopenshell
     import ifcopenshell.geom
     from ifcopenshell.util.shape import get_volume
@@ -221,6 +223,7 @@ def test_plain_plane_and_exact_body_cut_interchange(tmp_path):
 
 
 def test_ifc_cope_opening_includes_the_clearance(tmp_path):
+    need("ifcopenshell")
     import ifcopenshell
     import ifcopenshell.geom
     import numpy as np
@@ -248,6 +251,7 @@ def test_ifc_cope_opening_includes_the_clearance(tmp_path):
 
 
 def test_mitred_round_member_preserves_analytic_step_and_ifc(tmp_path):
+    need("ifcopenshell")
     import ifcopenshell
     from formats import step
     from formats.ifc import save_ifc

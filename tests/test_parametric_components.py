@@ -16,6 +16,7 @@ from built_core.scene import Scene
 from core.bim_registry import get
 from formats import igz
 from tests.test_live_recipes import apply
+from tests.dev_deps import need
 
 
 def bench():
@@ -250,7 +251,7 @@ def test_the_generic_door_pack_hosts_follows_w_and_maps_its_hand_to_ifc(tmp_path
     same step; its hand (a per-copy choice) is written as the occurrence's
     OperationType and its fire rating (a column) on the IfcDoorType, all by
     the pack's mapping data."""
-    pytest.importorskip("ifcopenshell")
+    need("ifcopenshell")
     import ifcopenshell
     from formats.ifc import save_ifc
     from tests import addon_cases

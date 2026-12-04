@@ -70,7 +70,7 @@ fn cutlist(d: &Value) -> PyResult<Value> {
     }
     Ok(
         json!({"id":"cutlist","title":"Cut list","content":{"title":d["assembly"],
-        "sub":format!("{} {}", parts.len(), if parts.len() == 1 { "part" } else { "parts" }), "blocks":blocks,
+        "sub":built_types::words::counted(parts.len(), "part"), "blocks":blocks,
         "empty":"Select an assembly containing parts to see its cut list."},
         "members":members,
         "verbs":[button("group", if match_material {"✓ Match material"}else{"Match material"}),

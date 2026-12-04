@@ -68,6 +68,9 @@ impl MoveTool {
         self.grip_active = false;
         self.hover = None;
         self.copy = false; // the Ctrl modifier arms ONE operation
+        // A Ctrl still held when the operation ends belongs to it: its
+        // release must not arm a copy for the next, plain move.
+        self.ctrl_toggled = false;
     }
 
     fn toggle_copy(&mut self, host: &mut dyn ToolHost) {
@@ -491,6 +494,39 @@ mod tests {
         assert!(h.log.iter().any(|l| l.starts_with("junction_repeat_offer")), "the source's details are offered");
         h.token += 5; // something else happened
         assert!(!t.event(&ToolEvent::Array { count: 2, mode: "x".into(), step: None }, &mut h).consumed);
+    }
+
+    /// A Ctrl-drag copy, then Ctrl let go: the next move is a plain move
+    /// (polish 2026-12-03 item 3), and so is the first after re-arming.
+    #[test]
+    fn copy_mode_ends_with_its_operation_and_when_the_tool_is_rearmed() {
+        let mut t = MoveTool::default();
+        let mut h = Host { grabbable: true, ..Host::default() };
+        let ctrl = ToolEvent::Key { key: "Control".into(), mods: Default::default() };
+        t.event(&ctrl, &mut h);
+        t.event(&ToolEvent::Click(at(0.0, 0.0)), &mut h);
+        t.event(&ToolEvent::Click(at(0.0, 2.0)), &mut h);
+        assert!(h.log.last().unwrap().starts_with("copy"), "{:?}", h.log);
+        t.event(&ToolEvent::KeyRelease { key: "Control".into(), tapped: false }, &mut h);
+        assert!(!t.state()["copy"].as_bool().unwrap());
+        t.event(&ToolEvent::Click(at(0.0, 0.0)), &mut h);
+        t.event(&ToolEvent::Click(at(1.0, 0.0)), &mut h);
+        assert!(h.log.last().unwrap().starts_with("move"), "{:?}", h.log);
+        // Copy armed (Ctrl tapped), then the tool re-armed: plain again.
+        t.event(&ctrl, &mut h);
+        t.event(&ToolEvent::KeyRelease { key: "Control".into(), tapped: true }, &mut h);
+        assert!(t.state()["copy"].as_bool().unwrap());
+        t.event(&ToolEvent::Activate, &mut h);
+        assert!(!t.state()["copy"].as_bool().unwrap());
+        t.event(&ToolEvent::Click(at(0.0, 0.0)), &mut h);
+        t.event(&ToolEvent::Click(at(0.0, 1.0)), &mut h);
+        assert!(h.log.last().unwrap().starts_with("move"), "{:?}", h.log);
+        // Toggled again on purpose: that move copies.
+        t.event(&ctrl, &mut h);
+        t.event(&ToolEvent::KeyRelease { key: "Control".into(), tapped: true }, &mut h);
+        t.event(&ToolEvent::Click(at(0.0, 0.0)), &mut h);
+        t.event(&ToolEvent::Click(at(0.0, 3.0)), &mut h);
+        assert!(h.log.last().unwrap().starts_with("copy"), "{:?}", h.log);
     }
 
     #[test]

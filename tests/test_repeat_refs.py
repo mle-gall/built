@@ -223,7 +223,7 @@ def test_cap_plates_on_the_copies_of_a_repeated_column_pair_size_trim_and_follow
     gone = [row(scene, c["uid"]) for c in caps if row(scene, c["uid"])["state"] != "ok"]
     assert len(gone) == 2
     assert all(g["state"] == "lost" and g["reason"]["criterion"] == "copy_gone" for g in gone)
-    assert all("station 2" in g["reason"]["words"] for g in gone)
+    assert all("copy 2" in g["reason"]["words"] for g in gone)
     assert set(cp.junction_problem_owners(scene, "copy_gone")) == {g["owner"] for g in gone}
 
     apply(h, "undo")

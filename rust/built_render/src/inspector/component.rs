@@ -348,7 +348,7 @@ impl Component {
                         self.value_row(ui, out, &owners, v, (!family && n >= 1) || v["editable"] == true);
                     }
                     if !more.is_empty() {
-                        kit::disclosure(ui, "component more values", &format!("{} more value{}", more.len(), if more.len() == 1 { "" } else { "s" }), false, |ui| {
+                        kit::disclosure(ui, "component more values", &format!("{} more {}", more.len(), built_types::words::noun(more.len(), "value", "values")), false, |ui| {
                             for v in more {
                                 self.value_row(ui, out, &owners, v, (!family && n >= 1) || v["editable"] == true);
                             }

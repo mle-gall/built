@@ -170,7 +170,7 @@ pub(crate) fn link_subset_rows(group: &Bound<'_, PyAny>) -> PyResult<Vec<(String
         "Full document".to_owned()
     } else if subset.contains("uids")? {
         let n = subset.get_item("uids")?.len()?;
-        format!("{n} {}", if n == 1 { "item" } else { "items" })
+        built_types::words::counted(n as usize, "item")
     } else {
         "Filtered".to_owned()
     };

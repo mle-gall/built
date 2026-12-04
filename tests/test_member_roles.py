@@ -13,6 +13,7 @@ from built_core.scene import Scene
 from built_core import structure
 from formats import igz
 from tests.test_live_recipes import apply
+from tests.dev_deps import need
 
 VERTICAL = ((0, 0, 0), (0, 0, 3))
 HORIZONTAL = ((0, 0, 3), (4, 0, 3))
@@ -198,7 +199,7 @@ def test_save_open_keeps_manual_roles_and_old_files_derive(tmp_path):
 
 
 def test_ifc_export_writes_the_three_classes(tmp_path):
-    ifcopenshell = pytest.importorskip("ifcopenshell")
+    ifcopenshell = need("ifcopenshell")
     from formats.ifc.export import save_ifc
     scene, history = steel_model()
     col, beam, brace = place(history, VERTICAL, HORIZONTAL, SLOPED)

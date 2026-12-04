@@ -1187,7 +1187,7 @@ pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResul
                     if !t.groups.contains_key(&repeat::copies::part_uid(&copy, &part)) {
                         reason["criterion"] = json!("copy_gone");
                         let owner = t.rows.get(&repeat).map(|r| capture::name_of(scene.py(), t, &r.owner)).unwrap_or_else(|| "Repeat".into());
-                        reason["words"] = json!(format!("{owner} is missing station {}", binding["station_number"].as_u64().or(binding["station"].as_u64()).map(|i| i.to_string()).unwrap_or_else(|| binding["station"].as_str().unwrap_or("?").to_owned())));
+                        reason["words"] = json!(format!("{owner} no longer has copy {}", binding["station_number"].as_u64().or(binding["station"].as_u64()).map(|i| i.to_string()).unwrap_or_else(|| binding["station"].as_str().unwrap_or("?").to_owned())));
                         reason["station"] = binding["station"].clone();
                         reason["repeat"] = json!(repeat);
                     }
@@ -1991,6 +1991,28 @@ pub(super) fn along_repeat(scene: &Obj<'_>, t: &LiveTable, roles: &Value) -> Opt
     Some(out)
 }
 
+/// A member as a person tells it apart: the name it was given, else (still
+/// named after its section, as placed from the Library) its class and a
+/// short id. `source`: the Repeat source member a copy repeats, whose
+/// section the copy's name follows.
+fn element_name(py: Python<'_>, t: &LiveTable, uid: &str, source: Option<&str>) -> Option<String> {
+    let g = group(py, t, uid)?;
+    let name = g.getattr("name").ok()?.extract::<String>().unwrap_or_default();
+    let section = |id: &str| t.owners.get(id).and_then(|row| t.rows.get(row))
+        .and_then(|r| r.sweep.as_ref()).and_then(|s| s.profile.name().map(str::to_owned));
+    let named_after_section = section(source.unwrap_or(uid)).is_some_and(|s| s == name);
+    if !name.trim().is_empty() && !named_after_section {
+        return Some(name);
+    }
+    let class = g.getattr("ifc").ok()
+        .and_then(|r| r.get_item("class").ok()?.extract::<String>().ok())
+        .map(|c| c.trim_start_matches("Ifc").to_owned())
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "Member".into());
+    let id = source.unwrap_or(uid);
+    Some(format!("{class} #{}", id.get(..4).unwrap_or(id)))
+}
+
 fn problem(t: &LiveTable, r: &Row, py: Python<'_>) -> Option<(String,String)> {
     if let Some(uid) = super::roles::unassigned_owner(t, r) { return Some((format!("no_role:{uid}"), "No role takes this member".into())); }
     if r.state == "ok" { return None; }
@@ -1999,7 +2021,7 @@ fn problem(t: &LiveTable, r: &Row, py: Python<'_>) -> Option<(String,String)> {
         while let Reference::Copy { repeat, copy, part, of } = current {
             if repeat::copies::member(t,repeat,*copy,part).is_err() {
                 let owner = t.rows.get(repeat).map(|row|capture::name_of(py,t,&row.owner)).unwrap_or_else(|| "Repeat".into());
-                return Some(("copy_gone".into(),format!("{owner} is missing station {copy}")));
+                return Some(("copy_gone".into(),format!("{owner} no longer has copy {copy}")));
             }
             current = of;
         }
@@ -2007,7 +2029,7 @@ fn problem(t: &LiveTable, r: &Row, py: Python<'_>) -> Option<(String,String)> {
     if r.kind != "junction" || r.joint.parent.is_some() { return None; }
     let cause = r.joint.reason["criterion"].as_str().unwrap_or(&r.state);
     let words = r.joint.reason["words"].as_str().or(r.joint.reason["message"].as_str())
-        .map(str::to_owned).unwrap_or_else(||format!("{} · {}",r.state,cause.replace('_'," ")));
+        .map(str::to_owned).unwrap_or_else(|| built_types::problems::term(&r.state, Some(cause)));
     Some((cause.into(),words))
 }
 
@@ -2022,6 +2044,14 @@ pub(super) fn junction_problem_owners(scene: &Obj<'_>, cause: &str) -> PyResult<
         .filter(|r| problem(&t, r, py).is_some_and(|p| p.0 == cause || (cause == "no_role" && p.0.starts_with("no_role:"))))
         .map(|r| r.owner.clone())
         .collect())
+}
+
+/// The Junctions view's rows as the tree gets them, for scripts and tests:
+/// (key, name, label, kind, depth).
+#[pyfunction]
+pub(super) fn junction_view_rows(scene: &Obj<'_>, expanded: Vec<String>) -> PyResult<Vec<(String, String, String, String, usize)>> {
+    let open: HashSet<String> = expanded.into_iter().collect();
+    Ok(view_rows(scene, &open)?.into_iter().map(|(k, n, l, kind, d, _, _)| (k, n, l, kind.to_owned(), d)).collect())
 }
 
 /// The project Junctions view: by detail (default), by arrangement (the
@@ -2052,26 +2082,30 @@ pub(crate) fn view_rows(scene: &Obj<'_>, expanded: &HashSet<String>) -> PyResult
         let Some(g) = group(py, &t, &j.owner) else { return Ok(None) };
         let address = scene.call_method1("occurrence_path", (&g,))?;
         let path: String = py.import("built_core.link_structure")?.call_method1("row_id", (address,))?.extract()?;
-        let name: String = g.getattr("name")?.extract()?;
+        let name = element_name(py, &t, &j.owner, None).unwrap_or_default();
         Ok(Some((format!("g:{path}"), name)))
     };
+    // Each member by its own name, the host or main last (docs/junctions.md
+    // §11): never by its section, which two problems may share.
     let member_names = |j: &Row, fallback: String| {
         let mut roles: Vec<_> = j.joint.roles.as_object().into_iter().flat_map(|r| r.iter()).collect();
         roles.sort_by_key(|(role,_)| matches!(role.as_str(), "main" | "host"));
         let names: Vec<_> = roles.into_iter().filter_map(|(role,b)| {
             let uid = meetings::bound_member(&t,b)?;
-            Some(group(py,&t,&uid).and_then(|g| g.getattr("name").ok()?.extract::<String>().ok())
-                .filter(|s| !s.is_empty()).or_else(|| b["member_name"].as_str().map(str::to_owned))
-                .or_else(|| station_of(b).and_then(|(id,_,part)| repeat::copies::source_member(&t,&id,&part))
-                    .map(|source| capture::name_of(py,&t,&source)))
-                .unwrap_or_else(|| format!("missing {role}")))
+            let source = station_of(b).and_then(|(id,_,part)| repeat::copies::source_member(&t,&id,&part));
+            let copy = station_of(b).and(b["station_number"].as_u64().or(b["station"].as_u64()));
+            let name = element_name(py,&t,&uid,source.as_deref())
+                .or_else(|| source.as_deref().and_then(|s| element_name(py,&t,s,None)))
+                .or_else(|| b["member_name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned))
+                .unwrap_or_else(|| format!("missing {role}"));
+            Some(match copy { Some(k) => format!("{name} (copy {k})"), None => name })
         }).collect();
         if names.is_empty() { fallback } else { names.join(" · ") }
     };
     let state_words = |j: &Row| match j.state.as_str() {
         "ok" => "fits".to_string(),
         _ if j.joint.reason["words"].is_string() => j.joint.reason["words"].as_str().unwrap().into(),
-        s => format!("{s}{}", j.joint.reason["criterion"].as_str().map(|c| format!(": {c}")).unwrap_or_default()),
+        s => built_types::problems::term(s, j.joint.reason["criterion"].as_str()),
     };
     match mode.as_str() {
         "arrangement" => {
@@ -2095,13 +2129,21 @@ pub(crate) fn view_rows(scene: &Obj<'_>, expanded: &HashSet<String>) -> PyResult
             for (cause, rows) in causes {
                 let key = format!("jp:{cause}");
                 let open = expanded.contains(&key);
-                let title = cause.strip_prefix("no_role:").map_or_else(|| cause.replace('_', " "), |uid| format!("No role · {}", capture::name_of(py, &t, uid)));
+                // A member no role takes is its own group, named as its rows are.
+                let title = cause.strip_prefix("no_role:").map_or_else(|| built_types::problems::heading(&cause),
+                    |uid| format!("No role · {}", element_name(py, &t, uid, None).unwrap_or_else(|| capture::name_of(py, &t, uid))));
                 out.push((key, title, format!("{} to fix",rows.len()), "junction-problem",1,rows.len(),true));
                 if open {
+                    // In a stable order, by what each row reads.
+                    let mut shown = Vec::new();
                     for (j,words) in rows {
                         if let Some((key,name)) = link(j)? {
-                            out.push((key, member_names(j,name), words,"junction-failure",2,0,false));
+                            shown.push((member_names(j,name), words, key));
                         }
+                    }
+                    shown.sort();
+                    for (name, words, key) in shown {
+                        out.push((key, name, words,"junction-failure",2,0,false));
                     }
                 }
             }

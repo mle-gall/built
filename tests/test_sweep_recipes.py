@@ -9,6 +9,7 @@ from built_core.scene import Scene
 from formats import igz
 from tests.test_live_recipes import apply
 from tests.test_persistent_ids import all_ids
+from tests.dev_deps import need
 
 CATALOGUE = json.loads((Path(__file__).parents[1] / "resources/profiles/starter.builtprofile").read_text())
 
@@ -47,6 +48,7 @@ def test_profile_roundtrip_and_role_ids(tmp_path, size):
 
 
 def test_ifc_body_and_reference_view(tmp_path):
+    need("ifcopenshell")
     import ifcopenshell
     import ifcopenshell.geom
     from formats.ifc.export import save_ifc
@@ -147,6 +149,7 @@ def test_step_reopens_the_tube_as_an_exact_solid(tmp_path):
 def test_drawn_profile_is_shared_editable_and_roundtrips(tmp_path):
     """Library drawings, document sketches and face captures share curve IDs."""
     from formats.ifc.export import save_ifc
+    need("ifcopenshell")
     import ifcopenshell
 
     s = Scene()
@@ -182,6 +185,7 @@ def test_drawn_profile_is_shared_editable_and_roundtrips(tmp_path):
 
 
 def test_ifc_mitre_body_volume(tmp_path):
+    need("ifcopenshell")
     import ifcopenshell
     import ifcopenshell.geom
     from ifcopenshell.util.shape import get_volume
@@ -216,6 +220,7 @@ def test_inferred_decimal_endpoints_survive_record_and_reopen(tmp_path):
 
 
 def test_butt_joint_has_square_ends_and_separate_shells(tmp_path):
+    need("ifcopenshell")
     import ifcopenshell
     import ifcopenshell.geom
     from ifcopenshell.util.shape import get_volume

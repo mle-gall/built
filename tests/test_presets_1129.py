@@ -8,6 +8,7 @@ from built_core.history import History
 from built_core.scene import Scene
 from tests.test_live_recipes import apply
 from tests.test_member_roles import VERTICAL, HORIZONTAL, member
+from tests.dev_deps import need
 
 
 def steel_model(seed=True):
@@ -143,7 +144,7 @@ def test_members_of_a_group_tagged_stair_take_their_role_from_the_stair():
 
 
 def test_a_group_classed_ifcstair_is_a_stair_and_ifc_aggregates_its_members(tmp_path):
-    ifcopenshell = __import__("pytest").importorskip("ifcopenshell")
+    ifcopenshell = need("ifcopenshell")
     from formats.ifc.export import save_ifc
     scene, history = steel_model()
     parts, stair = stair_parts(history)
@@ -231,8 +232,8 @@ def _slabs(edges):
 
 def test_an_extrusion_with_an_edge_exports_as_its_closed_solid_and_round_trips(tmp_path):
     import pytest
-    ifcopenshell = pytest.importorskip("ifcopenshell")
-    geom = pytest.importorskip("ifcopenshell.geom")
+    ifcopenshell = need("ifcopenshell")
+    geom = need("ifcopenshell.geom")
     import numpy as np
     from built_core.geometry_arrays import merged, quantities, world_arrays
     from formats.ifc.export import save_ifc
@@ -369,7 +370,7 @@ def test_a_strip_footing_runs_under_a_whole_run_of_walls_as_one_footing(tmp_path
     ring = _walls(history, [[20, 0, 0], [20, 4, 0], [26, 4, 0], [26, 0, 0]])
     closed = _place_along(history, ring[0].uid, "Strip footing")
     assert cp.live_sweep(scene, closed.uid)["path"]["closed"]
-    ifcopenshell = pytest.importorskip("ifcopenshell")
+    ifcopenshell = need("ifcopenshell")
     from formats.ifc.export import save_ifc
     save_ifc(scene, tmp_path / "strip.ifc")
     footings = ifcopenshell.open(str(tmp_path / "strip.ifc")).by_type("IfcFooting")

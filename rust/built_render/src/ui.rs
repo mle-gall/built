@@ -780,9 +780,16 @@ impl Ui {
     pub fn open_commands(&mut self) {
         self.start_commands(String::new(), String::new());
     }
+    /// A query the list has no row for: only the pinned Other sources are
+    /// left (Sweep › L), or nothing at all. Enter then runs nothing.
+    pub(crate) fn cmd_no_match(&self) -> bool {
+        !self.cmd_query.trim().is_empty() && self.cmd_results.iter().all(|row| row.1 == command_palette::OTHER_SOURCES)
+    }
     pub fn set_command_results(&mut self, results: Vec<(String, String, String, bool)>) {
         self.cmd_results = results;
-        self.cmd_at = self.cmd_results.iter().position(|row| row.3).unwrap_or(0);
+        // No match: no row is lit, so Enter cannot run a pinned source the
+        // person did not pick (an arrow key still reaches them).
+        self.cmd_at = if self.cmd_no_match() { usize::MAX } else { self.cmd_results.iter().position(|row| row.3).unwrap_or(0) };
         // Sweep › L: the list opens on the armed type, in its place.
         if self.cmd_scope == "Sweep types" && self.cmd_query.trim().is_empty() {
             if let Some(i) = self.cmd_results.iter().position(|row| row.1 == "Current" || row.1 == crate::ui::tr("Current")) {
@@ -1286,7 +1293,9 @@ impl Ui {
                     let forward = matches!(name, "ArrowDown" | "PageDown");
                     let count = if name.starts_with("Page") { 10 } else { 1 };
                     let last = self.cmd_results.len().saturating_sub(1);
-                    let start = if forward { self.cmd_at.saturating_add(count).min(last) }
+                    // From no lit row, the first step lands on the first or last row.
+                    let start = if self.cmd_at > last { if forward { 0 } else { last } }
+                        else if forward { self.cmd_at.saturating_add(count).min(last) }
                         else { self.cmd_at.saturating_sub(count) };
                     let enabled = |&i: &usize| self.cmd_results[i].3;
                     let hit = if forward { (start..self.cmd_results.len()).find(enabled) }
@@ -2590,7 +2599,7 @@ impl Ui {
                     } else { &col.ordered };
                     let nodes_len = if self.fix_rows { order.len() } else { col.nodes.len() };
                     if nodes_len > 0 && !col.filter.trim().is_empty() {
-                        kit::caption_plain(ui, &format!("{nodes_len} {} shown", if nodes_len == 1 { "row" } else { "rows" }));
+                        kit::caption_plain(ui, &format!("{} shown", built_types::words::counted(nodes_len, "row")));
                     }
                     if nodes_len == 0 {
                         empty_state(ui, if self.fix_rows { "No rows to fix" } else { "No matching rows" });

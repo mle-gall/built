@@ -142,7 +142,7 @@ fn item(t: &Value, source: &str, label: &str) -> Value {
     let table = built_types::Table::from_value(&t["types"]).unwrap_or_default();
     let n = table.rows.len();
     let params: Vec<&str> = t["values"]["params"].as_array().into_iter().flatten().filter_map(|p| p["key"].as_str()).collect();
-    let mut sub = if n == 0 { "Custom only".to_owned() } else { format!("{n} type{}", if n == 1 { "" } else { "s" }) };
+    let mut sub = if n == 0 { "Custom only".to_owned() } else { built_types::words::counted(n as usize, "type") };
     let keys: Vec<String> = table.picks().iter().map(|c| c.shown().to_owned()).collect();
     if !keys.is_empty() && n > 0 {
         sub.push_str(&format!(" · {}", keys.join(" × ")));
@@ -682,7 +682,7 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
             for g in &picked {
                 sel.call_method1("add", (g,))?;
             }
-            win.call_method1("notify", ("info", format!("{} cop{} of the same type", picked.len(), if picked.len() == 1 { "y" } else { "ies" }))).ok();
+            win.call_method1("notify", ("info", format!("{} of the same type", built_types::words::count(picked.len(), "copy", "copies")))).ok();
         }
         "try" => {
             let c = ext_of(&groups[0], "built.component")?.unwrap_or_default();

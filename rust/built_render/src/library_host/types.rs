@@ -196,7 +196,7 @@ pub(crate) fn library_items(py: Python<'_>, ctx: &Bound<'_, PyAny>) -> PyResult<
         let name = f.row["name"].as_str().unwrap_or("").to_owned();
         let pack = f.row["source"]["name"].as_str().or_else(|| f.row["pack"].as_str()).unwrap_or("").to_owned();
         let t = &f.table;
-        let mut sub = format!("{} type{}", t.rows.len(), if t.rows.len() == 1 { "" } else { "s" });
+        let mut sub = built_types::words::counted(t.rows.len(), "type");
         if t.picks().len() > 1 {
             sub = format!("{sub} · {}", t.key_header());
         } else if let Some((lo, hi)) = t.columns.iter().find(|c| c.drives == "height").and_then(|c| t.span(&c.key)) {
@@ -1336,7 +1336,7 @@ fn preview(win: &Bound<'_, PyAny>, owners: &[String], key: &str, id: &str) -> Py
         tag.push_str(&format!(" · {}{} kg", if mass_change >= 0. { "+" } else { "−" }, show_number((mass_change.abs() * 10.).round() / 10.)));
     }
     if junctions > 0 {
-        tag.push_str(&format!(" · {junctions} junction{} re-size", if junctions == 1 { "" } else { "s" }));
+        tag.push_str(&format!(" · {} re-size", built_types::words::counted(junctions as usize, "junction")));
     }
     Ok(Some(json!({"lines": lines, "tag": tag, "at": at})))
 }

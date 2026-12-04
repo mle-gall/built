@@ -17,6 +17,7 @@ from built_core.group import Group
 from built_core.mesh import Mesh
 from built_core.scene import Scene
 from formats.ifc import save_ifc
+from tests.dev_deps import need
 
 D, L = 0.016, 6.0          # a Ø16 bar, 6 m long
 
@@ -62,7 +63,7 @@ def test_the_bar_exports_to_ifc(tmp_path):
     assert "IFCREINFORCINGBAR(" in text
     assert "Qto_ReinforcingElementBaseQuantities" in text
     assert "IFCQUANTITYWEIGHT('Weight'" in text
-    ifcopenshell = pytest.importorskip("ifcopenshell")
+    ifcopenshell = need("ifcopenshell")
     import ifcopenshell.validate
     f = ifcopenshell.open(str(path))
     bar = f.by_type("IfcReinforcingBar")[0]

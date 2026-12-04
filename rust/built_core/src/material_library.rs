@@ -409,7 +409,7 @@ pub(crate) fn material_inspector(
     look.extend(emission);
     look.push((
         "Used by".into(),
-        format!("{uses} object{}", if uses == 1 { "" } else { "s" }),
+        built_types::words::counted(uses as usize, "object"),
     ));
     sections.push(("Finish".into(), look));
     sections.push((
