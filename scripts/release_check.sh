@@ -21,7 +21,8 @@ if [[ "${1:-}" == --shared-links ]]; then
   python="${PYO3_PYTHON:-$root/.venv/bin/python}"
   export BUILT_PERF=1 BUILT_WINDOW_TESTS=1
   "$python" scripts/isolated_launch.py "$python" -m pytest -s -q \
-    tests/test_library_huge_perf.py tests/test_big_model_budgets.py
+    tests/test_library_huge_perf.py tests/test_big_model_budgets.py \
+    tests/test_live_recipes.py::test_dirty_closure_on_synthetic_assembly
   exit
 fi
 PREV="${1:?previous tag}"

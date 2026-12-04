@@ -803,6 +803,7 @@ def shared_window_setup(app, independent=False):
         for c in cursors:
             accept(c)
         before = [doc.stand_in.full_packs for doc in hosts]
+        window_memory["before_save"] = dict(**process_memory(), metal=metal_allocated_bytes())
         with ExitStack() as checks:
             observed_work = []
             for target, names in [(igz, ("load_into", "_load_into_inner", "_read_geometry_members", "_read_geometry_native")),
@@ -870,6 +871,8 @@ def shared_window_setup(app, independent=False):
         import gc
         gc.collect()
         name = ("last_release", "one_host", "close_editor")[len(hosts)]
+        if not hosts and name in window_memory:
+            name = "settled"
         window_memory[name] = dict(**process_memory(), metal=metal_allocated_bytes())
         report = Path(__file__).with_suffix(".json")
         data = json.loads(report.read_text()) if report.exists() else dict(first_draw_ms=first_draw)
@@ -920,6 +923,7 @@ def test_shared_link_presented_edits(tmp_path, mode):
     steps = ["wait-open", "wait 800"]
     for action in actions:
         steps.extend([f"menu extension:shared_window:{action}", "wait 150"])
+    steps.extend(["wait 2000", "menu extension:shared_window:7"])
     script.write_text("\n".join([*steps, "state", "quit", ""]))
     binary = Path(os.environ.get("BUILT_BINARY", ROOT / "rust/built_app/target/release/built"))
     result = run([binary, "--new-instance", "--root", ROOT, "--venv", ROOT / ".venv",
