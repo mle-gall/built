@@ -24,6 +24,13 @@ impl SceneLease {
                 .unbind(),
         })
     }
+    /// Stop an obsolete snapshot at its next prototype boundary. The UI can
+    /// apply its edit while the reader finishes the current prototype.
+    fn cancel(&mut self) {
+        self.released = true;
+        self.scene = None;
+    }
+
     fn release(this: &Bound<'_, Self>) -> PyResult<()> {
         let py = this.py();
         let lock = {

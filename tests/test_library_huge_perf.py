@@ -465,6 +465,7 @@ def test_tag_on_faces_of_ten_thousand_prototypes(native_host):
     packed, packs = view.packed, view.full_packs
     assert len(packed.commands) == 10_000
     assert view.renderer.tag_topology_bytes > 0
+    initial_reader = view._inference_worker.lease
     for visible in (False, True) * 3:
         start = perf_counter()
         commands.set_tag_state(native_host.viewport.history, tags=["Panels"], visible=visible)
@@ -474,6 +475,7 @@ def test_tag_on_faces_of_ten_thousand_prototypes(native_host):
         assert (packed.commands["count"] == (6 if visible else 3)).all()
         print(f"10,000 mixed prototypes, visible={visible}, {elapsed:.2f} ms")
         assert elapsed < 50
+    assert initial_reader.released
 
 
 def process_memory():
