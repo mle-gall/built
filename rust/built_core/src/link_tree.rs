@@ -33,7 +33,7 @@ pub(crate) fn link_placements<'py>(scene: &Obj<'py>) -> PyResult<Bound<'py, PyLi
         let inner = if let Some(link) = link {
             let path = link.get_item("path")?;
             let entry = (
-                crate::model::links::stem(&path)?,
+                crate::model::links::namespace(scene, &path)?,
                 crate::model::links::norm(&path)?,
             )
                 .into_pyobject(py)?;

@@ -101,6 +101,14 @@ pub fn scene_clear(scene: &Obj<'_>) -> PyResult<()> {
     scene.setattr("units", units)?;
     scene.setattr("plugin_data", PyDict::new(py))?;
     scene.setattr("link_registry", PyDict::new(py))?;
+    if let Some(root) = scene.getattr_opt("_root")?.filter(|r| !r.is_none()) {
+        for config in root.call_method0("_link_configs")?.try_iter()? {
+            root.call_method1("_set_link_definition", (config?,))?;
+        }
+    }
+    for field in ["_projection_revision", "_document_lease"] {
+        if scene.hasattr(field)? { scene.delattr(field)?; }
+    }
     // A new document: a new identity at its first save.
     scene.setattr("doc_id", py.None())?;
     scene.setattr("doc_ext", py.None())?;

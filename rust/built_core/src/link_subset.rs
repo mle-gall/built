@@ -1,129 +1,68 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Prepare the new definition off-document. History swaps only this occurrence;
-//! undo and redo retain the original objects and never reopen the source.
-use pyo3::{
-    exceptions::PyValueError,
-    prelude::*,
-    types::{PyDict, PyList},
-};
-
-struct Definition {
-    mesh: Py<PyAny>,
-    children: Py<PyList>,
-    subset: Py<PyAny>,
-}
-
-impl Definition {
-    fn read(group: &Bound<'_, PyAny>, subset: Bound<'_, PyAny>) -> PyResult<Self> {
-        let py = group.py();
-        let children = py
-            .get_type::<PyList>()
-            .call1((group.getattr("children")?,))?;
-        Ok(Self {
-            mesh: group.getattr("mesh")?.unbind(),
-            children: children.cast_into::<PyList>()?.unbind(),
-            subset: subset.unbind(),
-        })
-    }
-}
+//! A host edit remembers its two selectors. Replay projects the current source.
+use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
+use crate::model::{link_io, links};
 
 #[pyclass]
 pub(crate) struct LinkSubset {
     placement: Py<PyAny>,
-    path: String,
-    before: Definition,
-    after: Definition,
-    tags: Py<PyAny>,
-    materials: Py<PyAny>,
-    tag_states: Option<(Py<PyAny>, Py<PyAny>)>,
+    before: Py<PyAny>,
+    after: Py<PyAny>,
 }
 
 #[pymethods]
 impl LinkSubset {
     #[staticmethod]
-    fn prepare(
-        group: &Bound<'_, PyAny>,
-        scene: &Bound<'_, PyAny>,
-        text: &str,
-    ) -> PyResult<Option<Self>> {
+    fn prepare(group: &Bound<'_, PyAny>, _scene: &Bound<'_, PyAny>, text: &str) -> PyResult<Option<Self>> {
         let py = group.py();
-        let record = crate::model::links::link_of(group)?.unwrap_or_else(|| py.None().into_bound(py));
-        if record.is_none() || crate::model::links::linked_ancestor(&group.getattr("owner")?)?.is_some() {
-            return Err(PyValueError::new_err(
-                "Choose a linked placement in this document",
-            ));
+        let Some(record) = links::link_of(group)? else {
+            return Err(PyValueError::new_err("Choose a linked placement in this document"));
+        };
+        if links::linked_ancestor(&group.getattr("owner")?)?.is_some() {
+            return Err(PyValueError::new_err("Choose a linked placement in this document"));
         }
         let subset = py.import("json")?.call_method1("loads", (text,))?;
-        crate::model::links::validate_select(&subset)?;
+        links::validate_select(&subset)?;
         let previous = record.call_method1("get", ("select",))?;
         if previous.eq(&subset)? {
             return Ok(None);
         }
-        let path = record.get_item("path")?.extract::<String>()?;
-        let nested = record.call_method1("get", ("include_nested", true))?;
-        let materials = py
-            .get_type::<PyDict>()
-            .call1((scene.getattr("materials")?,))?;
-        let source = crate::model::link_io::read_definition(
-            materials.as_any(), &pyo3::types::PyString::new(py, &path), &subset, &nested, Some(group), None,
-        )?;
-        let temporary = crate::model::links::clone_shell_of(group)?;
-        crate::model::links::populate(&temporary, &source.get_item(0)?, false, None)?;
-        let after = Definition::read(&temporary, subset)?;
-        // Native placement lists have a single owner.
-        temporary.setattr("children", PyList::empty(py))?;
         Ok(Some(Self {
             placement: group.clone().unbind(),
-            path,
-            before: Definition::read(group, previous)?,
-            after,
-            materials: materials.unbind(),
-            tags: source.get_item(1)?.unbind(),
-            tag_states: None,
+            before: previous.unbind(),
+            after: subset.unbind(),
         }))
     }
 
-    fn apply(&mut self, scene: &Bound<'_, PyAny>, forward: bool) -> PyResult<()> {
+    fn apply(&self, scene: &Bound<'_, PyAny>, forward: bool) -> PyResult<()> {
         let py = scene.py();
         let group = self.placement.bind(py);
-        let record = crate::model::links::link_of(group)?.unwrap_or_else(|| py.None().into_bound(py));
-        let new = if forward { &self.after } else { &self.before };
-        if let Some((before, after)) = &self.tag_states {
-            let (from, to) = if forward {
-                (before, after)
-            } else {
-                (after, before)
-            };
-            from.call_method1(py, "go", (scene, to))?;
+        let record = links::link_of(group)?.ok_or_else(|| PyValueError::new_err("Placement is no longer linked"))?;
+        let select = if forward { self.after.bind(py) } else { self.before.bind(py) };
+        let path = record.get_item("path")?;
+        let nested = record.call_method1("get", ("include_nested", true))?;
+        let materials = PyDict::new(py);
+        materials.call_method1("update", (scene.getattr("materials")?,))?;
+        let definition = if path.extract::<std::path::PathBuf>()?.is_file() {
+            link_io::read_for_host(Some(scene), materials.as_any(), &path, select, &nested, Some(group), None)?.into_any()
         } else {
-            let before = crate::doc::unlink::tags::TagState::capture(scene)?.into_any();
-            scene
-                .getattr("materials")?
-                .call_method1("update", (&self.materials,))?;
-            crate::model::links::sync_tags(scene, &pyo3::types::PyString::new(py, &self.path), self.tags.bind(py))?;
-            self.tag_states = Some((before.unbind(), crate::doc::unlink::tags::TagState::capture(scene)?.into_any().unbind()));
-        }
-        let selection = scene.getattr("selection")?;
-        let selected = selection.try_iter()?.collect::<PyResult<Vec<_>>>()?;
-        for part in selected {
-            let mut cursor = part.getattr("owner").ok();
-            while let Some(owner) = cursor.filter(|o| !o.is_none()) {
-                if owner.is(group) {
-                    selection.call_method1("discard", (&part,))?;
-                    break;
-                }
-                cursor = owner.getattr("owner").ok();
+            let key = links::definition_key(&path, select, &nested)?;
+            let cached = scene.getattr("_root")?.call_method1("_link_definition", (key,))?;
+            if cached.is_none() {
+                return Err(PyValueError::new_err("Source for this subset is unavailable"));
             }
-        }
-        group.setattr("mesh", &new.mesh)?;
-        group.call_method1("adopt", (&new.children,))?;
-        for child in new.children.bind(py) {
-            child.setattr("owner", group)?;
-        }
-        if new.subset.bind(py).is_none() {
+            cached
+        };
+        let comp = definition.get_item(0)?;
+        let tags = definition.get_item(1)?;
+        scene.getattr("materials")?.call_method1("update", (materials,))?;
+        links::sync_tags(scene, &path, &tags)?;
+        links::populate(group, &comp, true, Some(&scene.getattr("selection")?))?;
+        link_io::hold(scene, &path, select, &nested, &comp, &tags)?;
+        if select.is_none() {
             record.call_method1("pop", ("select", py.None()))?;
         } else {
-            record.set_item("select", &new.subset)?;
+            record.set_item("select", select)?;
         }
         Ok(())
     }

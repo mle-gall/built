@@ -803,7 +803,11 @@ pub fn igz_finish_scene(scene: &Obj<'_>, payload: &Dict<'_>) -> PyResult<usize> 
             let reg = value.call_method1("pop", ("links", py.None()))?;
             let reg = if reg.is_instance_of::<PyDict>() { reg } else { PyDict::new(py).into_any() };
             scene.setattr(to, value)?;
-            scene.setattr("link_registry", reg)?;
+            if let Some(mounts) = payload.get_item("link_mounts")? {
+                scene.setattr("link_registry", crate::model::links::restore_mounts(&mounts)?)?;
+            } else {
+                scene.setattr("link_registry", reg)?;
+            }
             continue;
         }
         scene.setattr(to, value)?;

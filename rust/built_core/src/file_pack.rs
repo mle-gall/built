@@ -248,7 +248,7 @@ fn igz_pack_plan<'p>(mesh: &Obj<'p>, plan: &Obj<'p>, sink: &Obj<'p>) -> PyResult
     // Persistent ids, in the order this block is written.
     let extra = plan.getattr("extra")?;
     let (vsrc, esrc) = (extra.call_method1("get", ("vertex_src",))?, extra.call_method1("get", ("edge_src",))?);
-    if !vsrc.is_none() && !esrc.is_none() && src.cast::<PyDict>().is_ok() {
+    if !vsrc.is_none() && !esrc.is_none() && (src.is_instance_of::<PyDict>() || src.is_instance_of::<crate::model::links::ProjectedTables>()) {
         let ids = crate::file_ids::source_ids_of(&src)?;
         let n_points = np.call_method1("shape", (src.get_item("pos")?,))?.get_item(0)?.extract::<usize>()?;
         let n_edges = np.call_method1("shape", (src.get_item("edges")?,))?.get_item(0)?.extract::<usize>()?;

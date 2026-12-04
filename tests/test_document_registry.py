@@ -120,11 +120,10 @@ def test_two_hosts_and_editor_retain_one_set_of_source_columns(tmp_path, monkeyp
     identity = editor._document_lease.document_id
     assert identity == mounted(first).document_id == mounted(second).document_id
     assert editor._document_lease.source is mounted(first).source is mounted(second).source
-    a, b, c = decoded
-    assert len(a) >= 3
-    assert a.keys() == b.keys() == c.keys()
-    for name in a:
-        assert a[name] is b[name] is c[name] is mounted(second).source.member(name)
+    (columns,) = decoded
+    assert len(columns) >= 3
+    for name, data in columns.items():
+        assert data is mounted(second).source.member(name)
     del editor, first
     gc.collect()
     assert mounted(second).document_id == identity

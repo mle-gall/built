@@ -37,6 +37,21 @@ impl LinkSubsetCommand {
     }
 }
 #[pyclass(extends=RecordStep,module="built_core")]
+pub(crate) struct PackLinkCommand;
+#[pymethods]
+impl PackLinkCommand {
+    #[new]
+    fn new(scene: Obj<'_>, path: Obj<'_>, packed: bool) -> PyResult<PyClassInitializer<Self>> {
+        let edit = Bound::new(scene.py(), links::PackedMount::new(&scene, &path, packed)?)?;
+        let name = if packed { "Pack linked file" } else { "Unpack linked file" };
+        Ok(PyClassInitializer::from(
+            RecordStep::new(name, scene_edit, vec![("edit", edit.into_any())])
+                .explicit_inverse()
+                .hook(After(scene_after)),
+        ).add_subclass(Self))
+    }
+}
+#[pyclass(extends=RecordStep,module="built_core")]
 pub(crate) struct SetLocationCommand;
 #[pymethods]
 impl SetLocationCommand {
@@ -222,6 +237,7 @@ impl SetTagStateCommand {
 }
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<LinkSubsetCommand>()?;
+    m.add_class::<PackLinkCommand>()?;
     m.add_class::<SetLocationCommand>()?;
     m.add_class::<EditTagCommand>()?;
     m.add_class::<DocumentSettingsCommand>()?;

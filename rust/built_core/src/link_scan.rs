@@ -232,7 +232,8 @@ fn walk<'py>(
         }
         out.append(row)?;
         if let Some(next) = found {
-            if seen.insert(path_key(&next)) {
+            let key = path_key(&next);
+            if seen.insert(key.clone()) {
                 walk(
                     out,
                     seen,
@@ -241,6 +242,7 @@ fn walk<'py>(
                     records(py, &next, limit).unwrap_or_default(),
                     limit,
                 )?;
+                seen.remove(&key);
             }
         }
     }

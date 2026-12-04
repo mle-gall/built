@@ -1051,7 +1051,9 @@ pub(crate) fn install(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Only the root of a mounted definition owns a lease. Its placements
     // use the ordinary Group layout, including in history and saved files.
     let ns = PyDict::new(py);
-    ns.set_item("__slots__", ("_document_lease",))?;
+    ns.set_item("__slots__", ("_document_lease", "_mount_tables", "_dependencies", "_source_placements", "_projection_inputs", "_projection_layout", "_expanded", "__weakref__"))?;
+    super::py_class::property(&ns, "children", wrap_pyfunction!(super::mount_layout::linked_children, m)?.into_any(),
+        Some(wrap_pyfunction!(super::mount_layout::set_linked_children, m)?.into_any()))?;
     m.add("LinkedDefinition", class(py, MODULE, "LinkedDefinition", &[group.bind(py).clone()], &ns)?)?;
 
     let proxy = PROXY_CLASS.get_or_try_init(py, || -> PyResult<Py<PyAny>> {

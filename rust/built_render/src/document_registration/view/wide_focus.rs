@@ -54,7 +54,7 @@ fn snapshot_mesh<'p>(mesh: &Obj<'p>, deep: &Obj<'p>) -> PyResult<Obj<'p>> {
         .call_method1("__new__", (class,))?;
     let fields = snapshot.getattr("__dict__")?;
     fields.call_method1("update", (state,))?;
-    let source = source.cast::<PyDict>()?.copy()?;
+    let source = source.call_method0("copy")?.cast_into::<PyDict>()?;
     source.set_item("meta", deep.call1((source.get_item("meta")?,))?)?;
     fields.set_item("_deferred_source", source)?;
     Ok(snapshot)

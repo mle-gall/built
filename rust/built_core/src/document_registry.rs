@@ -66,6 +66,8 @@ struct Revision {
     digests: Mutex<HashMap<String, Vec<u8>>>,
     stamp: Stamp,
     members: Mutex<Coverage>,
+    editor_scene: Mutex<Option<Py<PyAny>>>,
+    projections: Mutex<Option<Py<PyAny>>>,
 }
 #[pyclass(frozen, module = "built_core")]
 pub struct DocumentModel {
@@ -150,6 +152,8 @@ impl DocumentRegistry {
                 let r = Arc::new(Revision {
                     stamp: stamp.clone(),
                     descriptor: Mutex::default(),
+                    editor_scene: Mutex::default(),
+                    projections: Mutex::default(),
                     indexed: Condvar::new(),
                     digests: Mutex::default(),
                     members: Mutex::default(),
@@ -251,6 +255,31 @@ impl DocumentRead {
     pub fn begin(path: &Path) -> PyResult<Self> {
         Ok(DOCUMENTS.lock().unwrap().begin(path)?)
     }
+    pub fn projections<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let mut slot = self.revision.projections.lock_py_attached(py).unwrap();
+        if slot.is_none() {
+            *slot = Some(py.import("weakref")?.getattr("WeakValueDictionary")?.call0()?.unbind());
+        }
+        Ok(slot.as_ref().unwrap().bind(py).clone())
+    }
+
+    pub fn editor(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        let weak = self.revision.editor_scene.lock().unwrap().as_ref().map(|w| w.clone_ref(py));
+        let editor = weak.map(|weak| weak.call0(py)).transpose()?;
+        let Some(editor) = editor else { return Ok(None) };
+        let matching = editor.bind(py).getattr_opt("_projection_revision")?
+            .and_then(|v| v.cast_into::<DocumentModel>().ok())
+            .is_some_and(|model| Arc::ptr_eq(&model.get().revision, &self.revision));
+        Ok(matching.then_some(editor))
+    }
+
+    pub fn remember_editor(&self, scene: &Bound<'_, PyAny>) -> PyResult<()> {
+        scene.setattr("_projection_revision", scene.getattr("_document_lease")?.getattr("source")?)?;
+        let weak = scene.py().import("weakref")?.call_method1("ref", (scene,))?;
+        *self.revision.editor_scene.lock().unwrap() = Some(weak.unbind());
+        Ok(())
+    }
+
     pub fn publish(&self, py: Python<'_>, editor: bool) -> PyResult<DocumentLease> {
         let mut members = self.revision.members.lock_py_attached(py).unwrap();
         let lease = DOCUMENTS.lock().unwrap().publish(py, self, editor)?;

@@ -98,7 +98,7 @@ pub(crate) fn store_from_source<'py>(
         src.call_method1("get", ("sequential", false))?
             .is_truthy()?,
     )?;
-    if src.is_instance_of::<PyDict>() {
+    if src.is_instance_of::<PyDict>() || src.is_instance_of::<crate::model::links::ProjectedTables>() {
         kw.set_item("ids", crate::file_ids::source_ids_of(src)?)?;
     }
     let store = kernel.getattr("MeshStore")?.call_method(

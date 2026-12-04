@@ -2,25 +2,10 @@
 //! Linked files: another
 //! document placed in this one as a live reference.
 //!
-//! What a link is lives in the Rust document: each placed copy's link
-//! record is its `ext["link"]` attribute, read here from the placement's
-//! node without building Python containers; the host's links registry (per
-//! source: tag overrides, packed, the tags and folders it brought) is the
-//! root table `link_registry`, no longer an entry of `plugin_data` (the
-//! file still stores it there, `file_scene.rs`).
-//!
-//! A source's definition is renamed as it is read: the placements' tags and
-//! a still-deferred mesh's tables (face attribute rows, edge tag names) are
-//! rewritten to the host's names for the source's tags and materials before
-//! anything is built, so a big linked model is never built to be linked.
-//! The tags the source brings are mirrored in the host (`sync_tags`), and
-//! given back to the host when its last placement is unlinked
-//! (`release_tags`, `relabel`). The copies of a source's tree on a load, a
-//! reload, a copy of a link and Unlink are made here too.
-//!
-//! Every step reads and writes the scene's tables, tags and placements in
-//! the Python's order, so a journalled edit records the same writes
-//! (`tests/test_links_golden.py`).
+//! Each wrapper stores its locator and selector. The scene root owns its source
+//! leases and namespace bindings. Occurrences have their own transforms and
+//! UIDs, and file-backed meshes resolve tag and paint tables on first access.
+//! Pack freezes the displayed revision. Unpack reacquires the external source.
 
 use std::collections::{HashMap, HashSet};
 
@@ -162,12 +147,19 @@ pub fn stem(path: &Obj<'_>) -> PyResult<String> {
     }
 }
 
-fn tag_label(stem: &str, tag: &Obj<'_>) -> PyResult<String> {
+pub(super) fn tag_label(stem: &str, tag: &Obj<'_>) -> PyResult<String> {
     if tag.is_none() {
         return Ok(format!("{stem}{SEP}Untagged"));
     }
     let t: String = tag.extract().map_err(|_| PyTypeError::new_err("can only concatenate str (not \"{}\") to str"))?;
-    Ok(if t.is_empty() || t == DEFAULT_LAYER { format!("{stem}{SEP}Untagged") } else { format!("{stem}{SEP}{t}") })
+    let key = if t.is_empty() || t == DEFAULT_LAYER {
+        "Untagged".to_string()
+    } else if t == "Untagged" || t.starts_with('~') {
+        format!("~{t}")
+    } else {
+        t
+    };
+    Ok(format!("{stem}{SEP}{key}"))
 }
 
 /// `tag_name(path, tag)`: the host's name for the source's tag `tag`.
@@ -497,6 +489,204 @@ fn py_registry_view<'py>(scene: &Obj<'py>) -> PyResult<Obj<'py>> {
     registry_view(scene)
 }
 
+/// Keep equal file names distinct in a host's tag keys and tree.
+pub(crate) fn namespace(scene: &Obj<'_>, path: &Obj<'_>) -> PyResult<String> {
+    let source = norm(path)?;
+    let base = stem(path)?;
+    let registry = registry_view(scene)?;
+    let mut used = HashSet::new();
+    for (p, row) in registry.cast::<PyDict>()?.iter() {
+        let name = row.cast::<PyDict>().ok().map(|d| d.get_item("namespace")).transpose()?.flatten()
+            .and_then(|v| str_of(&v)).unwrap_or(stem(&p)?);
+        if p.eq(&source)? { return Ok(name); }
+        used.insert(name);
+    }
+    if !used.contains(&base) { return Ok(base); }
+    let folder = std::path::Path::new(&source).parent().and_then(|p| p.file_name()).and_then(|s| s.to_str()).unwrap_or("");
+    let mut name = format!("{base} ({folder})");
+    for i in 2.. {
+        if !used.contains(&name) { break; }
+        name = format!("{base} ({folder} {i})");
+    }
+    Ok(name)
+}
+
+pub(crate) fn retain_paint(names: &Bound<'_, PySet>, row: &Obj<'_>) -> PyResult<()> {
+    if let Ok(row) = row.cast::<PyDict>() {
+        if let Some(name) = row.get_item("mat")?.filter(|v| v.is_instance_of::<PyString>()) {
+            names.add(name)?;
+        }
+        if let Some(back) = row.get_item("back")?.and_then(|b| b.cast_into::<PyDict>().ok()) {
+            if let Some(name) = back.get_item("mat")?.filter(|v| v.is_instance_of::<PyString>()) {
+                names.add(name)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Live palette adapters have no embedded recipe. Existing host materials and
+/// the slots a packed source needs remain ordinary archive materials. A renamed
+/// adapter stores the host alias under its persistent source material UID.
+pub(crate) fn archive_palette(registry: &Obj<'_>, payload: &Obj<'_>, local_paint: &Bound<'_, PySet>) -> PyResult<()> {
+    let py = payload.py();
+    let Some(rows) = payload.cast::<PyDict>()?.get_item("materials")? else { return Ok(()); };
+    let mut names = HashMap::<String, String>::new();
+    for row in rows.try_iter()? {
+        let row = row?;
+        if let Some(uid) = str_of(&get(&row, "uid")?) {
+            names.insert(uid, row.get_item("name")?.extract()?);
+        }
+    }
+    let mut projected = HashSet::new();
+    let mut embedded = HashSet::new();
+    for (_, entry) in registry.cast::<PyDict>()?.iter() {
+        let bindings = get(&entry, "material_bindings")?;
+        if bindings.is_none() { continue; }
+        let packed = get(&entry, "packed")?.is_truthy()?;
+        for (_, binding) in bindings.cast::<PyDict>()?.iter() {
+            let uid: String = binding.get_item("uid")?.extract()?;
+            if packed { embedded.insert(uid.clone()); }
+            if !get(&binding, "projected")?.is_truthy()? { continue; }
+            if let Some(name) = names.get(&uid) {
+                if binding.get_item("name")?.ne(name)? {
+                    binding.set_item("name", name)?;
+                    binding.set_item("alias", true)?;
+                }
+            }
+            projected.insert(uid);
+        }
+    }
+    if !projected.is_empty() {
+        for key in ["groups", "kept_components"] {
+            let Some(top) = payload.cast::<PyDict>()?.get_item(key)? else { continue; };
+            let mut stack = top.try_iter()?.collect::<PyResult<Vec<_>>>()?;
+            while let Some(group) = stack.pop() {
+                if let Some(paint) = group.cast::<PyDict>()?.get_item("material")? {
+                    retain_paint(local_paint, &paint)?;
+                }
+                if let Some(children) = group.cast::<PyDict>()?.get_item("children")? {
+                    stack.extend(children.try_iter()?.collect::<PyResult<Vec<_>>>()?);
+                }
+            }
+        }
+        let keep = PyList::empty(py);
+        for row in rows.try_iter()? {
+            let row = row?;
+            if local_paint.contains(row.get_item("name")?)? || str_of(&get(&row, "uid")?).is_none_or(|id| !projected.contains(&id) || embedded.contains(&id)) {
+                keep.append(row)?;
+            }
+        }
+        payload.set_item("materials", keep)?;
+    }
+    Ok(())
+}
+
+pub(super) fn source_tag_key(qualified: &str) -> &str {
+    if qualified == "Untagged" { DEFAULT_LAYER } else { qualified.strip_prefix('~').unwrap_or(qualified) }
+}
+
+/// The .built descriptor stores visibility under the declaring source's tag key.
+pub(crate) fn archive_mounts<'py>(registry: &Obj<'py>, payload: &Obj<'py>) -> PyResult<Bound<'py, PyDict>> {
+    let py = registry.py();
+    let shown = PyDict::new(py);
+    let labels = PyDict::new(py);
+    if let Some(layers) = payload.cast::<PyDict>()?.get_item("layers")? {
+        for layer in layers.try_iter()? {
+            let layer = layer?;
+            let key = get_or(&layer, "key", get(&layer, "name")?)?;
+            labels.set_item(&key, get(&layer, "name")?)?;
+            shown.set_item(key, get_or(&layer, "visible", true)?)?;
+        }
+    }
+    let mounts = PyDict::new(py);
+    for (path, entry) in registry.cast::<PyDict>()?.iter() {
+        let Some(row) = entry.cast::<PyDict>().ok() else { continue };
+        let row = row.copy()?;
+        let visibility = PyDict::new(py);
+        let prefix = format!("{}{SEP}", row.get_item("namespace")?.and_then(|v| str_of(&v)).unwrap_or(stem(&path)?));
+        if let Some(overrides) = row.get_item("overrides")? {
+            for (host, value) in overrides.cast::<PyDict>()?.iter() {
+                let key: String = host.extract()?;
+                if let Some(source) = key.strip_prefix(&prefix) {
+                    visibility.set_item(source_tag_key(source), value)?;
+                }
+            }
+            row.del_item("overrides")?;
+        }
+        if let Some(last) = row.get_item("source_visible")? {
+            for (host, inherited) in last.cast::<PyDict>()?.iter() {
+                let key: String = host.extract()?;
+                if let (Some(source), Some(actual)) = (key.strip_prefix(&prefix), shown.get_item(&host)?) {
+                    if actual.ne(&inherited)? {
+                        visibility.set_item(source_tag_key(source), actual)?;
+                    }
+                }
+            }
+        }
+        let scope = prefix.strip_suffix(SEP).expect("namespace prefix");
+        if let Some(inherited) = row.get_item("source_tag_names")? {
+            for (key, previous) in inherited.cast::<PyDict>()?.iter() {
+                if let Some(actual) = labels.get_item(tag_label(scope, &key)?)? {
+                    if actual.ne(&previous)? { row.call_method1("setdefault", ("tag_aliases", PyDict::new(py)))?.set_item(key, actual)?; }
+                }
+            }
+        }
+        let folder_visibility = get(payload, "layer_folder_visibility")?;
+        if let Some(inherited) = row.get_item("source_folder_visible")? {
+            for (key, previous) in inherited.cast::<PyDict>()?.iter() {
+                let key: String = key.extract()?;
+                if let Some(source) = key.strip_prefix(&prefix) {
+                    if let Some(actual) = folder_visibility.cast::<PyDict>().ok().map(|vis| vis.get_item(&key)).transpose()?.flatten() {
+                        if actual.ne(&previous)? { row.call_method1("setdefault", ("folder_overrides", PyDict::new(py)))?.set_item(source, actual)?; }
+                    }
+                }
+            }
+        }
+        let folder_labels = get(payload, "layer_folder_names")?;
+        if let Some(inherited) = row.get_item("source_folder_names")? {
+            for (source, previous) in inherited.cast::<PyDict>()?.iter() {
+                let key = format!("{prefix}{}", source.str()?);
+                if let Some(actual) = folder_labels.cast::<PyDict>().ok().map(|names| names.get_item(key)).transpose()?.flatten() {
+                    if actual.ne(&previous)? { row.call_method1("setdefault", ("folder_aliases", PyDict::new(py)))?.set_item(source, actual)?; }
+                }
+            }
+        }
+        row.call_method1("pop", ("loaded_mtime_ns", py.None()))?;
+        row.set_item("visibility", visibility)?;
+        mounts.set_item(path, row)?;
+    }
+    Ok(mounts)
+}
+
+pub(crate) fn restore_mounts<'py>(mounts: &Obj<'py>) -> PyResult<Bound<'py, PyDict>> {
+    let py = mounts.py();
+    let registry = PyDict::new(py);
+    for (path, row) in mounts.cast::<PyDict>()?.iter() {
+        let row = row.cast::<PyDict>()?.copy()?;
+        let overrides = PyDict::new(py);
+        if let Some(visibility) = row.get_item("visibility")? {
+            for (source, value) in visibility.cast::<PyDict>()?.iter() {
+                let scope = row.get_item("namespace")?.and_then(|v| str_of(&v)).unwrap_or(stem(&path)?);
+                overrides.set_item(tag_label(&scope, &source)?, value)?;
+            }
+            row.del_item("visibility")?;
+        }
+        if let Some(bindings) = row.get_item("tag_bindings")? {
+            let scope = row.get_item("namespace")?.and_then(|v| str_of(&v)).unwrap_or(stem(&path)?);
+            let tags = PyList::empty(py);
+            for key in bindings.try_iter()? { tags.append(tag_label(&scope, &key?)?)?; }
+            row.set_item("tags", tags)?;
+        }
+        if let Some(bindings) = row.get_item("folder_bindings")? {
+            row.set_item("folder_uids", bindings.cast::<PyDict>()?.values())?;
+        }
+        row.set_item("overrides", overrides)?;
+        registry.set_item(path, row)?;
+    }
+    Ok(registry)
+}
+
 /// The registry entry of `path`, made if absent, with its overrides.
 pub fn entry<'py>(scene: &Obj<'py>, path: &Obj<'py>) -> PyResult<Obj<'py>> {
     let py = scene.py();
@@ -528,11 +718,121 @@ fn py_is_packed(scene: &Obj<'_>, path: &Obj<'_>) -> PyResult<bool> {
     is_packed(scene, path)
 }
 
+/// Capture independent geometry once per definition within a packed snapshot.
+fn packed_mesh<'py>(mesh: &Obj<'py>, copies: &mut HashMap<usize, Obj<'py>>) -> PyResult<Obj<'py>> {
+    let key = mesh.as_ptr() as usize;
+    if let Some(copy) = copies.get(&key) { return Ok(copy.clone()); }
+    let copy = own_mesh(mesh)?;
+    copies.insert(key, copy.clone());
+    Ok(copy)
+}
+
+fn freeze_meshes(scene: &Obj<'_>, path: &Obj<'_>) -> PyResult<()> {
+    let mut copies = HashMap::new();
+    let mut updates = Vec::new();
+    for wrapper in linked_groups(scene, Some(path))? {
+        if linked_ancestor(&wrapper.getattr("owner")?)?.is_some() { continue; }
+        let parts = all_parts(scene.py(), &wrapper)?;
+        for part in std::iter::once(wrapper).chain(parts) {
+            let mesh = packed_mesh(&part.getattr("mesh")?, &mut copies)?;
+            updates.push((part, mesh));
+        }
+    }
+    for (part, mesh) in updates { part.setattr("mesh", mesh)?; }
+    Ok(())
+}
+
+#[pyclass(module = "built_core")]
+pub(crate) struct PackedMount {
+    path: String,
+    packed: bool,
+    frozen: Vec<(String, Py<PyAny>)>,
+}
+
+impl PackedMount {
+    fn transition(&self, scene: &Obj<'_>, packed: bool) -> PyResult<()> {
+        let py = scene.py();
+        let path = PyString::new(py, &self.path).into_any();
+        if packed {
+            for group in linked_groups(scene, Some(&path))? {
+                let uid: String = group.getattr("uid")?.extract()?;
+                if let Some((_, snapshot)) = self.frozen.iter().find(|(id, _)| id == &uid) {
+                    let snapshot = snapshot.bind(py);
+                    populate(&group, snapshot, true, Some(&scene.getattr("selection")?))?;
+                }
+            }
+            release_definitions(scene, &[norm(&path)?])?;
+            entry(scene, &path)?.set_item("packed", true)?;
+        } else {
+            super::link_io::reload_unpacked(scene, &path, None)?;
+            entry(scene, &path)?.set_item("packed", false)?;
+        }
+        Ok(())
+    }
+}
+
+#[pymethods]
+impl PackedMount {
+    #[new]
+    pub(crate) fn new(scene: &Obj<'_>, path: &Obj<'_>, packed: bool) -> PyResult<Self> {
+        fn snapshot<'py>(group: &Obj<'py>, meshes: &mut HashMap<usize, Obj<'py>>, origins: &Bound<'py, PyDict>) -> PyResult<Obj<'py>> {
+            let copy = clone_shell_of(group)?;
+            copy.setattr("owner", group.py().None())?;
+            if let Some(uid) = group.getattr_opt("source_uid")?.filter(|v| !v.is_none()) {
+                copy.setattr("uid", uid)?;
+            }
+            copy.setattr("mesh", packed_mesh(&group.getattr("mesh")?, meshes)?)?;
+            let ifc = copy.getattr("ifc")?;
+            if !ifc.is_none() {
+                if let Some(openings) = get(&ifc, "openings")?.try_iter().ok() {
+                    for opening in openings {
+                        let opening = opening?;
+                        if let Some(origin) = origins.get_item(get(&opening, "group_uid")?)? {
+                            opening.set_item("group_uid", origin)?;
+                        }
+                    }
+                }
+            }
+            let children = group.getattr("children")?.try_iter()?.map(|c| snapshot(&c?, meshes, origins)).collect::<PyResult<Vec<_>>>()?;
+            copy.setattr("children", PyList::new(group.py(), children)?)?;
+            Ok(copy)
+        }
+        let mut meshes = HashMap::new();
+        let mut frozen = Vec::new();
+        for group in linked_groups(scene, Some(path))? {
+            if linked_ancestor(&group.getattr("owner")?)?.is_none() {
+                let origins = PyDict::new(scene.py());
+                for part in all_parts(scene.py(), &group)? {
+                    if let Some(origin) = part.getattr_opt("source_uid")? { origins.set_item(part.getattr("uid")?, origin)?; }
+                }
+                frozen.push((group.getattr("uid")?.extract()?, snapshot(&group, &mut meshes, &origins)?.unbind()));
+            }
+        }
+        Ok(Self { path: norm(path)?, packed, frozen })
+    }
+
+    fn apply(&self, scene: &Obj<'_>, forward: bool) -> PyResult<()> {
+        self.transition(scene, if forward { self.packed } else { !self.packed })
+    }
+
+}
+
 /// Pack (the host file keeps the geometry) or unpack.
 #[pyfunction]
 #[pyo3(name = "link_set_packed")]
 fn set_packed(scene: &Obj<'_>, path: &Obj<'_>, packed: bool) -> PyResult<()> {
-    entry(scene, path)?.set_item("packed", packed)
+    if packed == is_packed(scene, path)? { return Ok(()); }
+    if packed {
+        // Placement shells and their displayed meshes now belong to this host.
+        // Release all selector leases, including dormant subsets.
+        freeze_meshes(scene, path)?;
+        release_definitions(scene, &[norm(path)?])?;
+        entry(scene, path)?.set_item("packed", true)
+    } else {
+        // Reload stages every subset before changing the displayed revision.
+        super::link_io::reload_unpacked(scene, path, None)?;
+        entry(scene, path)?.set_item("packed", false)
+    }
 }
 
 /// The source file a host tag belongs to, or None for the host's own.
@@ -766,21 +1066,24 @@ fn is_deferred(py: Python<'_>, mesh: &Obj<'_>) -> PyResult<bool> {
     Ok(mesh.get_type().is(module(py, "built_core.mesh")?.getattr(pyo3::intern!(py, "DeferredMesh"))?))
 }
 
-/// The index array `a` copied (`np.full(n, -1, int32)` when absent), with
-/// whether it has a negative entry.
-fn index_copy<'py>(np: &Obj<'py>, a: &Obj<'py>, n: usize) -> PyResult<(Obj<'py>, bool)> {
-    let py = np.py();
-    let a = if a.is_none() {
+/// The file reader can release the compressed member after decoding. The
+/// source columns remain the authority for the deferred mesh in either case.
+fn file_block(state: &Obj<'_>) -> PyResult<bool> {
+    let Some(source) = state.cast::<PyDict>()?.get_item("_deferred_source")? else { return Ok(false); };
+    Ok(!source.is_none() && source.contains("pos")? && source.contains("rings")?
+        && source.contains("sizes")? && source.contains("counts")? && source.contains("edges")?)
+}
+
+/// Keep a source index column when the mapping leaves all its entries intact.
+fn projection_indices<'py>(np: &Obj<'py>, original: &Obj<'py>, n: usize) -> PyResult<(Obj<'py>, bool)> {
+    if original.is_none() {
         let kw = PyDict::new(np.py());
-        kw.set_item("dtype", np.getattr(pyo3::intern!(py, "int32"))?)?;
-        np.call_method(pyo3::intern!(py, "full"), (n, -1), Some(&kw))?
-    } else {
-        let kw = PyDict::new(np.py());
-        kw.set_item("copy", true)?;
-        np.call_method(pyo3::intern!(py, "array"), (a,), Some(&kw))?
-    };
-    let neg = a.getattr(pyo3::intern!(py, "size"))?.is_truthy()? && a.rich_compare(0, pyo3::basic::CompareOp::Lt)?.call_method0(pyo3::intern!(py, "any"))?.is_truthy()?;
-    Ok((a, neg))
+        kw.set_item("dtype", np.getattr(pyo3::intern!(np.py(), "int32"))?)?;
+        return Ok((np.call_method(pyo3::intern!(np.py(), "full"), (n, -1), Some(&kw))?, n != 0));
+    }
+    let indices = np.call_method1(pyo3::intern!(np.py(), "asarray"), (original,))?;
+    let negative = indices.len()? != 0 && indices.rich_compare(0, pyo3::basic::CompareOp::Lt)?.call_method0("any")?.is_truthy()?;
+    Ok((if negative { indices.call_method0("copy")? } else { indices }, negative))
 }
 
 /// Give a deferred mesh new source tables (a copy: the old ones may be
@@ -883,10 +1186,22 @@ fn relabel_tables<'py>(
     if !is_deferred(py, mesh)? {
         return Ok(false);
     }
+    let state = mesh.getattr(pyo3::intern!(py, "__dict__"))?;
+    let source = state.get_item("_deferred_source")?;
+    let tag = rename.as_deref().map(OwnedRename::of);
+    let Some(tables) = mapped_tables(&source, rename, paint, shared)? else { return Ok(true); };
+    retable(mesh, tables.as_any(), tag, paint)?;
+    Ok(true)
+}
+
+/// Project the small metadata tables. Position, topology and identity columns
+/// stay in the shared source. A negative slot needs its own default-tag row.
+fn mapped_tables<'py>(source: &Obj<'py>, rename: Option<&mut Rename<'_, 'py>>,
+    paint: Option<&Bound<'py, PyDict>>, shared: &mut Shared) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let py = source.py();
     let np = module(py, "numpy")?;
-    let d = mesh.getattr(pyo3::intern!(py, "__dict__"))?;
     let src = PyDict::new(py);
-    src.call_method1(pyo3::intern!(py, "update"), (d.get_item("_deferred_source")?,))?;
+    src.call_method1("update", (source,))?;
     let meta = PyDict::new(py);
     let m = get(src.as_any(), "meta")?;
     if m.is_truthy()? {
@@ -900,19 +1215,18 @@ fn relabel_tables<'py>(
         let rows: Vec<Obj<'py>> = old.try_iter()?.collect::<PyResult<_>>()?;
         let new: Vec<Obj<'py>> = rows.iter().map(|r| renamed_paint(r, paint)).collect::<PyResult<_>>()?;
         if rows.iter().zip(&new).all(|(a, b)| a.is(b)) {
-            return Ok(true); // no face of this mesh is renamed
+            return Ok(None); // no face of this mesh is renamed
         }
         meta.set_item("face_attrs", PyList::new(py, new)?)?;
         src.set_item("meta", meta)?;
-        retable(mesh, src.as_any(), None, Some(paint))?;
-        return Ok(true);
+        return Ok(Some(src));
     };
     let untagged = rename.tag(py, &none(py))?;
     // Faces: each row of the attribute table, and a row for the faces that
     // had none (they were on the default tag).
     let counts = get(src.as_any(), "counts")?;
     let nfaces = if counts.is_none() { 0 } else { counts.len()? };
-    let (fa, neg) = index_copy(&np, &get(src.as_any(), "face_attr")?, nfaces)?;
+    let (fa, neg) = projection_indices(&np, &get(src.as_any(), "face_attr")?, nfaces)?;
     let old = get(meta.as_any(), "face_attrs")?;
     let old = if old.is_truthy()? { old } else { PyList::empty(py).into_any() };
     let key = (b'f', old.as_ptr() as usize, neg);
@@ -949,7 +1263,7 @@ fn relabel_tables<'py>(
     // Edges: the name table, and a name for the untagged ones.
     let edges = get(src.as_any(), "edges")?;
     let nedges = if edges.is_none() { 0 } else { edges.len()? };
-    let (lay, neg) = index_copy(&np, &get(src.as_any(), "layers")?, nedges)?;
+    let (lay, neg) = projection_indices(&np, &get(src.as_any(), "layers")?, nedges)?;
     let old = get(meta.as_any(), "edge_layers")?;
     let old = if old.is_truthy()? { old } else { PyList::empty(py).into_any() };
     let key = (b'e', old.as_ptr() as usize, neg);
@@ -1003,8 +1317,63 @@ fn relabel_tables<'py>(
     src.set_item("layers", lay)?;
     meta.set_item("edge_layers", &names)?;
     src.set_item("meta", meta)?;
-    retable(mesh, src.as_any(), Some(OwnedRename::of(rename)), paint)?;
-    Ok(true)
+    Ok(Some(src))
+}
+
+/// A deferred block reads its source columns directly. Only paint and tag
+/// consumers resolve the three namespace-dependent columns, once per definition.
+#[pyclass(mapping, frozen, module = "built_core")]
+pub(crate) struct ProjectedTables {
+    source: Py<PyAny>,
+    namespace: Py<PyString>,
+    paint: Option<Py<PyDict>>,
+    resolved: pyo3::sync::PyOnceLock<Py<PyDict>>,
+}
+
+impl ProjectedTables {
+    fn mapped<'py>(&self, py: Python<'py>) -> PyResult<&Bound<'py, PyDict>> {
+        let table = self.resolved.get_or_try_init(py, || -> PyResult<_> {
+            let name: String = self.namespace.bind(py).extract()?;
+            let mut rename = Rename::Prefix(&name, HashMap::new());
+            Ok(mapped_tables(self.source.bind(py), Some(&mut rename),
+                self.paint.as_ref().map(|p| p.bind(py)), &mut Shared::default())?.expect("tag mapping").unbind())
+        })?;
+        Ok(table.bind(py))
+    }
+
+    fn table<'py>(&self, key: &str, py: Python<'py>) -> PyResult<&Bound<'py, PyAny>> {
+        if matches!(key, "meta" | "layers" | "face_attr") {
+            Ok(self.mapped(py)?.as_any())
+        } else {
+            Ok(self.source.bind(py))
+        }
+    }
+}
+
+#[pymethods]
+impl ProjectedTables {
+    fn __getitem__<'py>(&self, py: Python<'py>, key: &str) -> PyResult<Obj<'py>> {
+        self.table(key, py)?.get_item(key)
+    }
+    #[pyo3(signature=(key, default=None))]
+    fn get<'py>(&self, py: Python<'py>, key: &str, default: Option<&Obj<'py>>) -> PyResult<Obj<'py>> {
+        self.table(key, py)?.call_method1("get", (key, default))
+    }
+    fn __contains__(&self, py: Python<'_>, key: &str) -> PyResult<bool> {
+        self.table(key, py)?.contains(key)
+    }
+    fn keys<'py>(&self, py: Python<'py>) -> PyResult<Obj<'py>> {
+        self.mapped(py)?.call_method0("keys")
+    }
+    fn items<'py>(&self, py: Python<'py>) -> PyResult<Obj<'py>> {
+        self.mapped(py)?.call_method0("items")
+    }
+    fn copy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        self.mapped(py)?.copy()
+    }
+    fn __deepcopy__<'py>(&self, py: Python<'py>, memo: &Obj<'py>) -> PyResult<Obj<'py>> {
+        module(py, "copy")?.call_method1("deepcopy", (self.mapped(py)?, memo))
+    }
 }
 
 /// A face attribute row on tag `tag` (`assign_layer`'s rule: the default
@@ -1075,17 +1444,60 @@ pub fn install_definition<'py>(
     reused: &Obj<'py>,
     renamed: &Bound<'py, PyDict>,
 ) -> PyResult<()> {
+    install_in_namespace(comp, path, reused, renamed, &stem(path)?)
+}
+
+fn project_geometry<'py>(mesh: &Obj<'py>, scope: &Bound<'py, PyString>,
+    rename: &mut Rename<'_, 'py>, paint: Option<&Bound<'py, PyDict>>, layers: &Obj<'py>,
+    shared: &mut Shared) -> PyResult<()> {
+    let py = mesh.py();
+    let state = mesh.getattr(pyo3::intern!(py, "__dict__"))?;
+    if is_deferred(py, &mesh)? && file_block(&state)? {
+        let source = state.get_item("_deferred_source")?;
+        // Older blocks may mint ids on first access. Mint them on the source
+        // before publishing the read-only view, so all hosts see the same ids.
+        crate::file_ids::source_ids_of(&source)?;
+        let view = ProjectedTables { source: source.unbind(), namespace: scope.clone().unbind(),
+            paint: paint.map(|p| p.clone().unbind()), resolved: pyo3::sync::PyOnceLock::new() };
+        retable(&mesh, Py::new(py, view)?.bind(py).as_any(), Some(OwnedRename::of(rename)), paint)?;
+        return Ok(());
+    }
+    if relabel_tables(&mesh, Some(rename), paint, shared)? {
+        return Ok(());
+    }
+    for f in mesh.getattr(pyo3::intern!(py, "faces"))?.try_iter()? {
+        retag_built(py, &f?, rename, layers)?;
+    }
+    for e in mesh.getattr(pyo3::intern!(py, "edges"))?.try_iter()? {
+        retag_built(py, &e?, rename, layers)?;
+    }
+    if let Some(p) = paint {
+        restamp_faces(&mesh, p)?;
+    }
+    Ok(())
+}
+
+pub(super) fn project_mesh<'py>(source: &Obj<'py>, scope: &Bound<'py, PyString>, name: &str,
+    paint: &Bound<'py, PyDict>, layers: &Obj<'py>) -> PyResult<Obj<'py>> {
+    let mesh = own_mesh(source)?;
+    let mut rename = Rename::Prefix(name, HashMap::new());
+    project_geometry(&mesh, scope, &mut rename, (!paint.is_empty()).then_some(paint), layers, &mut Shared::default())?;
+    Ok(mesh)
+}
+
+pub(crate) fn install_in_namespace<'py>(comp: &Obj<'py>, path: &Obj<'py>, reused: &Obj<'py>,
+    renamed: &Bound<'py, PyDict>, namespace: &str) -> PyResult<()> {
     let py = comp.py();
     let layers = module(py, "built_core.layers")?;
-    let stem = stem(path)?;
-    let mut rename = Rename::Prefix(&stem, HashMap::new());
+    let scope = PyString::new(py, namespace);
+    let mut rename = Rename::Prefix(namespace, HashMap::new());
     let paint = (!renamed.is_empty()).then_some(renamed);
-    let walk = module(py, "built_core.group")?.getattr(pyo3::intern!(py, "iter_placements"))?;
+    let walk = module(py, "built_core")?.getattr(pyo3::intern!(py, "purge_iter_groups"))?;
     let mut seen: HashSet<usize> = HashSet::new();
     let mut shared = Shared::default();
     let mut meshes: Vec<Obj<'py>> = Vec::new();
-    for pair in walk.call1((comp,))?.try_iter()? {
-        let g = pair?.get_item(0)?;
+    for item in walk.call1((PyList::new(py, [comp])?,))?.try_iter()? {
+        let g = item?;
         if !g.is(comp) {
             retag_built(py, &g, &mut rename, &layers)?;
         }
@@ -1103,18 +1515,7 @@ pub fn install_definition<'py>(
         if reused.contains(&mesh)? {
             continue;
         }
-        if relabel_tables(&mesh, Some(&mut rename), paint, &mut shared)? {
-            continue;
-        }
-        for f in mesh.getattr(pyo3::intern!(py, "faces"))?.try_iter()? {
-            retag_built(py, &f?, &mut rename, &layers)?;
-        }
-        for e in mesh.getattr(pyo3::intern!(py, "edges"))?.try_iter()? {
-            retag_built(py, &e?, &mut rename, &layers)?;
-        }
-        if let Some(p) = paint {
-            restamp_faces(&mesh, p)?;
-        }
+        project_geometry(&mesh, &scope, &mut rename, paint, &layers, &mut shared)?;
     }
     let path_s = module(py, "builtins")?.getattr(pyo3::intern!(py, "str"))?.call1((path,))?;
     let items = PyTuple::new(py, renamed.items().iter())?;
@@ -1254,6 +1655,10 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
     let py = scene.py();
     let layer_cls = module(py, "built_core.layers")?.getattr(pyo3::intern!(py, "Layer"))?;
     let e = entry(scene, path)?;
+    let scope = get(tags, "_namespace")?;
+    if !scope.is_none() { e.set_item("namespace", scope)?; }
+    let bindings = get(tags, "_material_bindings")?;
+    if !bindings.is_none() { e.set_item("material_bindings", bindings)?; }
     let structure = get(tags, "structure")?;
     if structure.is_truthy()? {
         e.set_item("structure", structure)?;
@@ -1275,7 +1680,7 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
         Ok(name.to_string())
     };
     let top = folder(LINKED_FOLDER, None)?;
-    let own = folder(&stem(path)?, Some(&top))?;
+    let own = folder(&namespace(scene, path)?, Some(&top))?;
     let prefix = format!("{own}{SEP}");
     let existing: HashSet<String> = folders_of(scene)?.into_iter().collect();
     let parents = scene.getattr(pyo3::intern!(py, "folder_parents"))?;
@@ -1325,6 +1730,7 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
             src_folders.set_item(&f, name)?;
         }
     }
+    let folder_bindings = get(&e, "folder_bindings")?;
     let added: Vec<String> = src_folders.values().iter().filter_map(|v| str_of(&v)).filter(|n| !existing.contains(n)).collect();
     if !added.is_empty() {
         let mut all = folders_of(scene)?;
@@ -1333,6 +1739,11 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
         folders_of(scene)?; // assign identities before placing children
         let uids = uids_of()?;
         for name in &added {
+            if !folder_bindings.is_none() {
+                if let Some(source) = name.strip_prefix(&prefix) {
+                    if let Some(uid) = folder_bindings.cast::<PyDict>()?.get_item(source)? { uids.set_item(name, uid)?; }
+                }
+            }
             owned_set.add(uids.get_item(name)?)?;
         }
     }
@@ -1344,30 +1755,44 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
     if let Some(l) = scene.getattr_opt(pyo3::intern!(py, "layer_folder_names"))?.filter(|l| l.is_truthy().unwrap_or(false)) {
         labels.call_method1(pyo3::intern!(py, "update"), (l,))?;
     }
+    let inherited_folder_names = get_or(&e, "source_folder_names", PyDict::new(py))?;
+    let folder_aliases = get_or(&e, "folder_aliases", PyDict::new(py))?;
+    let folder_overrides = get_or(&e, "folder_overrides", PyDict::new(py))?;
     let src_vis = get_or(tags, "folder_visibility", PyDict::new(py))?;
     let src_parents = get_or(tags, "parents", PyDict::new(py))?;
     for (f, name) in src_folders.iter() {
         let incoming = get_or(&src_vis, &f, true)?;
         let previous = e.call_method1(pyo3::intern!(py, "setdefault"), ("source_folder_visible", PyDict::new(py)))?;
         let vis = scene.getattr(pyo3::intern!(py, "folder_visibility"))?;
-        if !previous.contains(&name)? || get_or(&vis, &name, true)?.eq(previous.get_item(&name)?)? {
-            vis.set_item(&name, &incoming)?;
+        let shown = get_or(&vis, &name, true)?;
+        if previous.contains(&name)? && shown.ne(previous.get_item(&name)?)? {
+            folder_overrides.set_item(&f, &shown)?;
         }
+        vis.set_item(&name, get_or(&folder_overrides, &f, &incoming)?)?;
         previous.set_item(&name, &incoming)?;
         let parent = get(&src_parents, &f)?;
         let target = get_or(src_folders.as_any(), &parent, &own)?;
         tag_edits::move_folder(scene, &name, &target)?;
         let label = get(&src_labels, &f)?;
         let label = if label.is_truthy()? { label } else { f.clone() };
-        if !label.eq(&name)? {
-            labels.set_item(&name, label)?;
+        if let Some(shown) = labels.get_item(&name)? {
+            let prior = get(&inherited_folder_names, &f)?;
+            if !prior.is_none() && shown.ne(&prior)? { folder_aliases.set_item(&f, shown)?; }
         }
+        labels.set_item(&name, get_or(&folder_aliases, &f, &label)?)?;
+        inherited_folder_names.set_item(&f, label)?;
     }
+    if inherited_folder_names.is_truthy()? { e.set_item("source_folder_names", inherited_folder_names)?; }
+    if folder_aliases.is_truthy()? { e.set_item("folder_aliases", folder_aliases)?; }
+    if folder_overrides.is_truthy()? { e.set_item("folder_overrides", folder_overrides)?; }
     scene.setattr(pyo3::intern!(py, "layer_folder_names"), labels)?;
 
+    let inherited = get_or(&e, "source_tag_names", PyDict::new(py))?;
+    let aliases = get_or(&e, "tag_aliases", PyDict::new(py))?;
     let wanted = PyList::empty(py);
-    let stem_s = stem(path)?;
+    let stem_s = own.clone();
     let layers_list = scene.getattr(pyo3::intern!(py, "layers"))?;
+    let tag_bindings = get(&e, "tag_bindings")?;
     let raw_layers = get(tags, "layers")?;
     if raw_layers.is_truthy()? {
         for raw in raw_layers.try_iter()? {
@@ -1380,6 +1805,9 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
             let mut ly = scene.call_method1(pyo3::intern!(py, "layer_by_key"), (&name,))?;
             if ly.is_none() {
                 ly = layer_cls.call1((&name,))?;
+                if !tag_bindings.is_none() {
+                    if let Some(uid) = tag_bindings.cast::<PyDict>()?.get_item(&src_key)? { ly.setattr("uid", uid)?; }
+                }
                 layers_list.call_method1(pyo3::intern!(py, "append"), (&ly,))?;
             } else if last.contains(&name)?
                 && !overrides.contains(&name)?
@@ -1388,7 +1816,14 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
                 overrides.set_item(&name, ly.getattr(pyo3::intern!(py, "visible"))?.is_truthy()?)?;
             }
             if !src_key.eq(DEFAULT_LAYER)? {
-                ly.setattr(pyo3::intern!(py, "name"), src.getattr(pyo3::intern!(py, "name"))?)?;
+                let label = src.getattr(pyo3::intern!(py, "name"))?;
+                let prior = get(&inherited, &src_key)?;
+                let shown = ly.getattr(pyo3::intern!(py, "name"))?;
+                if !prior.is_none() && shown.ne(&prior)? && last.contains(&name)? {
+                    aliases.set_item(&src_key, &shown)?;
+                }
+                ly.setattr(pyo3::intern!(py, "name"), get_or(&aliases, &src_key, &label)?)?;
+                inherited.set_item(&src_key, label)?;
             }
             last.set_item(&name, src.getattr(pyo3::intern!(py, "visible"))?.is_truthy()?)?;
             for f in [pyo3::intern!(py, "color"), pyo3::intern!(py, "linetype"), pyo3::intern!(py, "lineweight"), pyo3::intern!(py, "opacity")] {
@@ -1413,11 +1848,12 @@ fn apply_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, tags: &Obj<'py>) -> PyResu
         }
     }
     e.set_item("tags", &wanted)?;
+    e.set_item("source_tag_names", inherited)?;
+    if aliases.is_truthy()? { e.set_item("tag_aliases", aliases)?; }
     if !old.is_empty() {
         let used = used_tags(scene)?;
         filter_layers(scene, |ly| Ok(ly_key(ly)?.is_none_or(|k| !old.contains(&k) || used.contains(&k))))?;
         for name in &old {
-            overrides.call_method1(pyo3::intern!(py, "pop"), (name, none(py)))?;
             last.call_method1(pyo3::intern!(py, "pop"), (name, none(py)))?;
         }
     }
@@ -1469,7 +1905,7 @@ fn mirror<'py>(scene: &Obj<'py>, path: &Obj<'py>) -> PyResult<Obj<'py>> {
         let t = get_or(&e, "tags", PyTuple::empty(py))?;
         t.try_iter()?.filter_map(|x| x.ok().and_then(|x| str_of(&x))).collect()
     };
-    let own = stem(path)?;
+    let own = namespace(scene, path)?;
     let prefix = format!("{own}{SEP}");
     let parents = scene.getattr(pyo3::intern!(py, "folder_parents"))?;
     let vis = scene.getattr(pyo3::intern!(py, "folder_visibility"))?;
@@ -1529,7 +1965,7 @@ pub fn release_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, used: &Obj<'py>, out
     if !is_dict(&e) {
         return Ok(renames);
     }
-    let own = stem(path)?;
+    let own = namespace(scene, path)?;
     if !folders_of(scene)?.contains(&own) || tag_edits::folder_parent(scene, &own, None)?.as_deref() != Some(LINKED_FOLDER) {
         return Ok(renames);
     }
@@ -1662,7 +2098,7 @@ pub fn release_tags<'py>(scene: &Obj<'py>, path: &Obj<'py>, used: &Obj<'py>, out
 // ---- copies of a source's tree ------------------------------------------------------------
 
 /// Every field a placement has (`built_core.group.GROUP_FIELDS`).
-fn group_fields(py: Python<'_>) -> PyResult<(Obj<'_>, Vec<Bound<'_, PyString>>)> {
+pub(super) fn group_fields(py: Python<'_>) -> PyResult<(Obj<'_>, Vec<Bound<'_, PyString>>)> {
     let m = module(py, "built_core.group")?;
     let names: Vec<String> = m.getattr(pyo3::intern!(py, "GROUP_FIELDS"))?.extract()?;
     let names = names.iter().filter(|n| *n != "children").map(|n| PyString::intern(py, n)).collect();
@@ -1672,16 +2108,36 @@ fn group_fields(py: Python<'_>) -> PyResult<(Obj<'_>, Vec<Bound<'_, PyString>>)>
 /// A shallow copy of `group` (what `copy.copy` gives, without its generic
 /// route): every field it has but its children, which every caller gives
 /// it.
-fn clone_shell<'py>(group: &Obj<'py>, cls: &Obj<'py>, fields: &[Bound<'py, PyString>]) -> PyResult<Obj<'py>> {
+pub(super) fn clone_shell<'py>(group: &Obj<'py>, cls: &Obj<'py>, fields: &[Bound<'py, PyString>]) -> PyResult<Obj<'py>> {
     let py = group.py();
     let ty = group.get_type();
     if !ty.is(cls) {
         return module(py, "copy")?.call_method1(pyo3::intern!(py, "copy"), (group,));
     }
     let out = ty.call_method1(pyo3::intern!(py, "__new__"), (&ty,))?;
-    for name in fields {
-        if let Some(v) = group.getattr_opt(name)? {
-            out.setattr(name, v)?;
+    let from = handle_key(group)?;
+    let to = handle_key(&out)?;
+    if from != 0 && to != 0 {
+        // Reading mesh also initializes the definition for a new empty group.
+        group.getattr(pyo3::intern!(py, "mesh"))?;
+        crate::doc::py::fresh_node(py, from)?;
+        {
+            let mut d = doc::lock();
+            let source = d.need(from).map_err(PyValueError::new_err)?;
+            let doc::Data::Placement(data) = &source.data else { return Err(PyValueError::new_err("Expected a placement")); };
+            let data = data.clone();
+            let attrs = source.attrs.clone();
+            if let Some(def) = &data.definition { def.0.get().placements.lock().unwrap().insert(to); }
+            let target = d.node_mut(to).expect("new placement");
+            target.data = doc::Data::Placement(data);
+            target.attrs = attrs;
+        }
+        for name in [pyo3::intern!(py, "owner"), pyo3::intern!(py, "context")] {
+            if let Some(value) = group.getattr_opt(name)? { out.setattr(name, value)?; }
+        }
+    } else {
+        for name in fields {
+            if let Some(v) = group.getattr_opt(name)? { out.setattr(name, v)?; }
         }
     }
     Ok(out)
@@ -1752,6 +2208,33 @@ impl<'py> Populate<'py> {
         let py = group.py();
         let src_uid: String = group.getattr(pyo3::intern!(py, "uid"))?.extract()?;
         let uid = stable_uid_of(&self.placement_uid, &src_uid);
+        if !self.reconcile && group.get_type().is(&self.cls) {
+            let result = clone_shell(group, &self.cls, &self.fields)?;
+            result.setattr(pyo3::intern!(py, "uid"), &uid)?;
+            result.setattr(pyo3::intern!(py, "source_uid"), &src_uid)?;
+            result.setattr(pyo3::intern!(py, "owner"), parent)?;
+            let ifc = result.getattr(pyo3::intern!(py, "ifc"))?;
+            if ifc.is_truthy()? {
+                if let Some(openings) = get(&ifc, "openings")?.try_iter().ok() {
+                    for opening in openings {
+                        let opening = opening?;
+                        let target = get(&opening, "group_uid")?;
+                        if target.is_truthy()? {
+                            opening.set_item("group_uid", stable_uid_of(&self.placement_uid, &target.extract::<String>()?))?;
+                        }
+                    }
+                }
+            }
+            let mut children = Vec::new();
+            for c in group.getattr(pyo3::intern!(py, "children"))?.try_iter()? {
+                children.push(self.clone(&c?, &result)?);
+            }
+            if !children.is_empty() {
+                result.setattr(pyo3::intern!(py, "children"), PyList::new(py, children)?)?;
+            }
+            self.changed = true;
+            return Ok(result);
+        }
         let found = if self.ambiguous.contains(&uid) {
             self.previous.call_method1(pyo3::intern!(py, "pop"), ((parent, &uid), none(py)))?
         } else {
@@ -1832,6 +2315,15 @@ impl<'py> Populate<'py> {
 #[pyo3(name = "link_populate", signature = (placement, source, *, reconcile=false, selection=None))]
 pub fn populate<'py>(placement: &Obj<'py>, source: &Obj<'py>, reconcile: bool, selection: Option<&Obj<'py>>) -> PyResult<Option<Vec<(Obj<'py>, usize)>>> {
     let py = placement.py();
+    if !reconcile {
+        if let Some(layout) = source.getattr_opt("_projection_layout")? {
+            placement.setattr("mesh", source.getattr("mesh")?)?;
+            let children = layout.cast::<super::mount_layout::MountLayout>()?.get().children(placement, true)?;
+            placement.setattr("children", children)?;
+            placement.setattr("component", true)?;
+            return Ok(None);
+        }
+    }
     let (cls, fields) = group_fields(py)?;
     let previous = PyDict::new(py);
     let mut ambiguous = HashSet::new();
@@ -2092,6 +2584,16 @@ pub fn own_mesh<'py>(mesh: &Obj<'py>) -> PyResult<Obj<'py>> {
     let m = module(py, "built_core.mesh")?;
     if is_deferred(py, mesh)? {
         let d = mesh.getattr(pyo3::intern!(py, "__dict__"))?;
+        if file_block(&d)? {
+            let class = mesh.get_type();
+            let out = class.call_method1("__new__", (&class,))?;
+            let state = out.getattr("__dict__")?;
+            for key in ["_mut_serial", "_chunk_dirty_value", "_revision", "_deferred",
+                "_deferred_nfaces", "_deferred_source", "_deferred_geom", "_deferred_exact"] {
+                if let Some(value) = d.cast::<PyDict>()?.get_item(key)? { state.set_item(key, value)?; }
+            }
+            return Ok(out);
+        }
         let out = m.getattr(pyo3::intern!(py, "Mesh"))?.call0()?;
         let deferred = m.getattr(pyo3::intern!(py, "DeferredMesh"))?;
         if deferred
@@ -2318,6 +2820,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(definition_key, m)?)?;
     m.add_function(wrap_pyfunction!(definition_of, m)?)?;
     m.add_class::<RetaggedBuild>()?;
+
     Ok(())
 }
 

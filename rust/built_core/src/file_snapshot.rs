@@ -141,7 +141,7 @@ fn copy(value: Owned, depth: usize) -> Job {
         }
         let kind = Python::attach(|py| -> PyResult<_> {
             let v = value.bind(py);
-            Ok(if v.is_instance_of::<PyDict>() {
+            Ok(if v.is_instance_of::<PyDict>() || v.is_instance_of::<crate::model::links::ProjectedTables>() {
                 CopyKind::Mapping
             } else if v.is_instance_of::<PyList>() || v.is_instance_of::<PyTuple>() {
                 CopyKind::Sequence

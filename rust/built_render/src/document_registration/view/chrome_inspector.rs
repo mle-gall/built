@@ -741,6 +741,9 @@ fn linked_inspector<'py>(a: &Args<'py>) -> Reply<'py> {
             let [verb, label] = unpack::<2>(&verb?)?;
             acts.append((format!("lnk:{}:{name}", text(&verb)?), label))?;
         }
+        if top && !missing {
+            acts.append((format!("lnk:linkpack:{name}"), if state.eq("packed")? { "Unpack" } else { "Pack into this file" }))?;
+        }
         if placed == 1 {
             let copy = copies.get_item(0)?;
             rows.call_method1("extend", (py.import("built_core")?.call_method1("link_subset_rows", (&copy,))?,))?;
@@ -749,9 +752,6 @@ fn linked_inspector<'py>(a: &Args<'py>) -> Reply<'py> {
                 let nested = py.import("built_core.links")?.call_method1("link_of", (copy,))?.call_method1("get", ("include_nested", true))?.is_truthy()?;
                 acts.append((format!("lnk:linknested:{name}"), if nested { "Source only" } else { "Include nested links" }))?;
             }
-        }
-        if top && !missing {
-            acts.append((format!("lnk:linkpack:{name}"), if state.eq("packed")? { "Unpack" } else { "Pack into this file" }))?;
         }
         if overrides != 0 && top {
             acts.append((format!("lnk:linkresettags:{name}"), "Show tags as the source has them"))?;
@@ -900,10 +900,8 @@ fn link_verb<'py>(win: &Obj<'py>, view: &Obj<'py>, group: &Obj<'py>, key: &str, 
         "linkpack" => {
             let core_module = module.getattr("built_core")?;
             let packed = !core_module.call_method1("link_is_packed", (&scene, path()?))?.is_truthy()?;
-            if !packed {
-                links.call_method1("reload", (&scene, path()?))?;
-            }
-            core_module.call_method1("link_set_packed", (&scene, path()?, packed))?;
+            let command = core_module.call_method1("PackLinkCommand", (&scene, path()?, packed))?;
+            win.getattr("viewport")?.getattr("history")?.call_method1("execute", (command,))?;
         }
         "linknested" => {
             win.call_method1("_set_link_nested", (group, !record.call_method1("get", ("include_nested", true))?.is_truthy()?))?;

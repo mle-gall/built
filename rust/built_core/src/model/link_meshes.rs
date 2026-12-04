@@ -110,6 +110,7 @@ pub struct LinkMeshes {
     path: String,
     registry: Py<PyAny>,
     previous: Py<PyDict>,
+    bindings: Option<Py<PyAny>>,
     #[pyo3(get)]
     reused: Py<PySet>,
     selected_uids: Option<HashSet<String>>,
@@ -215,7 +216,7 @@ fn filtered_uids(payload: &Obj, filter: &Obj) -> PyResult<Option<HashSet<String>
 #[pymethods]
 impl LinkMeshes {
     #[new]
-    #[pyo3(signature=(path,registry,previous=None,*,filtered=false,selected_uids=None,filter=None))]
+    #[pyo3(signature=(path,registry,previous=None,*,filtered=false,selected_uids=None,filter=None,bindings=None))]
     fn new(
         path: &Obj,
         registry: Py<PyAny>,
@@ -223,6 +224,7 @@ impl LinkMeshes {
         filtered: bool,
         selected_uids: Option<Vec<String>>,
         filter: Option<Py<PyAny>>,
+        bindings: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
         let py = path.py();
         let cache = PyDict::new(py);
@@ -245,6 +247,7 @@ impl LinkMeshes {
             path: path.str()?.to_string(),
             registry,
             previous: cache.unbind(),
+            bindings,
             filter,
             selected_uids: selected_uids.map(|ids| ids.into_iter().collect()),
             filtered,
@@ -283,17 +286,9 @@ impl LinkMeshes {
             stack.extend(entries(&g, "children")?);
         }
         let registry = py.get_type::<PyDict>().call1((self.registry.bind(py),))?;
-        let register = py.import("built_core.materials")?.getattr("register")?;
-        for pair in materials.call_method0("items")?.try_iter()? {
-            let pair = pair?;
-            let name = pair.get_item(0)?.extract::<String>()?;
-            let final_name = register
-                .call1((&registry, pair.get_item(1)?))?
-                .extract::<String>()?;
-            if name != final_name {
-                self.renames.insert(name, final_name);
-            }
-        }
+        let prior = self.bindings.as_ref().map(|b| b.bind(py).clone()).unwrap_or_else(|| py.None().into_bound(py));
+        let (renamed, _) = super::link_io::bind_materials(&registry, materials, &prior)?;
+        self.renames = renamed.extract()?;
         Ok(())
     }
     fn key<'p>(

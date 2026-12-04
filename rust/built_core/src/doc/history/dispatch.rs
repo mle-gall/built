@@ -114,7 +114,7 @@ fn succession_mark<'py>(host: &Obj<'py>, cmd: &Obj<'py>) -> PyResult<Option<(Obj
         // A deferred block the step may build: rebuilt for comparison
         // only if it does (`succeed`).
         return Ok(match d.get_item("_deferred_source")? {
-            Some(src) if src.is_instance_of::<PyDict>() && src.cast::<PyDict>()?.contains("pos")? => {
+            Some(src) if (src.is_instance_of::<PyDict>() || src.is_instance_of::<crate::model::links::ProjectedTables>()) && src.contains("pos")? => {
                 let t = PyTuple::new(mesh.py(), [src])?.into_any();
                 Some((mesh, t))
             }

@@ -35,8 +35,8 @@ pub(crate) fn fill<'py>(
     let materials = py
         .get_type::<PyDict>()
         .call1((scene.getattr("materials")?,))?;
-    let source = match crate::model::link_io::read_definition(
-        materials.as_any(),
+    let source = match crate::model::link_io::read_for_host(
+        Some(scene), materials.as_any(),
         &path,
         &record.call_method1("get", ("select",))?,
         &record.call_method1("get", ("include_nested", true))?,

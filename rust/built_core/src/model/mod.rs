@@ -20,6 +20,8 @@ pub(crate) mod hlr_api;
 pub(crate) mod vista;
 pub mod linetypes;
 pub mod link_io;
+pub(crate) mod mount_archive;
+mod mount_layout;
 pub mod links;
 pub mod link_meshes;
 pub mod placement_walks;
