@@ -186,18 +186,24 @@ fn sync_edit_context<'py>(a: &Args<'py>) -> Reply<'py> {
     }
     let mode = view.getattr("source_viewport")?.getattr_opt("edit_rest_mode")?.unwrap_or("fade".into_bound_py_any(py)?);
     let edit_group = view.getattr("scene")?.getattr("edit_group")?;
-    let signature = (id(&packed), id(&edit_group), &mode).into_bound_py_any(py)?;
+    // A private template occurrence is absent from the document pack. The placed
+    // occurrence supplies its pickable rows. A drawer hover replaces only their drawing.
+    let viewport = view.getattr("source_viewport")?;
+    let subject = viewport.getattr_opt("_template_placement")?.filter(|g|!g.is_none()).unwrap_or_else(||edit_group.clone());
+    let replace_subject = !edit_group.is_none() && view.getattr_opt("_template_hover")?.is_some_and(|v| v.is_truthy().unwrap_or(false));
+    let signature = (id(&packed), id(&edit_group), &mode, replace_subject).into_bound_py_any(py)?;
     if signature.eq(attr(&view, "_rest_signature")?)? {
         return Ok(none(py));
     }
-    let rows = py.import("views.wgpu_edit_context")?.call_method1("rest_rows", (packed.getattr("groups")?, &edit_group))?;
+    let rows = py.import("views.wgpu_edit_context")?.call_method1("rest_rows", (packed.getattr("groups")?, &subject))?;
     let before = Instant::now();
     // Always: a reset signature (an incremental update clears it) does not
     // mean the renderer holds no rest bits. Skipping the call when there
     // were no rows left the whole model hidden after leaving a group with
     // "hide" (and faded with "fade"). The native call is one pass over the
     // flags and writes nothing when they are unchanged.
-    renderer.call_method1("set_rest", (&rows, &mode))?;
+    if replace_subject { renderer.call_method1("set_rest", (&rows, &mode, true))?; }
+    else { renderer.call_method1("set_rest", (&rows, &mode))?; }
     view.setattr("rest_write_ms", ms(before))?;
     let np = py.import("numpy")?;
     let flags = packed.getattr("instances")?.get_item("info")?.get_item((pyo3::types::PySlice::full(py), 2))?;

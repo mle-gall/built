@@ -118,7 +118,7 @@ fn beside(r: &Readback, size: egui::Vec2) -> Pos2 {
 }
 
 /// A named dimension is set where its second face was picked.
-pub(crate) fn template_dimension(ctx: &egui::Context, anchor: Pos2, out: &mut Vec<String>) {
+pub(crate) fn template_dimension(ctx: &egui::Context, anchor: Pos2, distance: Option<f64>, out: &mut Vec<String>) {
     egui::Area::new("template dimension".into()).order(egui::Order::Foreground)
         .fixed_pos(anchor).constrain(true).show(ctx, |ui| {
         super::kit::drawer_frame().show(ui, |ui| {
@@ -126,6 +126,7 @@ pub(crate) fn template_dimension(ctx: &egui::Context, anchor: Pos2, out: &mut Ve
             let id = ui.make_persistent_id("dimension parameter");
             let (mut name,mut moves,mut scope) = ui.data(|d| d.get_temp::<(String,usize,usize)>(id)).unwrap_or_default();
             super::kit::caption_plain(ui,"Make a parameter");
+            if let Some(mm)=distance {super::kit::prop_row(ui,"Length",&format!("{mm:.1} mm"));}
             let entry = ui.add(super::kit::field(&mut name).hint_text("Name"));
             if ui.data(|d| d.get_temp::<(String,usize,usize)>(id)).is_none() { entry.request_focus(); }
             super::kit::property_control(ui,"Set by",|ui| super::kit::choice(ui,"parameter scope",&mut scope,&["Each copy","Type"]));

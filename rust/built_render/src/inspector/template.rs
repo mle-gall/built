@@ -241,6 +241,86 @@ fn vocabulary(data: &Value) -> Vocabulary {
     }
 }
 
+/// Guides belong to the editing session. Their projected positions follow the camera.
+pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut Vec<String>) {
+    let d = &data["selection"]["templateEditor"];
+    let painter = ctx
+        .layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            "template guides".into(),
+        ))
+        .with_clip_rect(bounds);
+    for (i, g) in rows(&data["templateGuides"]).iter().enumerate() {
+        let points: Option<Vec<_>> = rows(&g["points"])
+            .iter()
+            .map(|p| {
+                Some(egui::pos2(
+                    p.get(0)?.as_f64()? as f32,
+                    p.get(1)?.as_f64()? as f32,
+                ))
+            })
+            .collect();
+        let Some(points) = points else { continue };
+        if points.len() == 8 {
+            for j in 0..8 {
+                for bit in [1, 2, 4] {
+                    if j & bit == 0 {
+                        painter.line_segment(
+                            [points[j], points[j | bit]],
+                            egui::Stroke::new(1.5_f32, tokens::ERROR),
+                        );
+                    }
+                }
+            }
+            painter.text(
+                points[7],
+                egui::Align2::LEFT_BOTTOM,
+                format!("{} · {}", label(&g["name"]), label(&g["reason"])),
+                tokens::meta(),
+                tokens::ERROR,
+            );
+        } else if let [a, b] = points.as_slice() {
+            painter.line_segment([*a, *b], egui::Stroke::new(1.25_f32, tokens::DIM));
+            let mid = a.lerp(*b, 0.5);
+            if !bounds.contains(mid) {
+                continue;
+            }
+            if let Some(p) = rows(&d["params"]).iter().find(|p| p["key"] == g["key"]) {
+                egui::Area::new(egui::Id::new((
+                    "template measure",
+                    &d["template"]["uid"].as_str(),
+                    i,
+                )))
+                .fixed_pos(mid)
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    let id = ui.make_persistent_id("edit measurement");
+                    let mut editing = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+                    if editing {
+                        super::kit::drawer_frame().show(ui, |ui| {
+                            ui.set_width(150.);
+                            if let Some(v) = edit_cell(ui, None, &text(&p["expr"]), &vocabulary(d))
+                            {
+                                set_expression(out, p, &v);
+                                editing = false;
+                            }
+                            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                                editing = false;
+                            }
+                        });
+                    } else if kit::chip_button(
+                        ui,
+                        &format!("{} · {} mm", text(&g["name"]), text(&p["expr"])),
+                    ) {
+                        editing = true;
+                    }
+                    ui.data_mut(|d| d.insert_temp(id, editing));
+                });
+            }
+        }
+    }
+}
+
 impl Editor {
     pub fn inspector(&mut self, ui: &mut Ui, selection: &Value, out: &mut Vec<String>) {
         let d = &selection["templateEditor"];
@@ -263,13 +343,10 @@ impl Editor {
             }
         });
         let parts = rows(&t["values"]["contents"]);
-        if let Some(part) = parts
+        let picked = parts
             .iter()
-            .find(|p| p["name"].is_string() && p["name"] == selection["partName"])
-        {
-            self.part = text(&part["key"]);
-        }
-        if let Some(part) = parts.iter().find(|p| p["key"] == self.part) {
+            .find(|p| p["name"].is_string() && p["name"] == selection["partName"]);
+        if let Some(part) = picked.or_else(|| parts.iter().find(|p| p["key"] == self.part)) {
             if kit::quiet(ui, "Back to template").clicked() {
                 self.part.clear();
                 send(out, "template.focus", Value::Null);
@@ -462,18 +539,12 @@ impl Editor {
             for r in &mut grid.rows {
                 let failed = rows(&d["results"])
                     .iter()
-                    .any(|v| v["type"] == r.id && v["reason"].is_string());
-                let draft = type_rows
-                    .iter()
-                    .any(|v| v["id"] == r.id && v["draft"].is_object());
-                r.cells.insert(
-                    0,
-                    if failed || draft {
-                        format!("⚑ {}", r.id)
-                    } else {
-                        r.id.clone()
-                    },
-                );
+                    .find(|v| v["type"] == r.id)
+                    .and_then(|v| v["reason"].as_str());
+                if let Some(reason) = failed {
+                    r.warning = Some(reason.into());
+                }
+                r.cells.insert(0, r.id.clone());
             }
             for p in rows(&d["params"])
                 .iter()
@@ -491,7 +562,13 @@ impl Editor {
                 }
             }
             let mut events = Vec::new();
-            hovered = kit::type_grid(ui, "template types", &grid, &mut events);
+            hovered = kit::type_list::type_grid_with_formulas(
+                ui,
+                "template types",
+                &grid,
+                &mut events,
+                Some(&vocabulary(d)),
+            );
             for event in events {
                 if let kit::GridEvent::Row(action, id) = &event {
                     if action == "del" {
@@ -507,6 +584,17 @@ impl Editor {
                     }
                 }
                 if let kit::GridEvent::Cell(id, col, v) = event {
+                    if v.starts_with('=') {
+                        let key = table
+                            .columns
+                            .iter()
+                            .find(|c| c.key == col && !c.drives.is_empty())
+                            .map_or(col.as_str(), |c| c.drives.as_str());
+                        if let Some(p) = rows(&d["params"]).iter().find(|p| p["key"] == key) {
+                            set_expression(out, p, &v);
+                            continue;
+                        }
+                    }
                     if let Some(row) = rows(&t["types"]["rows"]).iter().find(|r| r["id"] == id) {
                         let mut next = row.clone();
                         next["values"][col] =
@@ -528,17 +616,35 @@ impl Editor {
         if data["templateChecks"].is_array() {
             let checks = rows(&data["templateChecks"]);
             let mut failures = 0;
-            for row in checks.iter().filter(|r| !r["reason"].is_null()) {
-                failures += 1;
-                ui.colored_label(
-                    tokens::WARN,
-                    format!(
-                        "{} · {} · {}",
-                        text(&row["type"]),
-                        text(&row["case"]),
-                        text(&row["reason"])
-                    ),
-                );
+            let mut shown = std::collections::BTreeSet::new();
+            egui::ScrollArea::vertical()
+                .id_salt("template failures")
+                .max_height(90.)
+                .show(ui, |ui| {
+                    for row in checks.iter().filter(|r| r["reason"].is_string()) {
+                        failures += 1;
+                        if shown.insert((text(&row["type"]), text(&row["reason"]))) {
+                            ui.colored_label(
+                                tokens::WARN,
+                                format!(
+                                    "{} · {} · {}",
+                                    text(&row["type"]),
+                                    text(&row["case"]),
+                                    text(&row["reason"])
+                                ),
+                            );
+                        }
+                    }
+                });
+            if failures != 0 {
+                for check in rows(&t["values"]["checks"]) {
+                    let name = check["name"].as_str().unwrap_or(label(&check["key"]));
+                    if let Some(v) = field(ui, name, label(&check["test"]), &vocabulary(d)) {
+                        let mut next = check.clone();
+                        next["test"] = json!(v);
+                        op(out, "check_set", &check["key"], next);
+                    }
+                }
             }
             if failures != 0 && kit::quiet(ui, "Edit parameter limits").clicked() {
                 self.tab = 1;
@@ -602,7 +708,7 @@ mod tests {
                 let mut editor = Editor::default();
                 let mut out = vec![];
                 match board {
-                    2 => crate::ui::value_field::template_dimension(ui.ctx(),egui::pos2(32.,32.),&mut out),
+                    2 => crate::ui::value_field::template_dimension(ui.ctx(),egui::pos2(32.,32.),Some(1800.),&mut out),
                     5 | 6 => editor.table(ui,&json!({"selection":selection,"templateChecks":[
                         {"type":"600","case":"default","reason":"Rail: width outside [900, 2400]"}]}),&mut out),
                     _ => {

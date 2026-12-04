@@ -219,13 +219,36 @@ fn on_click<'py>(a: &Args<'py>) -> Reply<'py> {
             None => Ok(glam::DMat4::IDENTITY),
         }
     };
-    let frame = matrix(&placement)?.inverse() * matrix(&hit.get_item(1)?)?;
+    let picked = hit.get_item(1)?;
+    let owner = optional(&picked, "source_occurrence")?;
+    let context = vp.getattr("_template_context")?;
+    let scene = vp.getattr("scene")?;
+    if !owner.is_none() && !owner.is(&placement) && !owner.is(&context) {
+        let path = scene.call_method1("occurrence_path", (&owner,))?;
+        let within = if path.is_none() {
+            let roots = PyList::new(py, [&context])?;
+            imported(py, "built_core")?
+                .call_method1("purge_iter_groups", (roots,))?
+                .try_iter()?
+                .try_fold(false, |found, item| {
+                    Ok::<_, PyErr>(found || item?.is(&owner))
+                })?
+        } else {
+            path.contains(placement.getattr("uid")?)? || path.contains(context.getattr("uid")?)?
+        };
+        if !within {
+            vp.call_method1("flash_status", ("Pick a face of the template",))?;
+            return Ok(none(py));
+        }
+    }
+    let base = matrix(&placement)?;
+    let frame = base.inverse() * matrix(&picked)?;
     let normal = frame
         .inverse()
         .transpose()
         .transform_vector3(crate::math::xyz(&face.call_method0("normal")?)?);
     let point = frame.transform_point3(crate::math::xyz(&face.call_method0("centroid")?)?) * 1000.;
-    let spec = fields!(py;"point"=>point.to_array(),"normal"=>normal.to_array());
+    let spec = fields!(py;"point"=>point.to_array(),"normal"=>normal.to_array(),"world"=>base.transform_point3(point / 1000.).to_array());
     if !optional(&tool, "_template_pick_session")?.is(&session)
         || optional(&tool, "_template_face_a")?.is_none()
     {
@@ -233,9 +256,21 @@ fn on_click<'py>(a: &Args<'py>) -> Reply<'py> {
         tool.setattr("_template_face_a", spec)?;
         vp.call_method1("flash_status", ("Pick the second parallel face",))?;
     } else {
+        let a = tool.getattr("_template_face_a")?;
+        let n = crate::math::xyz(&a.get_item("normal")?)?.normalize();
+        let distance = (point - crate::math::xyz(&a.get_item("point")?)?)
+            .dot(n)
+            .abs();
+        if n.dot(normal.normalize()).abs() < 1. - 1e-8 || distance < 1e-6 {
+            vp.call_method1(
+                "flash_status",
+                ("Pick a different face parallel to the first",),
+            )?;
+            return Ok(none(py));
+        }
         tool.setattr("_template_face_b", spec)?;
         let view = vp.getattr("view")?;
-        let json = imported(py, "json")?.call_method1("dumps", ([x, y],))?;
+        let json = imported(py, "json")?.call_method1("dumps", ([x, y, distance],))?;
         view.getattr("renderer")?
             .call_method1("ui_panel_set", ("templateDimension", json))?;
     }

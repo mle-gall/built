@@ -2314,7 +2314,7 @@ impl Ui {
                     ui.push_id(&self.active, |ui| self.panels.bevel(ui, &mut self.actions));
                 }
                 DrawerMode::Form => self.drawer_form(ui),
-                DrawerMode::Template => self.panels.template.table(ui,&self.panels.data,&mut self.actions),
+                DrawerMode::Template => { ui.push_id(self.panels.data["selection"]["templateSession"].as_str(), |ui| self.panels.template.table(ui,&self.panels.data,&mut self.actions)); }
             }
         });
     }
@@ -3059,7 +3059,7 @@ impl Ui {
                     }
                     if self.panels.data["selection"]["templateEditor"].is_object() {
                         egui::ScrollArea::vertical().id_salt("template inspector").auto_shrink([false,false]).show(ui, |ui| {
-                            self.panels.template.inspector(ui,&self.panels.data["selection"],&mut cmds);
+                            ui.push_id(self.panels.data["selection"]["templateSession"].as_str(),|ui| self.panels.template.inspector(ui,&self.panels.data["selection"],&mut cmds));
                         });
                         return;
                     }
@@ -3565,10 +3565,14 @@ impl Ui {
                 if !self.review && !sheet_up { self.junction_capture_layer(ctx, screen); }
                 if !sheet_up {
                     self.cursor_value(ctx, screen);
+                    if self.panels.data["selection"]["templateEditor"].is_object() {
+                        let bounds=self.drawer_bounds(ctx,screen);
+                        crate::inspector::template::guides(ctx,bounds,&self.panels.data,&mut self.actions);
+                    }
                     let pos = &self.panels.data["templateDimension"];
                     if self.active == "dimension" && self.panels.data["selection"]["templateEditor"].is_object() {
                         if let (Some(x),Some(y)) = (pos.get(0).and_then(|v|v.as_f64()),pos.get(1).and_then(|v|v.as_f64())) {
-                            value_field::template_dimension(ctx,pos2(x as f32,y as f32),&mut self.actions);
+                            value_field::template_dimension(ctx,pos2(x as f32,y as f32),pos.get(2).and_then(|v|v.as_f64()),&mut self.actions);
                         }
                     }
                 }

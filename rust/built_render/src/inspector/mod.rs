@@ -1,7 +1,7 @@
 //! Native inspector and tool controls. Input snapshots belong to one document.
 pub(crate) mod bevel;
 mod parts;
-mod template;
+pub(crate) mod template;
 mod records;
 mod role;
 mod types;
@@ -149,8 +149,10 @@ fn number(
 
 impl Panels {
     pub fn set(&mut self, key: &str, data: Value) {
-        if key == "selection" && self.data[key]["templateEditor"]["template"]["uid"] != data["templateEditor"]["template"]["uid"] {
+        if key == "selection" && self.data[key]["templateSession"] != data["templateSession"] {
             self.data["templateDimension"] = Value::Null;
+            self.data["templateGuides"] = Value::Null;
+            self.data["templateLayoutNext"] = Value::Null;
             self.template = Default::default();
             self.data["templateChecks"] = Value::Null;
         }

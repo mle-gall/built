@@ -1,6 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 
+/// Reproject editor-only dimensions and failed type bounds when the camera moves.
+pub(super) fn project_guides(view: &Bound<'_, PyAny>, session: &Bound<'_, PyAny>) -> PyResult<()> {
+    let py = view.py();
+    let mut groups = Vec::new();
+    for key in ["_template_dimensions", "_template_boxes"] {
+        if let Some(list) = opt(view, key) {
+            groups.push(list);
+        }
+    }
+    if groups.is_empty() {
+        return Ok(());
+    }
+    let key = (
+        id_of(session),
+        opt(view, "_last_camera"),
+        view.call_method0("width")?,
+        view.call_method0("height")?,
+    )
+        .into_pyobject(py)?;
+    if opt(view, "_template_guide_key").is_some_and(|k| k.eq(&key).unwrap_or(false)) {
+        return Ok(());
+    }
+    let projected = PyList::empty(py);
+    let vec = py.import("built_core")?.getattr("Vec3")?;
+    for list in groups {
+        for guide in list.try_iter()? {
+            let item = guide?;
+            let points = PyList::empty(py);
+            for point in item.get_item("points")?.try_iter()? {
+                points.append(view.call_method1("_world_to_pixel", (vec.call1((point?,))?,))?)?;
+            }
+            let copy = item.call_method0("copy")?;
+            copy.set_item("points", points)?;
+            projected.append(copy)?;
+        }
+    }
+    send(view, "templateGuides", projected.as_any())?;
+    view.setattr("_template_guide_key", key)
+}
+
 fn preview_staged(view: &Bound<'_, PyAny>, reply: &Bound<'_, PyAny>) -> PyResult<()> {
     if let Ok(reason) = reply.get_item("reason") {
         view.getattr("source_viewport")?
@@ -115,6 +155,34 @@ pub(super) fn action(
                     }
                 }
             }
+            let dimensions = opt(view, "_template_dimensions")
+                .map(|v| v.cast_into::<PyList>())
+                .transpose()?
+                .unwrap_or_else(|| PyList::empty(py));
+            let guide = PyDict::new(py);
+            let name = value.get_item("name")?;
+            let params = reply.get_item("inspector")?.get_item("params")?;
+            for p in params.try_iter()? {
+                let p = p?;
+                if p.get_item("key")?.eq(&name)?
+                    || p.get_item("name")
+                        .is_ok_and(|v| v.eq(&name).unwrap_or(false))
+                {
+                    guide.set_item("key", p.get_item("key")?)?;
+                    break;
+                }
+            }
+            guide.set_item("name", name)?;
+            guide.set_item(
+                "points",
+                (
+                    tool.getattr("_template_face_a")?.get_item("world")?,
+                    tool.getattr("_template_face_b")?.get_item("world")?,
+                ),
+            )?;
+            dimensions.append(guide)?;
+            view.setattr("_template_dimensions", dimensions)?;
+            view.setattr("_template_guide_key", py.None())?;
             preview_staged(view, &reply)?;
             tool.setattr("_template_face_a", py.None())?;
             tool.setattr("_template_pick_session", py.None())?;
@@ -130,6 +198,9 @@ pub(super) fn action(
         "preview" | "layout" | "layout_more" => {
             let tools = view.getattr("tools")?;
             if verb != "layout_more" {
+                view.setattr("_template_hover", false)?;
+                view.setattr("_template_boxes", PyList::empty(py))?;
+                view.setattr("_template_guide_key", py.None())?;
                 view.setattr("_template_layout_groups", py.None())?;
                 send(view, "templateLayoutNext", &py.None().into_bound(py))?;
             }
@@ -149,7 +220,20 @@ pub(super) fn action(
                 };
                 let base = vp.getattr("_template_placement")?.getattr("xform")?;
                 if verb == "preview" {
-                    let group = api.call_method1("template_preview", (&session, value))?;
+                    let group = match api.call_method1("template_preview", (&session, value)) {
+                        Ok(g) => g,
+                        Err(err) if err.is_instance_of::<pyo3::exceptions::PyValueError>(py) => {
+                            vp.call_method1("flash_status", (err.value(py).str()?,))?;
+                            tools.call_method1(
+                                "begin_groups_preview",
+                                (PyList::new(py, [session.getattr("copy")?])?, true),
+                            )?;
+                            vp.call_method0("update")?;
+                            return Ok(());
+                        }
+                        Err(err) => return Err(err),
+                    };
+                    view.setattr("_template_hover", value)?;
                     group.setattr("xform", base)?;
                     groups.append(group)?;
                 } else {
@@ -173,6 +257,30 @@ pub(super) fn action(
                                 frame.call_method1("translate", (delta[0], delta[1], delta[2]))?;
                                 group.setattr("xform", frame)?;
                                 groups.append(group)?;
+                            } else if let Ok(reason) = item.get_item("reason") {
+                                let [x, y, z]: [f64; 3] = item.get_item("offset")?.extract()?;
+                                let corners = PyList::empty(py);
+                                let vec = py.import("built_core")?.getattr("Vec3")?;
+                                for i in 0..8 {
+                                    let local = vec.call1((
+                                        x + 0.1 * f64::from(i & 1),
+                                        y + 0.1 * f64::from((i >> 1) & 1),
+                                        z + 0.1 * f64::from((i >> 2) & 1),
+                                    ))?;
+                                    let world = if base.is_none() {
+                                        local
+                                    } else {
+                                        base.call_method1("map", (local,))?
+                                    };
+                                    corners.append(world.call_method0("toTuple")?)?;
+                                }
+                                let guide = PyDict::new(py);
+                                guide.set_item("points", corners)?;
+                                guide.set_item("name", item.get_item("type")?)?;
+                                guide.set_item("reason", reason)?;
+                                view.getattr("_template_boxes")?
+                                    .call_method1("append", (guide,))?;
+                                view.setattr("_template_guide_key", py.None())?;
                             }
                         }
                         if batch.len()? == 8 && offset + 8 < 64 {

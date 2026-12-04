@@ -76,6 +76,7 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = view.py();
     let scene = win.getattr("viewport")?.getattr("scene")?;
     let selected = scene.getattr("selection")?;
+    if let Some(session) = opt(&win.getattr("viewport")?, "_template_session") { template::project_guides(view, &session)?; }
     let focus = opt(view, "_ui_insp_node").filter(|f| f.is_truthy().unwrap_or(false));
     let stamp = selection_stamp(&scene)?;
     let focused = match &focus {
@@ -108,6 +109,7 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
         let out = PyDict::new(py);
         let inspector = session.getattr("inspector")?;
         inspector.set_item("results", session.getattr("type_values")?)?;
+        out.set_item("templateSession",session.getattr("master")?.getattr("uid")?)?;
         out.set_item("templateEditor", inspector)?;
         out.set_item("templateError",opt(&win.getattr("viewport")?,"_template_error"))?;
         out.set_item("selection_count", selected.len()?)?;

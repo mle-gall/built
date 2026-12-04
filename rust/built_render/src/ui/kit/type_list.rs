@@ -354,6 +354,7 @@ pub struct GridCol {
 #[serde(default)]
 pub struct GridRow {
     pub id: String,
+    pub warning: Option<String>,
     pub cells: Vec<String>,
     /// Cells with a problem (column keys).
     pub bad: Vec<String>,
@@ -381,6 +382,10 @@ pub enum GridEvent {
 /// The type table as an editable grid: a cell commits on Enter or when it
 /// loses focus; a header click opens the column's settings below.
 pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<GridEvent>) -> Option<String> {
+    type_grid_with_formulas(ui,salt,spec,out,None)
+}
+
+pub fn type_grid_with_formulas(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<GridEvent>, vocabulary: Option<&built_types::completion::Vocabulary>) -> Option<String> {
     let mut hovered = None;
     let n = spec.columns.len();
     let w = ui.available_width();
@@ -414,8 +419,10 @@ pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<G
             let row_rect = ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let (nr, resp) = ui.allocate_exact_size(vec2(id_w, PROP_H + 2.0), Sense::click());
-                let g = ui.painter().layout_no_wrap((k + 1).to_string(), meta(), FAINT);
-                leading(ui.painter(), nr, nr.min.x + 2.0, g, FAINT);
+                let (mark, color) = if r.warning.is_some() { ("⚑".into(), WARN) } else { ((k + 1).to_string(), FAINT) };
+                let g = ui.painter().layout_no_wrap(mark, meta(), color);
+                leading(ui.painter(), nr, nr.min.x + 2.0, g, color);
+                if let Some(reason) = &r.warning {resp.clone().on_hover_text(reason);}
                 resp.context_menu(|ui| {
                     if ui.button("Duplicate row").clicked() {
                         out.push(GridEvent::Row("dup".into(), r.id.clone()));
@@ -441,10 +448,36 @@ pub fn type_grid(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, out: &mut Vec<G
                     let bad = r.bad.contains(&c.key);
                     let resp = ui.add_sized([cw, PROP_H + 2.0], egui::TextEdit::singleline(&mut text).id(id).font(body())
                         .margin(egui::Margin::symmetric(4, 1)).text_color(if bad { ERROR } else { INK }));
-                    if resp.changed() {
+                    let popup=id.with("completion");
+                    let mut picking=false;
+                    if let Some(vocab)=vocabulary.filter(|_| text.starts_with('=')) {
+                        let under_menu=ui.data(|d|d.get_temp::<egui::Rect>(popup))
+                            .is_some_and(|r|ui.input(|i|i.pointer.hover_pos().is_some_and(|p|r.contains(p))));
+                        if resp.has_focus() || under_menu {
+                            let index=egui::TextEdit::load_state(ui.ctx(),id).and_then(|s|s.cursor.char_range()).map_or(text.chars().count(),|r|r.primary.index);
+                            let offset=text.char_indices().nth(index).map_or(text.len(),|(i,_)|i);
+                            let matches=built_types::completion::complete(&text,offset,vocab);
+                            if !matches.is_empty() {
+                                let area=egui::Area::new(popup).order(egui::Order::Foreground).fixed_pos(resp.rect.left_bottom()).show(ui.ctx(),|ui|{
+                                    drawer_frame().show(ui,|ui|{
+                                        for candidate in matches.iter().take(6) {
+                                            if chip_button(ui,&candidate.label) {
+                                                text.replace_range(candidate.replace.clone(),&candidate.insert);
+                                                ui.memory_mut(|m|m.request_focus(id));
+                                                picking=true;
+                                            }
+                                        }
+                                    });
+                                });
+                                ui.data_mut(|d|d.insert_temp(popup,area.response.rect));
+                            }
+                            picking |= under_menu;
+                        }
+                    }
+                    if resp.changed() || picking {
                         ui.data_mut(|d| d.insert_temp(id, text.clone()));
                     }
-                    if resp.lost_focus() {
+                    if resp.lost_focus() && !picking {
                         ui.data_mut(|d| d.remove::<String>(id));
                         if text != cell {
                             out.push(GridEvent::Cell(r.id.clone(), c.key.clone(), text));

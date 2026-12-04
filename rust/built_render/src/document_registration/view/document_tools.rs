@@ -151,6 +151,20 @@ fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
         view.call_method1("_offer_link_source", (linked,))?;
         return Ok(none(py));
     }
+    if let Some(session) = view.getattr_opt("_template_session")?.filter(|s| !s.is_none()) {
+        // Generated parts are edited as template data. Picking their document
+        // occurrence must never start a second transaction on the live mesh.
+        let name=group.getattr("name")?;
+        for part in session.getattr("copy")?.getattr("children")?.try_iter()? {
+            let part=part?;
+            if part.getattr("name")?.eq(&name)? {
+                scene.call_method1("select",(PyList::new(py,[part])?,))?;
+                view.call_method0("notify_scene_changed")?;
+                break;
+            }
+        }
+        return Ok(none(py));
+    }
     let ext = optional(&group, "ext")?;
     let api = py.import("built_core.command_protocol")?;
     let placed = !ext.is_none() && ext.get_item("built.component").is_ok();
@@ -186,6 +200,10 @@ fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
         view.setattr("_template_placement", &group)?;
         view.setattr("_template_master_frame", original_frame)?;
         if let Some(display) = view.getattr_opt("keys_stand_in")?.filter(|d| !d.is_none()) {
+            display.setattr("_template_hover",false)?;
+            display.setattr("_template_dimensions",py.None())?;
+            display.setattr("_template_boxes",py.None())?;
+            display.setattr("_template_guide_key",py.None())?;
             if let Some(tools) = display.getattr_opt("tools")? {
                 let copy = view.getattr("_template_session")?.getattr("copy")?;
                 tools.call_method1("begin_groups_preview",(PyList::new(py,[copy])?,true))?;
