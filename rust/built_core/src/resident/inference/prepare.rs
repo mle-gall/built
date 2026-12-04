@@ -398,7 +398,18 @@ fn patch_store<'p>(
 ) -> PyResult<Option<Obj<'p>>> {
     use crate::store::{keys::Kind, py::PyMeshStore};
     let py = packed.py();
-    if packed.hasattr("_range_plan")? || packed.hasattr("_snap_sources")? || row < 0 {
+    if packed.hasattr("_snap_sources")? || row < 0 {
+        return Ok(None);
+    }
+    // A ranged prototype snaps to all its slots; its tag masks follow
+    // from the plan's runs and the kept edges' tags (refreshed below).
+    use crate::resident::element_ranges::ElementRanges;
+    let plan = packed
+        .getattr_opt("_range_plan")?
+        .map(|p| p.cast_into::<ElementRanges>())
+        .transpose()?;
+    let full = plan.as_ref().and_then(|p| p.borrow().triangle_count(code));
+    if full.is_some() && packed.hasattr("_exact_prototypes")? {
         return Ok(None);
     }
     let Some(groups) = optional(packed.getattr_opt("groups")?) else {
@@ -444,10 +455,28 @@ fn patch_store<'p>(
     };
     let cmd = packed.getattr("commands")?.get_item(code)?;
     let start = cmd.get_item("base")?.extract()?;
-    let count: usize = cmd.get_item("count")?.extract()?;
+    let count: usize = match full {
+        Some(n) => n,
+        None => cmd.get_item("count")?.extract()?,
+    };
     if count % 3 != 0 {
         return Ok(None);
     }
+    let tag_inputs = match &plan {
+        Some(plan) if full.is_some() => {
+            let keep: Vec<bool> = borrowed
+                .inner
+                .live_slots(Kind::Edge)
+                .into_iter()
+                .map(|e| st.eflags.get(e as usize) & mask == 0)
+                .collect();
+            match plan.borrow().snap_inputs(py, code, &keep) {
+                Some(tags) => Some(tags),
+                None => return Ok(None),
+            }
+        }
+        _ => None,
+    };
     let position: PyReadonlyArray2<f32> = packed
         .getattr("vertices")?
         .get_item("pos")?
@@ -512,6 +541,12 @@ fn patch_store<'p>(
         py.detach(|| old.inner.patched(a, b, c, edges))
     };
     super::exact::forget(packed, code)?;
+    if let Some(tags) = tag_inputs {
+        packed
+            .getattr("__dict__")?
+            .call_method1("setdefault", ("_snap_tag_inputs", PyDict::new(py)))?
+            .set_item(code, tags)?;
+    }
     let proto = Bound::new(
         py,
         crate::InstanceProto {
