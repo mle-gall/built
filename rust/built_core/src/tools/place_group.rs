@@ -435,6 +435,16 @@ mod tests {
         assert!(t.invalid, "past the slab's far side");
     }
 
+    #[test]
+    fn the_copys_plan_symbol_is_previewed_where_it_lands() {
+        // A door's arc (its own frame, relative to the anchor) goes with
+        // the copy's wire, mapped the same way.
+        let mut t = PlaceGroup { template: Some("door".into()), segments: vec![[[0., 0., 0.], [0.9, 0., 0.]]], ..Default::default() };
+        let without = t.preview().lines.len();
+        assert!(t.set("plan_symbol", &json!([[[0.06, 0., 0.], [0.06, -0.78, 0.]], [[0.06, -0.78, 0.], [0.84, 0., 0.]]])));
+        assert_eq!(t.preview().lines.len(), without + 2);
+    }
+
     struct Host(Json);
     impl ToolHost for Host {
         fn call(&mut self, verb: &str, _: Json) -> Json {

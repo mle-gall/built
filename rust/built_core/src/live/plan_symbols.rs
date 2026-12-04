@@ -27,6 +27,20 @@ use std::collections::{HashMap, HashSet};
 
 /// What a pack that ships plan symbols requires.
 pub(crate) const FEATURE: &str = "template.plan_symbol.v1";
+/// A copy made for placing (`component_copy`) leaves its symbol here, by
+/// its uid (metres, its own frame), never in the document: the place tool
+/// previews it before the copy is in the model. The last few are kept.
+static PREVIEWS: std::sync::Mutex<Vec<(String, Vec<[[f64; 3]; 2]>)>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn remember_preview(uid: String, lines: Vec<[[f64; 3]; 2]>) {
+    let mut p = PREVIEWS.lock().unwrap_or_else(|e| e.into_inner());
+    p.retain(|(u, _)| *u != uid);
+    if !lines.is_empty() {
+        p.push((uid, lines));
+    }
+    let extra = p.len().saturating_sub(16);
+    p.drain(..extra);
+}
 /// The key a template part's group carries (`ext`), so a plan can leave out
 /// the lines of the parts a symbol hides.
 pub(crate) const PART_EXT: &str = "built.part";
@@ -414,6 +428,10 @@ pub(crate) fn of_group(scene: &Bound<'_, PyAny>, g: &Bound<'_, PyAny>, detail: D
 /// The same for a copy known only by its group (the place tool's): its
 /// model is the document root it hangs under, kept or placed.
 pub(crate) fn of_placed(g: &Bound<'_, PyAny>, detail: Detail) -> PyResult<Vec<[DVec3; 2]>> {
+    let uid: String = g.getattr("uid")?.extract().unwrap_or_default();
+    if let Some((_, lines)) = PREVIEWS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(u, _)| *u == uid) {
+        return Ok(lines.iter().map(|s| s.map(DVec3::from_array)).collect());
+    }
     let Some(state) = component::copy_state(g)? else { return Ok(Vec::new()) };
     let Some(key) = g.getattr_opt("_doc_key")?.and_then(|k| k.extract::<Key>().ok()) else { return Ok(Vec::new()) };
     let root = {

@@ -1965,6 +1965,16 @@ fn component_copy<'p>(
         _ => t.name.clone(),
     };
     def.setattr("name", name)?;
+    // What the place tool previews with it: its plan symbol, worked out
+    // here where the model is known (a copy being placed is not in it yet).
+    use super::plan_symbols as symbols;
+    let lines: Vec<[[f64; 3]; 2]> = symbols::chosen(&t, &r, symbols::Detail::Fine)
+        .ok()
+        .flatten()
+        .and_then(|s| symbols::evaluate(&t, &s, &r).ok())
+        .map(|l| symbols::segments(&l).into_iter().map(|s| s.map(|p| p.to_array())).collect())
+        .unwrap_or_default();
+    symbols::remember_preview(def.getattr("uid")?.extract().unwrap_or_default(), lines);
     Ok(def)
 }
 
