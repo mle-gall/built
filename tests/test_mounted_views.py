@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A host owns its draw rows, pick handles, precision frame and journal cursor."""
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 
@@ -58,7 +60,8 @@ def test_two_hosts_update_one_prototype_and_resume(tmp_path, far):
         assert host.content_version == clean
         delta = updates.diff(host)
         assert delta is not None
-        updates.apply(*delta)
+        with patch.object(host, "repeated_uids", side_effect=AssertionError("walked host for a replacement")):
+            updates.apply(*delta)
         assert len(updates.changed) == 1
         assert list(packed.uids) == picks and len(packed.commands) == n
         assert wrapper in host.selection and wrapper.children[0].mesh is unrelated
@@ -66,7 +69,8 @@ def test_two_hosts_update_one_prototype_and_resume(tmp_path, far):
         assert ids(wrapper.mesh) == ids(editor.mesh)
         fresh = built_core.pack_scene(host)
         for label in ("commands", "edge_commands"):
-            np.testing.assert_array_equal(getattr(packed, label)["count"], getattr(fresh, label)["count"])
+            for field in ("count", "start"):
+                np.testing.assert_array_equal(getattr(packed, label)[field], getattr(fresh, label)[field])
         assert not built_core.poll_mounted_sources(host)
 
     edge(history, 4)
@@ -74,6 +78,35 @@ def test_two_hosts_update_one_prototype_and_resume(tmp_path, far):
     edge(history, 6)
     frame(0)
     frame(1)
+
+
+def test_selected_mount_outline_grows_and_shrinks(tmp_path, native_host):
+    from built_core.group import oriented_box_corners
+
+    path, editor = model(tmp_path)
+    history = History(editor)
+    host = native_host.viewport.scene
+    host.clear()
+    wrapper = mount(host, path)
+    wrapper.xform = moved(123, 42)
+    wrapper.xform.rotate(37, 0, 0, 1)
+    host.select([wrapper])
+    view = native_host.view
+
+    def outline():
+        view.set_scene(host)
+        view._selection_box_vertices()
+        cached = [p.toTuple() for p in view._selection_boxes[wrapper]]
+        expected = oriented_box_corners(*native_host.viewport._compute_obb(wrapper))
+        np.testing.assert_allclose(cached, [p.toTuple() for p in expected])
+        return np.array(cached)
+
+    original = outline()
+    edge(history, 12)
+    assert built_core.poll_mounted_sources(host)
+    assert not np.allclose(outline(), original)
+    assert history.undo() and built_core.poll_mounted_sources(host)
+    np.testing.assert_allclose(outline(), original)
 
 
 def test_nested_geometry_uses_leaf_keys(tmp_path):

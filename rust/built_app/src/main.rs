@@ -1367,6 +1367,19 @@ fn check(args: &Args) -> i32 {
 }
 
 fn main() {
+    // Darwin reads allocator options before main. Start the model process with
+    // prompt reclamation of empty regions left by large CPU/GPU staging packs.
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("MallocSpaceEfficient").is_none() {
+        use std::os::unix::process::CommandExt;
+        if let Ok(exe) = std::env::current_exe() {
+            let error = std::process::Command::new(exe)
+                .args(std::env::args_os().skip(1))
+                .env("MallocSpaceEfficient", "1")
+                .exec();
+            eprintln!("[built] allocator startup: {error}");
+        }
+    }
     // Transitional launch environment, before starting threads or embedded Python.
     for (key, value) in std::env::vars_os() {
         if let Some(suffix) = key.to_str().and_then(|k| k.strip_prefix(concat!("INGE", "TRAZO_"))) {

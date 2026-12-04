@@ -743,6 +743,11 @@ pub(super) fn selection_box_segments<'py>(a: &Args<'py>) -> Reply<'py> {
         return Ok(no_boxes);
     }
     let groups = selected_groups(&view)?;
+    if let Some(old) = view.getattr_opt("_linked_outline")? {
+        if groups.len() != 1 || !old.get_item(0)?.is(&groups.get_item(0)?) {
+            view.delattr("_linked_outline")?;
+        }
+    }
     if groups.is_empty() {
         return Ok(no_boxes);
     }
@@ -790,7 +795,10 @@ pub(super) fn selection_box_segments<'py>(a: &Args<'py>) -> Reply<'py> {
     for group in shown.iter() {
         let mut corners = cache.call_method1("get", (&group,))?;
         if corners.is_none() {
-            corners = corners_of.call1(positional(&measure.call1((&group,))?)?)?;
+            corners = match if groups.len() == 1 { super::linked_outline::corners(&view, &group)? } else { None } {
+                Some(corners) => corners,
+                None => corners_of.call1(positional(&measure.call1((&group,))?)?)?,
+            };
             cache.set_item(&group, &corners)?;
         }
         parts.append(pairs_of(py, interaction(py)?.call_method1("_box_edge_vertices", (corners,))?)?)?;

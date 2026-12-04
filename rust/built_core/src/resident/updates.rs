@@ -561,6 +561,7 @@ impl InstanceUpdates {
         // prototype a mesh has. One mesh may be drawn plain, under an
         // inherited texture/opacity/tag effect and as a face-me sprite.
         let variants = PyDict::new(py);
+        let lookup_keys = PyDict::new(py);
         let paints = match packed.getattr("prototype_paints")? {
             paints if paints.is_truthy()? => paints.cast_into::<PyDict>()?,
             _ => PyDict::new(py),
@@ -568,6 +569,7 @@ impl InstanceUpdates {
         let lookup = packed.getattr("prototype_lookup")?;
         if lookup.is_truthy()? {
             for (key, code) in lookup.cast_into::<PyDict>()?.iter() {
+                lookup_keys.call_method1("setdefault", (key.get_item(0)?, PySet::empty(py)?))?.call_method1("add", (&key,))?;
                 if code.extract::<i64>()? >= 0 {
                     let of_mesh = variants.call_method1("setdefault", (key.get_item(0)?, PyDict::new(py)))?;
                     of_mesh.set_item(&code, (paints.call_method1("get", (&code,))?, key.get_item(2)?))?;
@@ -575,6 +577,7 @@ impl InstanceUpdates {
             }
         }
         s.setattr("variants", variants)?;
+        s.setattr("lookup_keys", lookup_keys)?;
         // The rows' keys, prototypes, live keys and world boxes
         // (resident_rows.rs); also the view's uid_rows mapping.
         let instances = packed.getattr("instances")?;
@@ -933,6 +936,7 @@ impl InstanceUpdates {
             dict(s, "meshes")?.set_item(id(mesh), &old)?;
         }
         packed.getattr("prototype_lookup")?.set_item(key, code)?;
+        dict(s, "lookup_keys")?.call_method1("setdefault", (id(mesh), PySet::empty(py)?))?.call_method1("add", (key,))?;
         dict(s, "variants")?.call_method1("setdefault", (id(mesh), PyDict::new(py)))?.set_item(code, (paint, mode))?;
         fresh.set_item(code, mesh)?;
         if packed.call_method1("append_prototype", (anchor,))?.extract::<usize>()? != code {
@@ -1602,13 +1606,16 @@ impl InstanceUpdates {
         }
         let mounted = attr(s, "mounted_replacement")?.is_truthy()? && prepared.is_none();
         let wide = PyDict::new(py);
-        if mounted {
-            for frame in packed.getattr("_wide_frames")?.try_iter()? {
+        if let Some(frames) = packed.getattr_opt("_wide_frames")?.filter(|frames| prepared.is_none() && any_changed && frames.len().unwrap_or(0) > 0) {
+            let changed_codes = PySet::empty(py)?;
+            for entry in changed.try_iter()? { changed_codes.add(entry?.get_item(2)?)?; }
+            for frame in frames.try_iter()? {
                 let frame = frame?;
-                wide.set_item(frame.get_item(0)?, frame)?;
+                if changed_codes.contains(frame.get_item(0)?)? { wide.set_item(frame.get_item(0)?, frame)?; }
             }
         }
-        let patched = if !mounted && any_changed && prepared.is_none() && !tagged_edit {
+        let framed = mounted || !wide.is_empty();
+        let patched = if !framed && any_changed && prepared.is_none() && !tagged_edit {
             let mut cache = slf.borrow_mut().plain.take();
             let applied = super::plain_edit::apply(s, &changed, renderer.as_ref(), &mut cache)?;
             slf.borrow_mut().plain = cache;
@@ -1651,13 +1658,13 @@ impl InstanceUpdates {
                                 prototype.setattr("xform", py.import("formats.built")?.call_method1("placement", (world.call_method0("ravel")?,))?)?;
                             }
                         }
-                        if mounted {
+                        if framed {
                             anchors.set_item(id(&prototype), packed.getattr("prototype_origins")?.get_item(&code)?)?;
                         }
                         paints.set_item(id(&prototype), variant.get_item(0)?)?;
                         prototypes.append(prototype)?;
                     }
-                    let baked = if mounted {
+                    let baked = if framed {
                         let focus = (!wide.is_empty()).then(|| packed.getattr("bake_focus")).transpose()?;
                         super::pack::mounted_prototypes(&s.getattr("scene")?, &prototypes, &paints, &anchors,
                             &packed, focus, s.getattr("_hidden_tags")?.cast_into()?)?.into_any()
@@ -1689,7 +1696,7 @@ impl InstanceUpdates {
             for (row, group) in baked.getattr("groups")?.try_iter()?.enumerate() {
                 baked_row.set_item(id(&group?), row)?;
             }
-            if mounted && !wide.is_empty() {
+            if !wide.is_empty() {
                 let frames = packed.getattr("_wide_frames")?.cast_into::<PyList>()?;
                 for (i, entry) in changed.try_iter()?.enumerate() {
                     let entry = entry?;
@@ -1973,10 +1980,10 @@ impl InstanceUpdates {
         if !written && !any_changed && !removed.is_truthy()? {
             return Ok(());
         }
-        // A rebake keeps membership but re-anchors its prototypes' ranges:
-        // recompute the starts then too.
+        // Mounted replacements reuse the existing codes and placement rows.
+        // Their new vertex and index offsets leave instance starts intact.
         let commands = packed.getattr("commands")?;
-        if membership_changed || any_changed {
+        if membership_changed || (any_changed && !mounted) {
             let starts = resident.call_method1("starts", (commands.len()?,))?;
             for table in ["commands", "edge_commands", "hidden_commands", "hidden_edge_commands"] {
                 packed.getattr(table)?.set_item("start", &starts)?;

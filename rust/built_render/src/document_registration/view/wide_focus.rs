@@ -14,19 +14,13 @@ pub(super) fn frames_edited(view: &Obj<'_>, tracker: &Obj<'_>) -> PyResult<bool>
     }
     let ids = tracker.getattr("spatial_rows")?;
     let removed = tracker.getattr("removed")?;
-    let changed = tracker.getattr("changed")?;
     let resident = tracker.getattr("resident")?;
     let touched = pyo3::types::PySet::empty(view.py())?;
     touched.call_method1("update", (ids,))?;
     touched.call_method1("update", (removed,))?;
-    let meshes = pyo3::types::PySet::empty(view.py())?;
-    for entry in changed.try_iter()? {
-        meshes.add(entry?.get_item(0)?.as_ptr() as usize)?;
-    }
     for frame in frames.try_iter()? {
         let frame = frame?;
-        if meshes.contains(frame.get_item(1)?.as_ptr() as usize)?
-            || !touched
+        if !touched
                 .call_method1(
                     "isdisjoint",
                     (resident.call_method1("members", (frame.get_item(0)?,))?,),

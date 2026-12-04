@@ -389,11 +389,14 @@ fn row_runs(ids: Vec<usize>) -> Vec<(usize, usize)> {
 /// vertices a quad. The GPU draws a quad from four vertices through the
 /// shared quad indices, so its row is the indexed command `[indices, 0, 0,
 /// base vertex, first instance]`. `hard` leaves the soft edges out.
+fn gpu_edge_command([count, _, first, instance, hard_count]: [u32; 5], hard: bool) -> [u32; 5] {
+    [if hard { hard_count } else { count }, 0, 0, first / 6 * 4, instance]
+}
+
 fn gpu_commands(template: &[u8], prototypes: usize, hard: bool) -> Vec<u8> {
     let mut out = template.to_vec();
     for row in out.chunks_exact_mut(20).skip(prototypes) {
-        let [count, _, first, instance, hard_count]: [u32; 5] = bytemuck::pod_read_unaligned(row);
-        let drawn = [if hard { hard_count } else { count }, 0, 0, first / 6 * 4, instance];
+        let drawn = gpu_edge_command(bytemuck::pod_read_unaligned(row), hard);
         row.copy_from_slice(bytemuck::bytes_of(&drawn));
     }
     out
@@ -1478,6 +1481,7 @@ impl Renderer {
             s.edge_data.extend_from_slice(&edge);
             s.edge_data.resize(s.edge_data.len() + (slack[2]-lengths[2])*48, 0);
         }
+        let grow_edges = s.edge_data.len() as u64 > s.edge_records.size();
         for (target, length, usage, offset, addition) in [
             (&mut s.vertex, s.vertex_bytes, wgpu::BufferUsages::VERTEX, vertex_base*28, &face[..]),
             (&mut s.index, s.index_data.len(), wgpu::BufferUsages::INDEX, index_base*4, &indices[..]),
@@ -1504,36 +1508,50 @@ impl Renderer {
         face_cmd.first += index_base as u32;
         let mut edge_cmd: [u32;5] = bytemuck::pod_read_unaligned(&commands[20..]);
         edge_cmd[2] += edge_base as u32*6;
-        s.template_data[id*20..(id+1)*20].copy_from_slice(bytemuck::bytes_of(&face_cmd));
-        s.template_data[(id+s.p as usize)*20..(id+s.p as usize+1)*20].copy_from_slice(bytemuck::bytes_of(&edge_cmd));
-        let mut counts = vec![0u32; s.p as usize];
-        for row in s.rows.chunks_exact(80) { counts[u32::from_le_bytes(row[64..68].try_into().unwrap()) as usize] += 1; }
-        let mut start = 0u32;
-        for (i, count) in counts.into_iter().enumerate() {
-            s.template_data[i*20+16..i*20+20].copy_from_slice(&start.to_le_bytes());
-            let offset = (i+s.p as usize)*20+12;
-            s.template_data[offset..offset+4].copy_from_slice(&start.to_le_bytes());
-            start += count;
-        }
-        let soft = gpu_commands(&s.template_data, s.p as usize, false);
-        let hard = gpu_commands(&s.template_data, s.p as usize, true);
-        let quads = widest_edge_row(&s.template_data, s.p as usize).max(1);
+        let added = id == old_count_for_ranges;
+        let face_at = id * 20;
+        let edge_at = (id + s.p as usize) * 20;
+        // Replacing geometry preserves the placement range. A newly appended
+        // prototype has no placements until update_instances assigns them.
+        face_cmd.start = if added { s.n } else {
+            u32::from_le_bytes(s.template_data[face_at + 16..face_at + 20].try_into().unwrap())
+        };
+        edge_cmd[3] = face_cmd.start;
+        s.template_data[face_at..face_at + 20].copy_from_slice(bytemuck::bytes_of(&face_cmd));
+        s.template_data[edge_at..edge_at + 20].copy_from_slice(bytemuck::bytes_of(&edge_cmd));
+        let quads = (edge_cmd[0] as usize / 6).max(1);
         if quads as u64 * 24 > s.quad_index.size() {
             s.quad_index = buffer(&self.device, &quad_indices(quads + quads / 64), wgpu::BufferUsages::INDEX);
         }
-        for (target, data, usage) in [
-            (&mut s.protos, &s.prototype_data, wgpu::BufferUsages::STORAGE),
-            (&mut s.template, &soft, wgpu::BufferUsages::COPY_SRC),
-            (&mut s.hard_template, &hard, wgpu::BufferUsages::COPY_SRC),
-            (&mut s.commands, &soft, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT)] {
-            if data.len() as u64 > target.size() { *target = capacity_buffer(&self.device, data, grown_capacity(target.size() as usize, data.len()), usage | wgpu::BufferUsages::COPY_DST); }
-            else { self.queue.write_buffer(target, 0, data); }
+        if added {
+            // Adding a face row shifts the entire following edge command table.
+            let soft = gpu_commands(&s.template_data, s.p as usize, false);
+            let hard = gpu_commands(&s.template_data, s.p as usize, true);
+            for (target, data, usage) in [
+                (&mut s.protos, &s.prototype_data, wgpu::BufferUsages::STORAGE),
+                (&mut s.template, &soft, wgpu::BufferUsages::COPY_SRC),
+                (&mut s.hard_template, &hard, wgpu::BufferUsages::COPY_SRC),
+                (&mut s.commands, &soft, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT)] {
+                if data.len() as u64 > target.size() {
+                    *target = capacity_buffer(&self.device, data, grown_capacity(target.size() as usize, data.len()), usage | wgpu::BufferUsages::COPY_DST);
+                } else {
+                    self.queue.write_buffer(target, 0, data);
+                }
+            }
+            s.compute = bind_prototypes(&self.device, &self.compute.get_bind_group_layout(0), &[&self.camera, &s.inst, &s.protos, &s.commands, &s.survivors, &s.viewpoints, &s.counters], s.p);
+        } else {
+            self.queue.write_buffer(&s.protos, (id * 32) as u64, bounds);
+            for (buffer, hard) in [(&s.template, false), (&s.hard_template, true), (&s.commands, false)] {
+                self.queue.write_buffer(buffer, face_at as u64, bytemuck::bytes_of(&face_cmd));
+                self.queue.write_buffer(buffer, edge_at as u64, bytemuck::bytes_of(&gpu_edge_command(edge_cmd, hard)));
+            }
         }
-        s.compute = bind_prototypes(&self.device, &self.compute.get_bind_group_layout(0), &[&self.camera, &s.inst, &s.protos, &s.commands, &s.survivors, &s.viewpoints, &s.counters], s.p);
-        s.edge_draw = bind(&self.device, &self.edge.get_bind_group_layout(0), &[&self.camera, &s.inst, &s.survivors, &s.edge_records, &s.viewpoints]);
-        s.xray_edge_draw = bind(&self.device, &self.xray_edge.get_bind_group_layout(0), &[&self.camera, &s.inst, &s.survivors, &s.edge_records, &s.viewpoints]);
-        s.profile_draw = bind(&self.device, &self.profile_top.get_bind_group_layout(0), &[&self.camera, &s.inst, &s.survivors, &s.edge_records, &s.viewpoints]);
-        self.aa.bind_scene(&self.device, &self.camera, &s.inst, &s.survivors, &self.look.buffer, &s.edge_records, &s.viewpoints);
+        if grow_edges {
+            s.edge_draw = bind(&self.device, &self.edge.get_bind_group_layout(0), &[&self.camera, &s.inst, &s.survivors, &s.edge_records, &s.viewpoints]);
+            s.xray_edge_draw = bind(&self.device, &self.xray_edge.get_bind_group_layout(0), &[&self.camera, &s.inst, &s.survivors, &s.edge_records, &s.viewpoints]);
+            s.profile_draw = bind(&self.device, &self.profile_top.get_bind_group_layout(0), &[&self.camera, &s.inst, &s.survivors, &s.edge_records, &s.viewpoints]);
+            self.aa.bind_scene(&self.device, &self.camera, &s.inst, &s.survivors, &self.look.buffer, &s.edge_records, &s.viewpoints);
+        }
         self.pick_read = PickRead::DIRTY; self.scene_epoch += 1;
         if let Some(mut memo) = kept {
             memo.records = edge;
@@ -2270,7 +2288,8 @@ impl Renderer {
                 }
             }
         }
-        s.face_ranges = face_ranges(&s.material_data, s.p);
+        let plain = data.chunks_exact(32).all(|record| record[20..28] == [0; 8]);
+        update_face_range(&mut s.face_ranges, id as u32, plain);
         // Write only this prototype's header and its new records into the
         // resident buffer. Allocating the whole table per call (one call per
         // rebaked prototype) queued 432 full copies of the ride's material
@@ -2405,16 +2424,22 @@ impl Renderer {
             wgpu::TextureFormat::R32Uint,
         );
     }
-    fn render_navigation(&mut self) -> PyResult<Option<(f64, Option<f64>)>> {
-        let Some(surface) = &self.surface else {
-            return self.render(true).map(Some);
-        };
-        if self.capture_next || self.pick_pending {
-            return self.render(true).map(Some);
-        }
+    /// Overlap drawable acquisition and device polling with a mounted edit's
+    /// CPU update. Its ordinary render still submits and presents this frame.
+    fn request_drawable(&mut self) -> PyResult<()> {
+        let Some(surface) = &self.surface else { return Ok(()) };
         if self.acquisition.is_none() {
             self.acquisition = Some(drawable::Acquisition::new(surface.clone(), self.device.clone())?);
         }
+        self.acquisition.as_mut().unwrap().request();
+        Ok(())
+    }
+
+    fn render_navigation(&mut self) -> PyResult<Option<(f64, Option<f64>)>> {
+        if self.surface.is_none() || self.capture_next || self.pick_pending {
+            return self.render(true).map(Some);
+        }
+        self.request_drawable()?;
         let Some(frame) = self.acquisition.as_mut().unwrap().poll() else {
             return Ok(None);
         };
@@ -2425,22 +2450,13 @@ impl Renderer {
 
     #[pyo3(signature = (present=true))]
     fn render(&mut self, present: bool) -> PyResult<(f64, Option<f64>)> {
-        let ready = self.ready_drawable.take();
-        let navigating = ready.is_some();
-        let ready = if present && ready.is_none() {
-            self.acquisition
-                .as_mut()
-                .and_then(|a| a.finish())
-                .transpose()
-                .map_err(|e| PyValueError::new_err(e.to_string()))?
-        } else {
-            ready
-        };
-        self.pick_read.pixel = None;
         let start = Instant::now();
+        let ready = self.ready_drawable.take();
+        let worker_drawable = ready.is_some() || (present && self.acquisition.as_ref().is_some_and(|a| a.pending()));
+        self.pick_read.pixel = None;
         // An interactive drawable arrives after the worker has polled its
         // device. Poll on this thread for synchronous and offscreen frames.
-        if !navigating {
+        if !worker_drawable {
             self.device.poll(wgpu::Maintain::Poll);
         }
         for slot in &mut self.timings {
@@ -2485,8 +2501,20 @@ impl Renderer {
         let polled = Instant::now();
         // Metal can wait for the compositor here. The document adapter can
         // continue populating the private scene during that wait.
-        let frame = if ready.is_some(){ready} else if let Some(surface) = self.surface.as_ref().filter(|_| present) { Some(Python::attach(|py| py.detach(|| surface.get_current_texture()))
-            .map_err(|e| PyValueError::new_err(e.to_string()))?) } else { None };
+        let ready = if ready.is_none() && worker_drawable {
+            self.acquisition.as_mut().and_then(|a| a.finish()).transpose()
+                .map_err(|e| PyValueError::new_err(e.to_string()))?
+        } else {
+            ready
+        };
+        let frame = if ready.is_some() {
+            ready
+        } else if let Some(surface) = self.surface.as_ref().filter(|_| present) {
+            Some(Python::attach(|py| py.detach(|| surface.get_current_texture()))
+                .map_err(|e| PyValueError::new_err(e.to_string()))?)
+        } else {
+            None
+        };
         let target = frame.as_ref().map(|f| &f.texture).unwrap_or(&self.offscreen);
         let acquired = Instant::now();
         self.last_acquire = acquired.duration_since(polled).as_secs_f64() * 1000.;
@@ -2756,7 +2784,7 @@ impl Renderer {
         let command = e.finish();
         let encoded = Instant::now();
         let queue = &self.queue;
-        if navigating {
+        if worker_drawable {
             // The drawable worker already handles compositor backpressure.
             // Releasing the GIL for this short submission can leave input
             // waiting on the inference or recovery worker after Metal returns.
@@ -4401,6 +4429,9 @@ mod update_tests {
 // Only the fragment texture branch is specialized: vertex paint lookup stays.
 fn material_room(data: &[u8], count: usize, id: usize, bytes: usize, limit: usize) -> Option<usize> {
     let mut at = count.checked_mul(16)?;
+    if bytes == 0 {
+        return (at <= limit && at <= data.len()).then_some(at);
+    }
     let mut used = Vec::new();
     for (i, header) in data.get(..at)?.chunks_exact(16).enumerate() {
         let words: [u32; 4] = bytemuck::pod_read_unaligned(header);
@@ -4434,6 +4465,34 @@ fn face_ranges(data: &[u8], prototypes: u32) -> Vec<(u32, u32, bool)> {
     }
     runs
 }
+/// Keep contiguous draw ranges for faces with the same texture requirements.
+fn update_face_range(ranges: &mut Vec<(u32, u32, bool)>, id: u32, plain: bool) {
+    let index = ranges.partition_point(|&(start, count, _)| start + count <= id);
+    let (start, count, previous) = ranges[index];
+    if plain == previous {
+        return;
+    }
+    let end = start + count;
+    let mut first = index;
+    let mut last = index + 1;
+    let mut from = id;
+    let mut to = id + 1;
+    if start == id && index > 0 && ranges[index - 1].2 == plain {
+        first -= 1;
+        from = ranges[first].0;
+    }
+    if to == end && last < ranges.len() && ranges[last].2 == plain {
+        to += ranges[last].1;
+        last += 1;
+    }
+    let changed = [
+        (start, id - start, previous),
+        (from, to - from, plain),
+        (id + 1, end - id - 1, previous),
+    ];
+    ranges.splice(first..last, changed.into_iter().filter(|row| row.1 > 0));
+}
+
 #[cfg(test)]
 mod plain_face_tests {
     #[test]
@@ -4444,6 +4503,22 @@ mod plain_face_tests {
         assert_eq!(super::material_room(data, 3, 0, 64, 208), Some(48));
         assert_eq!(super::material_room(data, 3, 0, 96, 208), None);
         assert_eq!(super::material_room(data, 3, 1, 96, 208), Some(112));
+    }
+
+    #[test]
+    fn changed_texture_ranges_match_a_new_partition() {
+        let mut headers = vec![0u32; 5 * 4 + 5 * 8];
+        for i in 0..5 {
+            headers[i * 4 + 1] = (5 + 2 * i) as u32;
+            headers[i * 4 + 2] = 1;
+        }
+        let mut ranges = super::face_ranges(bytemuck::cast_slice(&headers), 5);
+        for id in [2, 0, 4, 1, 3, 0, 4, 2, 1, 3] {
+            let layer = &mut headers[5 * 4 + id * 8 + 5];
+            *layer ^= 1;
+            super::update_face_range(&mut ranges, id as u32, *layer == 0);
+            assert_eq!(ranges, super::face_ranges(bytemuck::cast_slice(&headers), 5));
+        }
     }
 
     #[test]

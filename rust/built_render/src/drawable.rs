@@ -35,11 +35,17 @@ impl Acquisition {
         })
     }
 
-    pub fn poll(&mut self) -> Option<Frame> {
+    pub fn request(&mut self) {
         if !self.pending {
-            self.request.as_ref()?.send(()).ok()?;
-            self.pending = true;
+            self.pending = self.request.as_ref().is_some_and(|sender| sender.send(()).is_ok());
         }
+    }
+
+    pub fn pending(&self) -> bool {
+        self.pending
+    }
+
+    pub fn poll(&mut self) -> Option<Frame> {
         let frame = self.frames.try_recv().ok()?;
         self.pending = false;
         Some(frame)

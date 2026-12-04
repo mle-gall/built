@@ -15,6 +15,12 @@ fn present_frame<'py>(a: &Args<'py>) -> Reply<'py> {
     let start = perf_counter(py)?;
     let scene = attr(&view, "scene")?;
     if !scene.is_none() && py.import("built_core")?.call_method1("poll_mounted_sources", (&scene,))?.is_truthy()? {
+        if !pick_only {
+            let renderer = view.getattr("renderer")?;
+            if renderer.hasattr("request_drawable")? {
+                renderer.call_method0("request_drawable")?;
+            }
+        }
         view.call_method1("set_scene", (&scene,))?;
     }
     // A scene packed since the last frame goes up BEFORE anything is

@@ -97,8 +97,11 @@ impl ProjectSheets {
         let content: i64 = scene.getattr("content_version")?.extract().unwrap_or(i64::MIN);
         let key = (root, doc::lock().serial, content);
         if self.read != Some(key) {
-            // Publish in-place saved-view and frame edits before reading.
-            doc::py::fresh(scene.py())?;
+            // An empty catalogue has no saved-view or frame attributes to
+            // flush. Its membership lists already reflect adds and removals.
+            if scene.getattr("saved_views")?.len()? != 0 || scene.getattr("compositions")?.len()? != 0 {
+                doc::py::fresh(scene.py())?;
+            }
             let catalog = Catalog::read(scene)?;
             if self.catalog != catalog {
                 self.catalog = catalog;

@@ -35,6 +35,11 @@ fn cancel_index_build(view: &Obj<'_>) -> PyResult<()> {
     let previous = attr(view, "_inference_future")?;
     if !previous.is_none() {
         previous.call_method0("cancel")?;
+        if let Some(worker) = view.getattr_opt("_inference_worker")? {
+            if let Some(lease) = worker.getattr_opt("lease")?.filter(|lease| !lease.is_none()) {
+                lease.call_method0("cancel")?;
+            }
+        }
         view.setattr("_inference_future", view.py().None())?;
     }
     Ok(())
@@ -127,7 +132,6 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
         }
     }
     view.setattr("_resident_edit_copies", copies)?;
-    view.setattr("_selection_rows", PyDict::new(py))?;
     view.setattr("_selection_signature", py.None())?;
     let kept = |name: &str| -> Reply<'py> {
         Ok(match own(&view)?.get_item(name)? {
@@ -171,6 +175,11 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
         tracker.call_method0("remember_edit_path")?;
         tracker.call_method1("observe", (&history,))?;
     }
+    // A changed element filter supersedes the pending pick snapshot.
+    // Stop reading its prototypes before processing the visible ranges.
+    let canceled_filter = filter_update && view.getattr("packed")?.hasattr("_range_plan")?
+        && !attr(&view, "_inference_future")?.is_none();
+    if canceled_filter { cancel_index_build(&view)?; }
     let delta = if prepared.is_none() && !tracker.is_none() && view.getattr("packed")?.getattr("instances")?.len()? != 0 && !repaint && focus.is_none() {
         if filter_update { tracker.call_method1("diff", (&scene, true))? } else { tracker.call_method1("diff", (&scene,))? }
     } else {
@@ -180,6 +189,10 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
         // Refresh the recorded source bounds and world placement on a model edit.
         none(py)
     } else { delta };
+    // A mounted mesh replacement preserves every placement row and billboard flag.
+    if delta.is_none() || !truthy(&tracker, "mounted_replacement")? {
+        view.setattr("_selection_rows", PyDict::new(py))?;
+    }
     if !delta.is_none() {
         let (ids, rows) = (delta.get_item(0)?, delta.get_item(1)?);
         let renderer = view.getattr("renderer")?;
@@ -270,7 +283,7 @@ fn set_scene<'py>(a: &Args<'py>) -> Reply<'py> {
             let candidates = if previous.is_none() { none(py) } else { np.call_method1("union1d", (previous.getattr("ids")?, &ids))? };
             view.setattr("_billboards", billboards(py)?.call1((&packed, candidates))?)?;
         }
-        if written || changed || removed.is_truthy()? {
+        if written || changed || removed.is_truthy()? || canceled_filter {
             packed.setattr("_linework_rows", py.None())?;
             let mut mapping_changed = removed.is_truthy()?;
             let (uids, uid_rows) = (packed.getattr("uids")?, view.getattr("uid_rows")?);
@@ -621,10 +634,7 @@ fn prepare_inference<'py>(a: &Args<'py>) -> Reply<'py> {
         view.setattr("_inference_worker", index_worker(py)?)?;
     }
     let worker = view.getattr("_inference_worker")?;
-    let previous = attr(&view, "_inference_future")?;
-    if !previous.is_none() {
-        previous.call_method0("cancel")?;
-    }
+    cancel_index_build(&view)?;
     // Keep the old spatial trees alive through the replacement build.
     // The content cache holds weak references and releases them on close.
     let old = attr(&view, "inference_index")?;

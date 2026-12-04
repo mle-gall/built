@@ -58,6 +58,7 @@ mod chrome_tree_action;
 mod device;
 mod frame_annotations;
 mod frame_lines;
+mod linked_outline;
 mod frame_marks;
 mod frame_scene;
 mod frame_tabs;
