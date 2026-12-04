@@ -579,7 +579,11 @@ impl MeshToolAccess {
         } else {
             let kw = PyDict::new(py);
             kw.set_item("xform", matrix)?;
-            kw.set_item("source_occurrence", group)?;
+            kw.set_item("source_occurrence", &group)?;
+            if !best.is_none() && mesh.hasattr("_mount_source_definition")? {
+                let address = py.import("built_core")?.call_method1("mounted_element", (&scene, &group, "face", best.getattr("key")?))?;
+                if !address.is_none() { kw.set_item("mounted_element", address)?; }
+            }
             py.import("types")?.getattr("SimpleNamespace")?.call((), Some(&kw))?
         };
         (best, placement).into_bound_py_any(py)

@@ -886,16 +886,25 @@ fn scene_bump_sections(me: &Obj<'_>) -> PyResult<()> {
     bump(me, intern!(py, "section_version"))
 }
 
-fn content_version<'py>(me: &Obj<'py>) -> PyResult<Obj<'py>> {
+#[pyfunction]
+pub(crate) fn display_version<'py>(me: &Obj<'py>) -> PyResult<Obj<'py>> {
     let py = me.py();
     me.getattr(intern!(py, "version"))?.sub(me.getattr(intern!(py, "view_version"))?)
+}
+
+fn content_version<'py>(me: &Obj<'py>) -> PyResult<Obj<'py>> {
+    let version = display_version(me)?;
+    match me.getattr_opt(intern!(me.py(), "_mounted_view_bumps"))? {
+        Some(bumps) => version.sub(bumps),
+        None => Ok(version),
+    }
 }
 
 /// `content_version` without the section planes' own bumps: what the
 /// faces, edges and objects are.
 #[pyfunction]
 fn scene_geometry_version<'py>(me: &Obj<'py>) -> PyResult<Obj<'py>> {
-    content_version(me)?.sub(me.getattr(intern!(me.py(), "section_version"))?)
+    display_version(me)?.sub(me.getattr(intern!(me.py(), "section_version"))?)
 }
 
 /// `version` minus the view-only bumps: what "unsaved changes" compares
@@ -975,7 +984,7 @@ fn scene_bounds_key<'py>(me: &Obj<'py>) -> PyResult<Bound<'py, PyTuple>> {
         tags.push(PyTuple::new(py, [ly.getattr(intern!(py, "key"))?, visible])?);
     }
     PyTuple::new(py, [
-        content_version(me)?,
+        display_version(me)?,
         levels.into_any(),
         (me.getattr(intern!(py, "mesh"))?.as_ptr() as usize).into_pyobject(py)?.into_any(),
         pyo3::types::PyBool::new(py, me.getattr(intern!(py, "hide_similar_components"))?.is_truthy()?).to_owned().into_any(),
@@ -1222,6 +1231,7 @@ fn build_scene<'py>(m: &Bound<'py, PyModule>) -> PyResult<Obj<'py>> {
     method(&ns, "bump_sections", wrap_pyfunction!(scene_bump_sections, m)?)?;
     property(&ns, "geometry_version", wrap_pyfunction!(scene_geometry_version, m)?.into_any(), None)?;
     property(&ns, "revision", rs.getattr("scene_revision")?, None)?;
+    property(&ns, "display_version", wrap_pyfunction!(display_version, m)?.into_any(), None)?;
     property(&ns, "content_version", wrap_pyfunction!(scene_content_version, m)?.into_any(), None)?;
     method(&ns, "invert_selection", wrap_pyfunction!(scene_invert_selection, m)?)?;
     method(&ns, "_bounds_key", wrap_pyfunction!(scene_bounds_key, m)?)?;

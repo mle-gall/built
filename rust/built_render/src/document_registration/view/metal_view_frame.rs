@@ -13,6 +13,10 @@ fn present_frame<'py>(a: &Args<'py>) -> Reply<'py> {
     let (view, pick_only) = (a.get_item(0)?, a.get_item(1)?.is_truthy()?);
     let np = py.import("numpy")?;
     let start = perf_counter(py)?;
+    let scene = attr(&view, "scene")?;
+    if !scene.is_none() && py.import("built_core")?.call_method1("poll_mounted_sources", (&scene,))?.is_truthy()? {
+        view.call_method1("set_scene", (&scene,))?;
+    }
     // A scene packed since the last frame goes up BEFORE anything is
     // written per instance: the override write below is sized by the new
     // pack, and the renderer rejected it against the old resident scene

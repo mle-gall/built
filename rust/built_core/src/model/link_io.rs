@@ -287,6 +287,12 @@ fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_ne
             }
             src
         };
+        // Pin the position before reading the projection. An edit arriving
+        // during preparation must still be visible to its first subscriber.
+        let lease = src.getattr_opt("_document_lease")?;
+        let baseline = lease.as_ref().map(|lease| -> PyResult<_> {
+            Ok(lease.extract::<Py<crate::document_registry::DocumentLease>>()?.get().journal().1.position())
+        }).transpose()?;
         // The source's tag table outlives the component (which consumes
         // the scene's meshes, not its tags).
         let dict_of = |name: &str| -> PyResult<Bound<'py, PyDict>> {
@@ -358,6 +364,7 @@ fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_ne
                 let key = mesh.as_ptr() as usize;
                 if let Some(copy) = meshes.get(&key) { return Ok(copy.clone()); }
                 let copy = links::own_mesh(mesh)?;
+                copy.setattr("_mount_source_definition", crate::element_ids::definition_uid(mesh)?)?;
                 meshes.insert(key, copy.clone());
                 Ok(copy)
             }
@@ -383,7 +390,8 @@ fn load_source_inner<'py>(path: &Obj<'py>, select: Option<&Obj<'py>>, include_ne
         let comp = module(py, "built_core.group")?.getattr("LinkedDefinition")?.call((mesh,), Some(&kw))?;
         if live {
             comp.setattr("_document_lease", Py::new(py, revision.publish(py, false)?)?)?;
-        } else if let Some(lease) = src.getattr_opt("_document_lease")? { comp.setattr("_document_lease", lease)?; }
+        } else if let Some(lease) = lease { comp.setattr("_document_lease", lease)?; }
+        if let Some(position) = baseline { comp.setattr("_mount_position", position)?; }
         if include_nested {
             let root = src.getattr("_root")?;
             let configs = root.call_method0("_link_configs")?;
@@ -574,7 +582,7 @@ pub(crate) fn read_for_host<'py>(host: Option<&Obj<'py>>, registry: &Obj<'py>, p
             crate::doc::py::fresh(py)?;
             let root = crate::doc::py::handle_key(&editor.getattr("_root")?)?;
             let epoch = *crate::doc::lock().reader_epochs.entry(root).or_default();
-            (root, epoch, editor.getattr("content_version")?).into_pyobject(py)?.into_any()
+            (root, epoch, editor.getattr("display_version")?).into_pyobject(py)?.into_any()
         },
         None => none(py),
     };
@@ -611,6 +619,9 @@ pub(crate) fn read_for_host<'py>(host: Option<&Obj<'py>>, registry: &Obj<'py>, p
     let read = load_source_inner(path, Some(select), include_nested.is_truthy()?, Some(&reader), progress, host.is_some(), host.is_some() && previous.is_none())?;
     let (comp, tags, materials) = (read.get_item(0)?, read.get_item(1)?, read.get_item(2)?);
     let (renamed, bindings) = bind_materials(registry, &materials, &prior)?;
+    if comp.hasattr("_document_lease")? {
+        comp.setattr("_mount_style", (&scope, &renamed))?;
+    }
     let layout = if let Some(inputs) = comp.getattr_opt("_projection_inputs")? {
         let preserve_stamps = if let Some(model) = comp.getattr_opt("_source_placements")? {
             match model.getattr_opt("_link_stamp_palette")? {
@@ -747,6 +758,11 @@ pub fn reload<'py>(scene: &Obj<'py>, path: &Obj<'py>, host_path: Option<&Obj<'py
 }
 
 pub(crate) fn reload_unpacked<'py>(scene: &Obj<'py>, path: &Obj<'py>, progress: Option<&Obj<'py>>) -> PyResult<()> {
+    reload_if_current(scene, path, progress, false, || true).map(|_| ())
+}
+
+pub(super) fn reload_if_current<'py>(scene: &Obj<'py>, path: &Obj<'py>, progress: Option<&Obj<'py>>,
+                                     placement_only: bool, current: impl FnOnce() -> bool) -> PyResult<bool> {
     let py = scene.py();
     // Prepare every subset before changing any placement or host material.
     let path = path_of(py, path)?.call_method0("resolve")?;
@@ -790,15 +806,15 @@ pub(crate) fn reload_unpacked<'py>(scene: &Obj<'py>, path: &Obj<'py>, progress: 
         }
         held.push((source.clone(), select, nested, comp, tags));
     }
-    if prepared.is_empty() {
-        return Ok(());
+    if prepared.is_empty() || !current() {
+        return Ok(false);
     }
-    let before = scene.getattr("content_version")?;
+    let before = scene.getattr("display_version")?;
     let mut swaps: Option<Vec<(Obj<'py>, usize)>> = Some(Vec::new());
     scene.getattr("materials")?.call_method1("update", (&materials,))?;
     let selection = scene.getattr("selection")?;
     for (group, comp) in &prepared {
-        match links::populate(group, comp, true, Some(&selection))? {
+        match links::populate_revision(group, comp, true, Some(&selection), placement_only)? {
             None => swaps = None,
             Some(changed) => {
                 if let Some(s) = swaps.as_mut() {
@@ -831,8 +847,8 @@ pub(crate) fn reload_unpacked<'py>(scene: &Obj<'py>, path: &Obj<'py>, progress: 
             l.into_any()
         }
     };
-    scene.setattr("_link_mesh_changes", (before, scene.getattr("content_version")?, swaps))?;
-    Ok(())
+    scene.setattr("_link_mesh_changes", (before, scene.getattr("display_version")?, swaps))?;
+    Ok(true)
 }
 
 /// A progress callback for one source of several.

@@ -73,7 +73,7 @@ fn resident_version<'py>(scene: &Obj<'py>) -> Reply<'py> {
         Some(bumps) => bumps,
         None => 0.into_bound_py_any(scene.py())?,
     };
-    scene.getattr("content_version")?.sub(bumps)
+    scene.getattr("display_version")?.sub(bumps)
 }
 
 fn has_vertices(mesh: &Obj<'_>) -> PyResult<bool> {
@@ -890,7 +890,7 @@ impl InstanceUpdates {
         {
             return Ok(none(py));
         }
-        let expected = (s.getattr("version")?.add(scene.getattr("_placement_context_bumps")?)?, scene.getattr("content_version")?);
+        let expected = (s.getattr("version")?.add(scene.getattr("_placement_context_bumps")?)?, scene.getattr("display_version")?);
         if !change.get_item(pyo3::types::PySlice::new(py, 0, 2, 1))?.eq(expected)? {
             return Ok(none(py));
         }
@@ -968,6 +968,13 @@ impl InstanceUpdates {
         };
         if filter_change && filters.is_none() && conflicts(&old_hidden)? { return nothing(); }
         s.setattr("visibility_delta", false)?;
+        s.setattr("mounted_replacement", false)?;
+        if !filter_change && pending.is_none() {
+            if let Some(delta) = super::mounted::replacement(s, scene)? {
+                s.setattr("version", resident_version(scene)?)?;
+                return Ok(delta);
+            }
+        }
         if pending.unwrap_or(filter_only) && s.getattr("journal_valid")?.is_truthy()?
             && resident_version(scene)?.eq(s.getattr("version")?)?
             && !scene.getattr("_edit_stack")?.is_truthy()?
@@ -1593,7 +1600,15 @@ impl InstanceUpdates {
                 }
             }
         }
-        let patched = if any_changed && prepared.is_none() && !tagged_edit {
+        let mounted = attr(s, "mounted_replacement")?.is_truthy()? && prepared.is_none();
+        let wide = PyDict::new(py);
+        if mounted {
+            for frame in packed.getattr("_wide_frames")?.try_iter()? {
+                let frame = frame?;
+                wide.set_item(frame.get_item(0)?, frame)?;
+            }
+        }
+        let patched = if !mounted && any_changed && prepared.is_none() && !tagged_edit {
             let mut cache = slf.borrow_mut().plain.take();
             let applied = super::plain_edit::apply(s, &changed, renderer.as_ref(), &mut cache)?;
             slf.borrow_mut().plain = cache;
@@ -1621,6 +1636,7 @@ impl InstanceUpdates {
                     let variants = dict(s, "variants")?;
                     let prototypes = PyList::empty(py);
                     let paints = PyDict::new(py);
+                    let anchors = PyDict::new(py);
                     for entry in changed.try_iter()? {
                         let entry = entry?;
                         let (mesh, code) = (entry.get_item(0)?, entry.get_item(2)?);
@@ -1629,21 +1645,36 @@ impl InstanceUpdates {
                         kw.set_item("name", "Resident prototype")?;
                         let prototype = group_type.call((&mesh,), Some(&kw))?;
                         prototype.setattr("billboard", variant.get_item(1)?)?;
+                        if let Some(frame) = wide.get_item(&code)? {
+                            let world = frame.get_item(2)?;
+                            if !world.is_none() {
+                                prototype.setattr("xform", py.import("formats.built")?.call_method1("placement", (world.call_method0("ravel")?,))?)?;
+                            }
+                        }
+                        if mounted {
+                            anchors.set_item(id(&prototype), packed.getattr("prototype_origins")?.get_item(&code)?)?;
+                        }
                         paints.set_item(id(&prototype), variant.get_item(0)?)?;
                         prototypes.append(prototype)?;
                     }
-                    let kw = PyDict::new(py);
-                    kw.set_item("groups", &prototypes)?;
-                    let stage = py.import("built_core.scene")?.getattr("Scene")?.call((), Some(&kw))?;
-                    let kw = PyDict::new(py);
-                    kw.set_item("baked_paints", &paints)?;
-                    kw.set_item("hidden_tags", s.getattr("_hidden_tags")?)?;
-                    // Each prototype in the frame it is drawn in (its rows say so).
-                    kw.set_item("previous_pack", &packed)?;
-                    // This staging pack supplies material rows and texture keys. The
-                    // resident atlas is decoded below only when the key list grows.
-                    kw.set_item("texture_images", false)?;
-                    let baked = core(py)?.getattr("pack_scene")?.call((stage,), Some(&kw))?;
+                    let baked = if mounted {
+                        let focus = (!wide.is_empty()).then(|| packed.getattr("bake_focus")).transpose()?;
+                        super::pack::mounted_prototypes(&s.getattr("scene")?, &prototypes, &paints, &anchors,
+                            &packed, focus, s.getattr("_hidden_tags")?.cast_into()?)?.into_any()
+                    } else {
+                        let kw = PyDict::new(py);
+                        kw.set_item("groups", &prototypes)?;
+                        let stage = py.import("built_core.scene")?.getattr("Scene")?.call((), Some(&kw))?;
+                        let kw = PyDict::new(py);
+                        kw.set_item("baked_paints", &paints)?;
+                        kw.set_item("hidden_tags", s.getattr("_hidden_tags")?)?;
+                        // Each prototype in the frame it is drawn in (its rows say so).
+                        kw.set_item("previous_pack", &packed)?;
+                        // This staging pack supplies material rows and texture keys. The
+                        // resident atlas is decoded below only when the key list grows.
+                        kw.set_item("texture_images", false)?;
+                        core(py)?.getattr("pack_scene")?.call((stage,), Some(&kw))?
+                    };
                     (prototypes.into_any(), baked)
                 }
             };
@@ -1657,6 +1688,26 @@ impl InstanceUpdates {
             let baked_row = PyDict::new(py);
             for (row, group) in baked.getattr("groups")?.try_iter()?.enumerate() {
                 baked_row.set_item(id(&group?), row)?;
+            }
+            if mounted && !wide.is_empty() {
+                let frames = packed.getattr("_wide_frames")?.cast_into::<PyList>()?;
+                for (i, entry) in changed.try_iter()?.enumerate() {
+                    let entry = entry?;
+                    let code = entry.get_item(2)?;
+                    if let Some(old) = wide.get_item(&code)? {
+                        frames.del_item(frames.call_method1("index", (&old,))?.extract::<usize>()?)?;
+                        if let Some(row) = baked_row.get_item(id(&prototypes.get_item(i)?))? {
+                            let src = baked.getattr("instances")?.get_item("info")?.get_item((row, 0))?;
+                            for next in baked.getattr("_wide_frames")?.try_iter()? {
+                                let next = next?;
+                                if next.get_item(0)?.eq(&src)? {
+                                    frames.append((&code, entry.get_item(0)?, old.get_item(2)?, old.get_item(3)?, old.get_item(4)?, next.get_item(5)?))?;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
             }
             let parity = py.import("views.wgpu_parity")?;
             if let Some(renderer) = &renderer {
@@ -1719,17 +1770,6 @@ impl InstanceUpdates {
                     }
                     None => None,
                 };
-                if let Some(plan) = parent {
-                    let staged = staged.map(|p| p.cast_into::<ElementRanges>()).transpose()?;
-                    let staged = staged.as_ref().map(|p| p.borrow());
-                    plan.borrow_mut().replace_part(at, staged.as_deref().zip(prototype));
-                    let sprites = packed.getattr("_sprite_codes")?;
-                    if prototypes.get_item(i)?.getattr("billboard")?.is_truthy()? {
-                        sprites.call_method1("add", (at,))?;
-                    } else {
-                        sprites.call_method1("discard", (at,))?;
-                    }
-                }
                 if let Some(filters) = packed.getattr_opt("_element_filters")?.filter(|v| !v.is_none()) {
                     filters.call_method1("pop", (at, py.None()))?;
                     if let Some(p) = prototype {
@@ -1766,7 +1806,10 @@ impl InstanceUpdates {
                 // keep all four for Show hidden geometry. Billboards suppress
                 // the visible edge draw, but its endpoint vertices still
                 // precede the hidden ranges in the bake.
-                let total = (draws[3][1] as usize + draws[3][0] as usize).saturating_sub(start);
+                let total = if let (Some(staged), Some(p)) = (&staged, prototype) {
+                    staged.cast::<ElementRanges>()?.borrow().part(p)
+                        .map(|part| part.counts().iter().map(|&n| n as usize).sum())
+                } else { None }.unwrap_or_else(|| (draws[3][1] as usize + draws[3][0] as usize).saturating_sub(start));
                 let slice = |from: usize, to: usize| pyo3::types::PySlice::new(py, from as isize, to as isize, 1);
                 let vertices = baked_vertices.get_item(slice(start, start + total))?;
                 let indices = baked_indices.get_item(slice(start, start + total))?;
@@ -1817,6 +1860,18 @@ impl InstanceUpdates {
                     renderer.call_method1("update_prototype_materials", (&code, live))?;
                 }
                 let offset: usize = packed.call_method1("place", (&code, &vertices, &indices))?.extract()?;
+                // Allocation reads the previous range plan to determine slot capacity.
+                if let Some(plan) = parent {
+                    let staged = staged.map(|p| p.cast_into::<ElementRanges>()).transpose()?;
+                    let staged = staged.as_ref().map(|p| p.borrow());
+                    plan.borrow_mut().replace_part(at, staged.as_deref().zip(prototype));
+                    let sprites = packed.getattr("_sprite_codes")?;
+                    if prototypes.get_item(i)?.getattr("billboard")?.is_truthy()? {
+                        sprites.call_method1("add", (at,))?;
+                    } else {
+                        sprites.call_method1("discard", (at,))?;
+                    }
+                }
                 packed.getattr("bounds")?.set_item(&code, &bounds)?;
                 for (table, draw) in tables.iter().zip(draws) {
                     let target = packed.getattr(*table)?.get_item(&code)?;

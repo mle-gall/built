@@ -101,6 +101,16 @@ pub(super) fn build<'py>(
         )?;
     }
     let known = placements::known(cmd, phase, &step, &scene, !record.is_none())?;
+    // Editor overlays address siblings by placement. A resident projection
+    // already addresses those same occurrences by definition. Only omit
+    // their hints when the step contains no independent placement change.
+    if let Some(hints) = step.getattr_opt("_mesh_placement_hints")?.filter(|v| !v.is_none()) {
+        let only_hints = hints.extract::<usize>()? == placements.get_item("modified")?.len()?
+            && placements.get_item("created")?.is_empty()?
+            && placements.get_item("removed")?.is_empty()?
+            && history.getattr("_moved_signs")?.is_empty()?;
+        step.setattr("_mesh_placement_hints", only_hints)?;
+    }
     step.setattr("complete", known && step.getattr("complete")?.is_truthy()?)?;
     placements
         .get_item("modified")?

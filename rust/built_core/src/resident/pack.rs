@@ -503,6 +503,36 @@ pub fn pack_scene<'py>(
     roots: Option<Obj<'py>>,
     hidden_tags: Option<Bound<'py, PySet>>,
 ) -> PyResult<Bound<'py, PackedScene>> {
+    bake_records(py, scene, view_tint, face_overrides, texture_images, baked_paints, progress,
+        previous_origin, previous_pack, focus, roots, hidden_tags, None)
+}
+
+/// Bake only the replaced host prototypes, with their own paint and local
+/// precision frames. The host supplies tag visibility and material context.
+pub(super) fn mounted_prototypes<'p>(
+    scene: &Obj<'p>, prototypes: &Bound<'p, PyList>, paints: &Bound<'p, PyDict>,
+    anchors: &Bound<'p, PyDict>, previous: &Obj<'p>, focus: Option<Obj<'p>>, hidden: Bound<'p, PySet>,
+) -> PyResult<Bound<'p, PackedScene>> {
+    bake_records(scene.py(), scene, None, None, false, Some(paints.clone().into_any()), None,
+        None, Some(previous.clone()), focus, None, Some(hidden), Some((prototypes, anchors)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bake_records<'py>(
+    py: Python<'py>,
+    scene: &Obj<'py>,
+    view_tint: Option<Obj<'py>>,
+    face_overrides: Option<Obj<'py>>,
+    texture_images: bool,
+    baked_paints: Option<Obj<'py>>,
+    progress: Option<Obj<'py>>,
+    previous_origin: Option<Obj<'py>>,
+    previous_pack: Option<Obj<'py>>,
+    focus: Option<Obj<'py>>,
+    roots: Option<Obj<'py>>,
+    hidden_tags: Option<Bound<'py, PySet>>,
+    batch: Option<(&Bound<'py, PyList>, &Bound<'py, PyDict>)>,
+) -> PyResult<Bound<'py, PackedScene>> {
     let hidden_tags = match hidden_tags { Some(tags) => tags, None => invisible_tags(py, scene)? };
     let element_tags = PySet::empty(py)?;
     let packing = "Packing geometry for the GPU…";
@@ -542,7 +572,7 @@ pub fn pack_scene<'py>(
 
     // Where each mesh's prototype was anchored by the pack this one replaces.
     let old_anchors = PyDict::new(py);
-    if let Some(previous) = &previous_pack {
+    if let Some(previous) = previous_pack.as_ref().filter(|_| batch.is_none()) {
         let origins = previous.getattr("prototype_origins")?;
         let known = origins.len()?;
         let old = previous.getattr("prototype_lookup")?;
@@ -558,9 +588,10 @@ pub fn pack_scene<'py>(
     }
     // Off-document clipboard roots share the model bake without changing the
     // document tree or walking its unrelated resident placements.
-    let records = match &roots {
-        Some(roots) => native_records(py, scene, roots)?,
-        None => {
+    let records = match (batch, &roots) {
+        (Some((prototypes, _)), _) => native_records(py, scene, prototypes.as_any())?,
+        (_, Some(roots)) => native_records(py, scene, roots)?,
+        (None, None) => {
             let mut records = vec![Record { group: none(py), world: None, paint_group: none(py), flags: 0, columns: None }];
             records.extend(placement_records(py, scene, &scene.getattr("groups")?, &vp, &state)?);
             records
@@ -652,7 +683,11 @@ pub fn pack_scene<'py>(
         };
         let mut key = if wide_variants.contains(&variant)? { apart(&variant)? } else { variant.clone() };
         if !lookup.contains(&key)? {
-            let anchor = match old_anchors.get_item(id(&mesh))? {
+            let previous = match batch {
+                Some((_, anchors)) => anchors.get_item(id(group))?,
+                None => old_anchors.get_item(id(&mesh))?,
+            };
+            let anchor = match previous {
                 Some(anchor) => anchor,
                 None => (0., 0., 0.).into_bound_py_any(py)?,
             };

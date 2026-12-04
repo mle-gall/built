@@ -19,6 +19,7 @@ type Change = (String, String, String);
 struct Log {
     seq: u64,
     last_incomplete: u64,
+    last_placement_edit: u64,
     entries: VecDeque<BTreeSet<Change>>,
 }
 pub(crate) struct Journal {
@@ -66,11 +67,22 @@ fn changes(step: &Bound<'_, PyAny>) -> PyResult<BTreeSet<Change>> {
 }
 
 impl Journal {
+    pub(crate) fn position(&self) -> (u64, u64) {
+        (self.epoch, self.log.lock().unwrap().seq)
+    }
+
     pub(crate) fn publish(&self, step: &Bound<'_, PyAny>) -> PyResult<()> {
         let complete = step.getattr("complete")?.is_truthy()?;
         let changes = changes(step)?;
+        let placement_edit = changes.iter().any(|(domain, _, _)| domain == "placements")
+            && !step
+                .getattr_opt("_mesh_placement_hints")?
+                .is_some_and(|v| v.is_truthy().unwrap_or(false));
         let mut log = self.log.lock().unwrap();
         log.seq += 1;
+        if placement_edit {
+            log.last_placement_edit = log.seq;
+        }
         if !complete {
             log.last_incomplete = log.seq;
         }
@@ -92,16 +104,31 @@ pub(crate) struct MountCursor {
 }
 
 pub(crate) fn subscribe(wrapper: &Bound<'_, PyAny>) -> PyResult<Vec<MountCursor>> {
+    subscribe_at(wrapper, false)
+}
+
+pub(crate) fn subscribe_at(
+    wrapper: &Bound<'_, PyAny>,
+    projected: bool,
+) -> PyResult<Vec<MountCursor>> {
     let mut cursors = Vec::new();
     if let Some(def) = crate::model::links::definition_of(wrapper)? {
         let mut pending = vec![(vec![wrapper.getattr("uid")?.extract()?], def.get_item(0)?)];
         while let Some((path, def)) = pending.pop() {
             if let Some(lease) = def.getattr_opt("_document_lease")? {
+                let (epoch, seq) = if projected {
+                    def.getattr_opt("_mount_position")?
+                        .map(|p| p.extract())
+                        .transpose()?
+                        .unwrap_or_default()
+                } else {
+                    (0, 0)
+                };
                 cursors.push(MountCursor {
                     lease: lease.extract()?,
                     mount_path: path.clone(),
-                    epoch: 0,
-                    seq: 0,
+                    epoch,
+                    seq,
                 });
             }
             if let Some(children) = def.getattr_opt("_dependencies")? {
@@ -117,11 +144,35 @@ pub(crate) fn subscribe(wrapper: &Bound<'_, PyAny>) -> PyResult<Vec<MountCursor>
     Ok(cursors)
 }
 
-#[pymethods]
 impl MountCursor {
-    /// Poll once per host frame. A reload repeats until the consumer installs
-    /// the snapshot at exactly the returned generation and sequence.
-    fn poll<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+    pub(crate) fn current(&self, epoch: u64, seq: u64) -> bool {
+        self.lease.get().journal().1.position() == (epoch, seq)
+    }
+
+    /// The view advances only after the prepared projection is installed.
+    pub(crate) fn preview<'p>(
+        &self,
+        py: Python<'p>,
+    ) -> PyResult<Option<(Self, Bound<'p, PyDict>)>> {
+        if self.current(self.epoch, self.seq) {
+            return Ok(None);
+        }
+        let mut next = Self {
+            lease: self.lease.clone_ref(py),
+            mount_path: self.mount_path.clone(),
+            epoch: self.epoch,
+            seq: self.seq,
+        };
+        Ok(next.poll_batch(py, true)?.map(|batch| (next, batch)))
+    }
+}
+
+impl MountCursor {
+    fn poll_batch<'py>(
+        &mut self,
+        py: Python<'py>,
+        resident: bool,
+    ) -> PyResult<Option<Bound<'py, PyDict>>> {
         let (document, journal) = self.lease.get().journal();
         let log = journal.log.lock().unwrap();
         let floor = log.seq - log.entries.len() as u64;
@@ -136,6 +187,9 @@ impl MountCursor {
                 changes.extend(entry.iter().cloned());
             }
         }
+        if resident && self.seq >= log.last_placement_edit {
+            changes.retain(|(domain, _, _)| domain != "placements");
+        }
         let seq = log.seq;
         drop(log);
         let out = PyDict::new(py);
@@ -149,6 +203,13 @@ impl MountCursor {
             self.seq = seq;
         }
         Ok(Some(out))
+    }
+}
+
+#[pymethods]
+impl MountCursor {
+    fn poll<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        self.poll_batch(py, false)
     }
 
     fn accept_reload(&mut self, epoch: u64, seq: u64) -> bool {

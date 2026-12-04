@@ -10,6 +10,7 @@
 use pyo3::prelude::*;
 
 mod inference;
+mod mounted;
 pub(crate) mod element_ranges;
 pub mod assemble;
 mod chunk;
