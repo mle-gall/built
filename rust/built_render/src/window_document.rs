@@ -170,21 +170,33 @@ pub fn untitled_slot(docs: &Bound<'_, PyAny>) -> PyResult<u64> {
     unreachable!()
 }
 
+pub fn file_token<'p>(scene: &Bound<'p, PyAny>) -> PyResult<Bound<'p, PyAny>> {
+    let version = scene.getattr("content_version")?;
+    if let Some(state) = scene.getattr_opt("_file_content_state")? {
+        if state.get_item(0)?.eq(&version)? { return state.get_item(1); }
+    }
+    Ok(version)
+}
+
 #[pyfunction]
 pub fn document_dirty(win: &Bound<'_, PyAny>) -> PyResult<bool> {
     let workspace = win.getattr("_workspace")?;
     if !workspace.is_none() {
         return workspace.call_method0("is_dirty")?.is_truthy();
     }
-    win.getattr("_doc")?
-        .getattr("viewport")?
-        .getattr("scene")?
-        .getattr("content_version")?
+    file_token(&win.getattr("_doc")?.getattr("viewport")?.getattr("scene")?)?
         .ne(win.getattr("_saved_content")?)
 }
 
 #[pyfunction]
 pub fn saved_content(doc: &Bound<'_, PyAny>, version: i64) -> PyResult<i64> {
+    if version >= 0 {
+        if let Ok(scene) = doc.getattr("viewport").and_then(|vp| vp.getattr("scene")) {
+            if scene.hasattr("_file_content_state")? && scene.getattr("version")?.eq(version)? {
+                return file_token(&scene)?.extract();
+            }
+        }
+    }
     let view_version = if version >= 0 {
         doc.getattr("viewport")
             .and_then(|vp| vp.getattr("scene"))

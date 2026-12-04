@@ -167,6 +167,11 @@ pub(super) fn retire_document(w: &Obj<'_>, doc: &Obj<'_>) -> PyResult<()> {
     project.call_method1("closed", (w, doc))?;
     project.call_method1("persist", (w,))?;
     let vp = doc.getattr("viewport")?;
+    let scene = vp.getattr("scene")?;
+    if scene.hasattr("_editor_open")? {
+        scene.delattr("_editor_open")?;
+        if scene.hasattr("_projection_revision")? { scene.delattr("_projection_revision")?; }
+    }
     notify_hooks(
         w,
         "_doc_close_hooks",

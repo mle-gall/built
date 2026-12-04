@@ -41,6 +41,7 @@ pub use context_edits::can_weld;
 pub use edge_commands::weld_available;
 mod native_view_actions;
 mod plugin_workspace;
+mod document_disk;
 mod link_watch;
 mod context_tools;
 mod image_edits;

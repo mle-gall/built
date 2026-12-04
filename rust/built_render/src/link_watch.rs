@@ -7,7 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 const SCAN: Duration = Duration::from_secs(1);
@@ -15,20 +15,26 @@ const SETTLE: Duration = Duration::from_millis(400);
 
 #[derive(PartialEq, Eq)]
 struct Stamp {
-    modified: Option<SystemTime>,
-    created: Option<SystemTime>,
+    modified_ns: u128,
     len: u64,
     #[cfg(unix)]
-    inode: u64,
+    inode: (u64, u64),
 }
 fn stamp(path: &Path) -> Option<Stamp> {
     let m = fs::metadata(path).ok().filter(|m| m.is_file())?;
     Some(Stamp {
-        modified: m.modified().ok(),
-        created: m.created().ok(),
+        modified_ns: m
+            .modified()
+            .ok()?
+            .duration_since(UNIX_EPOCH)
+            .ok()?
+            .as_nanos(),
         len: m.len(),
         #[cfg(unix)]
-        inode: std::os::unix::fs::MetadataExt::ino(&m),
+        inode: (
+            std::os::unix::fs::MetadataExt::dev(&m),
+            std::os::unix::fs::MetadataExt::ino(&m),
+        ),
     })
 }
 
@@ -82,10 +88,41 @@ impl Files {
     }
 }
 
+#[derive(Default)]
+struct Subscriptions {
+    windows: BTreeMap<usize, BTreeSet<PathBuf>>,
+    files: Files,
+}
+
+impl Subscriptions {
+    fn update(&mut self, id: usize, paths: BTreeSet<PathBuf>) {
+        if paths.is_empty() {
+            self.windows.remove(&id);
+        } else {
+            self.windows.insert(id, paths);
+        }
+        self.files.refresh(
+            self.windows.values().flatten().cloned().collect(),
+            Instant::now(),
+        );
+    }
+}
+
+thread_local! {
+    static SUBSCRIPTIONS: RefCell<Subscriptions> = RefCell::new(Subscriptions::default());
+}
+
 #[pyclass(unsendable)]
 pub struct LinkWatch {
     window: Py<PyAny>, // weakref: neither a timer nor a source owns the host
-    files: RefCell<Files>,
+    id: usize,
+    mounts: RefCell<BTreeSet<PathBuf>>,
+}
+
+impl Drop for LinkWatch {
+    fn drop(&mut self) {
+        let _ = SUBSCRIPTIONS.try_with(|s| s.borrow_mut().update(self.id, BTreeSet::new()));
+    }
 }
 
 impl LinkWatch {
@@ -96,7 +133,8 @@ impl LinkWatch {
                 .import("weakref")?
                 .call_method1("ref", (win,))?
                 .unbind(),
-            files: Default::default(),
+            id: win.as_ptr() as usize,
+            mounts: Default::default(),
         })
     }
 
@@ -127,8 +165,14 @@ impl LinkWatch {
                 {
                     continue;
                 }
+                let before = scene.getattr("content_version")?;
                 match links.call_method1("reload", (&scene, path, doc.getattr("path")?)) {
                     Ok(_) => {
+                        let bumps = scene.getattr("content_version")?.sub(before)?;
+                        let total = scene
+                            .getattr_opt("_mounted_view_bumps")?
+                            .map_or(Ok(bumps.clone()), |n| n.add(bumps))?;
+                        scene.setattr("_mounted_view_bumps", total)?;
                         vp.call_method0("notify_scene_changed")?;
                         vp.call_method0("update")?;
                         names.insert(
@@ -172,7 +216,30 @@ impl LinkWatch {
 impl LinkWatch {
     #[getter]
     fn paths(&self) -> Vec<PathBuf> {
-        self.files.borrow().watched.keys().cloned().collect()
+        self.mounts.borrow().iter().cloned().collect()
+    }
+
+    fn acknowledge(&self, path: PathBuf, stat: &Bound<'_, PyAny>) -> PyResult<()> {
+        let path = path.canonicalize().unwrap_or(path);
+        let written = Stamp {
+            modified_ns: stat.getattr("st_mtime_ns")?.extract()?,
+            len: stat.getattr("st_size")?.extract()?,
+            #[cfg(unix)]
+            inode: (
+                stat.getattr("st_dev")?.extract()?,
+                stat.getattr("st_ino")?.extract()?,
+            ),
+        };
+        SUBSCRIPTIONS.with(|s| {
+            if let Some(state) = s.borrow_mut().files.watched.get_mut(&path) {
+                *state = (Some(written), None);
+            }
+        });
+        Ok(())
+    }
+
+    fn release(&self) {
+        SUBSCRIPTIONS.with(|s| s.borrow_mut().update(self.id, BTreeSet::new()));
     }
 
     fn refresh(&self, py: Python<'_>) -> PyResult<()> {
@@ -182,8 +249,15 @@ impl LinkWatch {
         }
         let links = py.import("built_core.links")?;
         let mut paths = BTreeSet::new();
+        let mut editors = BTreeSet::new();
         for doc in win.call_method0("documents")?.try_iter()? {
-            let vp = doc?.getattr("viewport")?;
+            let doc = doc?;
+            if doc.hasattr("_disk_stamp")? {
+                if let Some(path) = doc.getattr("path")?.extract::<Option<PathBuf>>()? {
+                    editors.insert(path.canonicalize().unwrap_or(path));
+                }
+            }
+            let vp = doc.getattr("viewport")?;
             if vp.is_none() {
                 continue;
             }
@@ -198,7 +272,16 @@ impl LinkWatch {
                 }
             }
         }
-        let changed = self.files.borrow_mut().refresh(paths, Instant::now());
+        *self.mounts.borrow_mut() = paths.clone();
+        paths.extend(editors);
+        let changed = SUBSCRIPTIONS.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.windows.get(&self.id) == Some(&paths) {
+                return false;
+            }
+            s.update(self.id, paths);
+            true
+        });
         if changed {
             win.call_method0("_wake_link_watch")?;
         }
@@ -206,20 +289,50 @@ impl LinkWatch {
     }
 
     fn poll(&self, py: Python<'_>) -> PyResult<Option<u64>> {
-        let ready = self.files.borrow_mut().tick(Instant::now());
+        let ready = SUBSCRIPTIONS.with(|s| s.borrow_mut().files.tick(Instant::now()));
         if !ready.is_empty() {
             let win = self.window.bind(py).call0()?;
             if win.is_none() {
                 return Ok(None);
             }
-            self.reload(&win, &ready)?;
-            self.refresh(py)?;
+            let mut mounted_only = Vec::new();
+            for path in ready {
+                let p = py.import("pathlib")?.call_method1("Path", (&path,))?;
+                if let Some((window, doc)) = crate::document_disk::editor(&win, &p)? {
+                    if py
+                        .import("built_render.chrome_dialogs")?
+                        .call_method1("modal", (&window,))?
+                        .is_truthy()?
+                    {
+                        SUBSCRIPTIONS.with(|s| {
+                            if let Some(entry) = s.borrow_mut().files.watched.get_mut(&path) {
+                                entry.1 = Some(Instant::now() + SETTLE);
+                            }
+                        });
+                    } else {
+                        crate::document_disk::resolve(&window, &doc, &p, false)?;
+                    }
+                } else {
+                    mounted_only.push(path);
+                }
+            }
+            if !mounted_only.is_empty() {
+                for window in crate::document_disk::windows(&win)? {
+                    self.reload(&window, &mounted_only)?;
+                    window
+                        .call_method0("_link_watcher")?
+                        .call_method0("refresh")?;
+                }
+            }
         }
-        Ok(self
-            .files
-            .borrow()
-            .next
-            .map(|t| t.saturating_duration_since(Instant::now()).as_millis() as u64 + 1))
+        Ok(SUBSCRIPTIONS.with(|s| {
+            let s = s.borrow();
+            s.windows
+                .contains_key(&self.id)
+                .then_some(s.files.next)
+                .flatten()
+                .map(|t| t.saturating_duration_since(Instant::now()).as_millis() as u64 + 1)
+        }))
     }
 }
 

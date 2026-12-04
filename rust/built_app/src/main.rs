@@ -592,6 +592,9 @@ impl App {
                 for id in ids {
                     let ok = self.confirm_close(id, AfterOpen::Quit);
                     if !ok {
+                        for (_, w) in &self.wins {
+                            w.host.call0("cancel_window_close");
+                        }
                         self.focus(id);
                         return;
                     }

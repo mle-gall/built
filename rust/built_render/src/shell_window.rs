@@ -306,9 +306,7 @@ impl ShellWindow {
         if doc.is(&slf.getattr("_doc")?) {
             return slf.call_method0("_is_dirty")?.is_truthy();
         }
-        vp.getattr("scene")?
-            .getattr("content_version")?
-            .ne(doc.getattr("saved_content")?)
+        crate::window_document::file_token(&vp.getattr("scene")?)?.ne(doc.getattr("saved_content")?)
     }
     fn _update_title(slf: &Bound<'_, Self>) -> PyResult<()> {
         let doc = slf.getattr("_doc")?;
