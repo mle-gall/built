@@ -213,6 +213,7 @@ impl SheetHost {
 
 mod hooks;
 mod tools;
+pub(crate) use tools::CONTENT_FIELDS;
 pub(crate) use tools::RAIL;
 mod workspace;
 

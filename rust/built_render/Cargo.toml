@@ -30,6 +30,7 @@ rustybuzz = "0.20"
 kurbo = "0.11"
 unicode-bidi = "0.3"
 unicode-script = "0.5"
+rstar = "0.12"
 
 [features]
 extension-module = ["pyo3/extension-module"]

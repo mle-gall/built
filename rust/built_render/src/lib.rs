@@ -2094,6 +2094,41 @@ impl Renderer {
         }
         Ok(())
     }
+    /// Reinstall the issued raster after a sheet switch.
+    fn page_frame_image(&mut self, key: u64, width: u32, height: u32, rgba: &[u8]) -> PyResult<()> {
+        let limit = self.device.limits().max_texture_dimension_2d;
+        if width == 0
+            || height == 0
+            || width > limit
+            || height > limit
+            || u64::from(width) * u64::from(height) * 4 != rgba.len() as u64
+        {
+            return Err(PyValueError::new_err("invalid frame dimensions"));
+        }
+        if let Some(ui) = self.ui.as_mut() {
+            let texture = self.device.create_texture_with_data(
+                &self.queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("issued sheet frame"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                rgba,
+            );
+            ui.page_native_image(&self.device, key, texture);
+        }
+        Ok(())
+    }
     fn set_edges(&mut self, enabled: bool) {
         if self.edges != enabled { self.pick_read = PickRead::DIRTY; }
         self.edges = enabled;
@@ -2840,6 +2875,12 @@ impl Renderer {
     fn page_set(&mut self, snapshot: String) {
         if let Some(ui) = self.ui.as_mut() { ui.page.set(snapshot); }
     }
+    /// Texture ownership follows the document, including while its model is in front.
+    fn page_cache_frames(&mut self, keys: Vec<u64>) {
+        if let Some(ui) = self.ui.as_mut() {
+            ui.page.cache_frames(keys);
+        }
+    }
     /// Let the page go (leaving the workspace).
     fn page_clear(&mut self) {
         if let Some(ui) = self.ui.as_mut() { ui.page.clear(); }
@@ -2877,6 +2918,15 @@ impl Renderer {
     /// How far apart a baseline run's rows sit (the document's dimension style).
     fn page_set_run_step(&mut self, mm: f64) {
         if let Some(ui) = self.ui.as_mut() { ui.page.run_step = mm; }
+    }
+    fn page_frame_pending(&mut self, key: u64, pending: bool) {
+        if let Some(ui) = self.ui.as_mut() {
+            if pending {
+                ui.page.pending_frames.insert(key);
+            } else {
+                ui.page.pending_frames.remove(&key);
+            }
+        }
     }
     fn page_frame_forget(&mut self, key: u64) {
         if let Some(ui) = self.ui.as_mut() { ui.page.forget_content(key); }
@@ -3922,6 +3972,7 @@ mod sheet_workspace;
 pub(crate) mod sketch_thumbs;
 pub mod sketch_workspace;
 mod sheet_frames;
+mod sheet_redraw;
 mod start_view;
 mod library_view;
 mod resident_rows;

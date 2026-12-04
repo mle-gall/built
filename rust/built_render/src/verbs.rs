@@ -297,7 +297,7 @@ pub fn sheet_menu(doc: &crate::sheet_page::Snapshot, keys: &[u64], clip: Option<
             if kind == "text" { one("page:edit_text", "Edit text"); }
             // None as the value means toggle the inspector's checkbox.
             let field = match kind {
-                "frame" => Some(("refresh", Some(""), "Update view")),
+                "frame" => Some(("refresh", Some(""), "Redraw now")),
                 "text" => Some(("font", Some(""), "Font…")),
                 "dimension" => Some(("show_unit", None, "Show unit")),
                 "angular" if item.data["fields"]["ends"] == "arrow" => Some(("ends", Some("0"), "Tick ends")),

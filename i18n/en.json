@@ -1,4 +1,6 @@
 {
+ "Redraw now": "Redraw now",
+ "Redrawing {n} views": "Redrawing {n} views",
  "Join connected edges into one curve.": "Join connected edges into one curve.",
  "Weld Edges": "Weld Edges",
  "Line on Surface": "Line on Surface",

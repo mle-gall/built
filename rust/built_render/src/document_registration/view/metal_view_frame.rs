@@ -265,6 +265,9 @@ fn present_frame<'py>(a: &Args<'py>) -> Reply<'py> {
         view.setattr("_had_overlay", annotations || primitives.is_truthy()? || section_widgets)?;
     }
     // End R3c-2a section widgets.
+    if !pick_only && !source.is_none() && crate::sheet_redraw::tick(&view, None)? {
+        view.call_method0("update")?;
+    }
     let ui = py.import("views.wgpu_ui")?;
     ui.call_method1("before_frame", (&view,))?;
     let timing = if !pick_only && truthy(&view, "_drag_nav")? && renderer.hasattr("render_navigation")? {
