@@ -775,7 +775,9 @@ fn bake_records<'py>(
     }
     drop(records);
     let occurrence_keys = PyDict::new(py);
-    if roots.is_none() {
+    // Detached staging prototypes feed resident slots. Their temporary row
+    // IDs never address host occurrences, even if the host repeats a UID.
+    if roots.is_none() && batch.is_none() {
         let repeated = scene.call_method0("repeated_uids")?;
         let mut linked = false;
         for uid in uids.iter() {

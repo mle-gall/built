@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A host owns its draw rows, pick handles, precision frame and journal cursor."""
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 
@@ -58,7 +60,8 @@ def test_two_hosts_update_one_prototype_and_resume(tmp_path, far):
         assert host.content_version == clean
         delta = updates.diff(host)
         assert delta is not None
-        updates.apply(*delta)
+        with patch.object(host, "repeated_uids", side_effect=AssertionError("walked host for a replacement")):
+            updates.apply(*delta)
         assert len(updates.changed) == 1
         assert list(packed.uids) == picks and len(packed.commands) == n
         assert wrapper in host.selection and wrapper.children[0].mesh is unrelated
@@ -66,7 +69,8 @@ def test_two_hosts_update_one_prototype_and_resume(tmp_path, far):
         assert ids(wrapper.mesh) == ids(editor.mesh)
         fresh = built_core.pack_scene(host)
         for label in ("commands", "edge_commands"):
-            np.testing.assert_array_equal(getattr(packed, label)["count"], getattr(fresh, label)["count"])
+            for field in ("count", "start"):
+                np.testing.assert_array_equal(getattr(packed, label)[field], getattr(fresh, label)[field])
         assert not built_core.poll_mounted_sources(host)
 
     edge(history, 4)

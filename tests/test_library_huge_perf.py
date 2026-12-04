@@ -949,17 +949,27 @@ def shared_window_measurement(tmp_path, mode):
     return data
 
 
+@pytest.fixture(scope="module")
+def edited_link_replay(tmp_path_factory):
+    if os.environ.get("BUILT_PERF") != "1" or os.environ.get("BUILT_WINDOW_TESTS") != "1":
+        pytest.skip("release measurement with a native window")
+    return shared_window_measurement(tmp_path_factory.mktemp("edited-link"), "shared")
+
+
 @pytest.mark.perf
 @pytest.mark.window
-@pytest.mark.skipif(os.environ.get("BUILT_PERF") != "1" or os.environ.get("BUILT_WINDOW_TESTS") != "1",
-                    reason="release measurement with a native window")
-def test_shared_link_presented_edits(tmp_path):
-    import math
-    data = shared_window_measurement(tmp_path, "shared")
-    memory = data["window_memory"]
+def test_shared_link_save_peak(edited_link_replay):
+    memory = edited_link_replay["window_memory"]
     # Allow temporary save allocations up to 15% of the current footprint.
     assert memory["save"]["peak"] <= max(memory["before_save"]["peak"],
                                          memory["before_save"]["footprint"] * 1.15)
+
+
+@pytest.mark.perf
+@pytest.mark.window
+def test_shared_link_presented_edits(edited_link_replay):
+    import math
+    data = edited_link_replay
     samples = sorted(sample["present_ms"] for sample in data["samples"])
     assert samples[math.ceil(.95 * len(samples)) - 1] <= 1000 / 120
     if data["display_hz"]:

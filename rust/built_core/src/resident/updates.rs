@@ -1980,10 +1980,10 @@ impl InstanceUpdates {
         if !written && !any_changed && !removed.is_truthy()? {
             return Ok(());
         }
-        // A rebake keeps membership but re-anchors its prototypes' ranges:
-        // recompute the starts then too.
+        // Mounted replacements reuse the existing codes and placement rows.
+        // Their new vertex and index offsets leave instance starts intact.
         let commands = packed.getattr("commands")?;
-        if membership_changed || any_changed {
+        if membership_changed || (any_changed && !mounted) {
             let starts = resident.call_method1("starts", (commands.len()?,))?;
             for table in ["commands", "edge_commands", "hidden_commands", "hidden_edge_commands"] {
                 packed.getattr(table)?.set_item("start", &starts)?;
