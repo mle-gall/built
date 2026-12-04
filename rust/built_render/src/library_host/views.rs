@@ -398,7 +398,7 @@ pub(crate) fn use_block(win: &Bound<'_, PyAny>, name: &str, data: &Value) -> PyR
 // ---- the Library tabs ------------------------------------------------------------------------
 
 /// The rows of a saved kind with each item's facts for the detail pane.
-fn rows_with<'py>(py: Python<'py>, ctx: &Bound<'py, PyAny>, kind: &str, facts: fn(&Value) -> Vec<(String, String, String)>, picture: fn(&Value) -> Value) -> PyResult<Bound<'py, PyAny>> {
+pub(super) fn rows_with<'py>(py: Python<'py>, ctx: &Bound<'py, PyAny>, kind: &str, facts: fn(&Value) -> Vec<(String, String, String)>, picture: fn(&Value) -> Value) -> PyResult<Bound<'py, PyAny>> {
     let scene = ctx.getattr_opt("scene")?.filter(|s| !s.is_none() && s.hasattr("_root").unwrap_or(false));
     let entries = destinations::entries(py, scene.as_ref(), &[kind])?;
     let mut items = destinations::items(py, scene.as_ref(), &[kind])?;
@@ -414,7 +414,7 @@ fn rows_with<'py>(py: Python<'py>, ctx: &Bound<'py, PyAny>, kind: &str, facts: f
 }
 
 /// Lines as a drawing the thumbnails render (sketch_thumbs.rs).
-fn line_drawing(lines: &[[f64; 4]]) -> Value {
+pub(super) fn line_drawing(lines: &[[f64; 4]]) -> Value {
     let curves: Vec<Value> = lines
         .iter()
         .filter(|l| (l[0] - l[2]).abs() + (l[1] - l[3]).abs() > 1e-9)

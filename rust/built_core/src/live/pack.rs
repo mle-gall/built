@@ -20,6 +20,18 @@ pub const FEATURES: &[&str] = &[
     "hosted.v1",
     // Parametric components (docs/components.md).
     "component.v1",
+    // Library items beside the rows (`items`: schedules, set recipes,
+    // view templates, title blocks; docs/documentation.md §1.8).
+    "items.v1",
+];
+
+/// The Library kinds a pack may carry as items, with the format their
+/// payload (`data`) must have.
+pub const ITEM_KINDS: &[(&str, &str)] = &[
+    ("schedules", "built.schedule"),
+    ("recipes", "built.set_recipe"),
+    ("scenes", "built.view_template"),
+    ("title_blocks", "built.title_block"),
 ];
 const MAX_FILES: usize = 4096;
 const MAX_FILE: u64 = 16 << 20;
@@ -1150,7 +1162,46 @@ impl Files for Folder {
 pub struct Plan {
     pub manifest: Value,
     pub rows: Vec<Value>,
+    /// Library items (`items`): each a Library entry (`built.library`
+    /// v1) with its pack as `source`.
+    pub items: Vec<Value>,
     pub files: BTreeMap<String, Vec<u8>>,
+}
+
+/// A Library id as the Library writes it (`library_store::valid_id`).
+fn library_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'_' || b == b'-')
+}
+
+/// Check one pack item: its entry is a Library item of `kind`, kept at
+/// `items/<kind>/<id>.json`, whose payload is that kind's format and reads.
+pub fn check_item(kind: &str, path: &str, entry: &Value) -> Result<(), String> {
+    let format = ITEM_KINDS.iter().find(|k| k.0 == kind).map(|k| k.1).ok_or_else(|| format!("Packs cannot carry {kind} items"))?;
+    if entry["format"] != "built.library" || entry["v"].as_u64().unwrap_or(1) != 1 {
+        return Err("not a Library item".into());
+    }
+    if entry["kind"] != kind {
+        return Err(format!("listed as {kind} but is {}", entry["kind"].as_str().unwrap_or("nothing")));
+    }
+    let id = entry["id"].as_str().unwrap_or("");
+    if !library_id(id) {
+        return Err(format!("“{id}” is not a Library id"));
+    }
+    if path != format!("items/{kind}/{id}.json") {
+        return Err(format!("kept at {path}, not items/{kind}/{id}.json"));
+    }
+    if entry["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
+        return Err("an item needs a name".into());
+    }
+    let data = &entry["data"];
+    if data["format"] != format {
+        return Err(format!("its data is not a {format}"));
+    }
+    match kind {
+        "schedules" if !data["columns"].is_array() => Err("a schedule lists its columns".into()),
+        "recipes" if !data["rules"].is_array() => Err("a set recipe lists its rules".into()),
+        _ => Ok(()),
+    }
 }
 
 /// What the Library already holds: preset uid → hash (or "" when unknown).
@@ -1241,7 +1292,21 @@ pub fn read(files: &dyn Files, known: &Known) -> PyResult<Plan> {
         }
         rows.push(row);
     }
-    if rows.is_empty() {
+    let mut items = Vec::new();
+    for entry in manifest["items"].as_array().into_iter().flatten() {
+        let kind = entry["kind"].as_str().unwrap_or("");
+        let path = entry["file"].as_str().ok_or_else(|| err("An item has no file"))?;
+        let data = contents.get(path).ok_or_else(|| err(format!("{path} is not listed with a hash")))?;
+        let mut item: Value = serde_json::from_slice(data).map_err(|e| err(format!("{path}: {e}")))?;
+        check_item(kind, path, &item).map_err(|e| err(format!("{path}: {e}")))?;
+        if items.iter().any(|i: &Value| i["kind"] == item["kind"] && i["id"] == item["id"]) {
+            return Err(err(format!("{path}: the pack lists this item twice")));
+        }
+        item["source"] = json!({"pack": id, "name": pack["name"], "version": pack["version"],
+                                "rev": item["rev"], "hash": pack["files"][path], "path": path});
+        items.push(item);
+    }
+    if rows.is_empty() && items.is_empty() {
         return Err(err("The pack has no details"));
     }
     // Bundled profile sizes are carried into the presets that use them.
@@ -1287,7 +1352,7 @@ pub fn read(files: &dyn Files, known: &Known) -> PyResult<Plan> {
         }
     }
     resolve(&mut rows, &contents, known)?;
-    Ok(Plan { manifest, rows, files: contents })
+    Ok(Plan { manifest, rows, items, files: contents })
 }
 
 fn read_v1(manifest: &Value, known: &Known) -> PyResult<Plan> {
@@ -1301,7 +1366,7 @@ fn read_v1(manifest: &Value, known: &Known) -> PyResult<Plan> {
         row["depends"] = json!(deps);
     }
     resolve(&mut rows, &BTreeMap::new(), known)?;
-    Ok(Plan { manifest: manifest.clone(), rows, files: BTreeMap::new() })
+    Ok(Plan { manifest: manifest.clone(), rows, items: Vec::new(), files: BTreeMap::new() })
 }
 
 fn presets_row_check(row: &Value) -> Result<(), String> {
@@ -1513,6 +1578,7 @@ pub(super) fn pack_read<'p>(py: Python<'p>, path: PathBuf, known: Option<&Obj<'p
         }
     }
     out.set_item("rows", to_py(py, &rows)?)?;
+    out.set_item("items", to_py(py, &Value::Array(plan.items))?)?;
     let bundled = pyo3::types::PyDict::new(py);
     for (uid, path) in components {
         if let Some(bytes) = path.as_str().and_then(|p| plan.files.get(p)) {
@@ -1751,6 +1817,48 @@ mod tests {
         tampered.insert(path.into(), text.into_bytes());
         let e = read(&Mem(tampered), &Known::new()).err().unwrap();
         assert!(e.to_string().contains("hash"));
+    }
+
+    fn item(kind: &str, id: &str, data: Value) -> Value {
+        json!({"format": "built.library", "v": 1, "kind": kind, "id": id, "rev": 2, "name": format!("{kind} {id}"), "data": data})
+    }
+
+    /// A pack of items only (a schedule and a set recipe): read, checked
+    /// against their hashes, and one bad item refuses the whole pack.
+    #[test]
+    fn items_read_with_their_pack_and_a_bad_one_refuses_all() {
+        Python::initialize();
+        let schedule = item("schedules", "doors", json!({"format": "built.schedule", "v": 1, "name": "Doors", "lists": "class == 'IfcDoor'",
+            "columns": [{"key": "mark", "title": "Mark", "field": "copy.name"}]}));
+        let recipe = item("recipes", "permit", json!({"format": "built.set_recipe", "v": 1, "name": "Permit set", "rules": []}));
+        let mut mem = BTreeMap::new();
+        let mut hashes = Map::new();
+        for (path, v) in [("items/schedules/doors.json", &schedule), ("items/recipes/permit.json", &recipe)] {
+            let bytes = serde_json::to_vec_pretty(v).unwrap();
+            hashes.insert(path.into(), json!(sha256(&bytes)));
+            mem.insert(path.to_owned(), bytes);
+        }
+        let manifest = json!({"format": "built.presets", "v": 2, "rows": [],
+            "items": [{"kind": "schedules", "file": "items/schedules/doors.json"}, {"kind": "recipes", "file": "items/recipes/permit.json"}],
+            "pack": {"id": "0123456789abcdef0123456789abcdef", "name": "Openings", "version": "2.0.0", "units": {"length": "mm"},
+                     "requires": {"features": ["items.v1"]}, "files": hashes}});
+        mem.insert("pack.json".into(), serde_json::to_vec(&manifest).unwrap());
+        let plan = read(&Mem(mem.clone()), &Known::new()).unwrap();
+        assert!(plan.rows.is_empty());
+        assert_eq!(plan.items.len(), 2);
+        assert_eq!(plan.items[0]["source"]["name"], "Openings");
+        assert_eq!(plan.items[0]["source"]["path"], "items/schedules/doors.json");
+        // Changed after it was written: nothing is read.
+        let mut tampered = mem.clone();
+        tampered.insert("items/recipes/permit.json".into(), serde_json::to_vec(&item("recipes", "permit", json!({"format": "built.set_recipe", "rules": [1]}))).unwrap());
+        assert!(read(&Mem(tampered), &Known::new()).err().unwrap().to_string().contains("hash"));
+        // Listed under another kind, or kept under another id: refused.
+        assert!(check_item("schedules", "items/schedules/permit.json", &recipe).unwrap_err().contains("listed as schedules"));
+        assert!(check_item("schedules", "items/schedules/other.json", &schedule).unwrap_err().contains("not items/schedules/doors.json"));
+        assert!(check_item("materials", "items/materials/doors.json", &schedule).unwrap_err().contains("cannot carry"));
+        let mut no_columns = schedule.clone();
+        no_columns["data"]["columns"] = Value::Null;
+        assert!(check_item("schedules", "items/schedules/doors.json", &no_columns).is_err());
     }
 
     #[test]

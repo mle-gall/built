@@ -32,6 +32,8 @@ DATA = {
     "styles": {"name": "Clay", "face_mode": "shaded"},
     "scenes": {"camera": {}},
     "title_blocks": {"fields": []},
+    "schedules": {"format": "built.schedule", "v": 1, "lists": "class == 'IfcBeam'", "columns": []},
+    "recipes": {"format": "built.set_recipe", "v": 1, "rules": []},
     "types": {"item": "0123456789abcdef", "rows": [], "hidden": []},
 }
 

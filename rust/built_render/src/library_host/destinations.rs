@@ -173,6 +173,24 @@ fn model_edit(py: Python<'_>, vp: &Bound<'_, PyAny>, scene: &Bound<'_, PyAny>, e
     Ok(())
 }
 
+/// Keep `entries` in the model in one History step (a pack's items).
+pub(crate) fn model_put_entries(py: Python<'_>, vp: &Bound<'_, PyAny>, scene: &Bound<'_, PyAny>, entries: Vec<store::Entry>) -> PyResult<()> {
+    let mut values = Vec::new();
+    let held = |kind: &str| model_entries(py, scene, kind);
+    for mut e in entries {
+        e.check().map_err(err)?;
+        let old = held(&e.kind)?.into_iter().find(|o| o.id == e.id);
+        e.rev = store::next_revision(old.as_ref(), e.rev);
+        let value = serde_json::to_value(&e).map_err(|x| err(x.to_string()))?;
+        values.push((e, value));
+    }
+    model_edit(py, vp, scene, |map| {
+        for (e, value) in values {
+            model_put(map, &e, value);
+        }
+    })
+}
+
 // ---- migration -------------------------------------------------------------------------------
 
 /// Where the old saved profiles and presets were (still read).
@@ -449,6 +467,12 @@ pub(crate) fn items(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&
             }
             "styles" => {
                 row["hex"] = json!(hex_of(&e.data["face_color"]));
+            }
+            "schedules" | "recipes" if l.dest.key == "model" => {
+                // Already kept in the model: nothing to apply.
+                let mut v = verbs.clone();
+                v.retain(|x| *x != "apply");
+                row["verbs"] = json!(v);
             }
             _ => {}
         }
@@ -794,6 +818,12 @@ fn apply(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>, kind: &str, entry: &st
             // The sheet is under the Library: leave it to see the block land.
             cs(py)?.call_method1("close", (&win,))?;
             super::views::use_block(&win, &entry.name, &entry.data)?;
+        }
+        // A schedule or a set recipe from a folder is kept in the model
+        // (the model keeps its own copies, as it does title blocks).
+        "schedules" | "recipes" => {
+            let label = save(py, &win, "model", entry.clone(), None, Vec::new())?;
+            flash(ctx, &format!("{} kept in {label}", entry.name))?;
         }
         _ => flash(ctx, "This kind is used from its own tool")?,
     }

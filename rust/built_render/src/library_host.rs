@@ -16,9 +16,13 @@ pub(crate) mod components;
 pub(crate) mod destinations;
 mod packs;
 mod presets;
+pub(crate) mod recipes;
+pub(crate) mod schedules;
 pub(crate) mod types;
 pub(crate) mod views;
 use presets::PresetsProvider;
+use recipes::RecipesProvider;
+use schedules::SchedulesProvider;
 use views::{TitleBlocksProvider, ViewTemplatesProvider};
 pub(crate) use presets::capture_preset;
 use std::path::PathBuf;
@@ -2646,7 +2650,7 @@ impl LibrarySheet {
         } else {
             loads(py, &render(py)?.call_method1("library_sheet", (dumps(py, spec.as_any())?,))?)?
         };
-        if !native || matches!(prov_id.as_str(),"profiles"|"presets"|"scenes"|"title_blocks") {
+        if !native || matches!(prov_id.as_str(),"profiles"|"presets"|"scenes"|"title_blocks"|"schedules"|"recipes") {
             if prov_id != "families" {
                 for path in out.get_item("thumbs")?.try_iter()? { thumb(&view, &path?)?; }
             } else if let Some(key) = out.get_item("cursor")?.extract::<Option<String>>()? {
@@ -3044,7 +3048,7 @@ impl LibrarySheet {
                 }
                 if ok {
                     st.set_item("type", &arg)?;
-                    st.set_item("scope", if matches!(arg.as_str(), "styles") {"s:bundled"} else if matches!(arg.as_str(), "families" | "presets" | "profiles" | "scenes" | "title_blocks") { "s:all" } else { "s:model" })?;
+                    st.set_item("scope", if matches!(arg.as_str(), "styles") {"s:bundled"} else if matches!(arg.as_str(), "families" | "presets" | "profiles" | "scenes" | "title_blocks" | "schedules" | "recipes") { "s:all" } else { "s:model" })?;
                     st.set_item("cursor", py.None())?;
                     _save_state(&st)?;
                 }
@@ -3266,7 +3270,7 @@ fn open_library(py: Python<'_>, win: &Bound<'_, PyAny>, type_id: Option<String>,
     let search = if families { Some(search.filter(|s| !s.is_empty()).unwrap_or_else(|| "source:imported".into())) } else { search };
     let type_id = if families { Some("components".to_owned()) } else { type_id };
     if let Some(t) = type_id.filter(|t| !t.is_empty()) {
-        if matches!(t.as_str(), "profiles" | "presets" | "scenes" | "title_blocks") && !st.get_item("type")?.eq(&t)? { st.set_item("scope", "s:all")?; }
+        if matches!(t.as_str(), "profiles" | "presets" | "scenes" | "title_blocks" | "schedules" | "recipes") && !st.get_item("type")?.eq(&t)? { st.set_item("scope", "s:all")?; }
         st.set_item("type", t)?;
     }
     if let Some(sc) = scope.filter(|s| !s.is_empty() && !families) {
@@ -3684,8 +3688,12 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         Bound::new(py, StylesProvider::new())?.into_any(),
         Bound::new(py, ViewTemplatesProvider::new())?.into_any(),
         Bound::new(py, TitleBlocksProvider::new())?.into_any(),
+        Bound::new(py, SchedulesProvider::new())?.into_any(),
+        Bound::new(py, RecipesProvider::new())?.into_any(),
     ])?;
     views::register(&sub)?;
+    schedules::register(&sub)?;
+    recipes::register(&sub)?;
     for f in [
         wrap_pyfunction!(_hex, &sub)?,
         wrap_pyfunction!(material_uses, &sub)?,

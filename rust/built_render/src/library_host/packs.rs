@@ -363,6 +363,22 @@ pub(crate) fn import(py: Python<'_>, ctx: &Bound<'_, PyAny>, path: &str, destina
     let plan = proto(py)?.call_method1("pack_read", (path, obj_of(py, &known)?))?;
     let rows: Vec<Value> = serde_json::from_value(val(py, &plan.get_item("rows")?)?).map_err(|e| err(e.to_string()))?;
     let pack = val(py, &plan.get_item("pack")?)?;
+    let tag = pack["name"].as_str().unwrap_or("").to_owned();
+    // Library items (schedules, set recipes, view templates, title
+    // blocks) go where the rows go, as Library entries tagged by the pack.
+    let mut entries: Vec<store::Entry> = Vec::new();
+    for item in val(py, &plan.get_item("items")?)?.as_array().into_iter().flatten() {
+        let mut e: store::Entry = serde_json::from_value(item.clone()).map_err(|e| err(e.to_string()))?;
+        e.saved = store::now();
+        if !tag.is_empty() {
+            e.tags = vec![tag.clone()];
+        }
+        if e.description.is_empty() {
+            e.description = text(&pack["description"]);
+        }
+        e.check().map_err(err)?;
+        entries.push(e);
+    }
     let components = plan.get_item("components")?;
     let scene = ctx.getattr_opt("scene")?.filter(|s| s.hasattr("_root").unwrap_or(false));
     let dest = super::destinations::all(py, scene.as_ref())?
@@ -373,19 +389,37 @@ pub(crate) fn import(py: Python<'_>, ctx: &Bound<'_, PyAny>, path: &str, destina
         return Err(err(if dest.reason.is_empty() { format!("{} cannot be written", dest.label) } else { dest.reason.clone() }));
     }
     let (ready, needing): (Vec<Value>, Vec<Value>) = rows.into_iter().partition(|r| r.get("needs").is_none());
-    let tag = pack["name"].as_str().unwrap_or("").to_owned();
     if dest.key == "model" {
-        if ready.is_empty() {
+        if ready.is_empty() && entries.is_empty() {
             return Err(err("Nothing in this pack can be applied yet: every detail needs something missing"));
         }
-        let args = PyDict::new(py);
-        args.set_item("rows", obj_of(py, &json!(ready))?)?;
-        let reply = core(ctx, "preset_update", &args)?;
-        if !reply.get_item("ok")?.is_truthy()? {
-            return Err(err(reason(&reply, "Import failed")?));
+        let vp = ctx.getattr("vp")?;
+        let mut stepped = false;
+        if !ready.is_empty() {
+            let args = PyDict::new(py);
+            args.set_item("rows", obj_of(py, &json!(ready))?)?;
+            let reply = core(ctx, "preset_update", &args)?;
+            if !reply.get_item("ok")?.is_truthy()? {
+                return Err(err(reason(&reply, "Import failed")?));
+            }
+            stepped = true;
         }
-        notify(&ctx.getattr("vp")?)?;
-        return Ok(json!({"ok": ready.len(), "needs": 0, "skipped": needing.len(), "destination": dest.label}));
+        if !entries.is_empty() {
+            let scene = vp.getattr("scene")?;
+            if let Err(e) = super::destinations::model_put_entries(py, &vp, &scene, entries.clone()) {
+                // All or none: the rows' step goes too.
+                if stepped {
+                    vp.getattr("history")?.call_method0("undo")?;
+                }
+                return Err(e);
+            }
+        }
+        notify(&vp)?;
+        let mut out = json!({"ok": ready.len() + entries.len(), "needs": 0, "skipped": needing.len(), "destination": dest.label});
+        if !entries.is_empty() {
+            out["items"] = json!(entries.len());
+        }
+        return Ok(out);
     }
     let root = dest.root.clone().ok_or_else(|| err("Not a folder destination"))?;
     store::probe_writable(&root).map_err(|e| err(format!("{} cannot be written: {e}", dest.label)))?;
@@ -427,6 +461,13 @@ pub(crate) fn import(py: Python<'_>, ctx: &Bound<'_, PyAny>, path: &str, destina
             e.check().map_err(err)?;
             store::write(&root, &e, None, &[]).map_err(|e| err(e.to_string()))?;
         }
+        for e in &entries {
+            let mut e = e.clone();
+            let old = store::read(&root, &e.kind, &e.id);
+            written.push((e.kind.clone(), e.id.clone(), old.clone()));
+            e.rev = store::next_revision(old.as_ref(), e.rev);
+            store::write(&root, &e, None, &[]).map_err(|e| err(e.to_string()))?;
+        }
         Ok(())
     })();
     if let Err(e) = result {
@@ -443,7 +484,11 @@ pub(crate) fn import(py: Python<'_>, ctx: &Bound<'_, PyAny>, path: &str, destina
         return Err(e);
     }
     super::destinations::changed();
-    Ok(json!({"ok": ready.len(), "needs": needing.len(), "skipped": 0, "destination": dest.label}))
+    let mut out = json!({"ok": ready.len() + entries.len(), "needs": needing.len(), "skipped": 0, "destination": dest.label});
+    if !entries.is_empty() {
+        out["items"] = json!(entries.len());
+    }
+    Ok(out)
 }
 
 /// Import pack…: the path, then where to keep it.
@@ -477,7 +522,7 @@ pub(super) fn ask_import(ctx: &Bound<'_, PyAny>) -> PyResult<()> {
             .map(|d| (d.key, d.label))
             .collect();
         let rows = val(py, &plan.get_item("rows")?)?;
-        let count = rows.as_array().map_or(0, Vec::len);
+        let count = rows.as_array().map_or(0, Vec::len) + val(py, &plan.get_item("items")?)?.as_array().map_or(0, Vec::len);
         let needs = rows.as_array().into_iter().flatten().filter(|r| r.get("needs").is_some()).count();
         let name = val(py, &plan.get_item("pack")?)?["name"].as_str().unwrap_or("").to_owned();
         let forms = py.import("built_render.chrome_forms")?;
