@@ -517,6 +517,14 @@ pub fn bake_scene<'py>(
     // Borrowed read-only NumPy slices stay alive throughout this synchronous call.
     use crate::resident::element_ranges::{read_inputs, ElementRanges, Part};
     let resident = element_ranges.is_some();
+    #[cfg(any(unix, windows))]
+    let layout = if let Some(inputs) = element_ranges {
+        let layout = inputs.get_item("_layout")?.map(|v| v.cast_into::<crate::resident::shared_blocks::Layout>()).transpose()?;
+        if layout.is_some() { inputs.del_item("_layout")?; }
+        layout
+    } else { None };
+    #[cfg(any(unix, windows))]
+    let layout = layout.as_ref().map(|layout| layout.get());
     let tags = element_ranges.map(read_inputs).transpose()?.unwrap_or_default();
     for (&code, source) in &tags {
         let pair = offsets.get(code..=code.saturating_add(1)).ok_or_else(invalid)?;
@@ -566,10 +574,12 @@ pub fn bake_scene<'py>(
         let span = |n: usize| if edit_room && n >= 196608 {
             n + (n / 64).min(16384)
         } else { n };
-        let total: usize = prepared
-            .iter()
-            .map(|p| span(p.triangles.len() * 3 + p.edges.len() * 2))
-            .sum();
+        let spans: Vec<_> = prepared.iter().map(|p| span(p.triangles.len()*3 + p.edges.len()*2)).collect();
+        #[cfg(any(unix, windows))]
+        let padding = layout.map(|layout| layout.padding(&spans));
+        #[cfg(not(any(unix, windows)))]
+        let padding: Option<Vec<usize>> = None;
+        let total: usize = spans.iter().sum::<usize>() + padding.iter().flatten().sum::<usize>();
         // Keep a modest append tail in the original allocation. A first
         // small edit on a large model must not copy the full scene. Tagged
         // scenes also need stable writable indices throughout reservation.
@@ -586,6 +596,12 @@ pub fn bake_scene<'py>(
         let mut index_tail = indices.as_mut_slice();
         let mut first = 0;
         for (i, p) in prepared.iter().enumerate() {
+            if let Some(padding) = &padding {
+                let pad = padding[i];
+                byte_tail = &mut byte_tail[pad * 28..];
+                index_tail = &mut index_tail[pad..];
+                first += pad;
+            }
             let nf = p.triangles.len() * 3;
             let n = nf + p.edges.len() * 2;
             bounds.extend_from_slice(&p.bounds);

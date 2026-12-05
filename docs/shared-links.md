@@ -179,6 +179,42 @@ The companion release checks measured 6.04 ms p95 survey navigation, 13.89/9.56 
 - Each 28-byte vertex carries 12 bytes of position, 12 bytes of normal and 4 bytes of colour. Dropping the latter two fields could save 329.5 MB per pack if re-upload and rebaking can reconstruct them. Tab resume currently uploads the interleaved buffer, and geometry replacement can append to or rewrite the resident arrays.
 - Sharing one immutable initial vertex stream across these three views could save **1,153,154,296 bytes** on this replay. A shared implementation must detach changed geometry, paint variants and view-specific precision bakes. Each host needs its own visibility and index ordering, placement rows, picking identities and edit state. The follow-up leaves the CPU vertex streams allocated.
 
+### Shared CPU draw blocks
+
+The document registry indexes immutable vertex and index extents by their baked bytes. A resident pack gets a contiguous copy-on-write mapping with its own draw commands, placement rows, material records, pick identities and edit room. The mounted picking address supplies the source lease and local definition, including for nested projections. A paint or precision variant shares only extents that match byte for byte.
+
+Large prototypes retain their page offset across views so a subset or an unrelated host prefix can reuse their interiors. Small prototypes stay densely packed. Boundary pages share when their adjacent bytes and source match. Writing a boundary can copy one page containing parts of two prototypes. Growing the append room preserves the shared backing and carries forward any private changes. When the last view releases a variant, the registry's weak index lets its backing go.
+
+On macOS the arrays use anonymous Mach mappings. Reading an alias charges resident pages to that address range even when the underlying storage is shared. On renderer handoff, the inactive tab remaps its own memory object at the same address. This releases its address translations and preserves private edits and outstanding NumPy references. The Windows implementation uses private views of pagefile sections. Other Unix systems use private views of an unlinked temporary file. The platform mapping code was exercised on macOS and cross-compiled for Windows and Linux.
+
+The release matrix used a synthetic two-million-face survey. Each row gives process RSS, current physical footprint and the process footprint high-water mark, in that order, in decimal GB. Each ownership case ran in a fresh process. The edited window saved the source and processed an external replacement before closing.
+
+| Process and phase | Before, RSS / footprint / peak (GB) | Shared blocks, RSS / footprint / peak (GB) |
+| --- | ---: | ---: |
+| Shared model, source only | 1.42 / 0.97 / 1.75 | 1.52 / 1.07 / 1.74 |
+| Shared model, first host | 2.56 / 2.11 / 2.11 | 2.01 / 1.56 / 1.74 |
+| Shared model, second host | 3.51 / 3.06 / 3.06 | 2.36 / 1.91 / 1.91 |
+| Partial source promoted, second host | 3.53 / 3.07 / 3.07 | 2.38 / 1.92 / 1.92 |
+| Independent sources, second host | 3.93 / 3.48 / 3.48 | 2.99 / 2.44 / 2.44 |
+| Edited window, second host active | 5.29 / 4.68 / 4.84 | 4.39 / 3.71 / 3.97 |
+| Edited window, save complete | 4.53 / 4.77 / 6.30 | 3.32 / 3.51 / 4.98 |
+| Edited window, two seconds after last close | 2.17 / 0.62 / 6.55 | 2.22 / 0.60 / 5.97 |
+| Unedited shared window, two seconds after last close | 2.11 / 0.63 / 5.69 | 2.11 / 0.98 / 4.66 |
+| Independent window, second host active | 5.58 / 4.77 / 4.95 | 4.79 / 4.02 / 4.17 |
+| Independent window, two seconds after last close | 2.35 / 1.04 / 5.83 | 2.29 / 0.96 / 5.05 |
+
+All 3,003 prototype vertex blocks and the complete 576,577,148-byte vertex stream matched the original bake in both hosts, including the host translated by 500 km. Each host reused 659,043,616 bytes of vertex and index backing including reserve. The release gates require at least 95% reuse on the shared source, compare actual footprint growth as hosts open, and bound live-window RSS growth after GPU upload. Separate files with identical geometry use different registry entries. The independent window gate allows under 1% cross-pack reuse for its common nested sources. Identical extents within one pack can also share backing. After the last close, all tracked scenes had been released. In the unedited shared run the settled footprint rose from 0.63 to 0.98 GB, within 0.02 GB of the independent control and inside the 256 MiB budget.
+
+Each view still bakes the cold draw stream before it resolves matching extents. Cold CPU packing for the source and two hosts took 0.38 / 0.42 / 0.38 s before sharing and 0.43 / 0.45 / 0.42 s with sharing. Time to first draw for the two hosts changed from 1.48 / 1.67 s to 1.10 / 1.24 s. Hashing large extents uses the existing geometry worker pool. Warm shared mounts took 41.12 / 19.95 ms and partial-source promotion took 40.42 / 19.11 ms.
+
+Across 40 selected-host edits and undos, edit-to-submission latency was 4.94 ms p95 and 8.21 ms maximum, with an 8.33 ms p95 budget. Navigation took 5.01 ms p95. Linked hide/show took 11.56 / 10.57 ms. Three hide/show cycles across 10,000 mixed prototypes ranged from 3.89 to 9.08 ms. Painted line, erase, move and push took 53.4 / 59.0 / 60.6 / 131.6 ms near the origin and 76.3 / 60.5 / 63.1 / 127.6 ms far away. The median live-recipe commit took 0.899 ms for 10 dirty rows of 1,000.
+
+**Normals and colours.** An upload experiment retained the positions and one RGBA per triangle. It reconstructed flat normals from the triangle positions, used the edge defaults and allowed exact per-corner exceptions. All 20,592,041 interleaved vertices matched the survey bake byte for byte. Its 329.47 MB of normal and colour fields needed 16.22 MB of triangle colours and zero exceptional normals. Across seven warmed CPU staging passes, the median was 18.67 ms to reconstruct the full upload and 9.17 ms to copy the existing vertices. For a changed span of 4,056 face vertices the corresponding medians were 3.83 and 1.38 microseconds. These timings exclude GPU submission. Smooth and authored corner normals need their original attributes or exceptions, and face colours need paint information. The shipped path keeps the interleaved attributes in the shared blocks.
+
+**Hands-on replay.** In a 900 × 650 window with 20 recent entries, including 17 missing files, the walkthrough opened both hosts and the source through Recents, selected each host link, erased a source edge, switched hosts through tab overflow, hid and showed the link, orbited, undid and redid the edit, saved, then closed the source and both hosts. A second fixture exercised two mixed-tag hide/show cycles. The replay verified both host selections, the restored edge and face, the clean save, pixel restoration and the final Start page. All steps completed with real menu, key and pointer input. The 24 cropped application frames and raw measurement JSON are in the worktree's `frames-shared-packs/` directory.
+
+The final release matrix passed all 36 checks. The four-worker suite recorded 15,305 passes, 46 skips, two expected failures and two failures. The painted far-origin line commit took 93.7 ms under four workers, 76.3 ms in the release matrix and 78.4 ms on its isolated rerun, against the 90 ms budget. The native window-buttons test reproduced its fullscreen failure in isolation with the macOS session locked. The native menu test passed. Across the Rust crates, 824 release tests passed and four were ignored.
+
 ## 7. Implementation slices
 
 Sizes describe implementation and integration effort. A defines the entry/lease interface, B the mount-record contract and D the delta contract. Agree those interfaces first. Each row owns its files and a separate test module; consumers can develop against fixture implementations while prerequisites land.

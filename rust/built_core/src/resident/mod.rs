@@ -29,3 +29,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sources::register(m)?;
     updates::register(m)
 }
+
+#[cfg(any(unix, windows))]
+pub(crate) mod shared_blocks;

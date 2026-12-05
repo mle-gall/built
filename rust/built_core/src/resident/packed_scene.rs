@@ -635,19 +635,28 @@ impl PackedScene {
         };
         let current = bytes(slf.borrow().vertices.bind(py))?.as_ptr();
         let room = noted(slf, "_room")?;
-        let room = match room.cast_into::<Room>() {
-            Ok(room) if room.borrow().vertices.as_ptr() == current && used + total <= room.borrow().capacity() => room,
-            _ => {
-                let mut fresh = Room::with_capacity(used + total + (total / 64).max(used / 32).max(4096));
-                {
+        let current_room = room.cast_into::<Room>().ok().filter(|room| room.borrow().vertices.as_ptr() == current);
+        let room = if let Some(room) = current_room.as_ref().filter(|room| used + total <= room.borrow().capacity()) {
+            room.clone()
+        } else {
+            let capacity = used + total + (total / 64).max(used / 32).max(4096);
+            #[cfg(any(unix, windows))]
+            let grown = current_room.as_ref().and_then(|room| room.borrow().grow_shared(capacity));
+            #[cfg(not(any(unix, windows)))]
+            let grown = None;
+            let fresh = match grown {
+                Some(room) => room,
+                None => {
+                    let mut fresh = Room::with_capacity(capacity);
                     let s = slf.borrow();
                     fresh.vertices[..used * VERTEX_BYTES].copy_from_slice(bytes(s.vertices.bind(py))?);
                     let indices = bytes(s.indices.bind(py))?;
                     // SAFETY: the room holds at least `used` indices.
                     unsafe { std::ptr::copy_nonoverlapping(indices.as_ptr(), fresh.indices.as_mut_ptr().cast::<u8>(), used * INDEX_BYTES) };
+                    fresh
                 }
-                Bound::new(py, fresh)?
-            }
+            };
+            Bound::new(py, fresh)?
         };
         {
             let mut r = room.borrow_mut();
@@ -698,6 +707,17 @@ impl PackedScene {
             if !pairs.is_empty() {
                 renderer.call_method1("set_profile_exclusions", (pairs,))?;
             }
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn suspend_draw_pages(slf: &Bound<'_, Self>) -> PyResult<()> {
+        let room = noted(slf, "_room")?;
+        if let Ok(room) = room.cast::<Room>() {
+            let room = room.borrow();
+            if let Storage::Shared(v) = &room.vertices { v.suspend(); }
+            if let Storage::Shared(i) = &room.indices { i.suspend(); }
         }
         Ok(())
     }
@@ -762,13 +782,74 @@ const INDEX_BYTES: usize = 4;
 /// allocations never move: the record's arrays are views of their start.
 #[pyclass(module = "built_core")]
 pub struct Room {
-    vertices: Box<[u8]>,
-    indices: Box<[u32]>,
+    vertices: Storage<u8>,
+    indices: Storage<u32>,
+}
+
+enum Storage<T> {
+    Heap(Box<[T]>),
+    #[cfg(any(unix, windows))]
+    Shared(super::shared_blocks::Mapping<T>),
+}
+
+impl<T> std::ops::Deref for Storage<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        match self { Self::Heap(v) => v, #[cfg(any(unix, windows))] Self::Shared(v) => v }
+    }
+}
+impl<T> std::ops::DerefMut for Storage<T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        match self { Self::Heap(v) => v, #[cfg(any(unix, windows))] Self::Shared(v) => v }
+    }
+}
+
+#[cfg(any(unix, windows))]
+pub(super) fn share_draw_blocks(
+    packed: &Bound<'_, PackedScene>,
+    layout: &super::shared_blocks::Layout,
+) -> PyResult<()> {
+    let py = packed.py();
+    let s = packed.borrow();
+    let vertices = bytes(s.vertices.bind(py))?;
+    let count = vertices.len() / VERTEX_BYTES;
+    if count == 0 { return Ok(()); }
+    let old = noted(packed, "_room")?;
+    let old = old.cast::<Room>().ok().map(|r| r.borrow());
+    let indices = s.indices.bind(py).extract::<numpy::PyReadonlyArray1<u32>>()?;
+    let indices = indices.as_slice()?;
+    let mut segments = std::mem::take(&mut *layout.segments.lock().unwrap());
+    if let Some((_, owner)) = segments.last() { segments.push((count, owner.clone())); }
+    let (vertices, indices) = old.as_ref().map_or((vertices, indices), |r| (&r.vertices[..], &r.indices[..]));
+    let mut writer = super::shared_blocks::Writer::default();
+    let v = super::shared_blocks::Mapping::new(vertices, &segments, VERTEX_BYTES, &mut writer);
+    let i = super::shared_blocks::Mapping::new(indices, &segments, INDEX_BYTES, &mut writer);
+    // Disk space and VM map counts are finite. The already baked heap
+    // buffers are a complete private pack if either mapping fails.
+    let (Ok(mut v), Ok(i)) = (v, i) else { return Ok(()); };
+    layout.pin(&mut v);
+    let reused = v.reused() + i.reused();
+    let room = Bound::new(py, Room { vertices: Storage::Shared(v), indices: Storage::Shared(i) })?;
+    let (v, i) = room_views(&room, count)?;
+    drop(s);
+    let mut s = packed.borrow_mut();
+    s.vertices = v.unbind();
+    s.indices = i.unbind();
+    drop(s);
+    packed.setattr("_room", room)?;
+    packed.setattr("_reused_draw_bytes", reused)
 }
 
 impl Room {
+    #[cfg(any(unix, windows))]
+    fn grow_shared(&self, capacity: usize) -> Option<Self> {
+        let (Storage::Shared(vertices), Storage::Shared(indices)) = (&self.vertices, &self.indices) else { return None };
+        Some(Self { vertices: Storage::Shared(vertices.grown(capacity * VERTEX_BYTES).ok()?),
+                    indices: Storage::Shared(indices.grown(capacity).ok()?) })
+    }
+
     fn with_capacity(elements: usize) -> Self {
-        Self { vertices: vec![0u8; elements * VERTEX_BYTES].into_boxed_slice(), indices: vec![0u32; elements].into_boxed_slice() }
+        Self { vertices: Storage::Heap(vec![0u8; elements * VERTEX_BYTES].into_boxed_slice()), indices: Storage::Heap(vec![0u32; elements].into_boxed_slice()) }
     }
     fn capacity(&self) -> usize {
         self.indices.len()
@@ -790,7 +871,7 @@ impl Room {
 pub(crate) fn baked_room<'py>(
     py: Python<'py>, vertices: Vec<u8>, indices: Vec<u32>, count: usize,
 ) -> PyResult<(Bound<'py, Room>, Bound<'py, PyArray1<u8>>, Bound<'py, PyArray1<u32>>)> {
-    let room = Bound::new(py, Room { vertices: vertices.into_boxed_slice(), indices: indices.into_boxed_slice() })?;
+    let room = Bound::new(py, Room { vertices: Storage::Heap(vertices.into_boxed_slice()), indices: Storage::Heap(indices.into_boxed_slice()) })?;
     let (vertices, indices) = room_arrays(&room, count)?;
     Ok((room, vertices, indices))
 }

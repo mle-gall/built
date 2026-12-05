@@ -101,6 +101,10 @@ pub(super) fn activate_document(w: &Obj<'_>, doc: &Obj<'_>) -> PyResult<()> {
     let renderer = optional(&display, "renderer")?;
     if !display.is_none() {
         display.setattr("renderer", py.None())?;
+        #[cfg(target_os = "macos")]
+        if let Some(suspend) = optional(&display, "packed")?.getattr_opt("suspend_draw_pages")? {
+            suspend.call0()?;
+        }
     }
     w.setattr("_doc", doc)?;
     let host = w.getattr("_host")?;

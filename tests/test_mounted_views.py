@@ -427,3 +427,53 @@ def test_placement_only_edit_keeps_resident_geometry(tmp_path):
     assert not tracker.changed
     fresh = built_core.pack_scene(host)
     np.testing.assert_array_equal(tracker.packed.instances["world"], fresh.instances["world"])
+
+
+def test_draw_block_writes_are_private_to_each_consumer(tmp_path):
+    path, editor = model(tmp_path)
+    source = built_core.pack_scene(editor)
+    host = Scene()
+    mount(host, path)
+    west = built_core.pack_scene(host)
+    east = built_core.pack_scene(host)
+    assert east._reused_draw_bytes >= west.vertices.nbytes + west.indices.nbytes
+    before = [(p.vertices.copy(), p.indices.copy()) for p in (source, east)]
+    if hasattr(west, "suspend_draw_pages"):
+        west.suspend_draw_pages()
+    changed = west._range_plan.apply(west, {"panel / Untagged"})
+    assert changed.tolist() == [0]
+    assert west.indices[:3].tolist() == [3, 4, 5]
+    assert east.indices[:3].tolist() == [0, 1, 2]
+    west.vertices["pos"][0, 0] += 42
+    west.indices[0] += 1
+    for p, (vertices, indices) in zip((source, east), before):
+        np.testing.assert_array_equal(p.vertices, vertices)
+        np.testing.assert_array_equal(p.indices, indices)
+
+
+def test_host_prefix_and_subset_share_a_grid_block(tmp_path):
+    from tests.test_big_model_budgets import _grid
+
+    path = tmp_path / "grids.built"
+    seed = Scene()
+    for name, size in (("Excluded", 3), ("Included", 42)):
+        group = Group(name=name)
+        _grid(group.mesh, size)
+        seed.groups.append(group)
+    igz.save_scene(seed, path)
+    editor = Scene()
+    igz.load_into(editor, path)
+    source = built_core.pack_scene(editor)
+
+    host = Scene()
+    host.mesh.add_edge(Vec3(), Vec3(1, 0, 0))
+    mount(host, path, select={"uids": [editor.groups[1].uid]})
+    packed = built_core.pack_scene(host)
+    # Check the data as well as sharing: commands may address the same
+    # prototype at a different absolute offset in this shorter array.
+    def largest(pack):
+        row = pack.commands[np.argmax(pack.commands["count"])]
+        indices = pack.indices[int(row["first"]):int(row["first"]) + int(row["count"])]
+        return pack.vertices[int(row["base"]) + indices]
+    np.testing.assert_array_equal(largest(source), largest(packed))
+    assert packed._reused_draw_bytes > largest(source).nbytes * .85

@@ -159,6 +159,7 @@ dependencies = [
  "truck-geometry",
  "weezl",
  "windows",
+ "windows-sys",
  "zmij",
  "zune-core",
  "zune-jpeg",

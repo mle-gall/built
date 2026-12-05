@@ -556,6 +556,7 @@ def replay(path, mode):
         packed = built_core.pack_scene(scene)
         packs[key] = {field: getattr(packed, field).nbytes for field in
                       ("vertices", "indices", "materials", "instances", "commands")}
+        packs[key]["reused_draw_bytes"] = getattr(packed, "_reused_draw_bytes", 0)
         pack_times[key] = (perf_counter() - start) * 1000
         return packed
 
@@ -610,6 +611,17 @@ def replay(path, mode):
         del stores, data
         assert store_count == (3 if mode == "independent" else 1)
         if mode != "independent":
+            # Count extents pinned by an earlier live pack, excluding duplicate
+            # geometry discovered inside the current bake.
+            for host_pack in (packs["host1"], packs["host2"]):
+                assert host_pack["reused_draw_bytes"] >= .95 * (
+                    host_pack["vertices"] + host_pack["indices"]
+                ), host_pack
+            # Both host projections, including their draw and picking state,
+            # must fit inside the cost of two independent geometry buffers.
+            geometry = packs["source"]["vertices"] + packs["source"]["indices"]
+            growth = phases["host2"]["footprint"] - phases["source_resident"]["footprint"]
+            assert growth <= 2 * geometry, (growth, geometry)
             assert reads.total() == source_reads
             assert max(reads.values()) == 1
             history = History(editor)
@@ -727,11 +739,17 @@ def shared_window_setup(app, independent=False):
     pending = {}
     editor = None
 
+    def resident_memory(view):
+        packed = view.packed
+        return dict(**process_memory(), metal=metal_allocated_bytes(),
+                    vertex_bytes=packed.vertices.nbytes, index_bytes=packed.indices.nbytes,
+                    reused_draw_bytes=getattr(packed, "_reused_draw_bytes", 0))
+
     def prepare():
         nonlocal editor
         editor = win._doc
         scenes.append(weakref.ref(editor.viewport.scene))
-        window_memory["editor"] = dict(**process_memory(), metal=metal_allocated_bytes())
+        window_memory["editor"] = resident_memory(win._host.view)
         for i in range(2):
             host = win.new_document()
             start = perf_counter()
@@ -743,7 +761,7 @@ def shared_window_setup(app, independent=False):
             first_draw.append((perf_counter() - start) * 1000)
             hosts.append(host)
             scenes.append(weakref.ref(host.viewport.scene))
-            window_memory[f"host{i+1}"] = dict(**process_memory(), metal=metal_allocated_bytes())
+            window_memory[f"host{i+1}"] = resident_memory(win._host.view)
 
     def observe(host):
         view = host.stand_in
@@ -985,6 +1003,16 @@ def test_shared_link_presented_edits(edited_link_replay):
 def test_shared_link_last_close(tmp_path):
     shared = shared_window_measurement(tmp_path / "shared", "shared-lifetime")
     control = shared_window_measurement(tmp_path / "control", "independent")
+    active = shared["window_memory"]["host2"]
+    editor = shared["window_memory"]["editor"]
+    geometry = active["vertex_bytes"] + active["index_bytes"]
+    assert active["reused_draw_bytes"] >= .95 * geometry
+    # The independent copies can still share their two tiny nested sources.
+    assert control["window_memory"]["host2"]["reused_draw_bytes"] < .01 * geometry
+    # The second host has an active renderer while the two inactive views
+    # retain private edit state. Include actual CPU reads during upload.
+    assert active["footprint"] - editor["footprint"] <= 1.4 * geometry
+    assert active["rss"] - editor["rss"] <= 3 * geometry
     assert shared["window_memory"]["settled"]["surviving_scenes"] == 0
     assert control["window_memory"]["settled"]["surviving_scenes"] == 0
     for field in ("rss", "footprint"):

@@ -23,6 +23,8 @@ pub mod link_io;
 pub(crate) mod mount_archive;
 mod mount_layout;
 mod mount_views;
+#[cfg(any(unix, windows))]
+pub(crate) use mount_views::draw_sources;
 pub mod links;
 pub mod link_meshes;
 pub mod placement_walks;
