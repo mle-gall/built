@@ -518,6 +518,10 @@ impl FrameCache {
                 frame.live = Some(result.unbind());
                 frame.live_drawn = Some(work.generation);
                 frame.plane = work.task.bind(py).call_method0("plane_scope")?.extract()?;
+                // Its capture places later edits as any drawing's does.
+                if work.version == self.version {
+                    self.catalog = Some(work.task);
+                }
                 self.index = None;
             } else if !frame.frozen && work.generation == frame.generation {
                 if work.catalog_only {

@@ -395,9 +395,39 @@ def test_the_register_row_and_the_store_option(win):
     assert rows[0][0].startswith(comp.number) and "P01" in rows[0][1]
     _, menu = ws.cluster()
     sheet_menu = dict(menu)["Sheet"]
-    store = next(i for i in sheet_menu if i[1] == "Keep issued drawings next to the model")
+    store = next(i for i in sheet_menu if i[1] == "Issued drawings in folder")
     assert store[4] == 0
     ws._toggle_store()
     import built_core as core
     assert core.sheet_issued_store(ws.composer._scene()) == "folder"
+    assert host.errors == []
+
+
+def test_a_model_edit_seen_only_by_a_shaded_view_changes_an_issued_sheet(win):
+    """Issued, reopened state: the shaded view's paper is frozen, and an edit
+    of the model it shows says Changed since P01."""
+    import time
+    from tests.test_sheets_workspace import _act, _sheets
+    host = win
+    ws = _sheets(host)
+    rec = host.view.renderer
+    comp = ws.composer.comp
+    assert comp.frames[1].style != "vectorial"
+    _act(host, "issue\x1fsheet")
+    _act(host, "answer\x1fissue\x1f")
+
+    def record(word):
+        for _ in range(400):
+            host.view.draw_frame()
+            r = rec.page()["choices"]["record"]
+            if r["word"] == word:
+                return r
+            time.sleep(0.01)
+        return r
+    assert record("Up to date")["word"] == "Up to date"
+    import built_core as core
+    history = ws._history()
+    reply = core.command_protocol.run(history, "add_edge", a=[6.0, 4.0, 3.2], b=[6.0, 4.0, 9.0])
+    assert reply["ok"], reply
+    assert record("Changed since P01")["word"] == "Changed since P01"
     assert host.errors == []

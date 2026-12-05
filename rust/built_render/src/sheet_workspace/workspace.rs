@@ -2022,7 +2022,7 @@ impl Workspace {
                     i32::from(auto),
                 )?,
                 item(
-                    "Keep issued drawings next to the model",
+                    "Issued drawings in folder",
                     s.getattr("_toggle_store")?,
                     "",
                     "",
