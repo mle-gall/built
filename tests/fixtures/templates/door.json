@@ -41,12 +41,12 @@
         "frame": "@opening",
         "at": [
           "-gap",
-          -200,
+          "-wall.depth - gap",
           -50
         ],
         "size": [
           "opening.width + 2 * gap",
-          400,
+          "2 * wall.depth + 2 * opening.depth + 2 * gap",
           "opening.height"
         ]
       }

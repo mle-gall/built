@@ -618,6 +618,7 @@ fn options<'py>(a: &Args<'py>) -> Reply<'py> {
             let details: Vec<(String,String)> = choices["details"].as_array().into_iter().flatten()
                 .filter_map(|p|Some((p["name"].as_str()?.to_owned(),p["uid"].as_str()?.to_owned()))).collect();
             let current = choices["selected"]["name"].as_str().unwrap_or("None");
+            let index = details.iter().position(|(name, _)| name == current).map_or(0, |i| i + 1);
             let run = action(py, move |py| {
                 let win = ui(py)?.call_method1("_window",(held_view.bind(py),))?;
                 let group = held_tool.bind(py).getattr("_group")?.unbind();
@@ -637,7 +638,7 @@ fn options<'py>(a: &Args<'py>) -> Reply<'py> {
                 })?;
                 let kw=PyDict::new(py);
                 kw.set_item("done",done)?;
-                py.import("built_render.chrome_forms")?.call_method("ask_choice",(win,crate::ui::tr("Hosted detail"),crate::ui::tr("Use for this placement"),labels),Some(&kw)).map(drop)
+                py.import("built_render.chrome_forms")?.call_method("ask_choice",(win,crate::ui::tr("Hosted detail"),crate::ui::tr("Use for this placement"),labels,index),Some(&kw)).map(drop)
             })?;
             out.append(("interaction_detail",format!("Hosted detail · {current}"),"",0,run))?;
         }

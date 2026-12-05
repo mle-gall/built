@@ -1006,6 +1006,7 @@ pub fn export(details: &[Value], meta: &Value, src: &Sources<'_>, created_with: 
         if !seen.insert(uid.clone()) {
             continue;
         }
+        presets_row_check(&row).map_err(err)?;
         features_of(&row, &mut features);
         let mut depends = Vec::new();
         for dep in direct_deps(&row) {

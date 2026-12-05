@@ -12,6 +12,21 @@
       "main": {},
       "joining": {}
     },
-    "contents": []
+    "contents": [
+      {
+        "key": "seat",
+        "part": {
+          "preset": "732730a077d0b9f2",
+          "fields": {
+            "profile.params.width": 45,
+            "profile.params.height": 75,
+            "thickness": 3
+          },
+          "at": {
+            "frame": "@meet"
+          }
+        }
+      }
+    ]
   }
 }

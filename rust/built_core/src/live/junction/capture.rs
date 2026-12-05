@@ -1229,7 +1229,7 @@ pub(in crate::live) fn record_of(scene: &Obj<'_>, t: &LiveTable, uid: &str) -> P
             "key": key, "name": d["name"].as_str().unwrap_or(key), "group": d["group"],
             "unit": d["unit"].as_str().unwrap_or("mm"), "expr": d["expr"],
             "relation": words(&d["expr"], &names, &defs),
-            "value": j.joint.params.get(key), "override": over, "overridden_uses": differing,
+            "choices": d["choices"], "value": j.joint.local["choice_values"].get(key).or_else(|| j.joint.params.get(key)), "override": over, "overridden_uses": differing,
             "lock": d["lock"],
             // An on/off parameter: a content item is there only while it is on.
             "switch": p.as_ref().and_then(|p| p.values.get("contents")).and_then(Value::as_array)
@@ -1255,7 +1255,7 @@ pub(in crate::live) fn record_of(scene: &Obj<'_>, t: &LiveTable, uid: &str) -> P
             (key.to_string(), String::new())
         };
         let local = j.joint.local["added"].as_array().is_some_and(|a| a.iter().any(|v| *v == c["row"] || *v == c["junction"]));
-        contents.push(json!({"key": key, "label": label, "class": class, "placement": c["placement"], "row": c["row"], "junction": c["junction"], "local": local}));
+        contents.push(json!({"key": key, "label": label, "class": class, "kind": c["kind"], "pieces": c["pieces"], "placement": c["placement"], "row": c["row"], "junction": c["junction"], "local": local}));
     }
     let removed = j.joint.local["removed"].clone();
     let along = &j.joint.along;

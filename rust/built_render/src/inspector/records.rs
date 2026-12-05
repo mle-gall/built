@@ -654,7 +654,7 @@ impl Records {
     /// The junction record (docs/junctions.md §6.1, §11): status with its
     /// ways out, roles with Swap, "All N · This one", parameters with their
     /// relation and amber overrides, parts, and the use's actions.
-    pub(super) fn junction_record(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>) {
+    pub(super) fn junction_record(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>, layers: &mut Vec<egui::Id>) {
         if !self.junction.is_object() {
             return;
         }
@@ -679,7 +679,7 @@ impl Records {
             if let Some(words) = reason["words"].as_str().or(reason["message"].as_str()).or(heading.as_deref()) {
                 ui.add(egui::Label::new(words).wrap());
             }
-            if j["state"] == "outside" {
+            if j["state"] == "outside" && j["meeting"] != "interaction" {
                 ui.horizontal(|ui| {
                     if (!reason["widen_to"].is_null() || (reason.get("widen_to").is_none() && matches!(reason["criterion"].as_str(), Some("angle" | "size" | "profile")))) && kit::quiet(ui, "Widen the detail").clicked() { send(out, "junction.widen", uid.clone()); }
                     if kit::quiet(ui, "Keep as custom").clicked() { send(out, "junction.detach", uid.clone()); }
@@ -696,7 +696,7 @@ impl Records {
                 kit::property_control(ui, label, |ui| {
                     let words: Vec<&str> = ["name", "profile", "how"].iter().filter_map(|k| role[*k].as_str()).filter(|w| !w.is_empty()).collect();
                     ui.label(egui::RichText::new(words.join(" · ")).font(tokens::meta()).color(tokens::INK_2));
-                    if i == 0 && editable && kit::row_link(ui, "Swap").clicked() { send(out, "junction.swap", uid.clone()); }
+                    if i == 0 && editable && j["meeting"] != "interaction" && kit::row_link(ui, "Swap").clicked() { send(out, "junction.swap", uid.clone()); }
                 });
             }
             let id = ui.make_persistent_id(("junction scope", uid.as_str()));
@@ -713,6 +713,19 @@ impl Records {
                 let key = p["key"].as_str().unwrap_or("");
                 let overridden = !p["override"].is_null();
                 let label = format!("{}{}", if overridden { "● " } else { "" }, p["name"].as_str().unwrap_or(key));
+                if let Some(choices) = p["choices"].as_array() {
+                    let names: Vec<_> = choices.iter().filter_map(Value::as_str).collect();
+                    kit::property_control(ui, &label, |ui| {
+                        ui.add_enabled_ui(editable, |ui| {
+                            let (selected, popup) = kit::select(ui, key, p["value"].as_str().unwrap_or(""), &names);
+                            layers.extend(popup);
+                            if let Some(i) = selected {
+                                send(out, "junction.param", json!({"uid": uid, "key": key, "value": names[i], "scope": scope}));
+                            }
+                        });
+                    });
+                    continue;
+                }
                 if p["switch"] == true {
                     let mut on = p["value"].as_f64().unwrap_or(0.) != 0.;
                     kit::property_control(ui, &label, |ui| {
@@ -760,7 +773,16 @@ impl Records {
                 kit::caption(ui, &format!("Parts · {}", contents.len()));
                 for c in &contents {
                     let class = c["class"].as_str().unwrap_or("");
-                    kit::prop_row(ui, &format!("{}{}", c["label"].as_str().unwrap_or(""), if c["local"] == true { " · this one" } else { "" }), if class == "cut" { "Cut" } else { class });
+                    let status = if c["kind"] == "left_out" {
+                        crate::ui::tr("Left out")
+                    } else if let Some(n) = c["pieces"].as_u64().filter(|n| *n > 1) {
+                        format!("{n} {}", crate::ui::tr("pieces"))
+                    } else if class == "cut" {
+                        crate::ui::tr("Cut")
+                    } else {
+                        class.to_owned()
+                    };
+                    kit::prop_row(ui, &format!("{}{}", c["label"].as_str().unwrap_or(""), if c["local"] == true { " · this one" } else { "" }), &status);
                 }
             }
             ui.add_enabled_ui(editable, |ui| {

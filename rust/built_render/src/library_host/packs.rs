@@ -232,19 +232,31 @@ fn ask_pieces(
 
 /// A new disconnection can follow placement, a move, a resize or an edit
 /// to the assembly. Ask once for each unresolved member in this window.
-pub(crate) fn prompt_pieces(view:&Bound<'_,PyAny>,win:&Bound<'_,PyAny>,scene:&Bound<'_,PyAny>) -> PyResult<()> {
-    let version = scene.getattr("version")?;
-    let token = (scene.as_ptr() as usize,version.extract::<u64>()?);
-    if view.getattr_opt("_piece_question_version")?.is_some_and(|v|v.extract().ok()==Some(token)) {return Ok(());}
+pub(crate) fn prompt_pieces(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>, scene: &Bound<'_, PyAny>) -> PyResult<()> {
+    let Some(version) = scene.getattr_opt("version")? else { return Ok(()) };
+    let token = (scene.as_ptr() as usize, version.extract::<u64>()?);
+    if view.getattr_opt("_piece_question_version")?.is_some_and(|v| v.extract().ok() == Some(token)) {
+        return Ok(());
+    }
     let py = scene.py();
-    let api = proto(py)?;
-    let Some(query) = api.getattr_opt("interaction_questions")? else {return Ok(())};
-    let questions:Vec<(String,String,String,u64)> = query.call1((scene,))?.extract()?;
-    let old:Vec<(String,String,String,u64)> = view.getattr_opt("_piece_questions")?.and_then(|v|v.extract().ok()).unwrap_or_default();
-    let new = questions.iter().filter(|q|!old.contains(q)).cloned().collect::<Vec<_>>();
-    view.setattr("_piece_questions",questions)?;
-    view.setattr("_piece_question_version",token)?;
-    if !new.is_empty() {ask_pieces(&ctx_of(py,win,view)?,new)?;}
+    let questions: Vec<(String, String, String, u64)> =
+        proto(py)?.call_method1("interaction_questions", (scene,))?.extract()?;
+    let old: Vec<(String, String, String, u64)> = view.getattr_opt("_piece_questions")?.and_then(|v| v.extract().ok()).unwrap_or_default();
+    let new: Vec<_> = questions.iter().filter(|q| !old.contains(q)).cloned().collect();
+    view.setattr("_piece_questions", questions)?;
+    view.setattr("_piece_question_version", token)?;
+    if !new.is_empty() {
+        // The native form host can acquire input only after the paint ends.
+        let ctx = ctx_of(py, win, view)?.unbind();
+        let show = func(py, move |py, _| {
+            let ctx = ctx.bind(py);
+            if ctx.getattr("win")?.getattr("viewport")?.getattr("scene")?.is(&ctx.getattr("scene")?) {
+                ask_pieces(ctx, new.clone())?;
+            }
+            Ok(none(py))
+        })?;
+        py.import("views.wgpu_ui")?.call_method1("later", (view, 0, show))?;
+    }
     Ok(())
 }
 

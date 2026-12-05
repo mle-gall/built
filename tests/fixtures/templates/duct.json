@@ -25,12 +25,15 @@
     "params": [
       {
         "key": "clearance",
-        "expr": 2
+        "expr": 2,
+        "name": "Clearance"
       },
       {
         "key": "ratio",
         "kind": "number",
-        "expr": 0.4
+        "expr": 0.4,
+        "name": "Ratio",
+        "unit": ""
       },
       {
         "key": "method",
@@ -39,7 +42,8 @@
           "Hole",
           "Trim"
         ],
-        "expr": "Hole"
+        "expr": "Hole",
+        "name": "Method"
       }
     ],
     "zones": {
