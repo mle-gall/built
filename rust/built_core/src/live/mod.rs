@@ -2692,6 +2692,12 @@ impl PartLabels {
         Ok(Self(key.and_then(|k| current(scene.py(), k))))
     }
 
+    /// The member a row (or a copy of it, by its row uid) belongs to.
+    pub(crate) fn owner(&self, key: &str) -> Option<&str> {
+        let t = self.0.as_ref()?;
+        t.rows.get(key).map(|r| r.owner.as_str())
+    }
+
     pub(crate) fn get(&self, key: &str) -> Option<String> {
         let t = self.0.as_ref()?;
         let row = t.rows.get(key).or_else(|| t.owners.get(key).and_then(|u| t.rows.get(u)))?;

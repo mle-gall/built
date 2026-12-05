@@ -309,6 +309,7 @@ pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut V
             "template guides".into(),
         ))
         .with_clip_rect(bounds);
+    let mut placed: Vec<egui::Rect> = Vec::new();
     for (i, g) in rows(&data["templateGuides"]).iter().enumerate() {
         let points: Option<Vec<_>> = rows(&g["points"])
             .iter()
@@ -320,14 +321,37 @@ pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut V
             })
             .collect();
         let Some(points) = points else { continue };
+        // A role's label on its first member, or a member no role takes.
+        if let (Some(role), [at]) = (g["role"].as_i64(), points.as_slice()) {
+            if !bounds.contains(*at) {
+                continue;
+            }
+            let text = label(&g["text"]);
+            let tone = usize::try_from(role).map_or(tokens::ERROR, |i| ROLE_TONES[i % ROLE_TONES.len()]);
+            let size = painter.layout_no_wrap(text.to_owned(), tokens::meta(), tokens::BRIGHT).size() + egui::vec2(12., 6.);
+            // Labels never cover one another: a crowded one steps up.
+            let mut rect = egui::Rect::from_min_size(*at + egui::vec2(-size.x / 2., -26.), size);
+            while let Some(hit) = placed.iter().find(|r| r.expand(1.).intersects(rect)) {
+                rect = rect.translate(egui::vec2(0., hit.min.y - rect.max.y - 3.));
+            }
+            placed.push(kit::geometry_tag(&painter, rect.min, text, tone));
+            continue;
+        }
         if let (Some(id), [at]) = (g["hover"].as_str(), points.as_slice()) {
             let text = hover_words(d, id);
             let w = painter.layout_no_wrap(text.clone(), tokens::meta(), tokens::BRIGHT).size().x + 12.;
             kit::geometry_tag(&painter, *at + egui::vec2(-w / 2., -30.), &text, tokens::ACCENT);
             continue;
         }
-        if g["plane"] == true && points.len() == 4 {
-            kit::plane_quad(&painter, &points, tokens::ACCENT);
+        if g["plane"] == true && points.len() >= 4 {
+            let (quad, ends) = points.split_at(4);
+            kit::plane_quad(&painter, quad, tokens::ACCENT);
+            // A drag of the plane moves it between the two faces (board A2).
+            if let [from, to] = ends {
+                if let Some(fraction) = drag_split(ctx, quad, (*from, *to)) {
+                    send(out, "template.split", json!(fraction));
+                }
+            }
             let faces = &data["templateDimension"][3]["faces"];
             let moves = ctx
                 .data(|d| d.get_temp::<crate::ui::value_field::DimensionDraft>(crate::ui::value_field::dimension_draft_id()))
@@ -339,8 +363,27 @@ pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut V
                 ),
                 _ => "split · both sides move".into(),
             };
-            let top = points.iter().copied().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or(points[0]);
+            let top = quad.iter().copied().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or(quad[0]);
             kit::geometry_tag(&painter, top + egui::vec2(6., -22.), &text, tokens::ACCENT);
+            continue;
+        }
+        // The selected part of the copy (board A4): its box in the accent,
+        // named, with what shows it.
+        if points.len() == 8 && g["selected"] == true {
+            for j in 0..8 {
+                for bit in [1, 2, 4] {
+                    if j & bit == 0 {
+                        painter.line_segment([points[j], points[j | bit]], egui::Stroke::new(1.5_f32, tokens::ACCENT));
+                    }
+                }
+            }
+            let name = label(&g["name"]);
+            let when = rows(&d["template"]["values"]["contents"]).iter()
+                .find(|p| p["name"] == g["name"]).map(|p| label(&p["when"])).unwrap_or("");
+            let text = if when.is_empty() { name.to_owned() } else { format!("{name} · shown when {when}") };
+            let top = points.iter().copied().min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or(points[0]);
+            let w = painter.layout_no_wrap(text.clone(), tokens::meta(), tokens::BRIGHT).size().x + 12.;
+            kit::geometry_tag(&painter, top + egui::vec2(-w / 2., -26.), &text, tokens::ACCENT);
             continue;
         }
         if points.len() == 8 {
@@ -402,6 +445,94 @@ pub fn guides(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut V
             }
         }
     }
+}
+
+/// The split plane taken by the pointer: where between the faces (`ends`,
+/// on screen) it is dragged to, as the fraction of the way from the first.
+/// None while it is not being dragged.
+fn drag_split(ctx: &egui::Context, quad: &[egui::Pos2], ends: (egui::Pos2, egui::Pos2)) -> Option<f64> {
+    let rect = egui::Rect::from_points(quad).expand(4.);
+    let axis = ends.1 - ends.0;
+    if !rect.is_positive() || axis.length_sq() < 1. {
+        return None;
+    }
+    let mut fraction = None;
+    let area = egui::Area::new(egui::Id::new("template split plane"))
+        .order(egui::Order::Middle)
+        .fixed_pos(rect.min)
+        .show(ctx, |ui| {
+            let (_, resp) = ui.allocate_exact_size(rect.size(), egui::Sense::drag());
+            let resp = resp.on_hover_cursor(egui::CursorIcon::Grab);
+            if resp.dragged() {
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                if let Some(p) = resp.interact_pointer_pos() {
+                    fraction = Some(split_fraction(p, ends));
+                }
+            }
+        });
+    kit::overlay_hit(ctx, area.response.rect);
+    fraction
+}
+
+/// The point `p` projected on the segment between the faces, as a fraction
+/// of the way from the first (kept off the faces themselves).
+fn split_fraction(p: egui::Pos2, (from, to): (egui::Pos2, egui::Pos2)) -> f64 {
+    let axis = to - from;
+    let t = (p - from).dot(axis) / axis.length_sq().max(1e-6);
+    (f64::from(t).clamp(0.02, 0.98) * 1000.).round() / 1000.
+}
+
+/// The tones of an assembly's roles, in the order the inspector lists
+/// them (the dot by each role row, its label on the geometry).
+pub(crate) const ROLE_TONES: [egui::Color32; 4] = [tokens::ACCENT, tokens::OK, tokens::WARN, tokens::INK_2];
+
+/// Whether the banner asked the inspector to name a new role.
+fn add_role_asked() -> egui::Id {
+    egui::Id::new("template add role asked")
+}
+
+/// Members an assembly's roles leave out, said over the model (board A7):
+/// "1 member takes no role: Brace is sloped and no role takes sloped
+/// members", with Select it and Add a role….
+pub fn no_role_banner(ctx: &egui::Context, bounds: egui::Rect, data: &Value, out: &mut Vec<String>) {
+    let d = &data["selection"]["templateEditor"];
+    let a = &d["assembly"];
+    let uids = rows(&a["unassigned_uids"]);
+    if uids.is_empty() {
+        return;
+    }
+    let names: Vec<&str> = rows(&a["unassigned"]).iter().map(label).collect();
+    let words: Vec<&str> = rows(&a["unassigned_words"]).iter().map(label).collect();
+    let head = format!("{} takes no role", built_types::words::count(uids.len(), "member", "members"));
+    let why = match (names.as_slice(), words.as_slice()) {
+        ([name], [word]) if !word.is_empty() => format!("{name} is {word} and no role takes {word} members"),
+        _ => names.join(", "),
+    };
+    let id = egui::Id::new("template no role banner");
+    let area = egui::Area::new(id)
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::CENTER_BOTTOM)
+        // Above the row toasts take at the bottom of the model.
+        .fixed_pos(egui::pos2(bounds.center().x, bounds.bottom() - 52.))
+        .show(ctx, |ui| {
+            kit::drawer_frame().show(ui, |ui| {
+                ui.set_max_width((bounds.width() - 40.).clamp(240., 640.));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = tokens::SPACE_S;
+                    kit::dot(ui.painter(), ui.cursor().min + egui::vec2(4., tokens::CONTROL_H / 2.), tokens::WARN);
+                    ui.add_space(10.);
+                    let text = if why.is_empty() { head.clone() } else { format!("{head}: {why}") };
+                    ui.add(egui::Label::new(egui::RichText::new(text).font(tokens::body()).color(tokens::INK)).truncate());
+                    if kit::chip_button(ui, if uids.len() == 1 { "Select it" } else { "Select them" }) {
+                        send(out, "template.select", Value::Array(uids.to_vec()));
+                    }
+                    if kit::chip_button(ui, "Add a role…") {
+                        ctx.data_mut(|m| m.insert_temp(add_role_asked(), true));
+                    }
+                });
+            });
+        });
+    kit::overlay_hit(ctx, area.response.rect);
 }
 
 /// What reads a parameter: the parts whose numbers or Show when name it,
@@ -499,6 +630,7 @@ fn value_cell_in(ui: &mut Ui, salt: &str, source: &str, vocab: &Vocabulary, widt
                     });
                 });
             kit::overlay_hit(ui.ctx(), area.response.rect);
+            kit::hang(ui.ctx(), ui.layer_id(), area.response.layer_id);
             ui.data_mut(|d| d.insert_temp(popup, area.response.rect));
         }
         picking |= under_menu;
@@ -648,14 +780,9 @@ impl Editor {
         }
         kit::section_head(ui, "Show when", "");
         let when = label(&part["when"]);
+        // A compound condition shows its raw text under its chips (kit).
         if let Some(v) = kit::condition_field(ui, when) {
             op(out, "part_when", &part["key"], json!(v));
-        }
-        if !when.is_empty() {
-            ui.horizontal(|ui| {
-                ui.add_space(8.);
-                ui.label(egui::RichText::new(when).font(egui::FontId::monospace(tokens::TYPE_META)).color(tokens::FAINT));
-            });
         }
         hint_row(ui, "◌", "Hidden parts are not drawn, scheduled or exported. While editing they stay visible, dashed, so they can be picked.");
         kit::section_head(ui, "Numbers", "");
@@ -819,7 +946,7 @@ impl Editor {
         }
         // Roles: a summary line, the rows once there are roles.
         let roles = rows(&d["roles"]);
-        if kit::section_head(ui, "Roles", "Role") {
+        if kit::section_head(ui, "Roles", "Role") || ui.ctx().data_mut(|m| m.remove_temp::<bool>(add_role_asked())).unwrap_or(false) {
             self.adding_role = Some(String::new());
         }
         if roles.is_empty() && self.adding_role.is_none() {
@@ -837,7 +964,7 @@ impl Editor {
         // One row per role (board A7): its name, what it takes, how many it has;
         // the open role's condition as tokens under it.
         let counts = &d["assembly"]["counts"];
-        let palette = [tokens::ACCENT, tokens::OK, tokens::WARN, tokens::INK_2];
+        let palette = ROLE_TONES;
         if !roles.is_empty() {
             ui.horizontal(|ui| {
                 ui.add_space(8.);
@@ -1317,6 +1444,52 @@ pub(crate) fn least_value(why: &str) -> Option<(String, f64)> {
     let is = head.rfind(" is ")?;
     let key = head[..is].rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).next()?;
     (!key.is_empty()).then(|| (key.to_owned(), n))
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_of_the_split_plane_reads_where_between_the_faces() {
+        let ends = (egui::pos2(100., 300.), egui::pos2(500., 100.));
+        assert_eq!(split_fraction(egui::pos2(300., 200.), ends), 0.5);
+        assert_eq!(split_fraction(egui::pos2(200., 250.), ends), 0.25);
+        // Off the segment it stays between the faces.
+        assert_eq!(split_fraction(egui::pos2(-100., 400.), ends), 0.02);
+        assert_eq!(split_fraction(egui::pos2(900., 0.), ends), 0.98);
+    }
+
+    #[test]
+    fn role_tags_and_the_selected_part_are_drawn_on_the_model() {
+        let ctx = crate::ui::test_context();
+        let data = json!({
+            "selection": {"templateEditor": {
+                "template": {"values": {"contents": [{"key": "drawer_l", "name": "Drawer left", "when": "drawer == 'Left'"}]}},
+                "assembly": {"unassigned": ["Brace"], "unassigned_uids": ["b1"], "unassigned_words": ["sloped"]}}},
+            "templateGuides": [
+                {"role": 0, "text": "Stud · upright", "points": [[200., 200.]]},
+                {"role": -1, "text": "No role · sloped", "points": [[300., 260.]]},
+                {"selected": true, "name": "Drawer left", "points": [[100., 100.], [140., 100.], [100., 140.], [140., 140.],
+                                                                     [110., 90.], [150., 90.], [110., 130.], [150., 130.]]}]});
+        let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.));
+        let mut seen = Vec::new();
+        let mut out = Vec::new();
+        for _ in 0..2 {
+            let o = ctx.run(Default::default(), |ctx| {
+                guides(ctx, bounds, &data, &mut out);
+                no_role_banner(ctx, bounds, &data, &mut out);
+            });
+            seen = o.shapes.into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            }).collect::<Vec<_>>();
+        }
+        for want in ["Stud · upright", "No role · sloped", "Drawer left · shown when drawer == 'Left'", "Select it", "Add a role…"] {
+            assert!(seen.iter().any(|s| s == want), "{want:?} in {seen:?}");
+        }
+        assert!(seen.iter().any(|s| s.starts_with("1 member takes no role: Brace is sloped")), "{seen:?}");
+    }
 }
 
 #[cfg(test)]

@@ -167,6 +167,63 @@ def test_the_tree_inside_an_edit_says_each_parts_recipe():
     assert labels["Drawer left"] == "Box · 500 × 400 × 150 · Show when drawer == 'Left' or drawer == 'Both'"
 
 
+def stud_wall():
+    """Studs, plates, noggings and one brace under a Stud wall assembly rule
+    whose Plate role is a compound condition (board A7)."""
+    from built_core.history import MakeNestedGroupCommand
+    from built_core.layers import Layer
+    from tests.test_live_recipes import apply
+    from tests.test_member_roles import steel_model, place as members
+    scene, h = steel_model()
+    paths = [((x, 0, 0.045), (x, 0, 2.355)) for x in (0, 0.6, 1.2)]
+    paths += [((0, 0, 0), (1.2, 0, 0)), ((0, 0, 2.4), (1.2, 0, 2.4)), ((0, 0, 1.2), (0.6, 0, 1.2)), ((0.1, 0, 0.1), (1.1, 0, 2.3))]
+    parts = members(h, *paths, key="basic/timber")
+    for p, name in zip(parts, ["Stud"] * 3 + ["Plate"] * 2 + ["Nogging", "Brace"]):
+        p.name = name
+    make = MakeNestedGroupCommand([], [], parts)
+    h.execute(make)
+    wall = make.container
+    wall.name = "Stud wall"
+    layer = Layer("Framing")
+    scene.layers.append(layer)
+    apply(h, "set_tag", placements=[wall.uid], tag=layer.key)
+    roles = [{"key": "stud", "label": "Stud", "class": "IfcMember", "when": "vertical"},
+             {"key": "plate", "label": "Plate", "class": "IfcMember", "takes": "band == 'horizontal' and at in ('bottom', 'top')"},
+             {"key": "nogging", "label": "Nogging", "class": "IfcMember", "takes": "band == 'horizontal'"}]
+    apply(h, "member_assembly_rule", assembly=dict(key="stud_wall", label="Stud wall", tags=[layer.key], classes=[],
+          **{"class": "IfcWall"}, rule={"roles": roles}))
+    return scene, h, wall
+
+
+def test_an_assemblys_members_say_their_roles_in_the_tree_and_on_the_model():
+    """Board A7: inside an assembly each member's row says its role, a
+    member no role takes says so with its direction, also in the template
+    editor's copy; the roles carry their words and their labels' places."""
+    import built_core
+    scene, h, wall = stud_wall()
+    rows = lambda: [(r[0][1], r[0][2]) for r in built_core.project_context_rows(scene, "", set())]
+    scene.begin_group_edit(wall)
+    shown = rows()
+    scene.end_group_edit()
+    assert ("Stud", "role Stud · Sweep · 45 × 145") in shown, shown
+    assert any(n == "Plate" and w.startswith("role Plate") for n, w in shown)
+    assert any(n == "Brace" and w.startswith("no role · sloped") for n, w in shown), shown
+    # The template editor edits a copy of the assembly: its rows by their rows.
+    session = live.template_edit_begin(h, wall)
+    copy = session.copy
+    scene._template_assembly = (copy.uid, wall.uid)
+    scene.begin_group_edit(copy)
+    shown = rows()
+    scene.end_group_edit()
+    assert any(w.startswith("role Stud") for _, w in shown), shown
+    roles = live.template_roles(scene, wall.uid)
+    words = {r["label"]: r["words"] for r in roles["roles"]}
+    assert words == {"Stud": "upright", "Plate": "level, at the bottom or top", "Nogging": "level"}
+    tags = [t["text"] for t in roles["tags"]]
+    assert tags == ["Stud · upright", "Plate · level, at the bottom or top", "Nogging · level", "No role · sloped"]
+    assert all(len(t["points"]) == 1 and len(t["points"][0]) == 3 for t in roles["tags"])
+
+
 def test_a_measured_parameter_keeps_its_short_key_and_a_tenth_of_a_millimetre():
     scene = Scene()
     history = History(scene)

@@ -159,6 +159,37 @@ fn part_recipe(g: &Bound<'_, PyAny>, recipes: &crate::live::PartLabels, kind: &s
     .into())
 }
 
+/// The members of an assembly being edited, by uid: "role Stud", or
+/// "no role · sloped" for a member no role takes. Empty for a group no
+/// assembly rule matches.
+fn member_role_words(scene: &Bound<'_, PyAny>, group: &Bound<'_, PyAny>) -> PyResult<HashMap<String, String>> {
+    let mut out = HashMap::new();
+    // Editing an assembly's template: the context stands for the assembly.
+    // (Groups are document handles: compared by uid, not identity.)
+    let here = group.getattr("uid").ok();
+    let standing = scene.getattr_opt("_template_assembly")?.filter(|t| !t.is_none())
+        .and_then(|t| t.get_item(0).ok().filter(|c| here.as_ref().is_some_and(|h| c.eq(h).unwrap_or(false))).and_then(|_| t.get_item(1).ok()));
+    let Ok(uid) = standing.unwrap_or_else(|| group.getattr("uid").unwrap_or_else(|_| group.py().None().into_bound(group.py()))).extract::<String>() else { return Ok(out) };
+    let roles = crate::live::roles::roles_of(scene, uid, false)?;
+    if roles.is_none() || roles.get_item("assembly")?.is_none() {
+        return Ok(out);
+    }
+    for r in roles.get_item("roles")?.try_iter()? {
+        let r = r?;
+        let label: String = r.get_item("label")?.extract()?;
+        for m in r.get_item("members")?.try_iter()? {
+            out.insert(m?.extract()?, format!("role {label}"));
+        }
+    }
+    let words = roles.get_item("unassigned_words")?;
+    for m in roles.get_item("unassigned")?.try_iter()? {
+        let m: String = m?.extract()?;
+        let w: String = words.get_item(&m).and_then(|w| w.extract()).unwrap_or_default();
+        out.insert(m, if w.is_empty() { "no role".into() } else { format!("no role · {w}") });
+    }
+    Ok(out)
+}
+
 pub(crate) fn cut_row(id:&str,label:&str,on:bool,depth:usize)->Row {
     let mut child=row(format!("cut:{id}"),label.to_owned(),if on{"Cut"}else{"Disabled cut"},"cut",depth,2,0,0);
     child.1[5]=i64::from(on);
@@ -328,6 +359,9 @@ pub(crate) fn project_context_rows(
     let cuts=crate::live::cut_labels(scene)?;
     // Inside an edit, each part says what it is: its recipe, else group or component.
     let recipes = crate::live::PartLabels::of(scene)?;
+    // Inside an assembly, each member says its role ("role Stud"), or that
+    // no role takes it (board A7).
+    let roles = member_role_words(scene, &group)?;
     // A template copy's generated parts are named by its contents.
     let contents = crate::live::component::content_labels(scene, &group)?;
     let mut named: HashMap<String, usize> = HashMap::new();
@@ -367,6 +401,22 @@ pub(crate) fn project_context_rows(
                     } else {
                         label.clone()
                     };
+                }
+                // A member, or a copy of one in the template's copy (by its row).
+                let role = (!roles.is_empty()).then(|| -> PyResult<Option<&String>> {
+                    let uid: String = g.getattr("uid")?.extract()?;
+                    if let Some(w) = roles.get(&uid) {
+                        return Ok(Some(w));
+                    }
+                    let ext = g.getattr("ext")?;
+                    let row = if ext.is_none() { None } else {
+                        ext.call_method1("get", ("built.live",)).ok().filter(|l| !l.is_none())
+                            .and_then(|l| l.call_method1("get", ("row",)).ok()?.extract::<String>().ok())
+                    };
+                    Ok(row.and_then(|r| recipes.owner(&r).and_then(|o| roles.get(o))))
+                }).transpose()?.flatten();
+                if let Some(role) = role {
+                    recipe = if recipe.is_empty() { role.clone() } else { format!("{role} · {recipe}") };
                 }
                 let count = if recipe == "Group" { children.len().unwrap_or(0) } else { 0 };
                 let mut r = row(

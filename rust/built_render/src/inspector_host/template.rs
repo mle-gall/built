@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn project_guides(view: &Bound<'_, PyAny>, session: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = view.py();
     let mut groups = Vec::new();
-    for key in ["_template_dimensions", "_template_boxes", "_template_plane", "_template_hover_tag"] {
+    for key in ["_template_dimensions", "_template_boxes", "_template_plane", "_template_hover_tag", "_template_role_tags", "_template_part_box"] {
         if let Some(list) = opt(view, key) {
             groups.push(list);
         }
@@ -47,6 +47,35 @@ pub(super) fn project_guides(view: &Bound<'_, PyAny>, session: &Bound<'_, PyAny>
     view.setattr("_template_guide_key", key)
 }
 
+/// A part of the copy being edited, as the guide that outlines it: its box's
+/// eight corners in world coordinates (bit 0 x, bit 1 y, bit 2 z) and its
+/// name. None for anything that is not one of the copy's parts.
+pub(super) fn part_box<'py>(vp: &Bound<'py, PyAny>, session: &Bound<'py, PyAny>, entity: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyList>>> {
+    let py = vp.py();
+    let Some(context) = opt(vp, "_template_context") else { return Ok(None) };
+    let kids = context.getattr("children")?;
+    if kids.is_none() || !kids.try_iter()?.any(|c| c.is_ok_and(|c| c.is(entity))) {
+        return Ok(None);
+    }
+    let Some((lo, hi)) = session.call_method1("extent", (entity,))?.extract::<Option<([f64; 3], [f64; 3])>>()? else {
+        return Ok(None);
+    };
+    let frame = context.getattr("xform")?;
+    let vec = py.import("built_core")?.getattr("Vec3")?;
+    let corners = PyList::empty(py);
+    for i in 0..8 {
+        let pick = |axis: usize, bit: usize| if i & bit == 0 { lo[axis] } else { hi[axis] };
+        let local = vec.call1((pick(0, 1), pick(1, 2), pick(2, 4)))?;
+        let world = if frame.is_none() { local } else { frame.call_method1("map", (local,))? };
+        corners.append(world.call_method0("toTuple")?)?;
+    }
+    let guide = PyDict::new(py);
+    guide.set_item("points", corners)?;
+    guide.set_item("name", entity.getattr("name")?)?;
+    guide.set_item("selected", true)?;
+    Ok(Some(PyList::new(py, [guide])?))
+}
+
 /// The parts drawn in a template: what its tree lists at the top (a group
 /// of legs is one part, as the tree shows it).
 pub(super) fn count_parts(g: &Bound<'_, PyAny>) -> PyResult<usize> {
@@ -83,6 +112,16 @@ pub(super) fn assembly_facts(scene: &Bound<'_, PyAny>, placement: &Bound<'_, PyA
         lost.append(name)?;
     }
     facts.set_item("unassigned", lost)?;
+    // Who has no role, by uid and in words ("sloped"), for the banner; the
+    // labels on the geometry (roles.rs `assembly_roles`).
+    let uids = roles.get_item("unassigned")?;
+    let words = PyList::empty(py);
+    for uid in uids.try_iter()? {
+        words.append(roles.get_item("unassigned_words")?.call_method1("get", (uid?, ""))?)?;
+    }
+    facts.set_item("unassigned_uids", uids)?;
+    facts.set_item("unassigned_words", words)?;
+    facts.set_item("tags", roles.get_item("tags")?)?;
     inspector.set_item("assembly", facts)
 }
 
@@ -160,6 +199,17 @@ pub(super) fn action(
         "focus" => {
             scene.call_method0("clear_selection")?;
         }
+        // The banner's "Select it": the members no role takes.
+        "select" => {
+            let groups = scene.call_method0("groups_by_uid")?;
+            let picks = PyList::empty(py);
+            for uid in value.try_iter()? {
+                if let Ok(g) = groups.get_item(uid?) {
+                    picks.append(g)?;
+                }
+            }
+            py.import("views.wgpu_ui")?.call_method1("_select", (view.call_method0("window")?, picks))?;
+        }
         "op" => {
             let reply = match api.call_method1("template_edit_op", (&session, value)) {
                 Ok(reply) => {
@@ -179,6 +229,14 @@ pub(super) fn action(
             preview_staged(view, &reply)?;
             send(view, "templateChecks", &py.None().into_bound(py))?;
         }
+        // A drag of the split plane (board A2): where between the faces.
+        "split" => {
+            let tool = view.getattr("tools")?.getattr("tool")?;
+            if tool.hasattr("template_split")? {
+                tool.call_method1("template_split", (value,))?;
+            }
+            return Ok(());
+        }
         "dimension" => {
             let tool = view.getattr("tools")?.getattr("tool")?;
             // The parameter is filed under its short key; its name is a label.
@@ -192,6 +250,7 @@ pub(super) fn action(
                     tool.getattr("_template_face_b")?,
                     &key,
                     value.get_item("moves")?,
+                    opt(&tool, "_template_split").unwrap_or_else(|| 0.5f64.into_pyobject(py).expect("float").into_any()),
                 ),
             )?;
             if !key.eq(&name)? {
@@ -262,6 +321,7 @@ pub(super) fn action(
             tool.setattr("_template_face_a", py.None())?;
             tool.setattr("_template_face_b", py.None())?;
             tool.setattr("_template_pick_session", py.None())?;
+            tool.setattr("_template_split", py.None())?;
             view.setattr("_template_plane", py.None())?;
             send(view, "templateDimension", &py.None().into_bound(py))?;
         }
@@ -330,7 +390,7 @@ pub(super) fn action(
         // Esc in the popup: nothing is made; the next click starts again.
         "dimension_cancel" => {
             let tool = view.getattr("tools")?.getattr("tool")?;
-            for key in ["_template_face_a", "_template_face_b", "_template_pick_session"] {
+            for key in ["_template_face_a", "_template_face_b", "_template_pick_session", "_template_split"] {
                 if tool.hasattr(key)? {
                     tool.setattr(key, py.None())?;
                 }

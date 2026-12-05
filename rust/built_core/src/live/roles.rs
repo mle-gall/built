@@ -934,6 +934,12 @@ pub(crate) fn member_role_rule<'p>(history: &Obj<'p>, rule: &Obj<'p>) -> PyResul
 /// own roles, by its tag or class, without editing files.
 #[pyfunction]
 pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj<'p>> {
+    roles_of(scene, group, false)
+}
+
+/// [`assembly_roles`]; `labels`: with the roles' labels on the geometry
+/// (`tags`), which read every member's vertices.
+pub(crate) fn roles_of<'p>(scene: &Obj<'p>, group: String, labels: bool) -> PyResult<Obj<'p>> {
     let py = scene.py();
     let none = || Ok(py.None().into_bound(py));
     let Some(t) = current(py, root(scene)?) else { return none() };
@@ -981,6 +987,7 @@ pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj
     let mut role_members: BTreeMap<&str, Vec<String>> = rule.roles.iter().map(|r| (r.key.as_str(), Vec::new())).collect();
     let mut overlaps = BTreeMap::<&str, BTreeMap<&str, Vec<String>>>::new();
     let mut unassigned = Vec::new();
+    let mut bands = BTreeMap::<String, &str>::new();
     if let Some(a) = matched {
         for m in facts::candidates(&t, &inside, &assemblies, false) {
             if !m.assembly(&assemblies).is_some_and(|(_, uid)| uid == group) { continue; }
@@ -1002,6 +1009,7 @@ pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj
             if let Some(list) = role.and_then(|r| role_members.get_mut(r.key.as_str())) {
                 list.push(m.owner);
             } else {
+                bands.insert(m.owner.clone(), m.axis.map_or("", |a| band_words(band(a, rule.tolerance))));
                 unassigned.push(m.owner);
             }
         }
@@ -1012,8 +1020,33 @@ pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj
     }).collect();
     let counts: Vec<_> = rule.roles.iter().map(|r| {
         let members = &role_members[r.key.as_str()];
-        serde_json::json!({"key":r.key,"label":r.label,"count":members.len(),"members":members})
+        serde_json::json!({"key":r.key,"label":r.label,"count":members.len(),"members":members,
+                           "words": condition_words(&r.condition.takes)})
     }).collect();
+    // Labels on the geometry (board A7): each role on its first member
+    // ("Stud · upright"), and every member no role takes ("No role · sloped"),
+    // at the top of the member's box in world coordinates (m).
+    let top_of = |uid: &str| -> Option<[f64; 3]> {
+        let g = super::group(py, &t, uid)?;
+        let key = *t.groups.get(uid)?;
+        let (lo, hi) = component::extent(&g, world_of(key)?).ok()??;
+        Some([(lo.x + hi.x) / 2., (lo.y + hi.y) / 2., hi.z])
+    };
+    let mut tags = Vec::new();
+    for (i, r) in rule.roles.iter().enumerate().filter(|_| labels) {
+        let words = condition_words(&r.condition.takes);
+        let text = if words.is_empty() { r.label.clone() } else { format!("{} · {words}", r.label) };
+        if let Some(at) = role_members[r.key.as_str()].first().and_then(|uid| top_of(uid)) {
+            tags.push(serde_json::json!({"text": text, "role": i, "points": [at]}));
+        }
+    }
+    for uid in unassigned.iter().filter(|_| labels) {
+        let words = bands.get(uid).copied().unwrap_or("");
+        let text = if words.is_empty() { "No role".to_owned() } else { format!("No role · {words}") };
+        if let Some(at) = top_of(uid) {
+            tags.push(serde_json::json!({"text": text, "role": -1, "member": uid, "points": [at]}));
+        }
+    }
     to_py(
         py,
         &serde_json::json!({
@@ -1021,10 +1054,76 @@ pub(crate) fn assembly_roles<'p>(scene: &Obj<'p>, group: String) -> PyResult<Obj
             "members": inside.len(),
             "assembly": matched, "builtin": builtin, "rule": rule, "roles": counts,
             "also_taken_by": overlaps, "unassigned": unassigned, "member_names": names,
+            "unassigned_words": bands, "tags": tags,
             // Where its roles file, and the nodes a rule may name (G4).
             "filing": crate::structure::assembly_filing(scene, matched.map_or("IfcElementAssembly", |a| a.class.as_str()), matched.and_then(|a| a.node.as_deref()))?,
         }),
     )
+}
+
+/// A member's world matrix: its placement and every placement above it.
+fn world_of(mut key: doc::Key) -> Option<DMat4> {
+    let d = doc::lock();
+    let mut world = DMat4::IDENTITY;
+    loop {
+        let n = d.node(key)?;
+        let Data::Placement(p) = &n.data else { return Some(world) };
+        if let Some(m) = p.xform.as_ref().map(|x| DMat4::from_cols_array(&x.doubles())) {
+            world = m * world;
+        }
+        match n.owners.first() {
+            Some(&parent) => key = parent,
+            None => return Some(world),
+        }
+    }
+}
+
+/// A direction band in words: how a person says it.
+fn band_words(band: &str) -> &'static str {
+    match band {
+        "vertical" => "upright",
+        "horizontal" => "level",
+        _ => "sloped",
+    }
+}
+
+/// A role's condition in words for a label ("level, at the bottom or top"):
+/// the band and place clauses read as words, any other clause as typed.
+pub(crate) fn condition_words(takes: &str) -> String {
+    let unquote = |v: &str| v.trim().trim_matches(|c| c == '\'' || c == '"').to_owned();
+    let clause = |c: &str| -> String {
+        let c = c.trim();
+        let parts: Vec<&str> = c.splitn(3, char::is_whitespace).filter(|p| !p.is_empty()).collect();
+        match parts.as_slice() {
+            ["band", "==", v] => band_words(&unquote(v)).to_owned(),
+            ["band", "!=", v] => format!("not {}", band_words(&unquote(v))),
+            ["at", "==", v] => format!("at the {}", unquote(v)),
+            ["at", "in", list] => {
+                let values: Vec<String> = list.trim_matches(|c| c == '(' || c == ')' || c == '[' || c == ']')
+                    .split(',').map(unquote).filter(|v| !v.is_empty()).collect();
+                format!("at the {}", values.join(" or "))
+            }
+            _ => c.to_owned(),
+        }
+    };
+    let mut out = String::new();
+    let mut rest = takes.trim();
+    loop {
+        let next = [(" and ", ", "), (" or ", " or ")].into_iter()
+            .filter_map(|(w, joined)| rest.find(w).map(|i| (i, w, joined)))
+            .min_by_key(|(i, _, _)| *i);
+        match next {
+            Some((i, w, joined)) => {
+                out += &clause(&rest[..i]);
+                out += joined;
+                rest = &rest[i + w.len()..];
+            }
+            None => {
+                out += &clause(rest);
+                return out;
+            }
+        }
+    }
 }
 
 #[pyfunction]
@@ -1035,7 +1134,7 @@ fn role_condition_error(source: &str) -> Option<String> {
 
 #[pyfunction]
 fn template_roles<'p>(scene: &Obj<'p>, assembly: String) -> PyResult<Obj<'p>> {
-    assembly_roles(scene, assembly)
+    roles_of(scene, assembly, true)
 }
 
 /// Add or replace one of the model's assembly rules (by key); members
@@ -1092,6 +1191,14 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_condition_reads_as_words_on_its_label() {
+        assert_eq!(condition_words("band == 'vertical'"), "upright");
+        assert_eq!(condition_words("band == 'horizontal' and at in ('bottom', 'top')"), "level, at the bottom or top");
+        assert_eq!(condition_words("band != 'other' or length > 2000"), "not sloped or length > 2000");
+        assert_eq!(condition_words(""), "");
+    }
 
     #[test]
     fn bands_follow_the_tolerance() {

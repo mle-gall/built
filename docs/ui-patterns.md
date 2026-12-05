@@ -179,6 +179,7 @@ Use `success` for a completed operation, `info` for a state change,
 for a failed operation. The viewport shows the newest three toasts above
 the bottom bar. Info and success last four seconds, warnings six seconds.
 Hover pauses the timer. Errors stay until dismissed or acted on.
+Toasts draw above every sheet and panel, the Library included.
 Existing `showMessage` and `flash_status` calls publish info notices.
 
 While a job runs, the activity chip shows its label, phase and progress.
@@ -192,3 +193,5 @@ The right sidebar holds destinations you work in for a while, such as lists tied
 A command opens the bottom drawer for one-off settings with a live preview and up to about eight fields. Enter applies and closes it. Esc cancels and closes it. The drawer also holds pinned output such as the console or render preview. An operation can temporarily borrow a pinned drawer while its output continues running. Enter or Esc restores that output.
 
 Use a large sheet to browse a large collection or change a rarely used setup. Use a popover for a quick choice and a toast for a result or error. At most one destination, one drawer and one sheet can be open at once. The drawer fits between the rail and the sidebar.
+
+A dropdown's list or a row's menu hangs from the panel it opens from: `kit::hang` keeps it drawn just above that panel every frame it is open, so a quick click while the app is busy never leaves the list under the panel. Edit → Select All (⌘A) selects the text of the focused field before it selects the model.

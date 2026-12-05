@@ -208,6 +208,9 @@ fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
         };
         context.setattr("xform", group.getattr("xform")?)?;
         context.setattr("name", group.getattr("name")?)?;
+        // The tree inside an assembly's template names its members' roles
+        // (project_tree.rs): the context stands for this assembly.
+        scene.setattr("_template_assembly", if assembly { (context.getattr("uid")?, group.getattr("uid")?).into_pyobject(py)?.into_any() } else { none(py) })?;
         let before = module.call_method1("_context_stamp", (&view,))?;
         scene.call_method1("begin_group_edit", (&context,))?;
         view.setattr("_template_context",&context)?;
@@ -221,6 +224,7 @@ fn document_tools_begin_group_edit<'py>(a: &Args<'py>) -> Reply<'py> {
             display.setattr("_template_hover",false)?;
             display.setattr("_template_dimensions",py.None())?;
             display.setattr("_template_boxes",py.None())?;
+            display.setattr("_template_role_tags",py.None())?;
             display.setattr("_template_guide_key",py.None())?;
             if let Some(tools) = display.getattr_opt("tools")? {
                 let copy = view.getattr("_template_session")?.getattr("copy")?;

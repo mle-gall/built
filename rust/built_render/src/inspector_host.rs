@@ -137,6 +137,10 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
                 template::assembly_facts(&scene, &placement, &inspector)?;
             }
         }
+        // The roles' labels on the geometry, projected with the other guides.
+        let tags = inspector.get_item("assembly").and_then(|a| a.get_item("tags")).ok().filter(|t| !t.is_none());
+        view.setattr("_template_role_tags", tags)?;
+        view.setattr("_template_guide_key", py.None())?;
         if let Some(context) = opt(&win.getattr("viewport")?, "_template_context") {
             inspector.set_item("parts", template::count_parts(&context)?)?;
         }
@@ -144,11 +148,17 @@ fn selection(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>) -> PyResult<()> {
         out.set_item("templateEditor", inspector)?;
         out.set_item("templateError",opt(&win.getattr("viewport")?,"_template_error"))?;
         out.set_item("selection_count", selected.len()?)?;
+        let mut part_box = None;
         if selected.len()? == 1 {
             if let Some(entity) = selected.try_iter()?.next().transpose()? {
                 out.set_item("partName", opt(&entity, "name"))?;
+                part_box = template::part_box(&win.getattr("viewport")?, &session, &entity)?;
             }
         }
+        // The selected part outlined on the model (board A4): the copy's
+        // parts are a preview, which the selection does not draw.
+        view.setattr("_template_part_box", part_box)?;
+        view.setattr("_template_guide_key", py.None())?;
         return send(view, "selection", out.as_any());
     }
     view.setattr("_assembly_drag", py.None())?;

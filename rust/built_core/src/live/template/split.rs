@@ -149,7 +149,7 @@ fn matrix(g: &Obj<'_>) -> PyResult<DMat4> {
 /// The split of the context `g` (the parts drawn in it) between faces at
 /// `a` and `b` (mm, the context's frame), the plane's corners mapped to the
 /// world by `world`, and both faces' names.
-pub(crate) fn describe(g: &Obj<'_>, a: (DVec3, DVec3), b: (DVec3, DVec3), world: DMat4) -> PyResult<Value> {
+pub(crate) fn describe(g: &Obj<'_>, a: (DVec3, DVec3), b: (DVec3, DVec3), world: DMat4, fraction: f64) -> PyResult<Value> {
     let mut parts = Vec::new();
     let mesh = g.getattr("mesh")?;
     let kids = g.getattr("children")?;
@@ -171,7 +171,9 @@ pub(crate) fn describe(g: &Obj<'_>, a: (DVec3, DVec3), b: (DVec3, DVec3), world:
             parts.push(Part { name: "Loose geometry".into(), lo, hi, parts: Vec::new() });
         }
     }
-    let at = (a.0 + b.0) * 0.5;
+    // The plane between the faces: halfway, or where it was dragged.
+    let fraction = fraction.clamp(0., 1.);
+    let at = a.0 + (b.0 - a.0) * fraction;
     let toward = (b.0 - a.0).dot(a.1).signum();
     let n = a.1.normalize_or(DVec3::X) * if toward == 0. { 1. } else { toward };
     let (first, second, split) = classify(&parts, at, n);
@@ -185,7 +187,8 @@ pub(crate) fn describe(g: &Obj<'_>, a: (DVec3, DVec3), b: (DVec3, DVec3), world:
         "plane": plane,
         "faces": [face_name(-n), face_name(n)],
         "first": listed(&first), "second": listed(&second), "split": listed(&split),
-        "at": (b.0 - a.0).dot(n).abs() * 0.5,
+        "at": (b.0 - a.0).dot(n).abs() * fraction,
+        "fraction": fraction,
     }))
 }
 

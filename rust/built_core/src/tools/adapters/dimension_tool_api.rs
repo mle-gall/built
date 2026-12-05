@@ -269,28 +269,73 @@ fn on_click<'py>(a: &Args<'py>) -> Reply<'py> {
             return Ok(none(py));
         }
         tool.setattr("_template_face_b", spec)?;
-        let view = vp.getattr("view")?;
-        let a_at = crate::math::xyz(&a.get_item("point")?)?;
-        let split = crate::live::template::split::describe(&context, (a_at, n), (point, normal.normalize()), base)?;
-        // The split plane shows in the viewport while the popup is open.
-        let plane = PyDict::new(py);
-        plane.set_item("points", PyList::new(py, split["plane"].as_array().into_iter().flatten().filter_map(|p| {
-            let p = p.as_array()?;
-            Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?, p.get(2)?.as_f64()?))
-        }))?)?;
-        plane.set_item("plane", true)?;
-        view.setattr("_template_plane", PyList::new(py, [plane])?)?;
-        view.setattr("_template_guide_key", none(py))?;
-        let json = serde_json::json!([x, y, distance, split]).to_string();
-        view.getattr("renderer")?
-            .call_method1("ui_panel_set", ("templateDimension", json))?;
+        tool.setattr("_template_popup", (x, y, distance))?;
+        show_split(&tool, &vp, 0.5)?;
     }
+    vp.call_method0("update")?;
+    Ok(none(py))
+}
+
+/// The split plane between the two picked faces, `fraction` of the way
+/// from the first: shown in the viewport (with the faces' points, which
+/// a drag of the plane follows) and said in the popup.
+fn show_split(tool: &Obj<'_>, vp: &Obj<'_>, fraction: f64) -> PyResult<()> {
+    let py = tool.py();
+    let (a, b) = (tool.getattr("_template_face_a")?, tool.getattr("_template_face_b")?);
+    if a.is_none() || b.is_none() {
+        return Ok(());
+    }
+    let (x, y, distance): (f64, f64, f64) = tool.getattr("_template_popup")?.extract()?;
+    let placement = vp.getattr("_template_placement")?;
+    let base = match placement.getattr_opt("xform")?.filter(|m| !m.is_none()) {
+        Some(m) => crate::math::mat(&m)?,
+        None => glam::DMat4::IDENTITY,
+    };
+    let face = |f: &Obj<'_>| -> PyResult<(glam::DVec3, glam::DVec3)> {
+        Ok((crate::math::xyz(&f.get_item("point")?)?, crate::math::xyz(&f.get_item("normal")?)?.normalize()))
+    };
+    // A dragged plane sits on a whole millimetre from the first face.
+    let fraction = if distance > 1. { (fraction * distance).round() / distance } else { fraction };
+    let context = vp.getattr("_template_context")?;
+    let split = crate::live::template::split::describe(&context, face(&a)?, face(&b)?, base, fraction)?;
+    tool.setattr("_template_split", fraction)?;
+    let view = vp.getattr("view")?;
+    let plane = PyDict::new(py);
+    let mut points: Vec<(f64, f64, f64)> = split["plane"].as_array().into_iter().flatten().filter_map(|p| {
+        let p = p.as_array()?;
+        Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?, p.get(2)?.as_f64()?))
+    }).collect();
+    if points.len() == 4 {
+        // The faces' points after the corners: a drag runs between them.
+        for f in [&a, &b] {
+            let w: [f64; 3] = f.get_item("world")?.extract()?;
+            points.push((w[0], w[1], w[2]));
+        }
+    }
+    plane.set_item("points", PyList::new(py, points)?)?;
+    plane.set_item("plane", true)?;
+    view.setattr("_template_plane", PyList::new(py, [plane])?)?;
+    view.setattr("_template_guide_key", none(py))?;
+    let json = serde_json::json!([x, y, distance, split]).to_string();
+    view.getattr("renderer")?
+        .call_method1("ui_panel_set", ("templateDimension", json))?;
+    Ok(())
+}
+
+/// A drag of the split plane: `fraction` of the way from the first face.
+fn template_split<'py>(a: &Args<'py>) -> Reply<'py> {
+    let py = a.py();
+    let tool = a.get_item(0)?;
+    let fraction: f64 = a.get_item(1)?.extract()?;
+    let vp = tool.getattr("_vp")?;
+    show_split(&tool, &vp, fraction.clamp(0.02, 0.98))?;
     vp.call_method0("update")?;
     Ok(none(py))
 }
 #[rustfmt::skip]
 pub(super) const METHODS: &[Method] = &[
     ("on_click", Mode::Method, on_click, &["self","ctx"], "", ""),
+    ("template_split", Mode::Method, template_split, &["self","fraction"], "", ""),
     ("magnet_on", Mode::Method, magnet_on, &["self"], "", ""),
     ("owns_shift_lock", Mode::Method, owns_shift_lock, &["self"], "", ""),
     ("_shift_held", Mode::Method, shift_held, &["self"], "", ""),
