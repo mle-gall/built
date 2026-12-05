@@ -272,6 +272,9 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
 
     from core.bim import JunctionInventory
     junctions = JunctionInventory(scene, rows)
+    from built_core.command_protocol import assembly_types
+    template_assemblies = assembly_types(recipe_scene, (obj['group'] for obj in objects
+                                         if obj.get('group') is not None and obj['group'].children))
     products = {}
     generated_types = {}
     hole_targets = defaultdict(list)
@@ -473,6 +476,14 @@ def _save_ifc(scene, path, project_name, profile, stream, placements):
                 generated = ('detail', detail['uid'], str(detail.get('rev', 0)))
                 type_attrs = dict(Name=_s(detail['name']), PredefinedType='.ACCESSORY_ASSEMBLY.')
                 type_class = 'IfcElementAssemblyType'
+        elif uid in template_assemblies and not raw.get('type'):
+            key, label = template_assemblies[uid]
+            type_class = TABLES.get(cls, {}).get('type_class', {}).get(schema)
+            if type_class and type_class.upper() in SCHEMA_DATA[schema]['orders']:
+                generated = ('assembly', key, cls)
+                type_attrs = dict(Name=_s(label))
+                if 'PredefinedType' in w.attributes(type_class):
+                    type_attrs['PredefinedType'] = attrs.get('PredefinedType', '.NOTDEFINED.')
         elif cls == 'IfcMechanicalFastener' and junction and 'd' in raw and 'length' in raw:
             from built_core.element_ids import definition_uid
             generated = ('fastener', definition_uid(group.mesh))

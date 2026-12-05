@@ -261,11 +261,12 @@ def test_linked_files_materials_are_listed_read_only(win, tmp_path):
     assert "opensource" in dict(tiles(sh)[0]["menu"])
 
 
-def test_components_tab(win):
+def test_templates_tab_filters_bundled_components(win):
     L.open_library(win, "components")
     sh = frame(win)
-    assert sh["tabs"][1]["on"] and sh["search"]["placeholder"] == "Search all components"
-    act(win, "search", "source:bundled")
+    assert sh["tabs"][1]["on"] and sh["search"]["placeholder"] == "Search templates"
+    assert {r["label"] for r in sh["side"]} >= {"Component", "Detail", "Assembly", "Interaction"}
+    act(win, "search", "source:bundled use:component")
     sh = frame(win)
     assert {r["label"] for r in sh["side"]} >= {"People (2D)", "Starters (3D)"}
     assert tiles(sh) and all(row["component_source"] == "Bundled" for row in tiles(sh))

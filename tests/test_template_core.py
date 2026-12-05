@@ -344,3 +344,104 @@ def test_preview_copy_keeps_its_pose_and_identity_during_edits():
     assert size(copy)[0] == 1.2 and session.inspector == result["inspector"]
     live.template_edit_cancel(session)
     assert size(copy)[0] == 1.2
+
+
+def test_adopt_stair_keeps_world_geometry_and_globalids(tmp_path):
+    from tests.dev_deps import need
+    ifcopenshell = need("ifcopenshell")
+    from core.ifc_identity import object_guid
+    from formats.ifc.export import save_ifc
+    from tests.test_presets_1129 import steel_model, stair_parts
+
+    scene, history = steel_model()
+    parts, _ = stair_parts(history, group_them=False)
+    template = next(p for p, _ in live.preset_catalog(scene) if p["name"] == "Stair")
+    ids = [g.uid for g in parts]
+    guids = [object_guid(scene, {"group": g}) for g in parts]
+    from built_core.outliner import world_matrix
+
+    def points():
+        samples = []
+        for g in parts:
+            world = world_matrix(scene.groups, g)
+            vertices = [v.position for v in g.mesh.vertices]
+            samples.append([(world.map(v) if world is not None else v).toTuple() for v in vertices])
+        return samples
+
+    before = points()
+    steps = len(history.undo_stack)
+    reply = live.template_adopt(history, template["uid"], ids)
+    assert reply["ok"], reply
+    stair = scene.resolve_occurrence([reply["uid"]])
+    assert len(history.undo_stack) == steps + 1
+    assert {g.uid for g in stair.children} == set(ids)
+    assert points() == before
+    assert [g.ifc["guid"] for g in parts] == guids
+    refused = live.template_adopt(history, template["uid"], ids[:1])
+    assert not refused["ok"] and "is part of Stair" in refused["rejected"]
+    assert len(history.undo_stack) == steps + 1
+    path = tmp_path / "adopted.built"
+    igz.save_scene(scene, path)
+    with ZipFile(path) as archive:
+        assert "built.templates.v1" in json.loads(archive.read("document.json"))["requires"]
+    scene2 = Scene()
+    igz.load_into(scene2, path)
+    ifc = tmp_path / "adopted.ifc"
+    save_ifc(scene2, ifc)
+    model = ifcopenshell.open(str(ifc))
+    occurrence, = model.by_type("IfcStair")
+    assert occurrence.IsTypedBy[0].RelatingType.is_a("IfcStairType")
+    members = [e for rel in occurrence.IsDecomposedBy for e in rel.RelatedObjects]
+    assert {e.GlobalId for e in members} == set(guids)
+    assert sorted(e.PredefinedType for e in members) == ["POST", "STRINGER", "USERDEFINED"]
+    apply(history, "undo")
+    assert {g.uid for g in scene.groups} == set(ids)
+    assert points() == before
+
+
+def test_converted_stair_keeps_its_ifc_members(tmp_path):
+    from core.ifc_identity import object_guid
+    from formats.ifc.export import save_ifc
+    from tests.dev_deps import need
+
+    ifcopenshell = need("ifcopenshell")
+    fixture = Path(__file__).parent / "fixtures" / "built_format" / "templates" / "stair.built"
+    scene = Scene()
+    igz.load_into(scene, fixture)
+    group, = scene.groups
+    expected = {g.name: object_guid(scene, {"group": g}) for g in group.children}
+    assert set(expected) == {"Post", "Tread", "Stringer"}
+    for stage in ("converted", "reopened"):
+        ifc = tmp_path / f"{stage}.ifc"
+        save_ifc(scene, ifc)
+        model = ifcopenshell.open(str(ifc))
+        stair, = model.by_type("IfcStair")
+        assert stair.Name == "Stair" and stair.PredefinedType == "NOTDEFINED"
+        assert stair.IsTypedBy[0].RelatingType.is_a("IfcStairType")
+        aggregate, = stair.IsDecomposedBy
+        assert aggregate.is_a("IfcRelAggregates")
+        assert {e.Name: e.GlobalId for e in aggregate.RelatedObjects} == expected
+        assert all(e.is_a("IfcMember") and e.PredefinedType == "NOTDEFINED"
+                   for e in aggregate.RelatedObjects)
+        if stage == "converted":
+            path = tmp_path / "converted.built"
+            igz.save_scene(scene, path)
+            scene = Scene()
+            igz.load_into(scene, path)
+
+
+def test_adoption_preserves_only_explicit_manual_roles():
+    from tests.test_presets_1129 import steel_model, stair_parts
+
+    scene, history = steel_model()
+    parts, _ = stair_parts(history, group_them=False)
+    sloped, level, _ = parts
+    # An existing record may name a different role in the new assembly.
+    for member in (sloped, level):
+        member.ifc = dict(member.ifc, **{"class": "IfcMember", "predefined_type": "POST"})
+    sloped.ifc = dict(sloped.ifc, role="post")
+    template = next(p for p, _ in live.preset_catalog(scene) if p["name"] == "Stair")
+    reply = live.template_adopt(history, template["uid"], [sloped.uid, level.uid])
+    assert reply["ok"], reply
+    assert sloped.ifc["role"] == "post" and sloped.ifc["predefined_type"] == "POST"
+    assert level.ifc.get("role") is None and level.ifc["object_type"] == "TREAD"

@@ -1371,7 +1371,7 @@ impl Ui {
                         d.blocks(ui,&spec.content.blocks[..sticky]);
                         if component_table {
                             let (r,_)=ui.allocate_exact_size(vec2(inner.width(),ROW_H),Sense::hover());
-                            for (frac,label) in [(0.0,"Definition"),(0.47,"IFC class"),(0.72,"Source"),(0.91,"Copies")] {
+                            for (frac,label) in [(0.0,"Definition"),(0.47,"Class or meeting"),(0.72,"Source"),(0.91,"Copies")] {
                                 ui.painter().text(pos2(r.left()+r.width()*frac,r.center().y),egui::Align2::LEFT_CENTER,label,meta(),FAINT);
                             }
                         }

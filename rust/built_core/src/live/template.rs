@@ -77,15 +77,17 @@ pub(super) fn from_assembly(a: &roles::Assembly) -> Preset {
     }
 }
 
-fn as_assembly(p: &Preset) -> Option<roles::Assembly> {
-    let rule = p.values.get("rule")?.get("assembly")?;
+pub(super) fn as_assembly(p: &Preset) -> Option<roles::Assembly> {
+    if !matches!(p.primitive.as_str(), "template" | "component" | "junction") { return None; }
+    let rule = p.values.get("rule").and_then(|r| r.get("assembly")).unwrap_or(&Value::Null);
     let defs = p.values.get("roles")?.as_object()?;
-    let mut rows: Vec<_> = defs.iter().collect();
-    rows.sort_by_key(|(_, r)| r["order"].as_u64().unwrap_or(u64::MAX));
+    let mut rows: Vec<_> = defs.iter().filter(|(_, r)| r["relation"] == "part_of").collect();
+    if rows.is_empty() && rule.is_null() { return None; }
+    rows.sort_by_key(|(_, r)| r["order"].as_i64().unwrap_or(i64::MAX));
     let roles = rows
         .into_iter()
         .map(|(key, r)| {
-            let mut out = r["files_as"].clone();
+            let mut out = Value::Object(r["files_as"].as_object()?.clone());
             out["key"] = json!(key);
             out["label"] = r["name"].clone();
             if let Some(takes) = r["takes"].as_str() {
@@ -95,7 +97,7 @@ fn as_assembly(p: &Preset) -> Option<roles::Assembly> {
         })
         .collect::<Option<Vec<_>>>()?;
     serde_json::from_value(
-        json!({"key":rule["key"],"label":p.name,"tags":rule["tags"],"classes":rule["classes"],
+        json!({"key":rule["key"].as_str().unwrap_or(&p.uid),"label":p.name,"tags":rule["tags"].as_array().cloned().unwrap_or_default(),"classes":rule["classes"].as_array().cloned().unwrap_or_default(),
         "class":p.record.get("class"),"node":if p.node.is_empty(){None}else{Some(&p.node)},
         "rule":{"tolerance":rule["tolerance"].as_f64().unwrap_or(5.),"tolerance_mm":rule["tolerance_mm"].as_f64().unwrap_or(5.),"roles":roles}}),
     )
@@ -112,18 +114,12 @@ pub(crate) fn migrate_registry(scene: &Obj<'_>) -> PyResult<()> {
     let components = reg.get_item("components")?;
     let assemblies = section.get_item("assemblies")?;
     let model = current(py, root(scene)?);
-    let restored: Vec<_> = model
-        .as_ref()
-        .into_iter()
-        .flat_map(|t| t.presets.values())
-        .filter_map(as_assembly)
-        .collect();
     let member_rule = section.get_item("roles")?.filter(|r| !r.is_none()).and_then(|r| super::json::<roles::Rule>(&r).ok());
     if let Some(rule) = &member_rule {
         section.set_item("roles", to_py(py, rule)?)?;
         reg.set_item("structure", &section)?;
     }
-    if member_rule.is_none() && components.is_none() && assemblies.is_none() && restored.is_empty() {
+    if member_rule.is_none() && components.is_none() && assemblies.is_none() {
         return Ok(());
     }
     if let Some(raw) = components {
@@ -147,8 +143,7 @@ pub(crate) fn migrate_registry(scene: &Obj<'_>) -> PyResult<()> {
                 store(scene, p)?;
             }
         }
-    } else if !restored.is_empty() {
-        section.set_item("assemblies", to_py(py, &restored)?)?;
+        section.del_item("assemblies")?;
         reg.set_item("structure", section)?;
     }
     let data = data.call_method0("copy")?;
@@ -224,28 +219,45 @@ pub(super) struct Template<'a>(pub &'a Preset);
 impl Template<'_> {
     pub fn use_kind(&self) -> &'static str {
         let p = self.0;
-        let roles = p.values.get("roles").and_then(Value::as_object);
-        if p.values
-            .get("rule")
-            .is_some_and(|r| r.get("assembly").is_some())
-            || roles.is_some_and(|rs| rs.values().any(|r| r["relation"] == "part_of"))
-        {
-            return "assembly";
+        match built_types::kinds::template_use(&p.primitive, p.values.get("roles"),
+            p.values.get("rule").is_some_and(|r| r["assembly"].is_object()), p.values.contains_key("meeting")) {
+            Some("assembly") => "assembly",
+            Some("interaction") => "interaction",
+            Some("detail") => "applied",
+            _ => "placed",
         }
-        if roles.is_some_and(|rs| rs.values().any(|r| r["count"] == "many")) {
-            return "interaction";
-        }
-        if p.primitive == "junction"
-            || p.values.contains_key("meeting")
-            || roles.is_some_and(|rs| {
-                rs.iter()
-                    .any(|(k, r)| r["required"].as_bool().unwrap_or(k != "host"))
-            })
-        {
-            return "applied";
-        }
-        "placed"
     }
+    fn check_roles(&self) -> Result<(), String> {
+        let Some(roles) = self.0.values.get("roles").and_then(Value::as_object) else { return Ok(()) };
+        for (key, role) in roles {
+            for (field, allowed) in [("count", ["one", "many"]), ("relation", ["meets", "part_of"])] {
+                if let Some(value) = role.get(field) {
+                    if !value.as_str().is_some_and(|s| allowed.contains(&s)) {
+                        return Err(format!("{key}: choose {} or {} for {field}", allowed[0], allowed[1]));
+                    }
+                }
+            }
+            if role.get("order").is_some_and(|v| v.as_i64().is_none()) {
+                return Err(format!("{key}: role order must be a whole number"));
+            }
+            if let Some(from) = role.get("from") {
+                if !from.as_str().and_then(|s| s.strip_prefix('@')).is_some_and(|source| source != key && roles.contains_key(source)) {
+                    return Err(format!("{key}: choose an existing role for the source"));
+                }
+            }
+            let mut limits = [0, u64::MAX];
+            for (index, field) in ["min", "max"].iter().enumerate() {
+                if let Some(v) = role.get(*field).filter(|v| !v.is_null()) {
+                    limits[index] = v.as_u64().ok_or_else(|| format!("{key}: {field} must be a nonnegative whole number"))?;
+                }
+            }
+            if limits[0] > limits[1] {
+                return Err(format!("{key}: minimum exceeds maximum"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn inspect(&self) -> Value {
         let p = self.0;
         let columns = component::columns(p);
@@ -270,6 +282,8 @@ impl Template<'_> {
                 let mut r = r.clone();
                 if let Some(obj) = r.as_object_mut() {
                     obj.insert("key".into(), json!(key));
+                    obj.entry("relation").or_insert(json!("meets"));
+                    obj.entry("count").or_insert(json!("one"));
                 }
                 r
             })
@@ -343,6 +357,7 @@ pub(super) struct Compiled {
 
 impl Compiled {
     pub fn new(p: &Preset) -> Result<Self, String> {
+        Template(p).check_roles()?;
         let mut checks = Vec::new();
         for check in p
             .values
@@ -528,7 +543,72 @@ pub(super) fn geometry_hash(p: &Preset) -> String {
     eid::derived_uid(&json!([p.uid, params, fields]).to_string())
 }
 
+#[pyfunction]
+fn template_adopt<'p>(history: &Obj<'p>, template: &Obj<'p>, members: Vec<String>) -> PyResult<Bound<'p, PyDict>> {
+    let scene = history.getattr("scene")?;
+    let t = current(scene.py(), root(&scene)?).unwrap_or_default();
+    let preset = if let Ok(uid) = template.extract::<String>() {
+        presets::lookup(&t, &uid).ok_or_else(|| PyValueError::new_err("Unknown assembly template"))?
+    } else {
+        let p: Preset = super::json(template)?;
+        t.presets.get(&p.uid).cloned().unwrap_or(p)
+    };
+    let uid = eid::new_uid();
+    let reply = edit(history, Edit::AdoptAssembly(uid.clone(), preset, members))?;
+    if reply.get_item("ok")?.is_some_and(|ok| ok.is_truthy().unwrap_or(false)) {
+        reply.set_item("uid", uid)?;
+    }
+    Ok(reply)
+}
+
+pub(super) fn adopt(scene: &Obj<'_>, t: &mut LiveTable, uid: &str, preset: &Preset, members: &[String]) -> PyResult<()> {
+    let py = scene.py();
+    let rule = as_assembly(preset).ok_or_else(|| PyValueError::new_err("Choose an assembly template"))?;
+    preset.validate()?;
+    rule.rule.validate().map_err(PyValueError::new_err)?;
+    if members.is_empty() {
+        return Err(PyValueError::new_err("Select members for the assembly"));
+    }
+    let rules = roles::model_assemblies(scene)?;
+    let selection: HashSet<_> = members.iter().collect();
+    if selection.len() != members.len() {
+        return Err(PyValueError::new_err("Select each member once"));
+    }
+    for member in members {
+        let g = group(py, t, member).ok_or_else(|| PyValueError::new_err("Unknown assembly member"))?;
+        if crate::model::links::linked_ancestor(&g)?.is_some() {
+            return Err(PyValueError::new_err("Edit this member in its source document"));
+        }
+        let path: Vec<String> = scene.call_method1("occurrence_path", (&g,))?.extract()?;
+        for ancestor in path.iter().rev().skip(1) {
+            let Some(parent) = group(py, t, ancestor) else { continue };
+            let aggregated = parent.getattr("ifc")?.get_item("class").is_ok_and(|c| c.eq("IfcElementAssembly").unwrap_or(false));
+            if aggregated || roles::group_rule(scene, &parent, &rules)?.is_some() {
+                return Err(PyValueError::new_err(format!("{} is part of {}", g.getattr("name")?, parent.getattr("name")?)));
+            }
+            if selection.contains(ancestor) {
+                return Err(PyValueError::new_err("Select the parent or its members"));
+            }
+        }
+    }
+    let container = py.import("built_core.group")?.getattr("Group")?.call0()?;
+    container.setattr("uid", uid)?;
+    container.setattr("name", &preset.name)?;
+    container.setattr("component", false)?;
+    container.setattr("ifc", to_py(py, &preset.record)?)?;
+    container.setattr("ext", to_py(py, &json!({"built.assembly":rule.key}))?)?;
+    scene.getattr("groups")?.call_method1("append", (&container,))?;
+    Arc::make_mut(&mut t.groups).insert(uid.into(), container.getattr("_doc_key")?.extract()?);
+    Arc::make_mut(&mut t.presets).insert(preset.uid.clone(), preset.clone());
+    for member in members {
+        junction::capture::reparent(scene, t, member, uid)?;
+    }
+    // The History hook derives roles after all membership edits are present.
+    Ok(())
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(template_adopt, m)?)?;
     session::register(m)
 }
 

@@ -60,6 +60,7 @@ pub struct Item {
     pub collection: String,
     pub files: Vec<String>,
     pub explicit_class: String,
+    pub use_kind: String,
     #[serde(deserialize_with = "lenient")]
     pub verbs: Vec<String>,
     /// Other names the item is searched by, never shown ("HEA 200" for
@@ -169,8 +170,8 @@ pub const SCOPES: [(&str, &str); 4] = [("model", "In this model"), ("recent", "R
 pub const FACETS: [(&str, &str); 3] = [("facet:all", "Every base"), ("facet:colour", "Colour bases"),
     ("facet:image", "Image bases")];
 /// Browsing presets by kind: the Presets' Show menu.
-pub const PRESET_FACETS: [(&str, &str); 5] = [("facet:all", "Every kind"), ("facet:sweep", "Sweep"), ("facet:cut", "Cut"),
-    ("facet:repeat", "Repeat"), ("facet:junction", "Junction")];
+pub const PRESET_FACETS: [(&str, &str); 4] = [("facet:all", "Every kind"), ("facet:sweep", "Sweep"), ("facet:cut", "Cut"),
+    ("facet:repeat", "Repeat")];
 /// The facet values a sheet keeps.
 pub fn facet_value(facet: &str) -> Option<&str> {
     matches!(facet, "colour" | "image" | "sweep" | "cut" | "repeat" | "junction").then_some(facet)
@@ -636,7 +637,7 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
     }
     for (id, label) in &mut menu {
         *label = match id.as_str() {
-            "apply" if t == "presets" => preset_apply_label(e).into(),
+            "apply" if t == "presets" || !e.use_kind.is_empty() => preset_apply_label(e).into(),
             "edit" if e.key.starts_with("cm:") => "Open for editing".into(),
             "select" if e.key.starts_with("cm:") => format!("Select copies ({})", e.uses),
             "rename" if e.key.starts_with("cm:") => "Rename…".into(),
@@ -664,7 +665,7 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
             s += &format!(" · used by {}", e.uses);
         }
         s
-    } else if t == "presets" {
+    } else if t == "presets" || !e.use_kind.is_empty() {
         e.defaults.iter().find(|d|d.0.starts_with("IFC class") || d.0 == "Meeting").map(|d|d.1.clone()).unwrap_or_default()
     } else if e.uses != 0 {
         format!("{} cop{}", e.uses, if e.uses != 1 { "ies" } else { "y" })
@@ -679,10 +680,10 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
             let facet = if e.geometry.is_empty() { "follows" } else { e.geometry.as_str() };
             let short = match facet { "swaps" => "Parts swap", "same" => "Same geometry", "box" => "Box", "stretched" => "Stretched", _ => "Follows values" };
             format!("{} · {short}", facets::class(e))
-        } else if t=="components"{facets::class(e).into()}else{sub},
+        } else if t=="components" && e.use_kind.is_empty(){facets::class(e).into()}else{sub},
         component_source: if t=="components" {facets::source(e).into()} else {String::new()},
         // A typed item: a click shows its types; double-click, Enter or a drag places.
-        kind: if t == "components" || e.types.is_some() { "placeable".into() } else { "library".into() },
+        kind: if (t == "components" && e.use_kind.is_empty()) || e.types.is_some() { "placeable".into() } else { "library".into() },
         icon: icon(e, thumbs), hex: e.hex.clone().unwrap_or_default(), menu,
         place: if t == "components" { String::new() } else { e.place() },
         on: current.is_some_and(|c| c == e.name), tip: if t == "components" && e.types.is_some() {
@@ -695,7 +696,7 @@ fn tile(t: &str, e: &Item, current: Option<&str>, thumbs: &mut Vec<String>, labe
 pub(crate) fn detail(inp: &Input, e: &Item, thumbs: &mut Vec<String>) -> Vec<Value> {
     let mut out = vec![block("picture", json!({"icon": icon(e, thumbs), "hex": e.hex.clone().unwrap_or_default(),
                                                "size": 180.0}))];
-    if e.key.starts_with("saved:") {
+    if e.key.starts_with("saved:") && e.use_kind.is_empty() {
         return saved_detail(inp, e, out);
     }
     let where_ = match e.source.as_str() {
@@ -706,7 +707,7 @@ pub(crate) fn detail(inp: &Input, e: &Item, thumbs: &mut Vec<String>) -> Vec<Val
         _ => String::new(),
     };
     out.push(block("heading", json!({"text": e.shown(), "right": where_})));
-    if inp.kind=="presets" {
+    if inp.kind=="presets" || !e.use_kind.is_empty() {
         if e.verbs.iter().any(|v|v=="apply"){out.push(block("buttons",json!({"buttons":[verb("apply",preset_apply_label(e),"↩",PRIMARY)],"align":"fill"})));}
         out.push(block("kv",json!({"rows":e.defaults})));
         types::rule_blocks(inp, e, &mut out);
@@ -811,7 +812,9 @@ fn saved_detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
 /// What a preset's primary button says: Apply… for a junction detail (it
 /// binds the selection), Use in Cut or Use in Sweep otherwise.
 fn preset_apply_label(e: &Item) -> &'static str {
-    if e.base.as_deref() == Some("junction") {
+    if e.use_kind == "assembly" {
+        "Make assembly from selection"
+    } else if e.base.as_deref() == Some("junction") {
         "Apply…"
     } else if e.base.as_deref() == Some("repeat") {
         "Apply to the selected Repeat"
@@ -880,7 +883,7 @@ pub(crate) fn sheet_rows(inp: &Input, mut native: Option<&mut RowGroups>) -> Val
     let (side,groups) = index.map(|i|(i.side,i.groups)).unwrap_or_else(||(side,groups_for(&inp.items, &browse)));
     let shown: Vec<&Item> = groups.iter().flat_map(|g| g.2.iter().copied()).collect();
     let content = if faceted {
-        json!({"title":format!("{} definitions · {} excluded",shown.len(),inp.items.len()-shown.len()),"empty":"No matching definitions."})
+        json!({"title":format!("{} · {} excluded",built_types::words::counted(shown.len(), "definition"),inp.items.len()-shown.len()),"empty":"No matching definitions."})
     } else if search {
         json!({"title": format!("“{}”", st.filter.trim()), "sub": format!("{} found", shown.len()), "empty": "Nothing matches."})
     } else {
@@ -912,7 +915,7 @@ pub(crate) fn sheet_rows(inp: &Input, mut native: Option<&mut RowGroups>) -> Val
     };
     let blocks = cursor.as_deref().and_then(|k| inp.items.iter().find(|e| e.key == k))
         .map(|e| detail(inp, e, &mut thumbs)).unwrap_or_default();
-    json!({"scope": if faceted {"s:all"} else {&scope}, "tokens":tokens, "matches":faceted.then(||shown.iter().map(|e|&e.key).collect::<Vec<_>>()), "online": online, "searching": search, "search": match t { "scenes" => "Search templates".to_owned(), "title_blocks" => "Search title blocks".to_owned(), "recipes" => "Search set recipes".to_owned(), other => format!("Search all {other}") }, "sort": sort, "show": show,
+    json!({"scope": if faceted {"s:all"} else {&scope}, "tokens":tokens, "matches":faceted.then(||shown.iter().map(|e|&e.key).collect::<Vec<_>>()), "online": online, "searching": search, "search": match t { "scenes" | "components" => "Search templates".to_owned(), "title_blocks" => "Search title blocks".to_owned(), "recipes" => "Search set recipes".to_owned(), other => format!("Search all {other}") }, "sort": sort, "show": show,
            "side": side, "content": content, "groups": groups, "type_actions": inp.kind=="presets" || faceted || (!search && scope.starts_with("s:model")),
            "cursor": cursor, "detail": blocks, "thumbs": thumbs})
 }

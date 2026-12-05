@@ -145,6 +145,10 @@ pub(super) fn source(e: &Item) -> &str {
 
 /// Whether an item's geometry follows its values (board A2), for the
 /// Geometry filter: `follows`, `swaps`, `same`, `box`, `stretched`.
+fn use_kind(e: &Item) -> &str {
+    if e.use_kind.is_empty() { "component" } else { &e.use_kind }
+}
+
 fn geometry(e: &Item) -> &str {
     if !e.geometry.is_empty() {
         &e.geometry
@@ -169,6 +173,7 @@ impl Term {
             Some(("source", v)) => ("source", v),
             Some(("file", v)) => ("file", v),
             Some(("collection", v)) => ("collection", v),
+            Some(("use", v)) => ("use", v),
             Some(("geometry", v)) => ("geometry", v),
             Some(("is", v @ ("used" | "unused"))) => ("usage", v),
             _ if matches!(raw.as_str(), "used" | "unused") => ("usage", raw.as_str()),
@@ -182,6 +187,7 @@ impl Term {
     }
     fn matches(&self, e: &Item) -> bool {
         match self.field {
+            "use" => use_kind(e) == self.value,
             "class" => classes(e).any(|c| c.eq_ignore_ascii_case(&self.value)),
             "source" => {
                 e.source.eq_ignore_ascii_case(&self.value)
@@ -238,6 +244,10 @@ pub(super) fn index<'a>(items: &'a [Item], st: &Browse) -> Index<'a> {
         let src = passes("source") && passes("file") && passes("collection") && passes("geometry");
         let cls = passes("class");
         let usage = passes("usage");
+        if src && cls && usage {
+            *counts.entry(("use", use_kind(e))).or_default() += 1;
+        }
+        if !passes("use") { continue; }
         if cls && usage && passes("geometry") {
             *counts.entry(("source", bucket(e))).or_default() += 1;
             for f in files(e) {
@@ -317,7 +327,11 @@ pub(super) fn index<'a>(items: &'a [Item], st: &Browse) -> Index<'a> {
         json!({"kind":"facet","id":format!("toggle:{token}"),"label":label,"depth":depth,"on":on,
             "right":counts.get(&(if field=="is" {"usage"} else {field},value)).copied().unwrap_or(0).to_string()})
     };
-    let mut side = vec![caption("Source")];
+    let mut side = vec![caption("Use")];
+    for (key, label) in [("component", "Component"), ("detail", "Detail"), ("assembly", "Assembly"), ("interaction", "Interaction")] {
+        side.push(row("use", key, label, 0));
+    }
+    side.push(caption("Source"));
     let mut sources: Vec<(String, String)> = vec![("model".into(), "This model".into()), ("linked".into(), "Linked files".into())];
     if items.iter().any(|e| e.source == "project") {
         sources.push(("project".into(), "This project".into()));
@@ -414,6 +428,18 @@ pub(super) fn index<'a>(items: &'a [Item], st: &Browse) -> Index<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn use_filters_share_the_component_catalogue() {
+        let rows: Vec<_> = ["", "detail", "assembly", "interaction"].iter().map(|kind| Item {
+            name: "Example".into(), use_kind: kind.to_string(), ..Default::default()
+        }).collect();
+        for kind in ["component", "detail", "assembly", "interaction"] {
+            let view = index(&rows, &Browse { filter: format!("use:{kind}"), ..Default::default() });
+            assert_eq!(view.groups[0].2.len(), 1);
+            assert_eq!(use_kind(view.groups[0].2[0]), kind);
+        }
+    }
 
     #[test]
     fn quoted_fields_negation_usage_and_free_text() {

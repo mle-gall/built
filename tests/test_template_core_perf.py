@@ -80,3 +80,44 @@ def test_private_rebuild_with_large_master_and_driven_sweep():
     print("Private rebuild with 50,000 faces, box and driven sweep (ms)", round(elapsed * 1000, 2))
     assert elapsed < 0.016
     live.template_edit_cancel(session)
+
+
+@pytest.mark.perf
+@pytest.mark.skipif(not os.environ.get("BUILT_PERF"), reason="release performance budget")
+def test_derive_roles_when_grouping_500_members_on_the_ride(tmp_path):
+    from statistics import median
+
+    from built_core.history import MakeNestedGroupCommand
+    from formats import igz
+    from tests.test_big_model_budgets import big_model
+    from tests.test_live_recipes import apply
+    from tests.test_member_roles import member
+
+    scene = Scene()
+    igz.load_into(scene, big_model(tmp_path / "ride.built"))
+    history = History(scene)
+    existing = {g.uid for g in scene.groups}
+    sweep = member((0, 0, 0), (0, 1, 0))
+    sweeps = [dict(sweep, path={"points": [[i, 0, 0], [i, 1, 0]]}) for i in range(500)]
+    apply(history, "create_sweeps", sweeps=sweeps)
+    ids = [g.uid for g in scene.groups if g.uid not in existing]
+    template = next(p for p, _ in live.preset_catalog(scene) if p["name"] == "Stair")
+    times = {"group": [], "adopt": []}
+    for trial in range(6):
+        for action in (("adopt", "group") if trial % 2 else ("group", "adopt")):
+            members = [scene.resolve_occurrence([uid]) for uid in ids]
+            group = MakeNestedGroupCommand([], [], members)
+            start = perf_counter()
+            if action == "adopt":
+                assert live.template_adopt(history, template["uid"], ids)["ok"]
+            else:
+                history.execute(group)
+            elapsed = (perf_counter() - start) * 1000
+            if trial:
+                times[action].append(elapsed)
+            if action == "adopt":
+                assert all(g.ifc.get("object_type") == "TREAD" for g in members)
+            apply(history, "undo")
+    grouped, adopted = median(times["group"]), median(times["adopt"])
+    print(f"500 members on the ride: group {grouped:.2f} ms, adopt {adopted:.2f} ms")
+    assert adopted - grouped < 10

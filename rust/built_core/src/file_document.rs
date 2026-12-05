@@ -8,6 +8,10 @@ use pyo3::{
 };
 use std::time::{Duration, Instant};
 type Obj<'p> = Bound<'p, PyAny>;
+fn unsupported_features(needs: Vec<String>, supported: &[&str]) -> Vec<String> {
+    needs.into_iter().filter(|name| !supported.contains(&name.as_str())).collect()
+}
+
 fn api(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     py.import("built_core.formats.igz")
 }
@@ -249,10 +253,7 @@ fn igz_load_into_inner<'p>(
                 let needs: Vec<String> = needs
                     .extract()
                     .map_err(|_| PyValueError::new_err("Invalid Built document requirements"))?;
-                let needs: Vec<_> = needs
-                    .into_iter()
-                    .filter(|n| n != crate::file_ids::EXACT_GEOMETRY)
-                    .collect();
+                let needs = unsupported_features(needs, &[crate::file_ids::EXACT_GEOMETRY, crate::file_ids::TEMPLATES]);
                 if !needs.is_empty() {
                     return Err(PyValueError::new_err(format!(
                         "This document needs features this build of Built lacks: {}",
@@ -533,4 +534,16 @@ fn igz_load_into_inner<'p>(
 }
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(igz_load_into_inner, m)?)
+}
+
+
+#[cfg(test)]
+mod requirements_tests {
+    use super::*;
+    #[test]
+    fn reader_without_templates_refuses_the_feature() {
+        let header = vec![crate::file_ids::TEMPLATES.to_owned()];
+        assert_eq!(unsupported_features(header.clone(), &[crate::file_ids::EXACT_GEOMETRY]), header);
+        assert!(unsupported_features(header, &[crate::file_ids::TEMPLATES]).is_empty());
+    }
 }

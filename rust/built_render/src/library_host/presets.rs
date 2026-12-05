@@ -3,6 +3,11 @@ use super::*;
 use pyo3::exceptions::PyValueError;
 use serde_json::{json, Value};
 
+pub(super) fn template_use(p: &Value) -> Option<&'static str> {
+    built_types::kinds::template_use(p["primitive"].as_str()?, p["values"].get("roles"),
+        p["values"]["rule"]["assembly"].is_object(), p["values"].get("meeting").is_some())
+}
+
 pub(super) fn profile_thumb(profile: &Value) -> Option<String> {
     let key = profile["library"].as_str()?;
     if profile["family"].is_string() {
@@ -391,7 +396,8 @@ impl PresetsProvider {
     fn label() -> &'static str {
         "Presets"
     }
-    fn items<'p>(&self, py: Python<'p>, ctx: &Bound<'p, PyAny>) -> PyResult<Bound<'p, PyAny>> {
+    #[pyo3(signature=(ctx, templates=None))]
+    fn items<'p>(&self, py: Python<'p>, ctx: &Bound<'p, PyAny>, templates: Option<bool>) -> PyResult<Bound<'p, PyAny>> {
         let mut items = Vec::new();
         // Junction details: their open matches, and Follow (docs/junctions.md §4.4).
         let scene = ctx.getattr_opt("scene")?.filter(|s| s.hasattr("_root").unwrap_or(false));
@@ -406,7 +412,7 @@ impl PresetsProvider {
         for (p, source) in rows(ctx)? {
             // Pack sizes live only in Profiles, as the types of their item;
             // component templates in Components.
-            if is_profile_size(&p) || super::components::is_template(&p) {
+            if is_profile_size(&p) || super::components::is_template(&p) || templates.is_some_and(|want| template_use(&p).is_some() != want) {
                 continue;
             }
             let junction = p["primitive"] == "junction";
@@ -459,7 +465,7 @@ impl PresetsProvider {
         }
         // Presets saved to a project, My library or a shared library.
         for mut row in super::destinations::items(py, scene.as_ref(), &["presets"])? {
-            if is_profile_size(&row["preset"]) || super::components::is_template(&row["preset"]) {
+            if is_profile_size(&row["preset"]) || super::components::is_template(&row["preset"]) || templates.is_some_and(|want| template_use(&row["preset"]).is_some() != want) {
                 continue;
             }
             row["base"] = row["preset"]["primitive"].clone();
@@ -493,6 +499,14 @@ impl PresetsProvider {
         }
         let (_, conflicts) = shortcut_index(items.iter().map(|r| &r["preset"]));
         for row in &mut items {
+            if let Some(kind) = template_use(&row["preset"]) {
+                row["use_kind"] = json!(kind);
+                if kind == "assembly" {
+                    row["verbs"] = json!(["apply"]);
+                    row["classes"] = json!([row["preset"]["record"]["class"]]);
+                    row["defaults"] = json!([["IFC class", row["preset"]["record"]["class"], ""]]);
+                }
+            }
             let key = row["preset"]["values"]["key"].as_str().unwrap_or("").trim().to_ascii_lowercase();
             if let Some((title, message)) = conflicts.get(&key) {
                 if let Some(details) = row["defaults"].as_array_mut() {
@@ -524,6 +538,27 @@ impl PresetsProvider {
         let lib: Option<String> = if item.contains("lib")? { Some(item.get_item("key")?.extract()?) } else { None };
         let personal = item.get_item("source")?.eq("mine")? || lib.is_some();
         match verb {
+            "apply" if template_use(&p) == Some("assembly") => {
+                let scene = ctx.getattr("scene")?;
+                let viewport = ctx.getattr("vp")?;
+                if scene.getattr_opt("_template_assembly")?.is_some_and(|v| !v.is_none()) {
+                    if let (Some(member), Some(parent)) = (scene.getattr("selection")?.try_iter()?.next().transpose()?,
+                        viewport.getattr_opt("_template_placement")?.filter(|g| !g.is_none())) {
+                        return flash(ctx, &format!("{} is part of {}", member.getattr("name")?, parent.getattr("name")?));
+                    }
+                }
+                let members = scene.getattr("selection")?.try_iter()?.map(|g| g?.getattr("uid")?.extract::<String>()).collect::<PyResult<Vec<_>>>()?;
+                let reply = py.import("built_core.command_protocol")?.call_method1("template_adopt", (ctx.getattr("vp")?.getattr("history")?, data, members))?;
+                if !reply.get_item("ok")?.is_truthy()? {
+                    let rejected = reply.get_item("rejected")?;
+                    let reason = if rejected.is_none() { reply.get_item("error")? } else { rejected };
+                    return flash(ctx, &reason.str()?.to_string());
+                }
+                let group = scene.call_method1("resolve_occurrence", (vec![reply.get_item("uid")?],))?;
+                scene.call_method1("select", (vec![group],))?;
+                cs(py)?.call_method1("close", (ctx.getattr("win")?,))?;
+                return Ok(());
+            }
             "apply" if p["primitive"] == "junction" => super::packs::apply(ctx, &p)?,
             "share" => super::packs::share(ctx, &p)?,
             "modelupdate" => super::packs::update_model(ctx, &p)?,

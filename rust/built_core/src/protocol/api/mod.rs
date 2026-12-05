@@ -224,6 +224,7 @@ const VERBS: &[&str] = &[
     "member_role",
     "member_role_rule",
     "member_assembly_rule",
+    "template_adopt",
     "live_set",
     "live_release",
     "live_reevaluate",

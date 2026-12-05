@@ -22,6 +22,7 @@ pub const FORMAT: i64 = 4;
 /// docs/exact-geometry.md §2): the critical feature, the document `ext`
 /// namespace holding its pools, and the block array families binding
 /// elements (by packed id) to pool entries.
+pub const TEMPLATES: &str = "built.templates.v1";
 pub const EXACT_GEOMETRY: &str = "built.exact_geometry.v1";
 pub const EXACT_NAMESPACE: &str = "built.exact_geometry";
 pub const RESERVED_ARRAY_PREFIXES: &[&str] = &["face_surface_", "edge_exact_curve_", "face_loop_", "coedge_"];

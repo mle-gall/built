@@ -359,7 +359,10 @@ fn template_edit_begin<'p>(
             let info = roles::assembly_roles(&scene, owner)?;
             if let Some(assembly) = info.get_item("assembly").ok().filter(|v| !v.is_none()) {
                 let p = from_assembly(&super::super::json(&assembly)?);
-                let working = table.presets.get(&p.uid).cloned().unwrap_or(p);
+                let key = &p.values["rule"]["assembly"]["key"];
+                let working = table.presets.values().find(|row| row.uid == p.uid
+                    || row.uid == key.as_str().unwrap_or("") || row.values.get("rule").is_some_and(|r| r["assembly"]["key"] == *key))
+                    .cloned().unwrap_or(p);
                 (Map::new(), working, None, expr::Values::new())
             } else if g.call_method0("is_component")?.is_truthy()? {
                 plain_copy = true;
@@ -1008,7 +1011,7 @@ fn template_edit_done<'p>(
     let reply = if Template(&p).use_kind() == "assembly" {
         let assembly =
             as_assembly(&p).ok_or_else(|| invalid("Unsupported assembly role condition"))?;
-        assembly.validate().map_err(invalid)?;
+        assembly.rule.validate().map_err(invalid)?;
         p.rev = rev;
         edit(history, Edit::TemplateAssembly(assembly, p.clone()))?
     } else if let Some(id) = &session.junction {

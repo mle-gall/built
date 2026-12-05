@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Junction details in Library › Presets (docs/junctions.md §10, §11): the
+"""Junction details in Library › Templates (docs/junctions.md §10, §11): the
 Junction filter, the rule in words, Apply… on the selection, packs imported
 into a Library destination with their dependencies checked, update offers.
 Everything stays inside the test profile."""
@@ -17,11 +17,13 @@ from tests.test_junction_packs import export_knee
 from tests.test_library_destinations import Renderer, act, frame, tiles, win  # noqa: F401
 
 
-def presets_sheet(win, facet="junction", scope="s:bundled"):
-    L.open_library(win, "presets")
+def details_sheet(win, scope="s:bundled"):
+    L.open_library(win, "components")
     frame(win)
-    act(win, "side", scope)
-    act(win, "headmenu", "show", f"facet:{facet}")
+    query = "use:detail"
+    if scope != "s:all":
+        query += " source:" + scope.removeprefix("s:")
+    act(win, "search", query)
     return frame(win)
 
 
@@ -36,7 +38,7 @@ def buttons(sheet):
 def test_junction_filter_rule_in_words_and_apply_on_the_selection(win, tmp_path):
     for pack in ("steel-connections-en", "timber-joints"):
         addon_cases.install(win, pack, tmp_path)
-    sheet = presets_sheet(win, scope="s:all")
+    sheet = details_sheet(win, scope="s:all")
     shown = {i["label"]: i for i in tiles(sheet)}
     assert {"End plate, 4 bolts", "Half-lap", "Corner mitre", "Wall tee"} <= set(shown)
     assert "Plate" not in shown and "Mitre" not in shown          # sweeps and cuts filtered out
@@ -84,7 +86,7 @@ def test_import_into_my_library_needs_and_tampering(win, tmp_path):
     (partial / "pack.json").write_text(json.dumps(manifest))
     assert L.import_pack(win, str(partial), "model") == {"ok": 2, "needs": 0, "skipped": 1, "destination": "This model"}
     assert L.import_pack(win, str(partial), "mine")["needs"] == 1
-    sheet = presets_sheet(win, scope="s:mine")
+    sheet = details_sheet(win, scope="s:mine")
     knee = next(i for i in tiles(sheet) if i["label"] == root["name"])
     act(win, "focus", knee["id"])
     sheet = frame(win)
@@ -92,7 +94,7 @@ def test_import_into_my_library_needs_and_tampering(win, tmp_path):
     # The whole pack completes it.
     report = L.import_pack(win, str(pack), "mine")
     assert report == {"ok": 4, "needs": 0, "skipped": 0, "destination": "My library"}
-    sheet = presets_sheet(win, scope="s:mine")
+    sheet = details_sheet(win, scope="s:mine")
     act(win, "focus", knee["id"])
     sheet = frame(win)
     rows = detail_rows(sheet)
@@ -134,7 +136,7 @@ def test_newer_pack_revision_is_offered_never_applied(win, tmp_path):
     L.import_pack(win, str(second), "mine")
     row = next(i for i in L.library_items("presets", sc) if i["source"] == "mine" and i["name"] == root["name"])
     assert row["preset"]["primitive"] == "junction"
-    sheet = presets_sheet(win, scope="s:mine")
+    sheet = details_sheet(win, scope="s:mine")
     item = next(i for i in tiles(sheet) if i["label"] == root["name"])
     act(win, "focus", item["id"])
     sheet = frame(win)
