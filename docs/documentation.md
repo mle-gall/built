@@ -110,12 +110,39 @@ renames.
 
 ### 1.4 Issues (per model)
 
-`ext["built.issues"] = [{key, rev_label_by_sheet: {sheet: "P02"}, date, purpose, sheets: [...], drawings: {sheet: "<archive member>"}}]`.
-**Issue P03…** in the Changes drawer creates one entry, appends a revision
-to each included sheet, and writes the issued drawing of each sheet as a
-PDF page into the archive (`issued/<issue key>/<sheet key>.pdf`, the same
-writer as export). The kept PDF is what *P02/Now compare* shows. An issue is
-never edited or renumbered; a mistaken issue is superseded by the next.
+*Built in S1* (`sheets/issues.rs`). The issues live in the journalled root
+table `scene.sheet_issues` (saved as `sheet_issues` in the scene payload),
+so an issue and a revision start are History steps like any other:
+`{"store": "file" | "folder", "issues": [{key, date, purpose, sheets:
+[{sheet: <uid>, number, title, rev, file}]}]}`. **Issue P03…** (the sheet
+inspector today, the Changes drawer in U2; protocol `sheet_issue`) creates
+one entry, fills each included sheet's open revision or appends its next
+one, and keeps two files per sheet: `issued/<issue>/<number> <rev>.pdf`,
+the page as the export writer prints it (the record a compare reads), and
+`…/<number> <rev>.frames`, the frozen frames (`set_sheet_issued`'s payload,
+plain data and arrays, read back without running code). An issue is never
+edited or renumbered; a mistaken issue is superseded by the next. Undo
+takes the whole issue back.
+
+**Where they are kept (owner Q5).** `store: "file"` (default) keeps them
+inside the model archive; `"folder"` keeps them next to the model in
+`<model name> issued/<issue>/`. The Sheets menu's *Keep issued drawings
+next to the model* switches it (protocol `set_issued_store`); the files
+move at the next save, and going back to the file removes only the folder
+files the table names. A recovery autosave always embeds them. A folder
+drawing that is missing at open shows as *Issued drawing missing*, and the
+sheet shows its current drawing.
+
+**Revisions.** A sheet's last revision is *open* while its `issue` is
+empty and *issued* otherwise. An issued sheet is frozen: R1's
+`set_sheet_issued` installs the kept frames in every window (the plan is
+read from the model, `sheet_frozen_members`), so its paper never redraws
+until *Start P03* (inspector, protocol `sheet_rev_start`) or the first hand
+edit on it, which asks once (owner Q3: *Start P03 and change* / *Cancel*;
+locks and guides never ask). Frozen vector frames are still drawn from the
+current model into a separate slot, so *Changed since P02* is known without
+touching the paper; *Show P02* in the inspector puts an issued revision back
+on the paper of an open one (offline: from the kept frames).
 
 ### 1.5 View template (Library `scenes`, v2)
 

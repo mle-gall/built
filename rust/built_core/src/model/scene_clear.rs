@@ -22,7 +22,7 @@ fn busy(scene: &Obj<'_>) -> PyResult<bool> {
     }
     for name in ["selection", "groups", "dimensions", "georef", "tile_layer", "geo_paths", "terrain", "guides",
                  "geo_points", "text_labels", "saved_views", "compositions", "scene_folders", "image_planes",
-                 "plugin_data", "link_registry", "kept_components", "section_planes", "materials"] {
+                 "plugin_data", "link_registry", "kept_components", "section_planes", "materials", "sheet_issues"] {
         if scene.getattr(name)?.is_truthy()? {
             return Ok(true);
         }
@@ -65,6 +65,7 @@ pub fn scene_clear(scene: &Obj<'_>) -> PyResult<()> {
         }
         scene.setattr("plugin_data", PyDict::new(py))?;
         scene.setattr("link_registry", PyDict::new(py))?;
+        scene.setattr("sheet_issues", PyDict::new(py))?;
         scene.getattr("selection")?.call_method0("clear")?;
         let layers = module(py, "built_core.layers")?;
         let default = layers.getattr("Layer")?.call1((layers.getattr("DEFAULT_LAYER")?,))?;
@@ -107,7 +108,7 @@ pub fn scene_clear(scene: &Obj<'_>) -> PyResult<()> {
         }
     }
     for field in ["_projection_revision", "_document_lease", "_resident_mounts", "_link_mesh_changes",
-                  "_mounted_geometry_version", "_mounted_view_bumps", "_has_linked_templates", "_linked_template_version", "_linked_template_problems"] {
+                  "_mounted_geometry_version", "_mounted_view_bumps", "_has_linked_templates", "_linked_template_version", "_linked_template_problems", "_issued_blobs"] {
         if scene.hasattr(field)? { scene.delattr(field)?; }
     }
     // A new document: a new identity at its first save.

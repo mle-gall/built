@@ -92,6 +92,8 @@ fn hlr_lines<'py>(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hlr_lines, m)?)?;
     svg::register(m)?;
+    super::issues::register(m)?;
+    super::status::register(m)?;
     model::register(m)?;
     page::register(m)?;
     super::display::register(m)?;

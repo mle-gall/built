@@ -402,6 +402,7 @@ pub fn igz_archive_scene_fields(scene: &Obj<'_>, out: &Dict<'_>, stream: &Obj<'_
             })?,
         )?;
     }
+    crate::sheets::issues::archive(scene, out, recovery)?;
     let dims = attr(scene, "dimensions")?;
     if dims.is_truthy()? {
         out.set_item(
@@ -730,13 +731,18 @@ pub fn igz_restore_views(scene: &Obj<'_>, payload: &Dict<'_>) -> PyResult<()> {
         strings(payload, "scene_folder_parents", false)?,
     )?;
     scene.setattr("compositions", PyList::empty(py))?;
+    crate::sheets::issues::restore(scene, payload)?;
     if let Some(seq) = payload.get_item("compositions")? {
-        for item in seq.try_iter()? {
+        for (index, item) in seq.try_iter()?.enumerate() {
             let item = item?;
             match item
                 .cast::<PyDict>()
                 .map_err(PyErr::from)
-                .and_then(|v| crate::file_sheet::igz_load_sheet(py, v))
+                .and_then(|v| {
+                    let sheet = crate::file_sheet::igz_load_sheet(py, v)?;
+                    crate::sheets::issues::migrate_sheet(&sheet, v, index)?;
+                    Ok(sheet)
+                })
             {
                 Ok(sheet) => {
                     scene

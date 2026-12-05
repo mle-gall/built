@@ -93,6 +93,22 @@ pub(crate) fn load_sheet<'py>(
             }
         }
     }
+    // The sheet record (docs/documentation.md §1.1).
+    for key in ["uid", "number", "set"] {
+        if let Some(v) = raw.get_item(key)?.filter(|v| v.is_instance_of::<PyString>()) {
+            kwargs.set_item(key, v)?;
+        }
+    }
+    if let Some(v) = raw.get_item("made_by")?.filter(|v| v.is_instance_of::<PyDict>()) {
+        kwargs.set_item("made_by", v)?;
+    }
+    if let Some(v) = raw.get_item("revisions")?.and_then(|v| v.cast_into::<PyList>().ok()) {
+        let revs = PyList::empty(py);
+        for r in v.iter().filter(|r| r.is_instance_of::<PyDict>()) {
+            revs.append(r)?;
+        }
+        kwargs.set_item("revisions", revs)?;
+    }
     if let Some(border) = raw
         .get_item("border")?
         .and_then(|v| v.cast_into::<PyDict>().ok())
@@ -205,6 +221,26 @@ pub fn igz_archive_sheet<'py>(
     let out = PyDict::new(py);
     for key in ["name", "paper", "landscape", "margin_mm"] {
         out.set_item(key, sheet.getattr(key)?)?;
+    }
+    let plain = |v: Bound<'py, PyAny>| crate::doc::value::Value::from_py(&v)?.to_py(py);
+    // An empty number is numbered at the next open (`issues::migrate_sheet`).
+    for key in ["uid", "number"] {
+        let v = sheet.getattr(key)?;
+        if v.is_truthy()? {
+            out.set_item(key, v)?;
+        }
+    }
+    let set = sheet.getattr("set")?;
+    if set.is_truthy()? {
+        out.set_item("set", set)?;
+    }
+    let made_by = sheet.getattr("made_by")?;
+    if !made_by.is_none() {
+        out.set_item("made_by", plain(made_by)?)?;
+    }
+    let revisions = sheet.getattr("revisions")?;
+    if revisions.is_truthy()? {
+        out.set_item("revisions", plain(revisions)?)?;
     }
     for (index, &(key, _)) in ITEMS.iter().enumerate() {
         if index == 1 && sheet.getattr("border")?.is_truthy()? {

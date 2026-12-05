@@ -493,7 +493,11 @@ fn add_to(attr: &'static str) -> Run {
     match attr {
         "text_labels" => |s, py, scene| { present::add_item(&scene.getattr("text_labels")?, &s.arg(py, 0))?; version(scene) },
         "guides" => |s, py, scene| { present::add_item(&scene.getattr("guides")?, &s.arg(py, 0))?; version(scene) },
-        "compositions" => |s, py, scene| { present::add_item(&scene.getattr("compositions")?, &s.arg(py, 0))?; version(scene) },
+        "compositions" => |s, py, scene| {
+            crate::sheets::issues::settle_new_sheet(scene, &s.arg(py, 0))?;
+            present::add_item(&scene.getattr("compositions")?, &s.arg(py, 0))?;
+            version(scene)
+        },
         "geo_paths" => |s, py, scene| { present::add_item(&scene.getattr("geo_paths")?, &s.arg(py, 0))?; version(scene) },
         _ => unreachable!("no such list"),
     }
@@ -636,6 +640,7 @@ fn run_sheet_inner(s: &RecordStep, py: Python<'_>, scene: &Obj<'_>) -> PyResult<
 fn run_insert_sheet(s: &RecordStep, py: Python<'_>, scene: &Obj<'_>) -> PyResult<()> {
     let sheets = scene.getattr("compositions")?;
     let (sheet, index) = (s.arg(py, 0), s.arg(py, 1));
+    crate::sheets::issues::settle_new_sheet(scene, &sheet)?;
     present::add_item(&sheets, &sheet)?;
     if !index.is_none() {
         present::move_item(&sheets, &sheet, &index, true, false)?;

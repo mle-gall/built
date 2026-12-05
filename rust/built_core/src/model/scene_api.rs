@@ -37,12 +37,12 @@ const MODULE: &str = "built_core.scene";
 
 /// The scene fields that live on the root node (their dataclass defaults
 /// still apply: `__init__` assigns them through these).
-const ROOT_TABLES: [&str; 25] = [
+const ROOT_TABLES: [&str; 26] = [
     "units", "active_layer", "layer_folders", "folder_parents", "folder_visibility", "layer_folder_uids",
     "layer_folder_names", "plugin_data", "link_registry", "dimensions", "text_labels", "text_placement_anchors",
     "dimension_style", "saved_views", "scene_folders", "scene_folder_parents", "compositions", "guides",
     "image_planes", "geo_points", "geo_paths", "custom_scales", "section_planes", "show_section_planes",
-    "show_section_cuts",
+    "show_section_cuts", "sheet_issues",
 ];
 
 struct Cache {
@@ -1137,6 +1137,8 @@ fn build_scene<'py>(m: &Bound<'py, PyModule>) -> PyResult<Obj<'py>> {
         ("scene_folders", by(&list)?),
         ("scene_folder_parents", by(&dict)?),
         ("compositions", by(&list)?),
+        // The issue list and where issued drawings are kept (sheets/issues.rs).
+        ("sheet_issues", by(&dict)?),
         ("custom_scales", by(&list)?),
         ("kept_components", by(&list)?),
         ("camera_home", nothing.clone()),

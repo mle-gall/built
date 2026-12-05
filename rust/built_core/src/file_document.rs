@@ -281,6 +281,7 @@ fn igz_load_into_inner<'p>(
                 )?
             }
         }
+        crate::sheets::issues::read_archive(scene, &archive)?;
         tick(progress, 0.2, "Unpacking textures…")?;
         codec.call_method1("_unpack_textures", (&payload, &archive))?;
         let mat = materials(&payload, link_meshes)?;
@@ -515,6 +516,8 @@ fn igz_load_into_inner<'p>(
         crate::hosted_openings::migrate(scene)?;
     }
     crate::live::template::migrate_registry(scene)?;
+    // Issued drawings kept next to the model (sheets/issues.rs).
+    crate::sheets::issues::read_folder(scene, &path.extract::<std::path::PathBuf>()?)?;
     // Members saved before roles: their role from direction (live/roles.rs).
     crate::live::roles::migrate(scene)?;
     let total = repairs.get_item(0)?.add(new)?;

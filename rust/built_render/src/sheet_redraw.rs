@@ -14,6 +14,7 @@ type Obj<'p> = Bound<'p, PyAny>;
 type Id = u64;
 mod activity;
 mod index;
+pub mod record;
 use index::{ScopeIndex, WorldBox};
 type PlaneScope = ([[f64; 3]; 3], [f64; 2]);
 
@@ -33,16 +34,37 @@ struct Frame {
     picture: Option<Py<PyAny>>,
     annotations: Option<Py<PyAny>>,
     after: Option<Instant>,
+    /// A frozen (issued) vector frame is still drawn from the current
+    /// model, here, so its sheet knows whether it changed since the issue
+    /// (docs/documentation.md §3.2); the paper keeps the issued drawing.
+    live: Option<Py<PyDict>>,
+    live_drawn: Option<u64>,
+    /// Model changes that touched a frozen frame (raster frames are not
+    /// redrawn while frozen: this is what says they changed).
+    touched: u64,
+    /// The hash of `product` (unfrozen) or `live` (frozen) at a generation.
+    hash: Option<(u64, String)>,
 }
 
 impl Frame {
     fn mark(&mut self, settle: bool) {
         if self.frozen {
+            self.generation += 1;
+            self.touched += 1;
+            self.after = settle.then(|| Instant::now() + Duration::from_millis(300));
             return;
         }
         self.paused = false;
         self.generation += 1;
         self.after = settle.then(|| Instant::now() + Duration::from_millis(300));
+    }
+    /// Whether this frame has nothing left to draw.
+    fn done(&self) -> bool {
+        if self.frozen {
+            !self.vector || self.live_drawn == Some(self.generation)
+        } else {
+            self.drawn == Some(self.generation)
+        }
     }
 }
 
@@ -71,6 +93,15 @@ pub struct FrameCache {
     pool: Option<Py<PyAny>>,
     started: Option<Instant>,
     job: Option<Py<PyAny>>,
+    /// The issued drawings installed per sheet (sheet key → member), and
+    /// the model state they were planned from.
+    issued: HashMap<Id, String>,
+    issued_plan: Option<(i64, String)>,
+    /// Content stamps and statuses per sheet, by the inputs they were made from.
+    stamps: HashMap<Id, (String, Option<String>)>,
+    statuses: HashMap<Id, (String, Py<PyDict>)>,
+    /// Frozen sheets whose issued drawing the model does not hold.
+    missing: HashSet<Id>,
 }
 
 fn id(o: &Obj<'_>) -> PyResult<Id> {
@@ -365,7 +396,7 @@ impl FrameCache {
                         .starts_with("std:");
                 frame.vector = f.getattr("style")?.eq("vectorial")?
                     && !f.getattr("perspective")?.is_truthy()?;
-                if !frame.frozen && !frame.paused && frame.drawn != Some(frame.generation) {
+                if !frame.done() && (frame.frozen || !frame.paused) {
                     self.order.push_back((key, f.unbind()));
                 }
             }
@@ -387,7 +418,7 @@ impl FrameCache {
             if frame.after.is_some_and(|after| Instant::now() < after) {
                 return Ok(true);
             }
-            if frame.frozen || frame.drawn == Some(frame.generation) {
+            if frame.done() {
                 self.order.pop_front();
                 return Ok(!self.order.is_empty());
             }
@@ -448,8 +479,13 @@ impl FrameCache {
                 return Ok(true);
             } else {
                 let frame = self.frames.get_mut(&id).unwrap();
-                frame.product = None;
-                frame.drawn = Some(generation);
+                if frame.frozen {
+                    frame.live = None;
+                    frame.live_drawn = Some(generation);
+                } else {
+                    frame.product = None;
+                    frame.drawn = Some(generation);
+                }
                 return Ok(!self.order.is_empty());
             }
         }
@@ -463,7 +499,18 @@ impl FrameCache {
                 return Ok(true);
             }
             let work = self.active.take().unwrap();
-            if !frame.frozen && work.generation == frame.generation {
+            if frame.frozen && !work.catalog_only && work.generation == frame.generation {
+                let result = work
+                    .future
+                    .unwrap()
+                    .bind(py)
+                    .call_method0("result")?
+                    .cast_into::<PyDict>()?;
+                frame.live = Some(result.unbind());
+                frame.live_drawn = Some(work.generation);
+                frame.plane = work.task.bind(py).call_method0("plane_scope")?.extract()?;
+                self.index = None;
+            } else if !frame.frozen && work.generation == frame.generation {
                 if work.catalog_only {
                     work.future.unwrap().bind(py).call_method0("result")?;
                     if work.version == self.version {
@@ -485,7 +532,7 @@ impl FrameCache {
                 self.index = None;
                 frame.drawn = Some(work.generation);
             }
-        } else if frame.frozen || work.generation != frame.generation {
+        } else if work.generation != frame.generation || (frame.frozen && work.catalog_only) {
             self.active = None;
         } else if work.task.bind(py).call_method0("advance")?.is_truthy()? {
             work.future = Some(
@@ -665,6 +712,10 @@ pub fn tick(view: &Obj<'_>, front: Option<&Obj<'_>>) -> PyResult<bool> {
             view.delattr("_sheet_frame_cache")?;
         }
         return Ok(false);
+    }
+    // Issued sheets show their issued drawing (sheet record, S1).
+    if let Err(e) = record::plan(view, &scene) {
+        e.print(view.py());
     }
     let c = state(view)?;
     let mut cache = c.borrow_mut();
@@ -858,7 +909,11 @@ pub fn set_sheet_issued<'p>(
             });
         let row = if let Some(stored) = snapshot {
             // Validate every row before installing any of the restored sheet.
-            let row = stored.as_any().get_item(&uid)?;
+            // A frame the issued drawing does not have (added after, through
+            // an undo past the issue) keeps following the model.
+            let Some(row) = stored.get_item(&uid)?.or(stored.get_item(index)?) else {
+                continue;
+            };
             py.import("copy")?.call_method1("deepcopy", (row,))?
         } else if let Some((drawing, picture, annotations)) = held {
             (drawing, picture, annotations)
@@ -887,21 +942,46 @@ pub fn set_sheet_issued<'p>(
     for (key, uid) in keys {
         let frame = state.frames.entry(key).or_default();
         if issued {
+            let Some(row) = payload.get_item(&uid)? else {
+                continue;
+            };
             let (drawing, picture, annotations): (
                 Option<Py<PyDict>>,
                 Option<Py<PyAny>>,
                 Py<PyAny>,
-            ) = payload.as_any().get_item(uid)?.extract()?;
+            ) = row.extract()?;
+            let current = if frame.frozen {
+                frame.live_drawn == Some(frame.generation)
+            } else {
+                // The current drawing stays known: what "changed since" compares.
+                frame.live = if frame.drawn == Some(frame.generation) {
+                    frame.product.as_ref().map(|p| p.clone_ref(py))
+                } else {
+                    None
+                };
+                frame.touched = 0;
+                frame.live.is_some()
+            };
             frame.product = drawing;
             frame.picture = picture;
             frame.annotations = Some(annotations);
             frame.generation += 1;
             frame.drawn = Some(frame.generation);
+            frame.live_drawn = current.then_some(frame.generation);
+            frame.hash = None;
             frame.frozen = true;
         } else if frame.frozen {
             frame.frozen = false;
             frame.annotations = None;
-            frame.mark(false);
+            frame.hash = None;
+            if frame.vector && frame.live_drawn == Some(frame.generation) {
+                // Drawn from the current model while frozen: shown at once.
+                frame.product = frame.live.take();
+                frame.drawn = Some(frame.generation);
+            } else {
+                frame.live = None;
+                frame.mark(false);
+            }
         }
     }
     view.setattr("_sheet_rescan", true)?;

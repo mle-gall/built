@@ -231,11 +231,35 @@ pub fn page_json(s: &Sheet) -> Json {
 /// ``choices``: the lists the inspector offers, as plain data (``views``
 /// and ``styles`` as ``[key, label]`` pairs, ``scales`` as numbers),
 /// passed through to the renderer.
+/// ``scene``: the model, so fields read the sheet record and its place
+/// among the sheets (``{sheet.number}``, ``{hoja}``, ``{set.count}``) as
+/// the PDF does.
 #[pyfunction]
-#[pyo3(signature = (comp, profiles=None, choices=None))]
+#[pyo3(signature = (comp, profiles=None, choices=None, scene=None))]
 fn sheet_page_json(comp: &Bound<'_, PyAny>, profiles: Option<Bound<'_, PyAny>>,
-                   choices: Option<Bound<'_, PyAny>>) -> PyResult<String> {
-    let mut page = page_json(&Sheet::read(comp, profiles.as_ref())?);
+                   choices: Option<Bound<'_, PyAny>>, scene: Option<Bound<'_, PyAny>>) -> PyResult<String> {
+    let py = comp.py();
+    let read = match scene.filter(|s| !s.is_none()) {
+        Some(scene) => {
+            // The page's own context, and the caller's back after.
+            let composition = py.import("built_core.composition")?;
+            let ctx = composition.getattr("_FIELD_CTX")?;
+            let before = ctx.call_method0("copy")?;
+            let sheets = scene.getattr("compositions")?;
+            let kw = pyo3::types::PyDict::new(py);
+            kw.set_item("comp", comp)?;
+            kw.set_item("scene", &scene)?;
+            kw.set_item("index", sheets.call_method1("index", (comp,)).ok())?;
+            kw.set_item("total", sheets.len()?)?;
+            composition.getattr("set_field_context")?.call((), Some(&kw))?;
+            let read = Sheet::read(comp, profiles.as_ref());
+            ctx.call_method0("clear")?;
+            ctx.call_method1("update", (before,))?;
+            read?
+        }
+        None => Sheet::read(comp, profiles.as_ref())?,
+    };
+    let mut page = page_json(&read);
     if let Some(c) = choices.filter(|c| !c.is_none()) {
         page["choices"] = value_json(&Value::from_py(&c)?);
     }
