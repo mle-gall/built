@@ -244,6 +244,11 @@ impl<T: bytemuck::Pod> Mapping<T> {
         Ok(new)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn suspend(&self) {
+        self.view.suspend();
+    }
+
     pub(super) fn reused(&self) -> usize {
         self.reused
     }
@@ -281,6 +286,9 @@ mod tests {
         let mut second = Mapping::new(&data, &starts, 1, &mut Writer::default()).unwrap();
         assert_eq!(second.reused(), data.len());
         second[page + 15] ^= 0xff;
+        #[cfg(target_os = "macos")]
+        second.suspend();
+        assert_eq!(second[page + 15], data[page + 15] ^ 0xff);
         let mut grown = second.grown(data.len() + 2 * page).unwrap();
         assert_eq!(&grown[..data.len()], &*second);
         assert!(grown[data.len()..].iter().all(|&b| b == 0));

@@ -98,30 +98,49 @@ mod backing {
             Ok(Backing(view))
         }
     }
+    // Remapping an existing range is atomic with respect to readers. A
+    // private view initially snapshots the immutable backing. On suspend
+    // the same view keeps its own object, including previously dirtied pages.
+    #[allow(deprecated)]
+    unsafe fn remap(
+        source: *mut u8,
+        target: *mut u8,
+        len: usize,
+        snapshot: bool,
+    ) -> io::Result<()> {
+        let task = libc::mach_task_self();
+        let (mut current, mut maximum) = (0, 0);
+        let mut addr = target as u64;
+        let kr = mach_vm_remap(
+            task,
+            &mut addr,
+            len as u64,
+            0,
+            libc::VM_FLAGS_OVERWRITE,
+            task,
+            source as u64,
+            i32::from(snapshot),
+            &mut current,
+            &mut maximum,
+            libc::VM_INHERIT_NONE,
+        );
+        if kr != 0 {
+            return Err(io::Error::other(format!("draw mapping failed ({kr})")));
+        }
+        Ok(())
+    }
     impl Backing {
         pub(super) unsafe fn map(&self, target: *mut u8, len: usize) -> io::Result<()> {
-            let task = libc::mach_task_self();
-            let (mut current, mut maximum) = (0, 0);
-            let mut addr = target as u64;
-            let kr = mach_vm_remap(
-                task,
-                &mut addr,
-                len as u64,
-                0,
-                libc::VM_FLAGS_OVERWRITE,
-                task,
-                self.0.ptr.as_ptr() as u64,
-                1,
-                &mut current,
-                &mut maximum,
-                libc::VM_INHERIT_NONE,
-            );
-            if kr != 0 {
-                return Err(io::Error::other(format!(
-                    "private draw mapping failed ({kr})"
-                )));
-            }
-            Ok(())
+            remap(self.0.ptr.as_ptr(), target, len, true)
+        }
+    }
+    impl View {
+        pub(in crate::resident::shared_blocks) fn suspend(&self) {
+            // Darwin charges touched anonymous aliases to each view. Drop
+            // this inactive alias's translations while preserving its address
+            // and contents for every outstanding NumPy or picking reference.
+            let at = self.ptr.as_ptr();
+            let _ = unsafe { remap(at, at, self.len, false) };
         }
     }
 }

@@ -438,6 +438,8 @@ def test_draw_block_writes_are_private_to_each_consumer(tmp_path):
     east = built_core.pack_scene(host)
     assert east._reused_draw_bytes >= west.vertices.nbytes + west.indices.nbytes
     before = [(p.vertices.copy(), p.indices.copy()) for p in (source, east)]
+    if hasattr(west, "suspend_draw_pages"):
+        west.suspend_draw_pages()
     west.vertices["pos"][0, 0] += 42
     west.indices[0] += 1
     for p, (vertices, indices) in zip((source, east), before):

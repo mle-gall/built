@@ -711,6 +711,17 @@ impl PackedScene {
         Ok(())
     }
 
+    #[cfg(target_os = "macos")]
+    fn suspend_draw_pages(slf: &Bound<'_, Self>) -> PyResult<()> {
+        let room = noted(slf, "_room")?;
+        if let Ok(room) = room.cast::<Room>() {
+            let room = room.borrow();
+            if let Storage::Shared(v) = &room.vertices { v.suspend(); }
+            if let Storage::Shared(i) = &room.indices { i.suspend(); }
+        }
+        Ok(())
+    }
+
     /// Validate and stage the geometry off the frame that installs it.
     fn prepare_upload(slf: &Bound<'_, Self>) -> PyResult<()> {
         let py = slf.py();
