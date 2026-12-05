@@ -505,96 +505,124 @@ pub(crate) struct Placed {
     pub lines: Vec<([[f64; 3]; 2], String, Pen)>,
 }
 
-/// The symbols of `copies` at `detail` in a plan, and the parts they hide.
-/// With a section plane (`plane`: a point and its normal, the kept side
-/// below), only copies the plane crosses draw a symbol: the doors and
-/// windows of the storey being cut, not those above or below.
-pub(crate) fn place(py: Python<'_>, root: Key, copies: &[Copy], detail: Detail, plane: Option<[[f64; 3]; 2]>) -> Placed {
-    let mut out = Placed::default();
-    if copies.is_empty() || detail == Detail::Off {
-        return out;
+type Symbol = Option<(std::sync::Arc<Vec<SymLine>>, Vec<String>, [DVec3; 2])>;
+
+/// The symbols of a plan's copies at a detail, and the parts they hide,
+/// placed a few copies at a time: a sheet capture runs it in the same
+/// bounded UI slices as the rest of its walk (sheets/redraw/capture.rs),
+/// so ten thousand doors never make one long frame. With a section plane
+/// (a point and its normal, the kept side below), only copies the plane
+/// crosses draw a symbol: the doors and windows of the storey being cut,
+/// not those above or below.
+#[derive(Default)]
+pub(crate) struct Placer {
+    /// The next copy to place.
+    next: usize,
+    /// The model's live table, read once.
+    table: Option<Option<LiveTable>>,
+    /// One symbol per preset, type and values.
+    cache: HashMap<String, Symbol>,
+    pub out: Placed,
+}
+
+impl Placer {
+    /// Place copies until all are placed (true) or `stop` says the slice
+    /// is over (false; the next call goes on from there).
+    pub(crate) fn step(&mut self, py: Python<'_>, root: Key, copies: &[Copy], detail: Detail,
+                       plane: Option<[[f64; 3]; 2]>, stop: &mut dyn FnMut() -> bool) -> bool {
+        if copies.is_empty() || detail == Detail::Off {
+            return true;
+        }
+        let Some(t) = self.table.get_or_insert_with(|| super::current(py, root)).as_ref() else { return true };
+        let Ok(ext) = doc::attr_id("ext") else { return true };
+        let d = doc::lock();
+        while let Some(c) = copies.get(self.next) {
+            self.next += 1;
+            place_one(t, &d, ext, c, detail, plane, &mut self.cache, &mut self.out);
+            if self.next < copies.len() && stop() {
+                return false;
+            }
+        }
+        true
     }
-    let Some(t) = super::current(py, root) else { return out };
-    let Ok(ext) = doc::attr_id("ext") else { return out };
-    let mut cache: HashMap<String, Option<(std::sync::Arc<Vec<SymLine>>, Vec<String>, [DVec3; 2])>> = HashMap::new();
-    let d = doc::lock();
-    for c in copies {
-        let Some(state) = d.node(c.key).and_then(|n| n.attr(ext)).and_then(|e| dict_get(e, component::EXT_COMPONENT)).map(json_of) else {
+}
+
+fn place_one(t: &LiveTable, d: &doc::Doc, ext: u16, c: &Copy, detail: Detail, plane: Option<[[f64; 3]; 2]>,
+             cache: &mut HashMap<String, Symbol>, out: &mut Placed) {
+    let Some(state) = d.node(c.key).and_then(|n| n.attr(ext)).and_then(|e| dict_get(e, component::EXT_COMPONENT)).map(json_of) else {
+        return;
+    };
+    let Some(state) = state.as_object() else { return };
+    let key = serde_json::json!([state.get("preset"), state.get("type"), state.get("values")]).to_string();
+    let entry = cache.entry(key).or_insert_with(|| {
+        let (lines, hides) = copy_lines(t, state, detail)?;
+        let uid = state.get("preset")?.as_str()?;
+        let p = t.presets.get(uid)?;
+        let compiled = t.template_cache.get(&t.presets, uid).ok()?;
+        let values = state.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+        let r = compiled.resolve(p, state.get("type").and_then(Value::as_str), &values).ok()?;
+        let mut lo = DVec3::splat(f64::INFINITY);
+        let mut hi = -lo;
+        for part in component::parts(p, &r).unwrap_or_default() {
+            let a = DVec3::from_array(part.min) / 1000.;
+            lo = lo.min(a);
+            hi = hi.max(a + DVec3::from_array(part.size) / 1000.);
+        }
+        Some((std::sync::Arc::new(lines), hides, [lo, hi]))
+    });
+    let Some((lines, hides, [lo, hi])) = entry.as_ref() else { return };
+    if let Some([at, n]) = plane {
+        let (at, n) = (DVec3::from_array(at), DVec3::from_array(n));
+        if !lo.is_finite() {
+            return;
+        }
+        let side: Vec<f64> = (0..8)
+            .map(|i| {
+                let p = DVec3::new(
+                    if i & 1 == 0 { lo.x } else { hi.x },
+                    if i & 2 == 0 { lo.y } else { hi.y },
+                    if i & 4 == 0 { lo.z } else { hi.z },
+                );
+                (c.world.transform_point3(p) - at).dot(n)
+            })
+            .collect();
+        let crossed = side.iter().any(|s| *s < 0.) && side.iter().any(|s| *s > 0.);
+        if !crossed {
+            return;
+        }
+    }
+    // The parts the symbol stands in for: the copy's own part groups
+    // (their `built.part` key) or a master's children (their name),
+    // never inside a nested copy.
+    let mut todo: Vec<Key> = d.node(c.key).map(|n| n.children.clone()).unwrap_or_default();
+    while let Some(k) = todo.pop() {
+        let Some(n) = d.node(k) else { continue };
+        let Data::Placement(p) = &n.data else { continue };
+        if is_copy(d, k, ext) {
             continue;
-        };
-        let Some(state) = state.as_object() else { continue };
-        let key = serde_json::json!([state.get("preset"), state.get("type"), state.get("values")]).to_string();
-        let entry = cache.entry(key).or_insert_with(|| {
-            let (lines, hides) = copy_lines(&t, state, detail)?;
-            let uid = state.get("preset")?.as_str()?;
-            let p = t.presets.get(uid)?;
-            let compiled = t.template_cache.get(&t.presets, uid).ok()?;
-            let values = state.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
-            let r = compiled.resolve(p, state.get("type").and_then(Value::as_str), &values).ok()?;
-            let mut lo = DVec3::splat(f64::INFINITY);
-            let mut hi = -lo;
-            for part in component::parts(p, &r).unwrap_or_default() {
-                let a = DVec3::from_array(part.min) / 1000.;
-                lo = lo.min(a);
-                hi = hi.max(a + DVec3::from_array(part.size) / 1000.);
-            }
-            Some((std::sync::Arc::new(lines), hides, [lo, hi]))
+        }
+        let part = n.attr(ext).and_then(|e| dict_get(e, PART_EXT)).and_then(|v| match v {
+            DocValue::Str(s) => Some(s.as_str()),
+            _ => None,
         });
-        let Some((lines, hides, [lo, hi])) = entry.as_ref() else { continue };
-        if let Some([at, n]) = plane {
-            let (at, n) = (DVec3::from_array(at), DVec3::from_array(n));
-            if !lo.is_finite() {
-                continue;
+        let hit = |name: &str| hidden_by(hides, name);
+        if part.is_some_and(hit) || p.name.as_deref().is_some_and(hit) {
+            out.hidden.insert(k);
+            let mut below = n.children.clone();
+            while let Some(b) = below.pop() {
+                out.hidden.insert(b);
+                below.extend(d.node(b).map(|n| n.children.clone()).unwrap_or_default());
             }
-            let side: Vec<f64> = (0..8)
-                .map(|i| {
-                    let p = DVec3::new(
-                        if i & 1 == 0 { lo.x } else { hi.x },
-                        if i & 2 == 0 { lo.y } else { hi.y },
-                        if i & 4 == 0 { lo.z } else { hi.z },
-                    );
-                    (c.world.transform_point3(p) - at).dot(n)
-                })
-                .collect();
-            let crossed = side.iter().any(|s| *s < 0.) && side.iter().any(|s| *s > 0.);
-            if !crossed {
-                continue;
-            }
+            continue;
         }
-        // The parts the symbol stands in for: the copy's own part groups
-        // (their `built.part` key) or a master's children (their name),
-        // never inside a nested copy.
-        let mut todo: Vec<Key> = d.node(c.key).map(|n| n.children.clone()).unwrap_or_default();
-        while let Some(k) = todo.pop() {
-            let Some(n) = d.node(k) else { continue };
-            let Data::Placement(p) = &n.data else { continue };
-            if is_copy(&d, k, ext) {
-                continue;
-            }
-            let part = n.attr(ext).and_then(|e| dict_get(e, PART_EXT)).and_then(|v| match v {
-                DocValue::Str(s) => Some(s.as_str()),
-                _ => None,
-            });
-            let hit = |name: &str| hidden_by(hides, name);
-            if part.is_some_and(hit) || p.name.as_deref().is_some_and(hit) {
-                out.hidden.insert(k);
-                let mut below = n.children.clone();
-                while let Some(b) = below.pop() {
-                    out.hidden.insert(b);
-                    below.extend(d.node(b).map(|n| n.children.clone()).unwrap_or_default());
-                }
-                continue;
-            }
-            todo.extend(n.children.iter().copied());
-        }
-        for l in lines.iter() {
-            for w in l.points.windows(2) {
-                let seg = [0, 1].map(|i| c.world.transform_point3(DVec3::new(w[i][0], w[i][1], 0.) / 1000.).to_array());
-                out.lines.push((seg, c.tag.clone(), l.pen));
-            }
+        todo.extend(n.children.iter().copied());
+    }
+    for l in lines.iter() {
+        for w in l.points.windows(2) {
+            let seg = [0, 1].map(|i| c.world.transform_point3(DVec3::new(w[i][0], w[i][1], 0.) / 1000.).to_array());
+            out.lines.push((seg, c.tag.clone(), l.pen));
         }
     }
-    out
 }
 
 #[cfg(test)]

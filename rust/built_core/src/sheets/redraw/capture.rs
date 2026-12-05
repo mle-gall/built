@@ -122,6 +122,8 @@ pub struct SheetCapture {
     /// symbol lines once the walk ends.
     symbols: Option<(crate::live::plan_symbols::Detail, Option<[[f64; 3]; 2]>)>,
     copies: Vec<crate::live::plan_symbols::Copy>,
+    /// The symbols being placed once the walk ends, a slice at a time.
+    placer: Option<crate::live::plan_symbols::Placer>,
     symbol_lines: Option<Vec<([[f64; 3]; 2], String, crate::live::plan_symbols::Pen)>>,
 }
 
@@ -180,6 +182,7 @@ impl SheetCapture {
             finished: false,
             symbols: None,
             copies: Vec::new(),
+            placer: None,
             symbol_lines: None,
         })
     }
@@ -353,7 +356,13 @@ impl SheetCapture {
             } else {
                 if self.stack.is_empty() {
                     if let (Some((detail, plane)), None) = (self.symbols, &self.symbol_lines) {
-                        let placed = crate::live::plan_symbols::place(py, self.root, &self.copies, detail, plane);
+                        // The symbols, in slices like the walk: a plan of
+                        // thousands of copies never takes one long frame.
+                        let placer = self.placer.get_or_insert_with(Default::default);
+                        if !placer.step(py, self.root, &self.copies, detail, plane, &mut || start.elapsed() >= SLICE) {
+                            return Ok(false);
+                        }
+                        let placed = self.placer.take().unwrap_or_default().out;
                         self.hidden_lines.extend(placed.hidden);
                         self.symbol_lines = Some(placed.lines);
                     }
