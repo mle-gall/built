@@ -77,10 +77,25 @@ pub(crate) fn capture_view(win: &Bound<'_, PyAny>) -> PyResult<Value> {
     if plane.is_truthy()? {
         active = to_value(&plane.call_method0("to_dict")?)?;
     }
-    Ok(json!({
-        "format": VIEW_FORMAT, "v": 1,
+    // Version 2 (docs/documentation.md §1.5): the kind comes from the
+    // camera (perspective is 3D; looking down, a plan; cut upright, a
+    // section; else an elevation), never where it stands; the sheet fields
+    // take their defaults (1:100, by-scale plan symbols, cut at 1.2 m).
+    let perspective = view.getattr("perspective")?.is_truthy()?;
+    let pitch: f64 = view.getattr("pitch")?.extract()?;
+    let kind = if perspective {
+        "3d"
+    } else if pitch.abs() >= 60f64.to_radians() || active["normal"][2].as_f64().is_some_and(|z| z.abs() > 0.9) {
+        "plan"
+    } else if active.is_object() {
+        "section"
+    } else {
+        "elevation"
+    };
+    let payload = json!({
+        "format": VIEW_FORMAT, "v": 1, "kind": kind,
         "camera": {
-            "perspective": view.getattr("perspective")?.is_truthy()?,
+            "perspective": perspective,
             "two_point": view.getattr("two_point")?.is_truthy()?,
             "fov_deg": view.getattr("fov_deg")?.extract::<f64>()?,
             "lens": to_value(&view.getattr("lens")?)?,
@@ -93,11 +108,56 @@ pub(crate) fn capture_view(win: &Bound<'_, PyAny>) -> PyResult<Value> {
             "planes_shown": section["planes_shown"].as_bool().unwrap_or(true),
             "cuts_shown": section["cuts_shown"].as_bool().unwrap_or(true),
         },
-    }))
+    });
+    let upgraded: String = py.import("built_core")?.call_method1("view_template_upgrade", (payload.to_string(),))?.extract()?;
+    serde_json::from_str(&upgraded).map_err(|e| err(e.to_string()))
+}
+
+/// A version 2 template's sheet facts (docs/documentation.md §1.5): its
+/// kind, scale, plan cut, plan symbols and how it draws. A version 1
+/// item has none until it is saved again.
+fn sheet_rows(data: &Value) -> Vec<(String, String, String)> {
+    let Some(kind) = data["kind"].as_str() else { return Vec::new() };
+    let num = |v: &Value| v.as_f64().filter(|f| f.is_finite());
+    let trim = |v: f64| {
+        let s = format!("{v:.3}");
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    let mut out = vec![(
+        "Kind".to_owned(),
+        match kind {
+            "plan" => "Plan",
+            "section" => "Section",
+            "elevation" => "Elevation",
+            _ => "3D view",
+        }
+        .to_owned(),
+        String::new(),
+    )];
+    out.push(("Scale".to_owned(), format!("1:{}", trim(num(&data["scale"]).unwrap_or(100.0))), String::new()));
+    if kind == "plan" {
+        out.push(("Cut height".to_owned(), format!("{} m", trim(num(&data["cut"]["height"]).unwrap_or(1.2))), String::new()));
+    }
+    let symbols = match data["plan_symbols"].as_str().unwrap_or("by_scale") {
+        "off" => "Off".to_owned(),
+        "coarse" => "Coarse".to_owned(),
+        "fine" => "Fine".to_owned(),
+        _ => "By scale (Fine to 1:50)".to_owned(),
+    };
+    out.push(("Plan symbols".to_owned(), symbols, String::new()));
+    let drawn = if data["drawing"] == "vectorial" { "Vector lines" } else { "Shaded" };
+    out.push(("Drawn as".to_owned(), drawn.to_owned(), String::new()));
+    out
 }
 
 /// What a template holds, in the words of the detail pane.
 pub(crate) fn view_rows(data: &Value) -> Vec<(String, String, String)> {
+    let mut out = sheet_rows(data);
+    out.extend(camera_rows(data));
+    out
+}
+
+fn camera_rows(data: &Value) -> Vec<(String, String, String)> {
     let camera = &data["camera"];
     let kind = if camera["perspective"] == false {
         "Parallel".to_owned()
@@ -239,6 +299,71 @@ pub(crate) fn apply_view(win: &Bound<'_, PyAny>, data: &Value) -> PyResult<Strin
         let _ = display.call_method0("update");
     }
     Ok(missing.join(" · "))
+}
+
+// ---- sheet views that follow a template ------------------------------------------------------
+
+thread_local! {
+    /// The templates of the other destinations, by Library revision: the
+    /// page asks every frame, the folders are read when they change.
+    static ELSEWHERE: std::cell::RefCell<Option<(u64, std::time::Instant, Vec<(String, String)>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What a sheet view can follow (docs/documentation.md §1.5): `[(key,
+/// label)]`, None first, the model's templates as `model:<id>`, then the
+/// other destinations' by item key (following one keeps a copy in the
+/// model); and, per model template id, its name, kind and plan cut.
+pub(crate) fn sheet_template_choices(py: Python<'_>, scene: &Bound<'_, PyAny>) -> PyResult<(Vec<(String, String)>, Value)> {
+    let mut out = vec![(String::new(), tr(py, "None")?)];
+    let mut info = serde_json::Map::new();
+    let held = destinations::model_entries(py, scene, "scenes")?;
+    for e in &held {
+        out.push((format!("model:{}", e.id), e.name.clone()));
+        let kind = e.data["kind"].as_str().map(str::to_owned).unwrap_or_else(|| {
+            let up: String = py
+                .import("built_core")
+                .and_then(|c| c.call_method1("view_template_upgrade", (e.data.to_string(),)))
+                .and_then(|v| v.extract())
+                .unwrap_or_default();
+            serde_json::from_str::<Value>(&up).ok().and_then(|v| v["kind"].as_str().map(str::to_owned)).unwrap_or_else(|| "3d".into())
+        });
+        info.insert(e.id.clone(), json!({"name": e.name, "kind": kind, "rev": e.data["rev"],
+                                         "cut_height": e.data["cut"]["height"]}));
+    }
+    let revision = crate::library_collections::REVISION.load(std::sync::atomic::Ordering::Relaxed);
+    let fresh = ELSEWHERE.with(|c| {
+        c.borrow().as_ref().filter(|(r, at, _)| *r == revision && at.elapsed().as_secs() < 5).map(|(_, _, v)| v.clone())
+    });
+    let elsewhere = match fresh {
+        Some(v) => v,
+        None => {
+            let mut v = Vec::new();
+            for l in destinations::entries(py, Some(scene), &["scenes"])? {
+                if l.dest.key == "model" {
+                    continue;
+                }
+                v.push((l.entry.id.clone(), format!("{}\u{1f}{}\u{1f}{}", destinations::item_key(&l.dest.key, "scenes", &l.entry.id), l.entry.name, l.dest.label)));
+            }
+            ELSEWHERE.with(|c| *c.borrow_mut() = Some((revision, std::time::Instant::now(), v.clone())));
+            v
+        }
+    };
+    for (id, packed) in elsewhere {
+        if held.iter().any(|e| e.id == id) {
+            continue;
+        }
+        let mut parts = packed.splitn(3, '\u{1f}');
+        let (key, name, dest) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        out.push((key.to_owned(), format!("{name} · {dest}")));
+    }
+    Ok((out, Value::Object(info)))
+}
+
+/// The Library entry behind a template choice's item key, as JSON.
+pub(crate) fn sheet_template_entry(py: Python<'_>, scene: &Bound<'_, PyAny>, key: &str) -> PyResult<Option<Value>> {
+    let Some((dest, kind, id)) = destinations::parse_key(key) else { return Ok(None) };
+    let found = destinations::entries(py, Some(scene), &[kind.as_str()])?.into_iter().find(|l| l.dest.key == dest && l.entry.id == id);
+    Ok(found.map(|l| serde_json::to_value(&l.entry)).transpose().map_err(|e| err(e.to_string()))?)
 }
 
 /// View › Save View as Template…, and the Library tab's own button: the
@@ -601,6 +726,13 @@ mod tests {
         assert_eq!(rows[0].1, "Perspective · 35°");
         assert_eq!(rows[2].1, "Every tag shown");
         assert_eq!(rows[3].1, "No active cut · planes shown");
+        // Version 2: the sheet facts come first.
+        let v2 = json!({"format": VIEW_FORMAT, "v": 2, "kind": "plan", "scale": 50.0, "cut": {"height": 1.1},
+            "plan_symbols": "by_scale", "drawing": "vectorial", "camera": {"perspective": false}, "section": {"active": null}});
+        let rows: Vec<(String, String)> = view_rows(&v2).into_iter().map(|r| (r.0, r.1)).collect();
+        assert_eq!(rows[..5], [("Kind".into(), "Plan".into()), ("Scale".into(), "1:50".into()), ("Cut height".into(), "1.1 m".into()),
+            ("Plan symbols".into(), "By scale (Fine to 1:50)".into()), ("Drawn as".into(), "Vector lines".into())]);
+        assert_eq!(rows[5].1, "Parallel");
     }
 
     #[test]

@@ -42,9 +42,147 @@ const UNITS: &[(&str, &str)] = &[("m", "m"), ("cm", "cm"), ("mm", "mm"), ("in", 
     ("ft-in", "ft-in"), ("in-frac", "in (fractions)"), ("ft-in-frac", "ft-in (fractions)")];
 const ENDS: &[(&str, &str)] = &[("tick", "Tick"), ("arrow", "Arrow"), ("none", "None")];
 const ALIGN: &[(&str, &str)] = &[("left", "Left"), ("center", "Centre"), ("right", "Right")];
-/// What a plan draws for a template's plan symbol part: the view's default
-/// (Fine, until view templates set it by scale), none, Coarse or Fine.
-const PLAN_SYMBOLS: &[(&str, &str)] = &[("", "Default (Fine)"), ("off", "Off"), ("coarse", "Coarse"), ("fine", "Fine")];
+/// What a plan draws for a template's plan symbol part: by scale (Fine at
+/// 1:50 and larger, Coarse below: owner Q6), none, Coarse or Fine.
+const PLAN_SYMBOLS: &[(&str, &str)] = &[("", "By scale"), ("off", "Off"), ("coarse", "Coarse"), ("fine", "Fine")];
+
+/// The frame fields a view template drives (docs/documentation.md §1.5,
+/// `sheets/template.rs` DRIVEN), and the plan's cut height, labelled.
+const DRIVEN: &[(&str, &str)] = &[("scale_n", "Scale"), ("style", "Style"), ("perspective", "Perspective"),
+    ("plan_symbols", "Plan symbols"), ("profiles", "Profiles"), ("hidden_lines", "Hidden lines"),
+    ("pen_cut_mm", "Cut pen"), ("pen_profile_mm", "Profile pen"), ("pen_edge_mm", "Edge pen"),
+    ("pen_hatch_mm", "Hatch pen"), ("cut_fill", "Cut fill"), ("cut_fill_color", "Cut fill colour"),
+    ("cut_fill_by_layer", "Cut fill by tag"), ("cut_hatch_mm", "Hatch spacing"), ("layer_colours", "Tag colours"),
+    ("cut_height", "Cut height")];
+
+/// The template a frame follows, as the page's choices describe it.
+fn followed<'a>(doc: &'a Snapshot, fields: &'a J) -> Option<(&'a str, &'a J)> {
+    let id = fields["template"].as_str().filter(|t| !t.is_empty())?;
+    let info = doc.choices["template_info"].get(id)?;
+    Some((id, info))
+}
+
+/// What a template's kind shows: the targets of that kind.
+fn targets_for<'a>(doc: &'a Snapshot, kind: &str) -> Vec<(String, String)> {
+    let wanted: &[&str] = match kind {
+        "plan" => &["storey"],
+        "elevation" => &["facade"],
+        "section" => &["plane", "facade"],
+        _ => &[],
+    };
+    doc.choices["targets"].as_array().into_iter().flatten()
+        .filter(|t| t[2].as_str().is_some_and(|k| wanted.contains(&k)))
+        .filter_map(|t| Some((t[0].as_str()?.to_owned(), t[1].as_str().unwrap_or("").to_owned())))
+        .collect()
+}
+
+fn target_key(t: &J) -> String {
+    json!({"kind": t["kind"].as_str().unwrap_or(""), "key": t["key"].as_str().unwrap_or("")}).to_string()
+}
+
+/// A target choice's key (JSON text) in the form `target_key` writes.
+fn same_target(choice: &str, current: &str) -> bool {
+    serde_json::from_str::<J>(choice).is_ok_and(|v| target_key(&v) == current)
+}
+
+/// The frame's View template section (docs/documentation.md §6, option A):
+/// which template it follows, what it shows, the plan's cut, what is set
+/// here by hand, and Follow / Update template / Save as template.
+fn template_section(doc: &Snapshot, owner: &str, fields: &J) -> (String, Vec<(String, String)>) {
+    let tr = crate::ui::tr;
+    let mut rows = Vec::new();
+    let opts = choices(doc, "templates");
+    let id = fields["template"].as_str().unwrap_or("");
+    let at = if id.is_empty() { Some(0) } else { opts.iter().position(|(k, _)| k == &format!("model:{id}")) };
+    let button = |key: &str| format!("{ED}button{ED}{owner}:{key}");
+    match (followed(doc, fields), at) {
+        (Some((_, info)), Some(at)) => {
+            let labels: Vec<String> = opts.iter().map(|(_, l)| clean(l)).collect();
+            rows.push((tr("Template"), format!("{ED}pick{ED}{owner}:template{ED}{}{ED}{at}", labels.join("|"))));
+            let kind = info["kind"].as_str().unwrap_or("3d");
+            let shown = targets_for(doc, kind);
+            if !shown.is_empty() {
+                let current = target_key(&fields["target"]);
+                let mut labels: Vec<String> = shown.iter().map(|(_, l)| clean(l)).collect();
+                let at = match shown.iter().position(|(k, _)| same_target(k, &current)) {
+                    Some(i) => i,
+                    None => {
+                        labels.push(tr("Missing"));
+                        labels.len() - 1
+                    }
+                };
+                rows.push((tr("Shows"), format!("{ED}pick{ED}{owner}:target{ED}{}{ED}{at}", labels.join("|"))));
+            }
+            if kind == "plan" {
+                let h = fields["hand"]["cut_height"].as_f64().or(info["cut_height"].as_f64()).unwrap_or(1.2);
+                rows.push((tr("Cut height"), format!("{ED}edit{ED}{owner}:cut_height{ED}{} m", num_text(h))));
+            }
+            let hand: Vec<(&str, &str)> = DRIVEN.iter().filter(|(f, _)| fields["hand"].get(*f).is_some()).copied().collect();
+            let set_here = if hand.is_empty() {
+                tr("Nothing: every value follows the template")
+            } else {
+                hand.iter().map(|(_, l)| tr(l)).collect::<Vec<_>>().join(", ")
+            };
+            rows.push((tr("Set here"), set_here));
+            for (f, label) in &hand {
+                rows.push((tr("Follow {field}").replace("{field}", &tr(label)), button(&format!("follow.{f}"))));
+            }
+            if hand.len() > 1 {
+                rows.push((tr("Follow all"), button("follow.*")));
+            }
+            if !hand.is_empty() {
+                rows.push((tr("Update template from this view"), button("template_update")));
+            }
+            rows.push((tr("Stop following"), button("template_stop")));
+        }
+        (None, _) if !id.is_empty() => {
+            rows.push((tr("Template"), tr("Not in this model")));
+            rows.push((tr("Stop following"), button("template_stop")));
+        }
+        _ => {
+            if opts.len() > 1 {
+                let labels: Vec<String> = opts.iter().map(|(_, l)| clean(l)).collect();
+                rows.push((tr("Template"), format!("{ED}pick{ED}{owner}:template{ED}{}{ED}0", labels.join("|"))));
+            }
+            rows.push((tr("Save as template"), button("template_new")));
+        }
+    }
+    (tr("View template"), rows)
+}
+
+/// A frame's template edits: the template it follows, what it shows, the
+/// plan's cut and the Follow buttons, as workspace actions.
+fn template_edit(doc: &Snapshot, owner: &str, fields: &J, field: &str, raw: &str) -> Option<Option<String>> {
+    let act = |verb: &str, v: J| Some(Some(format!("{verb}{SEP}{owner}{SEP}{v}")));
+    match field {
+        "template" => {
+            let key = choices(doc, "templates").get(raw.parse::<usize>().ok()?)?.0.clone();
+            if key.is_empty() {
+                return act("follow", json!({"template": ""}));
+            }
+            if let Some(id) = key.strip_prefix("model:") {
+                if fields["template"].as_str() == Some(id) {
+                    return Some(None);
+                }
+                return act("follow", json!({"template": id}));
+            }
+            act("follow", json!({"item": key}))
+        }
+        "target" => {
+            let kind = followed(doc, fields)?.1["kind"].as_str().unwrap_or("3d").to_owned();
+            let key = targets_for(doc, &kind).get(raw.parse::<usize>().ok()?)?.0.clone();
+            if same_target(&key, &target_key(&fields["target"])) {
+                return Some(None);
+            }
+            act("follow", json!({"target": serde_json::from_str::<J>(&key).ok()?}))
+        }
+        "cut_height" => act("hand", json!({"field": "cut_height", "value": parse_num(raw)?})),
+        "template_stop" => act("follow", json!({"template": ""})),
+        "template_update" => Some(Some(format!("template_update{SEP}{owner}"))),
+        "template_new" => Some(Some(format!("template_new{SEP}{owner}"))),
+        f => act("follow", json!({"field": f.strip_prefix("follow.")?})),
+    }
+}
 const PAPERS: &[(&str, &str)] = &[("A4", "A4"), ("A3", "A3"), ("A2", "A2"), ("A1", "A1"), ("A0", "A0")];
 
 fn catalogue(kind: &str) -> &'static [Row] {
@@ -310,8 +448,16 @@ pub fn sections(doc: &Snapshot, selection: &[u64]) -> (String, Vec<(String, Vec<
         [item] => {
             let fields = &item.data["fields"];
             let owner = item.key.to_string();
+            // A view following a plan, section or elevation template shows
+            // its target: its own View choice does not apply.
+            let targeted = item.kind == "frame"
+                && followed(doc, fields).is_some_and(|(_, info)| info["kind"].as_str().is_some_and(|k| k != "3d"));
             let mut rows: Vec<(String, String)> = catalogue(&item.kind).iter()
+                .filter(|r| !(targeted && r.0 == "view_key"))
                 .filter_map(|r| row(doc, &owner, fields, r)).collect();
+            if item.kind == "frame" {
+                return (crate::ui::tr(title_of(&item.kind)), vec![(String::new(), rows), template_section(doc, &owner, fields)]);
+            }
             if item.kind == "titleblock" {
                 // The rows of the block: each value typed in place.
                 let mut cells: Vec<(String, String)> = Vec::new();
@@ -364,6 +510,12 @@ pub fn edit(doc: &Snapshot, fid: &str, raw: &str) -> Option<String> {
         cell[1] = J::String(raw.to_string());
         return Some(format!("set{SEP}{owner}{SEP}{}", json!({"campos": rows})));
     }
+    if kind == "frame"
+        && (matches!(field, "template" | "target" | "cut_height" | "template_stop" | "template_update" | "template_new")
+            || field.starts_with("follow."))
+    {
+        return template_edit(doc, owner, fields, field, raw)?;
+    }
     let table = if kind == "sheet" { SHEET } else { catalogue(kind) };
     let (_, _, f) = table.iter().chain(if kind == "sheet" { RECORD } else { &[] }).find(|(n, _, _)| *n == field)?;
     let value = match f {
@@ -389,6 +541,13 @@ pub fn edit(doc: &Snapshot, fid: &str, raw: &str) -> Option<String> {
     }
     let mut changes = Map::new();
     changes.insert(field.to_string(), value);
+    // A value changed on a view that follows a template is held by hand
+    // until it follows again (docs/documentation.md §1.2).
+    if kind == "frame" && followed(doc, fields).is_some() && DRIVEN.iter().any(|(f, _)| *f == field) {
+        let mut hand = fields["hand"].as_object().cloned().unwrap_or_default();
+        hand.insert(field.to_string(), changes[field].clone());
+        changes.insert("hand".into(), J::Object(hand));
+    }
     if kind == "frame" && field == "view_key" {
         // A new source is a new camera: the in-place view edits belonged
         // to the old one (the composer's rule).
@@ -469,6 +628,59 @@ mod tests {
         assert!(src.contains("\"view_key\":\"scene:Iso\"") && src.contains("\"cam_yaw\":null"), "{src}");
         assert_eq!(edit(&d, "1:refresh", "").unwrap(), "refresh\u{1f}1");
         assert_eq!(edit(&d, "1:w_mm", "abc"), None);
+    }
+
+    fn templated(fields: &str) -> Snapshot {
+        Snapshot::parse(&format!(r#"{{"key":7,"size":[420,297],"margin":10,"border":{{"on":false}},"guides":{{"v":[],"h":[]}},
+            "fields":{{"name":"Plans"}},
+            "choices":{{"views":[["__current__","Current view"],["std:top","Top (plan)"]],
+                       "styles":[["sombreado","Model style"],["vectorial","Vector"]],
+                       "templates":[["","None"],["model:p1","Plan 1:100"],["saved:scenes:x:mine","Elevation · My library"]],
+                       "template_info":{{"p1":{{"name":"Plan 1:100","kind":"plan","cut_height":1.2}}}},
+                       "targets":[["{{\"kind\":\"storey\",\"key\":\"L0\"}}","Ground","storey"],
+                                  ["{{\"kind\":\"storey\",\"key\":\"L1\"}}","Level 1","storey"],
+                                  ["{{\"kind\":\"facade\",\"key\":\"N\"}}","North façade","facade"]]}},
+            "items":[{{"key":1,"kind":"frame","rect":[20,20,190,150],"locked":false,"hidden":false,"editable":true,
+                      "fields":{fields}}}]}}"#)).unwrap()
+    }
+
+    #[test]
+    fn a_view_follows_a_template_from_its_inspector() {
+        // Not following: pick a template or save this view as one.
+        let d = templated(r#"{"view_key":"std:top","scale_n":100.0,"style":"vectorial","template":"","hand":{},"target":{}}"#);
+        let (_, secs) = sections(&d, &[1]);
+        assert_eq!(secs[1].0, "View template");
+        assert!(secs[1].1.iter().any(|(l, v)| l == "Template" && v.ends_with("None|Plan 1:100|Elevation · My library\u{1d}0")));
+        assert!(secs[1].1.iter().any(|(l, v)| l == "Save as template" && v.ends_with("1:template_new")));
+        assert_eq!(edit(&d, "1:template", "1").unwrap(), "follow\u{1f}1\u{1f}{\"template\":\"p1\"}");
+        assert_eq!(edit(&d, "1:template", "2").unwrap(), "follow\u{1f}1\u{1f}{\"item\":\"saved:scenes:x:mine\"}");
+        assert_eq!(edit(&d, "1:template_new", "").unwrap(), "template_new\u{1f}1");
+        // Following a plan template with its scale set here.
+        let d = templated(r#"{"view_key":"std:top","scale_n":50.0,"style":"vectorial","template":"p1",
+            "hand":{"scale_n":50.0},"target":{"kind":"storey","key":"L1"}}"#);
+        let (_, secs) = sections(&d, &[1]);
+        assert!(!secs[0].1.iter().any(|(l, _)| l == "View"), "the target drives the camera");
+        let rows = &secs[1].1;
+        assert!(rows.iter().any(|(l, v)| l == "Shows" && v.ends_with("Ground|Level 1\u{1d}1")));
+        assert!(rows.iter().any(|(l, v)| l == "Cut height" && v.ends_with("1.2 m")));
+        assert!(rows.contains(&("Set here".into(), "Scale".into())));
+        let buttons: Vec<&str> = rows.iter().filter(|(_, v)| v.contains("button")).map(|(l, _)| l.as_str()).collect();
+        assert_eq!(buttons, ["Follow Scale", "Update template from this view", "Stop following"]);
+        assert_eq!(edit(&d, "1:follow.scale_n", "").unwrap(), "follow\u{1f}1\u{1f}{\"field\":\"scale_n\"}");
+        assert_eq!(edit(&d, "1:target", "0").unwrap(),
+                   "follow\u{1f}1\u{1f}{\"target\":{\"key\":\"L0\",\"kind\":\"storey\"}}");
+        assert_eq!(edit(&d, "1:target", "1"), None, "already shown");
+        assert_eq!(edit(&d, "1:cut_height", "0,9 m").unwrap(), "hand\u{1f}1\u{1f}{\"field\":\"cut_height\",\"value\":0.9}");
+        assert_eq!(edit(&d, "1:template_update", "").unwrap(), "template_update\u{1f}1");
+        assert_eq!(edit(&d, "1:template_stop", "").unwrap(), "follow\u{1f}1\u{1f}{\"template\":\"\"}");
+        // A driven field typed here is held by hand; another field is not.
+        let e = edit(&d, "1:plan_symbols", "3").unwrap();
+        assert!(e.contains("\"plan_symbols\":\"fine\"") && e.contains("\"hand\":{\"plan_symbols\":\"fine\",\"scale_n\":50.0}"), "{e}");
+        assert!(!edit(&d, "1:w_mm", "120").unwrap().contains("hand"));
+        // A template the model no longer keeps.
+        let d = templated(r#"{"view_key":"std:top","scale_n":50.0,"template":"gone","hand":{},"target":{}}"#);
+        let (_, secs) = sections(&d, &[1]);
+        assert!(secs[1].1.contains(&("Template".into(), "Not in this model".into())));
     }
 
     #[test]

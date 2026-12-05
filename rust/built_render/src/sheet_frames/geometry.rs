@@ -298,11 +298,14 @@ pub(super) fn prepare_drawing<'py>(
     // instead of the parts they hide (docs/documentation.md §2.2).
     let fwd: [f64; 3] = core(py)?.call_method1("hlr_camera_basis", (&camera,))?.get_item(3)?.extract()?;
     if !flag(frame, "perspective", false)? && -fwd[2] >= 1f64.to_radians().cos() {
-        let detail = opt(frame, "plan_symbols")
+        let value = opt(frame, "plan_symbols")
             .map(|v| v.extract::<String>())
             .transpose()?
-            .filter(|d| !d.is_empty())
-            .unwrap_or_else(|| DEFAULT_PLAN_SYMBOLS.to_owned());
+            .unwrap_or_default();
+        // By scale unless the frame names one (docs/documentation.md §2.2, owner Q6).
+        let detail: String = core(py)?
+            .call_method1("plan_symbol_detail", (value, number(frame, "scale_n")?))?
+            .extract()?;
         capture.call_method1("plan_symbols", (detail, cut_plane))?;
     }
     let follows_bounds = view.is_none()
@@ -324,10 +327,6 @@ pub(super) fn prepare_drawing<'py>(
     }))
 }
 
-/// The detail a plan frame draws plan symbols at when it names none: one
-/// view-template default until the owner settles the detail by scale
-/// (docs/documentation.md §9, question 6).
-pub(crate) const DEFAULT_PLAN_SYMBOLS: &str = "fine";
 
 #[pymethods]
 impl DrawingTask {

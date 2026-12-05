@@ -94,9 +94,48 @@ fn matrix_copy<'py>(matrix: &Obj<'py>) -> PyResult<Obj<'py>> {
         .call_method1("Matrix4", (list(&matrix.call_method0("data")?)?,))?
         .call_method0("transposed")
 }
+/// The view a frame following a view template shows (docs/documentation.md
+/// §1.2): its target's camera and cut with the template's visibility and
+/// style, as a saved view of its own (kept per frame while it holds).
+/// None: the frame follows nothing the model keeps, or its target is gone.
+fn template_view<'py>(scene: &Obj<'py>, frame: &Obj<'py>) -> PyResult<Option<Obj<'py>>> {
+    let py = scene.py();
+    if !opt(frame, "template").is_some_and(|t| t.is_truthy().unwrap_or(false)) {
+        return Ok(None);
+    }
+    let fields: Option<String> = core(py)?
+        .call_method1("frame_template_view", (scene, frame))?
+        .extract()?;
+    let Some(text) = fields else { return Ok(None) };
+    let cache = this(py)?.getattr("_template_views")?;
+    let key = frame.getattr("_doc_key")?;
+    if let Ok(hit) = cache.get_item(&key) {
+        if hit.get_item(0)?.eq(&text)? {
+            return Ok(Some(hit.get_item(1)?));
+        }
+    }
+    let kw = py.import("json")?.call_method1("loads", (&text,))?.cast_into::<PyDict>()?;
+    let name = kw.get_item("name")?.unwrap_or_else(|| "".into_pyobject(py).unwrap().into_any());
+    kw.del_item("name")?;
+    if let Some(t) = kw.get_item("target")? {
+        kw.set_item("target", as_tuple(&t)?)?;
+    }
+    let view = py
+        .import("built_core.saved_views")?
+        .getattr("SavedView")?
+        .call((name,), Some(&kw))?;
+    if cache.len()? > 512 {
+        cache.call_method0("clear")?;
+    }
+    cache.set_item(key, (text, &view))?;
+    Ok(Some(view))
+}
 #[pyfunction]
 fn saved_view<'py>(scene: &Obj<'py>, frame: &Obj<'py>) -> PyResult<Obj<'py>> {
     let py = scene.py();
+    if let Some(view) = template_view(scene, frame)? {
+        return Ok(view);
+    }
     let key = opt(frame, "view_key")
         .and_then(|v| v.extract::<String>().ok())
         .unwrap_or_default();
@@ -136,7 +175,7 @@ fn frame_scene<'py>(scene: &Obj<'py>, frame: &Obj<'py>, view: &Obj<'py>) -> PyRe
     if let Some(section) = opt(view, "section") {
         let uid = section.call_method1("get", ("active",))?;
         let mut target = py.None().into_bound(py);
-        if let Some(planes) = opt(scene, "section_planes") {
+        if let Some(planes) = opt(scene, "section_planes").filter(|_| !uid.is_none()) {
             for plane in planes.try_iter()? {
                 let plane = plane?;
                 if plane.getattr("uid")?.eq(&uid)? {
@@ -144,6 +183,21 @@ fn frame_scene<'py>(scene: &Obj<'py>, frame: &Obj<'py>, view: &Obj<'py>) -> PyRe
                     break;
                 }
             }
+        }
+        // A plan's own cut (a view template's storey plan): a plane of its
+        // own, never placed in the model.
+        let own = section.call_method1("get", ("plane",))?;
+        if target.is_none() && !own.is_none() {
+            let vec = core(py)?.getattr("Vec3")?;
+            let kw = PyDict::new(py);
+            kw.set_item("active", true)?;
+            target = py.import("built_core.section")?.getattr("SectionPlane")?.call(
+                (
+                    vec.call1(as_tuple(&own.get_item("point")?)?)?,
+                    vec.call1(as_tuple(&own.get_item("normal")?)?)?,
+                ),
+                Some(&kw),
+            )?;
         }
         over.set_item(
             "active_section",
@@ -559,6 +613,7 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = parent.py();
     let m = PyModule::new(py, "sheet_frames")?;
     m.add_class::<FrameScene>()?;
+    m.add("_template_views", PyDict::new(py))?;
     for f in [
         wrap_pyfunction!(crate::sheet_redraw::set_sheet_issued, &m)?,
         wrap_pyfunction!(crate::sheet_redraw::record::sheet_status, &m)?,
