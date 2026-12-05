@@ -153,6 +153,13 @@ def test_a_new_template_from_a_view_follows_it():
     data = held["data"]
     assert (held["name"], data["kind"], data["scale"], data["plan_symbols"]) == ("Ground plan", "plan", 200.0, "coarse")
     assert m.follower.template == reply["template"] and m.follower.hand == {}
+    # A generated name follows the template's scale; a given one stays.
+    plain = run(m, "view_template_new", frame=m.plain)["template"]
+    assert m.scene.plugin_data["library"]["scenes"][plain]["name"] == "Plan 1:100"
+    run(m, "view_template_edit", template=plain, changes={"scale": 50.0})
+    assert m.scene.plugin_data["library"]["scenes"][plain]["name"] == "Plan 1:50"
+    run(m, "view_template_edit", template=reply["template"], changes={"scale": 20.0})
+    assert m.scene.plugin_data["library"]["scenes"][reply["template"]]["name"] == "Ground plan"
 
 
 # ---- drawing -------------------------------------------------------------------------
@@ -262,9 +269,9 @@ def test_a_placed_elevation_plane_replaces_the_box_facade_on_its_side():
                 elevation=True)
     plane = m.scene.section_planes[-1]
     assert plane.elevation
-    keys = [(k, key) for k, key, _ in core.sheet_view_targets(m.scene)]
-    assert ("facade", "N") not in keys and ("facade", str(plane.uid)) in keys
-    assert ("facade", "S") in keys, "the other sides keep their box façade"
+    targets = {(k, key): label for k, key, label in core.sheet_view_targets(m.scene)}
+    assert targets[("facade", "N")].endswith("North wall"), "the north façade is now the plane's"
+    assert targets[("facade", "S")] == "South façade", "the other sides keep their box façade"
     view = sheet_frames.saved_view(m.scene, m.follower)
     assert view.section["active"] == plane.uid
     _, kinds = segs(m.view, m.sheet, m.follower)

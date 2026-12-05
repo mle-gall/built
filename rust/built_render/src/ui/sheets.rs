@@ -851,6 +851,26 @@ mod tests {
         }
     }
 
+    /// In a short window the frame's inspector scrolls under the wheel to
+    /// its last section (the View template's Save as template).
+    #[test]
+    fn a_short_dock_scrolls_to_the_view_template_section() {
+        let Some(mut d) = Dock::new() else { return };
+        d.screen = Rect::from_min_size(Pos2::ZERO, vec2(1200., 640.));
+        d.ui.screen = d.screen;
+        for _ in 0..3 { d.frame(); }
+        let seen = |d: &Dock, t: &str| d.labels.iter().any(|(l, r)| l == t && r.max.y < d.screen.max.y - 40.);
+        assert!(!seen(&d, "Save as template"), "below the fold first");
+        let at = d.control("Scale");
+        for _ in 0..12 {
+            d.ui.pointer("move", at.x, at.y + 200., 0, 0);
+            assert!(d.ui.wheel(at.x, at.y + 200., 0., -120.), "the dock takes the wheel");
+            d.frame();
+        }
+        for _ in 0..20 { d.frame(); }
+        assert!(seen(&d, "Save as template"), "{:?}", d.labels.iter().map(|l| &l.0).collect::<Vec<_>>());
+    }
+
     /// After a typed Scale (Enter), a frame's choices still open over the
     /// dock: also after the list was opened once while the Scale field had
     /// the keyboard, and with quick clicks (press and release in one pass,

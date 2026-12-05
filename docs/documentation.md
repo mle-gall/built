@@ -127,7 +127,9 @@ the section inspector's *Use as elevation* / *Use as section*, protocol
 `elevation`). An elevation plane replaces the box façade on the side its
 normal faces (N, E, S or W by its larger horizontal component; a plane
 steeper than 45° is no façade); a view of that façade looks from the plane
-and is cut by it. `sheet_view_targets(scene)` lists storeys (by
+and is cut by it. The side keeps its key (`facade:S` stays the south
+façade, now the plane's); a second plane on the same side is listed by its
+uid. `sheet_view_targets(scene)` lists storeys (by
 elevation; *Lowest level* when there are none), façades and section
 planes with these keys; G1's `targets.rs` reads the same lists. Each target has a stable key (storey registry
 key, `facade:N|E|S|W`, plane `uid`, schedule id), so `made_by` survives

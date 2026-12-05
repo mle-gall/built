@@ -94,7 +94,7 @@ fn template_section(doc: &Snapshot, owner: &str, fields: &J) -> (String, Vec<(St
     let opts = choices(doc, "templates");
     let id = fields["template"].as_str().unwrap_or("");
     let at = if id.is_empty() { Some(0) } else { opts.iter().position(|(k, _)| k == &format!("model:{id}")) };
-    let button = |key: &str| format!("{ED}button{ED}{owner}:{key}");
+    let press = |key: &str| format!("{ED}button{ED}{owner}:{key}");
     match (followed(doc, fields), at) {
         (Some((_, info)), Some(at)) => {
             let labels: Vec<String> = opts.iter().map(|(_, l)| clean(l)).collect();
@@ -119,32 +119,32 @@ fn template_section(doc: &Snapshot, owner: &str, fields: &J) -> (String, Vec<(St
             }
             let hand: Vec<(&str, &str)> = DRIVEN.iter().filter(|(f, _)| fields["hand"].get(*f).is_some()).copied().collect();
             let set_here = if hand.is_empty() {
-                tr("Nothing: every value follows the template")
+                tr("All from the template")
             } else {
                 hand.iter().map(|(_, l)| tr(l)).collect::<Vec<_>>().join(", ")
             };
             rows.push((tr("Set here"), set_here));
             for (f, label) in &hand {
-                rows.push((tr("Follow {field}").replace("{field}", &tr(label)), button(&format!("follow.{f}"))));
+                rows.push((tr("Follow {field}").replace("{field}", &tr(label)), press(&format!("follow.{f}"))));
             }
             if hand.len() > 1 {
-                rows.push((tr("Follow all"), button("follow.*")));
+                rows.push((tr("Follow all"), press("follow.*")));
             }
             if !hand.is_empty() {
-                rows.push((tr("Update template from this view"), button("template_update")));
+                rows.push((tr("Update template from this view"), press("template_update")));
             }
-            rows.push((tr("Stop following"), button("template_stop")));
+            rows.push((tr("Stop following"), press("template_stop")));
         }
         (None, _) if !id.is_empty() => {
             rows.push((tr("Template"), tr("Not in this model")));
-            rows.push((tr("Stop following"), button("template_stop")));
+            rows.push((tr("Stop following"), press("template_stop")));
         }
         _ => {
             if opts.len() > 1 {
                 let labels: Vec<String> = opts.iter().map(|(_, l)| clean(l)).collect();
                 rows.push((tr("Template"), format!("{ED}pick{ED}{owner}:template{ED}{}{ED}0", labels.join("|"))));
             }
-            rows.push((tr("Save as template"), button("template_new")));
+            rows.push((tr("Save as template"), press("template_new")));
         }
     }
     (tr("View template"), rows)

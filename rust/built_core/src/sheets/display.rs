@@ -171,6 +171,11 @@ pub fn extra(py: Python<'_>, handle: &Bound<'_, PyAny>, kind: ItemKind, f: &Fiel
             } else {
                 tr(py, "View", &[])?
             };
+            // A view following a template is named by what it shows.
+            let view_name = match super::template::view_title(handle)? {
+                Some(t) => t,
+                None => view_name,
+            };
             let title = ex(f.text("title_text", ""))?;
             put("title".into(), Value::Str(if title.is_empty() { view_name } else { title }));
             put("subtitle".into(), Value::Str(ex(f.text("title_subtitle", ""))?));

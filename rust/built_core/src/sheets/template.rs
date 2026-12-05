@@ -335,7 +335,9 @@ pub struct Storey {
 
 /// What a view can show: `(kind, key, label)`. Storeys by elevation (the
 /// model's lowest level when there are none); façades N, E, S, W, each
-/// side's elevation planes instead of its box side; section planes.
+/// keeping its key when an elevation plane replaces its box side (a view
+/// of the south façade then looks from that plane), a side's further
+/// planes by their uid; section planes.
 pub fn targets(storeys: &[Storey], planes: &[Plane]) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
     let mut sorted = storeys.to_vec();
@@ -348,11 +350,14 @@ pub fn targets(storeys: &[Storey], planes: &[Plane]) -> Vec<(String, String, Str
     }
     for (side, _, label) in SIDES {
         let on: Vec<&Plane> = planes.iter().filter(|p| p.elevation && side_of(p.normal) == Some(side)).collect();
-        if on.is_empty() {
-            out.push(("facade".into(), side.into(), label.into()));
-        }
-        for p in on {
-            out.push(("facade".into(), p.uid.clone(), format!("{label} · {}", p.label)));
+        match on.split_first() {
+            None => out.push(("facade".into(), side.into(), label.into())),
+            Some((first, more)) => {
+                out.push(("facade".into(), side.into(), format!("{label} · {}", first.label)));
+                for p in more {
+                    out.push(("facade".into(), p.uid.clone(), format!("{label} · {}", p.label)));
+                }
+            }
         }
     }
     for p in planes.iter().filter(|p| !p.elevation) {
@@ -614,17 +619,56 @@ pub fn sheet_view_targets(scene: &Obj<'_>) -> PyResult<Vec<(String, String, Stri
     targets(&storeys, &planes)
         .into_iter()
         .map(|(k, key, label)| {
+            // The words as literals, so the translation sources list them.
+            let words = |text: &str| -> PyResult<String> {
+                match text {
+                    "North façade" => tr(py, "North façade"),
+                    "East façade" => tr(py, "East façade"),
+                    "South façade" => tr(py, "South façade"),
+                    "West façade" => tr(py, "West façade"),
+                    "Lowest level" => tr(py, "Lowest level"),
+                    other => Ok(other.to_owned()),
+                }
+            };
             let label = match k.as_str() {
                 "facade" => match label.split_once(" · ") {
-                    Some((side, plane)) => format!("{} · {plane}", tr(py, side)?),
-                    None => tr(py, &label)?,
+                    Some((side, plane)) => format!("{} · {plane}", words(side)?),
+                    None => words(&label)?,
                 },
-                "storey" if key.is_empty() => tr(py, &label)?,
+                "storey" if key.is_empty() => words(&label)?,
                 _ => label,
             };
             Ok((k, key, label))
         })
         .collect()
+}
+
+/// The title a following view shows when none is typed: what it shows
+/// (`Ground floor plan`, `North façade`, `Section A`). None: it follows no
+/// template, shows its own view, or the page has no model in context.
+pub fn view_title(frame: &Obj<'_>) -> PyResult<Option<String>> {
+    let py = frame.py();
+    let id: String = frame.getattr("template")?.extract()?;
+    if id.is_empty() {
+        return Ok(None);
+    }
+    let scene = py.import("built_core.composition")?.getattr("_FIELD_CTX")?.call_method1("get", ("scene",))?;
+    if scene.is_none() || entry(&scene, &id)?.is_none() {
+        return Ok(None);
+    }
+    let target = plain(&frame.getattr("target")?)?;
+    let (Some(kind), key) = (target["kind"].as_str(), target["key"].as_str().unwrap_or("")) else { return Ok(None) };
+    let Some((_, _, label)) = sheet_view_targets(&scene)?.into_iter().find(|(k, kk, _)| k == kind && kk == key) else {
+        return Ok(None);
+    };
+    let kw = PyDict::new(py);
+    kw.set_item("name", &label)?;
+    let tr = |text: &str| -> PyResult<String> { py.import("built_core.i18n")?.getattr("tr")?.call((text,), Some(&kw))?.extract() };
+    Ok(Some(match kind {
+        "storey" => tr("{name} plan")?,
+        "plane" => tr("Section {name}")?,
+        _ => label,
+    }))
 }
 
 /// A view template's payload as version 2 (JSON in, JSON out).
@@ -1033,6 +1077,9 @@ pub fn view_template_edit<'p>(
     e["saved"] = json!(now());
     if let Some(n) = renamed {
         e["name"] = json!(n);
+    } else if e["name"].as_str() == Some(auto_name(py, &before)?.as_str()) {
+        // A name it was given from its kind and scale follows them.
+        e["name"] = json!(auto_name(py, &t)?);
     }
     let mut map = library(&scene)?;
     map[KIND][template] = e;
@@ -1055,6 +1102,17 @@ pub fn view_template_edit<'p>(
     out.set_item("frames", n)?;
     out.set_item("rev", t["rev"].as_u64().unwrap_or(1))?;
     Ok(out)
+}
+
+/// The name a new template gets: its kind and scale (`Plan 1:100`).
+fn auto_name(py: Python<'_>, t: &J) -> PyResult<String> {
+    let label = match t["kind"].as_str().unwrap_or("3d") {
+        "plan" => tr(py, "Plan")?,
+        "section" => tr(py, "Section")?,
+        "elevation" => tr(py, "Elevation")?,
+        _ => tr(py, "3D view")?,
+    };
+    Ok(format!("{label} 1:{}", trim(num(&t["scale"]).unwrap_or(100.0))))
 }
 
 /// A new view template from `frame` (its kind, scale, drawing, symbols,
@@ -1094,15 +1152,9 @@ pub fn view_template_new<'p>(history: &Obj<'p>, frame: &Obj<'p>, name: Option<&s
         }
     }
     let kind = t["kind"].as_str().unwrap_or("3d").to_owned();
-    let label = match kind.as_str() {
-        "plan" => "Plan",
-        "section" => "Section",
-        "elevation" => "Elevation",
-        _ => "3D view",
-    };
     let name = match name.map(str::trim).filter(|n| !n.is_empty()) {
         Some(n) => n.to_owned(),
-        None => format!("{} 1:{}", tr(py, label)?, trim(num(&t["scale"]).unwrap_or(100.0))),
+        None => auto_name(py, &t)?,
     };
     let id = crate::element_ids::fresh_uid(py)?.to_lowercase();
     let e = json!({"format": "built.library", "v": 1, "kind": KIND, "id": id, "rev": 1, "name": name,
@@ -1230,7 +1282,8 @@ mod tests {
         let section = Plane { uid: "p2".into(), label: "A".into(), point: [5.0, 5.0, 0.0], normal: [1.0, 0.0, 0.0], elevation: false };
         let list = targets(&[], &[plane.clone(), section.clone()]);
         let keys: Vec<(&str, &str)> = list.iter().map(|(k, key, _)| (k.as_str(), key.as_str())).collect();
-        assert_eq!(keys, [("storey", ""), ("facade", "p1"), ("facade", "E"), ("facade", "S"), ("facade", "W"), ("plane", "p2")]);
+        assert_eq!(keys, [("storey", ""), ("facade", "N"), ("facade", "E"), ("facade", "S"), ("facade", "W"), ("plane", "p2")]);
+        assert_eq!(list[1].2, "North façade · E1");
         let t = upgrade(&json!({"kind": "elevation"}));
         let b = Some(([0.0, 0.0, 0.0], [10.0, 10.0, 6.0]));
         let north = json!({"kind": "facade", "key": "N"});
