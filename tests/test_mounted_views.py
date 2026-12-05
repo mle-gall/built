@@ -440,6 +440,10 @@ def test_draw_block_writes_are_private_to_each_consumer(tmp_path):
     before = [(p.vertices.copy(), p.indices.copy()) for p in (source, east)]
     if hasattr(west, "suspend_draw_pages"):
         west.suspend_draw_pages()
+    changed = west._range_plan.apply(west, {"panel / Untagged"})
+    assert changed.tolist() == [0]
+    assert west.indices[:3].tolist() == [3, 4, 5]
+    assert east.indices[:3].tolist() == [0, 1, 2]
     west.vertices["pos"][0, 0] += 42
     west.indices[0] += 1
     for p, (vertices, indices) in zip((source, east), before):

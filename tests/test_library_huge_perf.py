@@ -1007,6 +1007,8 @@ def test_shared_link_last_close(tmp_path):
     editor = shared["window_memory"]["editor"]
     geometry = active["vertex_bytes"] + active["index_bytes"]
     assert active["reused_draw_bytes"] >= .95 * geometry
+    # The independent copies can still share their two tiny nested sources.
+    assert control["window_memory"]["host2"]["reused_draw_bytes"] < .01 * geometry
     # The second host has an active renderer while the two inactive views
     # retain private edit state. Include actual CPU reads during upload.
     assert active["footprint"] - editor["footprint"] <= 1.4 * geometry

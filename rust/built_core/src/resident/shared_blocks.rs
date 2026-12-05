@@ -2,6 +2,7 @@
 //! Each view keeps a contiguous NumPy array over private mappings of the
 //! source entry's immutable draw blocks. Boundary pages that span several
 //! prototypes are interned separately from each prototype's interior.
+use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -102,8 +103,13 @@ pub(super) struct Writer {
 }
 
 impl Blocks {
-    fn intern(&self, data: &[u8], page: usize, writer: &mut Writer) -> io::Result<Arc<Extent>> {
-        let digest = Sha256::digest(data).into();
+    fn intern(
+        &self,
+        digest: [u8; 32],
+        data: &[u8],
+        page: usize,
+        writer: &mut Writer,
+    ) -> io::Result<Arc<Extent>> {
         let mut index = self.extents.lock().unwrap();
         if let Some(extent) = index.get(&digest).and_then(Weak::upgrade) {
             return Ok(extent);
@@ -164,6 +170,7 @@ impl<T: bytemuck::Pod> Mapping<T> {
         let bytes = bytemuck::cast_slice::<T, u8>(data);
         let page = vm::page_size()?;
         let mut view = Self::reserve(data.len())?;
+        let mut ranges = Vec::new();
         let mut code = 0;
         let mut at = 0;
         while at < bytes.len() {
@@ -173,7 +180,10 @@ impl<T: bytemuck::Pod> Mapping<T> {
             let next = starts.get(code + 1).map_or(bytes.len(), |(n, _)| n * unit);
             // Give the page that straddles a boundary its own backing. A new
             // neighbour then only changes this page in an otherwise identical bake.
-            let end = (next / page * page).max(at + page).min(bytes.len());
+            let end = (next / page * page)
+                .max(at + page)
+                .min(bytes.len())
+                .min(at + page.max(1024 * 1024));
             let mut owner = starts[code].1.as_ref();
             for (_, other) in starts[code + 1..]
                 .iter()
@@ -187,8 +197,29 @@ impl<T: bytemuck::Pod> Mapping<T> {
                     break;
                 }
             }
+            ranges.push((at..end, owner));
+            at = end;
+        }
+
+        // Hash large bakes on the same worker pool as their geometry. Keep
+        // allocation and publication ordered so each new extent is stored once.
+        let digest = |(range, owner): &(Range<usize>, Option<&Arc<Blocks>>)| -> [u8; 32] {
+            if owner.is_some() {
+                Sha256::digest(&bytes[range.clone()]).into()
+            } else {
+                [0; 32]
+            }
+        };
+        let hashes: Vec<_> = if bytes.len() >= 1024 * 1024 && ranges.len() > 1 {
+            ranges.par_iter().map(digest).collect()
+        } else {
+            ranges.iter().map(digest).collect()
+        };
+        for ((range, owner), hash) in ranges.into_iter().zip(hashes) {
+            let at = range.start;
+            let end = range.end;
             let extent = owner
-                .map(|o| o.intern(&bytes[at..end], page, writer))
+                .map(|o| o.intern(hash, &bytes[range], page, writer))
                 .transpose()?;
             if extent
                 .as_ref()
@@ -206,7 +237,6 @@ impl<T: bytemuck::Pod> Mapping<T> {
                     );
                 }
             }
-            at = end;
         }
         Ok(view)
     }
