@@ -33,7 +33,7 @@ pub(crate) fn host_classes_of(v: &Value) -> Vec<String> {
 }
 
 pub(crate) fn is_template(p: &Value) -> bool {
-    p["primitive"] == "component"
+    super::presets::template_use(p) == Some("component")
 }
 
 /// A template's hosted role (`values.roles.host`): it is placed into a

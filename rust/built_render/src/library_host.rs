@@ -1107,7 +1107,7 @@ impl ComponentsProvider {
 
     #[classattr]
     fn label() -> &'static str {
-        "Components"
+        "Templates"
     }
 
     fn _model<'py>(&self, py: Python<'py>, ctx: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
@@ -1237,6 +1237,9 @@ impl ComponentsProvider {
         for entry in components::library_items(ctx)? {
             out.append(loads(py,&s(py,&entry.to_string()))?)?;
         }
+        for entry in provider(py, "presets")?.call_method1("items", (ctx, true))?.try_iter()? {
+            out.append(entry?)?;
+        }
         let manifests = collections::manifests()?;
         // An imported family's copies, counted by its types' keys (as
         // its components' by template).
@@ -1333,6 +1336,10 @@ impl ComponentsProvider {
         let ui = ui(py)?;
         let key: String = item.get_item("key")?.extract()?;
         let win = ctx.getattr("win")?;
+        if item.contains("use_kind")? {
+            provider(py, "presets")?.call_method1("run", (ctx, verb, item, arg))?;
+            return Ok(());
+        }
         if key.starts_with("family:item:") {
             if verb == "stretch" {
                 return components::stretch_form(ctx, item);
@@ -2545,7 +2552,8 @@ impl LibrarySheet {
             st.set_item("items", cached.get_item(3)?)?;
             return Ok((cached.get_item(1)?, cached.get_item(2)?.cast_into::<PyDict>()?));
         }
-        let active = provider(py, &tab)?.call_method1("items", (&lctx,))?;
+        let prov = provider(py, &tab)?;
+        let active = if tab == "presets" { prov.call_method1("items", (&lctx, false))? } else { prov.call_method1("items", (&lctx,))? };
         let mut n = 0;
         for entry in active.try_iter()? {
             let src = entry?.get_item("source")?;
@@ -2825,7 +2833,9 @@ impl LibrarySheet {
                 blocks.call_method1("append", (loads(py, &s(py, &b.to_string()))?,))?;
             }
         }
-        let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false) || (r.contains("type_item").unwrap_or(false) && !r.get_item("source").is_ok_and(|s| s.eq("bundled").unwrap_or(false))))) { "More profiles and details come as packs: Import pack…" } else {
+        let hint = if faceted && !e.is_none() && e.contains("use_kind")? {
+            "Select members in the model, then choose a template to apply"
+        } else if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false) || (r.contains("type_item").unwrap_or(false) && !r.get_item("source").is_ok_and(|s| s.eq("bundled").unwrap_or(false))))) { "More profiles and details come as packs: Import pack…" } else {
             // What a click does, as the listed rows do it: an item with
             // types shows them; any other is placed or used.
             let (mut typed, mut plain) = (0usize, 0usize);
@@ -2887,6 +2897,9 @@ impl LibrarySheet {
 
     fn _component_detail(slf: &Bound<'_, Self>, d: &Bound<'_, PyAny>, prov: &Bound<'_, PyAny>, ctx: &Bound<'_, PyAny>, e: &Bound<'_, PyAny>) -> PyResult<()> {
         let py = slf.py();
+        if e.contains("use_kind")? {
+            return Ok(());
+        }
         let lctx = ctx_of(py, &ctx.getattr("win")?, slf.getattr("view")?.as_any())?;
         let got = prov.call_method1("inspector", (&lctx, e))?;
         if !got.is_none() {
@@ -3374,7 +3387,7 @@ fn install(win: &Bound<'_, PyAny>) -> PyResult<()> {
         }
     }
     win.setattr("_lib_actions", actions)?;
-    let comp = crate::shell_commands::make(win, &s(py, "Components"), Some(opener("components")?), None, false, false)?;
+    let comp = crate::shell_commands::make(win, &s(py, "Templates"), Some(opener("components")?), None, false, false)?;
     win.setattr("_act_library_components", comp)?;
     Ok(())
 }

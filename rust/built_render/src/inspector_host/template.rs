@@ -157,6 +157,10 @@ pub(super) fn action(
             let master = session.getattr("master")?;
             let frame = master.getattr("xform")?;
             master.setattr("xform", vp.getattr("_template_master_frame")?)?;
+            let inspector = session.getattr("inspector")?;
+            let assembly_name = if inspector.get_item("use")?.eq("assembly")? {
+                Some(inspector.get_item("template")?.get_item("name")?.extract::<String>()?)
+            } else { None };
             let result = api.call_method1("template_edit_done", (&session,));
             let reply = match result {
                 Ok(reply) if reply.get_item("ok")?.is_truthy()? => reply,
@@ -176,6 +180,8 @@ pub(super) fn action(
             vp.call_method0("end_group_edit")?;
             if let Ok(msg) = reply.get_item("toast") {
                 vp.call_method1("flash_status", (msg,))?;
+            } else if let Some(name) = assembly_name {
+                vp.call_method1("flash_status", (format!("Saved {name}"),))?;
             } else {
                 let name = master.getattr("name")?;
                 vp.call_method1("flash_status", (format!(

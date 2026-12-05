@@ -189,7 +189,7 @@ pub(crate) fn library_items(py: Python<'_>, ctx: &Bound<'_, PyAny>) -> PyResult<
     let mut out = Vec::new();
     for f in found(ctx)? {
         // Component templates are Components (library_host/components.rs).
-        if super::components::is_template(&f.row) {
+        if super::presets::template_use(&f.row).is_some() {
             continue;
         }
         let uid = f.row["uid"].as_str().unwrap_or("").to_owned();

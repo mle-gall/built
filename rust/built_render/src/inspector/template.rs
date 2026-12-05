@@ -1006,16 +1006,35 @@ impl Editor {
                         r["takes"] = json!(v);
                         op(out, "role_set", &role["key"], r);
                     }
-                    kit::prop_row(ui, "Many", match label(&role["count"]) {
-                        "one" => "one member",
-                        _ => "any number · none is fine",
-                    });
-                    kit::prop_row(ui, "Files as", label(&role["files_as"]["class"]));
-                    kit::prop_row(ui, "Relation", match label(&role["relation"]) {
-                        "part_of" => "part of the assembly",
-                        "meets" => "meets it",
-                        other => other,
-                    });
+                    let mut edited = role.clone();
+                    if let Some(name) = field(ui, "Role name", label(&role["name"]), &Vocabulary::default()) {
+                        edited["name"] = json!(name);
+                    }
+                    for (title, key, values, labels) in [
+                        ("Count", "count", ["one", "many"], ["One", "Many"]),
+                        ("Relation", "relation", ["meets", "part_of"], ["Meets", "Part of"]),
+                    ] {
+                        let current = usize::from(role[key] == values[1]);
+                        let mut chosen = current;
+                        kit::property_control(ui, title, |ui| kit::choice(ui, key, &mut chosen, &labels));
+                        if chosen != current { edited[key] = json!(values[chosen]); }
+                    }
+                    if edited["relation"] == "part_of" {
+                        if let Some(class) = field(ui, "Files as", label(&role["files_as"]["class"]), &Vocabulary::default()) {
+                            edited["files_as"]["class"] = json!(class);
+                        }
+                    } else if edited["count"] == "many" {
+                        if let Some(source) = field(ui, "From role", label(&role["from"]), &Vocabulary::default()) {
+                            if source.trim().is_empty() { edited.as_object_mut().unwrap().remove("from"); }
+                            else { edited["from"] = json!(source.trim()); }
+                        }
+                    }
+                    if let Some(order) = field(ui, "Order", &role["order"].as_i64().unwrap_or(i as i64).to_string(), &Vocabulary::default()) {
+                        if let Ok(n) = order.parse::<i64>() { edited["order"] = json!(n); }
+                    }
+                    if edited != *role {
+                        op(out, "role_set", &role["key"], edited);
+                    }
                 }
             });
         }
