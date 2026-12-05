@@ -209,6 +209,21 @@ fn kind(t: &str) -> (&'static str, &'static str, &'static str) {
     TYPES.iter().copied().find(|k| k.0 == t).unwrap_or(("", "Use", ""))
 }
 
+/// The footer's words for what a click on a row does, as the rows do it
+/// (`tile`): an item with types shows them on a click, and a double-click,
+/// Enter or a drag places; any other item is placed (components) or used
+/// on a click. `typed` and `plain` count the listed items of each sort.
+pub fn click_hint(t: &str, typed: usize, plain: usize) -> &'static str {
+    let places = matches!(t, "components" | "families");
+    match (typed > 0, plain > 0) {
+        (true, false) => "Click an item to see its types · double-click, Enter or drag a type to place · Esc back to the model",
+        (true, true) if places => "Click or drag to place · an item with types shows them on a click, double-click to place · Esc back to the model",
+        (true, true) => "Click to use · an item with types shows them on a click, double-click to place · Esc back to the model",
+        _ if places => "Click or drag to place · … for actions · Esc back to the model",
+        _ => "Click to use · … for actions · Esc back to the model",
+    }
+}
+
 /// The verbs of a type, (id, label).
 pub fn verbs_of(t: &str) -> Vec<(String, String)> {
     let apply = kind(t).1;
@@ -986,6 +1001,18 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_footer_says_what_a_click_on_a_row_does() {
+        // A typed component's click shows its types (tile: "placeable"
+        // without a Use verb): the footer never promises it places.
+        assert!(click_hint("components", 0, 4).starts_with("Click or drag to place"));
+        let mixed = click_hint("components", 1, 4);
+        assert!(mixed.contains("an item with types shows them on a click"), "{mixed}");
+        assert!(click_hint("components", 3, 0).starts_with("Click an item to see its types"));
+        assert_eq!(click_hint("profiles", 5, 0), click_hint("components", 3, 0), "one wording across kinds");
+        assert!(click_hint("materials", 0, 9).starts_with("Click to use"));
+    }
+
     use super::*;
 
     fn it(key: &str, name: &str, source: &str, category: &str, uses: i64) -> Item {

@@ -2825,7 +2825,17 @@ impl LibrarySheet {
                 blocks.call_method1("append", (loads(py, &s(py, &b.to_string()))?,))?;
             }
         }
-        let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false) || (r.contains("type_item").unwrap_or(false) && !r.get_item("source").is_ok_and(|s| s.eq("bundled").unwrap_or(false))))) { "More profiles and details come as packs: Import pack…" } else if prov_id == "profiles" { "Click an item to see its types · double-click, Enter or drag a type to place · Esc back to the model" } else if matches!(prov_id.as_str(), "components" | "families") { "Click or drag to place · … for actions · Esc back to the model" } else { "Click to use · … for actions · Esc back to the model" };
+        let hint = if prov_id == "profiles" && !st.get_item("items")?.call_method0("values")?.try_iter()?.any(|r| r.is_ok_and(|r| r.contains("profile_preset").unwrap_or(false) || (r.contains("type_item").unwrap_or(false) && !r.get_item("source").is_ok_and(|s| s.eq("bundled").unwrap_or(false))))) { "More profiles and details come as packs: Import pack…" } else {
+            // What a click does, as the listed rows do it: an item with
+            // types shows them; any other is placed or used.
+            let (mut typed, mut plain) = (0usize, 0usize);
+            for e in items.try_iter()? {
+                let e = e?;
+                let has = e.call_method1("get", ("types",)).is_ok_and(|t| t.is_truthy().unwrap_or(false));
+                if has { typed += 1 } else { plain += 1 }
+            }
+            crate::library_view::click_hint(&prov_id, typed, plain)
+        };
         let links = PyList::empty(py);
         if prov_id == "profiles" {
             for (id, label) in [("typeact:new", "New profile…"), ("typeact:import", "Import drawing…")] {
