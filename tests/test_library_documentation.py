@@ -108,8 +108,11 @@ def test_items_install_with_the_rows_all_or_none(win, tmp_path):
     act(win, "focus", shown["Member list"]["id"])
     rows = {r[0]: r[1] for b in frame(win)["detail"]["blocks"] if b["kind"] == "kv" for r in b["rows"]}
     assert rows["Lists"] == "class == 'IfcBeam'" and rows["Columns"] == "Mark, Type"
-    # Nothing to apply (Enter does not copy it): Copy to… keeps it in the model.
-    assert "apply" not in schedules[0]["verbs"] and "copyto" in schedules[0]["verbs"]
+    # A schedule is placed on the sheet in front (K2); Copy to… keeps it in
+    # the model. A set recipe has nothing to apply.
+    assert "apply" in schedules[0]["verbs"] and "copyto" in schedules[0]["verbs"]
+    recipes = [i for i in L.library_items("recipes", scene) if i["source"] == "mine"]
+    assert "apply" not in recipes[0]["verbs"]
 
 
 def test_items_only_pack_into_the_model_is_one_step(win, tmp_path):
