@@ -113,9 +113,84 @@ fn catalogue(kind: &str) -> &'static [Row] {
     }
 }
 
-const SHEET: &[Row] = &[("name", "Name", F::Text), ("paper", "Paper", F::Pick(PAPERS)),
+const SHEET: &[Row] = &[("number", "Number", F::Text), ("name", "Title", F::Text), ("paper", "Paper", F::Pick(PAPERS)),
     ("landscape", "Landscape", F::Check), ("margin_mm", "Margin", F::Num("mm")),
     ("border", "Sheet border", F::Check), ("border_mm", "Border pen", F::Num("mm"))];
+
+/// The sheet record's actions (docs/documentation.md §1.1, §6): issue,
+/// start the next revision, show an issued revision on the paper.
+const RECORD: &[Row] = &[("issue", "Issue", F::Button), ("rev_start", "Start", F::Button),
+    ("compare", "Show", F::Button)];
+
+/// A revision's date as the record keeps it (ISO), shown as it is.
+fn rev_line(r: &J) -> String {
+    let date = r["date"].as_str().unwrap_or("");
+    let purpose = clean(r["purpose"].as_str().unwrap_or(""));
+    if r["issue"].as_str().unwrap_or("").is_empty() {
+        return crate::ui::tr("In progress");
+    }
+    if purpose.is_empty() { date.to_string() } else { format!("{date} · {purpose}") }
+}
+
+/// The Record and Revisions sections of the sheet (nothing selected).
+fn record_sections(doc: &Snapshot) -> Vec<(String, Vec<(String, String)>)> {
+    let tr = crate::ui::tr;
+    let rec = &doc.choices["record"];
+    let f = &doc.fields;
+    let mut status = rec["word"].as_str().map(tr).unwrap_or_default();
+    if rec["missing"].as_bool() == Some(true) {
+        status = tr("Issued drawing missing");
+    }
+    if let Some(shown) = rec["compare"].as_str().filter(|r| !r.is_empty()) {
+        status = tr("Showing {rev} as issued").replace("{rev}", shown);
+    }
+    let lost = rec["lost"].as_u64().unwrap_or(0);
+    if lost > 0 {
+        status = format!("{status} · {}", tr("Lost {n}").replace("{n}", &lost.to_string()));
+    }
+    let set = f["set"].as_str().filter(|s| !s.is_empty()).map(clean).unwrap_or_else(|| tr("Not in a set"));
+    let made = match &f["made_by"] {
+        J::Object(m) => format!("{} · {}", clean(m.get("rule").and_then(J::as_str).unwrap_or("")),
+                                clean(m.get("object").and_then(J::as_str).unwrap_or(""))),
+        _ => tr("By hand"),
+    };
+    let record = vec![(tr("Status"), status), (tr("Set"), set), (tr("Made by"), made)];
+    let mut revs: Vec<(String, String)> = f["revisions"].as_array().into_iter().flatten()
+        .map(|r| (clean(r["rev"].as_str().unwrap_or("")), rev_line(r))).collect();
+    if revs.is_empty() {
+        revs.push((String::new(), tr("Not issued yet")));
+    }
+    let state = rec["state"].as_str().unwrap_or("never");
+    let next = rec["next"].as_str().unwrap_or("P01");
+    let rev = rec["rev"].as_str().unwrap_or("");
+    let label = |key: &str| -> String {
+        match key {
+            "issue" => tr(if state == "open" { "Issue {rev}…" } else { "Issue {rev}…" })
+                .replace("{rev}", if state == "open" { rev } else { next }),
+            "rev_start" => tr("Start {rev}").replace("{rev}", next),
+            _ => {
+                let shown = rec["compare"].as_str().unwrap_or("");
+                if shown.is_empty() {
+                    tr("Show {rev}").replace("{rev}", rec["last_issued"].as_str().unwrap_or(""))
+                } else {
+                    tr("Show now")
+                }
+            }
+        }
+    };
+    for (key, _, _) in RECORD {
+        let offered = match *key {
+            // An issued sheet starts its next revision before it changes.
+            "issue" => state != "issued",
+            "rev_start" => state == "issued",
+            _ => state == "open" && rec["last_issued"].as_str().is_some_and(|r| !r.is_empty()),
+        };
+        if offered {
+            revs.push((label(key), format!("{ED}button{ED}sheet:{key}")));
+        }
+    }
+    vec![(tr("Record"), record), (tr("Revisions"), revs)]
+}
 
 pub(crate) fn title_of(kind: &str) -> &'static str {
     match kind {
@@ -226,7 +301,11 @@ pub fn sections(doc: &Snapshot, selection: &[u64]) -> (String, Vec<(String, Vec<
     match items.as_slice() {
         [] => {
             let rows = SHEET.iter().filter_map(|r| row(doc, "sheet", &doc.fields, r)).collect();
-            (crate::ui::tr("Sheet"), vec![(String::new(), rows)])
+            let mut sections = vec![(String::new(), rows)];
+            if doc.choices["record"].is_object() {
+                sections.extend(record_sections(doc));
+            }
+            (crate::ui::tr("Sheet"), sections)
         }
         [item] => {
             let fields = &item.data["fields"];
@@ -286,7 +365,7 @@ pub fn edit(doc: &Snapshot, fid: &str, raw: &str) -> Option<String> {
         return Some(format!("set{SEP}{owner}{SEP}{}", json!({"campos": rows})));
     }
     let table = if kind == "sheet" { SHEET } else { catalogue(kind) };
-    let (_, _, f) = table.iter().find(|(n, _, _)| *n == field)?;
+    let (_, _, f) = table.iter().chain(if kind == "sheet" { RECORD } else { &[] }).find(|(n, _, _)| *n == field)?;
     let value = match f {
         F::Num(_) => json!(parse_num(raw)?),
         F::Int => json!(parse_num(raw)?.round() as i64),
@@ -345,6 +424,36 @@ mod tests {
         assert_eq!(edit(&d, "sheet:paper", "0").unwrap(), "sheet\u{1f}{\"paper\":\"A4\"}");
         assert_eq!(edit(&d, "sheet:name", "Plans"), None);              // unchanged: nothing
         assert_eq!(edit(&d, "sheet:margin_mm", "12,5 mm").unwrap(), "sheet\u{1f}{\"margin_mm\":12.5}");
+    }
+
+    #[test]
+    fn the_sheet_record_and_its_revision_actions() {
+        let page = |state: &str, compare: &str| Snapshot::parse(&format!(r#"{{"key":7,"size":[420,297],"margin":10,
+            "border":{{"on":false}},"guides":{{"v":[],"h":[]}},
+            "fields":{{"name":"Plans","number":"A-101","made_by":null,
+              "revisions":[{{"rev":"P01","issue":"001","date":"2026-12-05","purpose":"For comment"}},
+                           {{"rev":"P02","issue":"","date":"","purpose":""}}]}},
+            "choices":{{"record":{{"word":"Changed since P01","state":"{state}","rev":"P02","next":"P03",
+              "last_issued":"P01","compare":"{compare}","lost":0,"missing":false}}}},"items":[]}}"#)).unwrap();
+        let d = page("open", "");
+        let (_, secs) = sections(&d, &[]);
+        assert!(secs[0].1.iter().any(|(l, v)| l == "Number" && v.ends_with("A-101")));
+        let record = &secs[1].1;
+        assert!(record.contains(&("Made by".into(), "By hand".into())));
+        assert!(record.contains(&("Set".into(), "Not in a set".into())));
+        let revs = &secs[2].1;
+        assert!(revs.contains(&("P01".into(), "2026-12-05 · For comment".into())));
+        assert!(revs.contains(&("P02".into(), "In progress".into())));
+        let buttons: Vec<&str> = revs.iter().filter(|(_, v)| v.contains("button")).map(|(l, _)| l.as_str()).collect();
+        assert_eq!(buttons, ["Issue P02…", "Show P01"]);
+        assert_eq!(edit(&d, "sheet:issue", "").unwrap(), "issue\u{1f}sheet");
+        // Issued: the next revision starts first; comparing says so.
+        let (_, secs) = sections(&page("issued", ""), &[]);
+        let buttons: Vec<&str> = secs[2].1.iter().filter(|(_, v)| v.contains("button")).map(|(l, _)| l.as_str()).collect();
+        assert_eq!(buttons, ["Start P03"]);
+        let (_, secs) = sections(&page("open", "P01"), &[]);
+        assert!(secs[1].1.contains(&("Status".into(), "Showing P01 as issued".into())));
+        assert_eq!(edit(&d, "sheet:number", "A-102").unwrap(), "sheet\u{1f}{\"number\":\"A-102\"}");
     }
 
     #[test]

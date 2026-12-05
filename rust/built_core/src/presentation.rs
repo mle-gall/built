@@ -293,6 +293,7 @@ pub(crate) fn make_plan<'py>(
     let old = activate_section(scene, plane, add_plane)?;
     add_item(&scene.getattr("saved_views")?, view)?;
     if !sheet.is_none() {
+        crate::sheets::issues::settle_new_sheet(scene, sheet)?;
         add_item(&scene.getattr("compositions")?, sheet)?;
     }
     Ok(old)

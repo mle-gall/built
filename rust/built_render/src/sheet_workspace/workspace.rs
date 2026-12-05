@@ -159,6 +159,7 @@ impl Workspace {
             "_anchor_memo",
             "_holds",
             "_tried",
+            "_comparing",
         ] {
             s.setattr(key, PyDict::new(py))?;
         }
@@ -294,6 +295,9 @@ impl Workspace {
         Ok(out.unbind())
     }
     fn _run(s: &Bound<'_, Self>, inner: &Obj<'_>) -> PyResult<()> {
+        if Self::_issued_gate(s, inner)? {
+            return Ok(());
+        }
         s.call_method1(
             "_execute",
             (s.py()
@@ -445,11 +449,15 @@ impl Workspace {
         let composer = s.getattr("composer")?;
         let ground = ground(s)?;
         let sheet = composer.getattr("comp")?;
-        let profiles =
-            ground.call_method1("profiles", (&sheet, composer.call_method0("_scene")?))?;
+        let scene = composer.call_method0("_scene")?;
+        let profiles = ground.call_method1("profiles", (&sheet, &scene))?;
+        let choices = s.call_method0("_choices")?;
+        if let Err(e) = Self::_record_choices(s, &sheet, &scene, &choices) {
+            e.print(py);
+        }
         let page = py.import("built_core")?.call_method1(
             "sheet_page_json",
-            (sheet, profiles, s.call_method0("_choices")?),
+            (&sheet, profiles, choices, &scene),
         )?;
         if !page.eq(s.getattr("_page")?)? {
             s.setattr("_page", &page)?;
@@ -461,6 +469,196 @@ impl Workspace {
             renderer.call_method1("page_edit_text", (edit,))?;
         }
         Ok(())
+    }
+    /// The sheet record for the inspector: status, revision state, the
+    /// revision shown in place of the current drawing, the store.
+    fn _record_choices(s: &Bound<'_, Self>, sheet: &Obj<'_>, scene: &Obj<'_>, choices: &Obj<'_>) -> PyResult<()> {
+        let py = s.py();
+        let view = s.getattr("view")?;
+        let rec = crate::sheet_redraw::record::sheet_status(&view, sheet)?.copy()?;
+        let core = py.import("built_core")?;
+        rec.set_item("store", core.call_method1("sheet_issued_store", (scene,))?)?;
+        let issued: Vec<(String, String)> = core.call_method1("sheet_issued_revisions", (scene, sheet))?.extract()?;
+        rec.set_item("last_issued", issued.last().map(|(r, _)| r.clone()).unwrap_or_default())?;
+        let shown = s.getattr("_comparing")?.call_method1("get", (sheet.getattr("_doc_key")?, ""))?;
+        rec.set_item("compare", shown)?;
+        choices.set_item("record", rec)
+    }
+    /// Answer the inspector's record buttons and the Q3 prompt.
+    fn _record_action(s: &Bound<'_, Self>, verb: &str) -> PyResult<()> {
+        let py = s.py();
+        let comp = s.getattr("composer")?;
+        let sheet = comp.getattr("comp")?;
+        if sheet.is_none() {
+            return Ok(());
+        }
+        let core = py.import("built_core")?;
+        let scene = comp.call_method0("_scene")?;
+        let tr = |t: &str| -> PyResult<String> { py.import("built_core.i18n")?.call_method1("tr", (t,))?.extract() };
+        match verb {
+            "issue" => {
+                let (state, rev, _, next): (String, String, String, String) =
+                    core.call_method1("sheet_rev_brief", (&sheet,))?.extract()?;
+                let label = if state == "open" { rev } else { next };
+                let number: String = sheet.getattr("number")?.extract()?;
+                s.setattr("_pending", ("issue", &sheet))?;
+                s.setattr(
+                    "_prompt",
+                    (
+                        tr("Issue {number} as {rev}?")?.replace("{number}", &number).replace("{rev}", &label),
+                        tr("The page is kept as it prints now. Its paper shows this drawing until the next revision starts. Purpose (for comment, for construction…):")?,
+                        "",
+                        vec![("issue", tr("Issue")?), ("cancel", tr("Cancel")?)],
+                    ),
+                )?;
+            }
+            "rev_start" => {
+                let kw = PyDict::new(py);
+                kw.set_item("sheet", &sheet)?;
+                let reply = py.import("built_core.command_protocol")?.getattr("run")?
+                    .call((Self::_history(s)?, "sheet_rev_start"), Some(&kw))?;
+                if let Some(rev) = reply.get_item("rev").ok().filter(|r| !r.is_none()) {
+                    Self::flash(s, &tr("Started {rev}: the sheet follows the model again")?.replace("{rev}", &rev.str()?.to_string()), 4000)?;
+                }
+                s.setattr("_page", py.None())?;
+            }
+            "compare" => {
+                let key = sheet.getattr("_doc_key")?;
+                let comparing = s.getattr("_comparing")?;
+                let view = s.getattr("view")?;
+                let shown = view.getattr_opt("_sheet_compare")?.filter(|d| !d.is_none());
+                let shown = match shown {
+                    Some(d) => d,
+                    None => {
+                        let d = PyDict::new(py).into_any();
+                        view.setattr("_sheet_compare", &d)?;
+                        d
+                    }
+                };
+                if comparing.contains(&key)? {
+                    comparing.del_item(&key)?;
+                    shown.del_item(&key)?;
+                } else {
+                    let issued: Vec<(String, String)> = core.call_method1("sheet_issued_revisions", (&scene, &sheet))?.extract()?;
+                    if let Some((rev, member)) = issued.last() {
+                        comparing.set_item(&key, rev)?;
+                        shown.set_item(&key, member)?;
+                        Self::flash(s, &tr("The paper shows {rev} as issued")?.replace("{rev}", rev), 4000)?;
+                    }
+                }
+                // A new dict: the redraw plan sees the change.
+                view.setattr("_sheet_compare", shown.call_method0("copy")?)?;
+                s.setattr("_page", py.None())?;
+                s.setattr("_content", PyDict::new(py))?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    /// Issue the sheet (the prompt answered).
+    fn _issue(s: &Bound<'_, Self>, sheet: &Obj<'_>, purpose: &str) -> PyResult<()> {
+        let py = s.py();
+        let comp = s.getattr("composer")?;
+        let parent = comp.getattr("_window")?;
+        let kw = PyDict::new(py);
+        kw.set_item("purpose", purpose.trim())?;
+        kw.set_item("ground", ground(s)?)?;
+        kw.set_item("doc_path", parent.getattr("_current_path").ok())?;
+        kw.set_item("providers", parent.getattr("_ext_sheet_annots").ok())?;
+        let reply = py.import("built_render.sheet_frames")?.getattr("issue_sheets")?.call(
+            (s.getattr("view")?, Self::_history(s)?, PyList::new(py, [sheet])?),
+            Some(&kw),
+        );
+        let tr = |t: &str| -> PyResult<String> { py.import("built_core.i18n")?.call_method1("tr", (t,))?.extract() };
+        match reply {
+            Ok(r) if r.get_item("ok")?.is_truthy()? => {
+                let rev = r.get_item("revs")?.call_method0("values")?.try_iter()?.next().transpose()?;
+                let rev = rev.map(|v| v.str().map(|s| s.to_string())).transpose()?.unwrap_or_default();
+                let number: String = sheet.getattr("number")?.extract()?;
+                Self::flash(s, &tr("Issued {number} {rev}")?.replace("{number}", &number).replace("{rev}", &rev), 5000)?;
+            }
+            Ok(r) => {
+                let why = r.get_item("rejected")?;
+                Self::flash(s, &format!("{}: {}", tr("Not issued")?, why.str()?), 8000)?;
+            }
+            Err(e) => {
+                let msg = e.value(py).str()?.to_string();
+                e.print(py);
+                Self::flash(s, &format!("{}: {msg}", tr("Not issued")?), 8000)?;
+            }
+        }
+        s.setattr("_page", py.None())?;
+        s.setattr("_content", PyDict::new(py))?;
+        s.getattr("_sent")?.call_method1("pop", ("list", py.None()))?;
+        Ok(())
+    }
+    /// The sheet a sheet command changes: its own record, else the item's.
+    fn _edited_sheet<'p>(s: &Bound<'p, Self>, command: &Obj<'p>) -> PyResult<Option<Obj<'p>>> {
+        let class = s.py().import("built_core.composition")?.getattr("Composicion")?;
+        if let Some(children) = command.getattr_opt("commands")? {
+            for c in children.try_iter()? {
+                if let Some(sheet) = Self::_edited_sheet(s, &c?)? {
+                    return Ok(Some(sheet));
+                }
+            }
+            return Ok(None);
+        }
+        for attr in ["comp", "item"] {
+            if let Some(v) = command.getattr_opt(attr)? {
+                if v.is_instance(&class)? {
+                    return Ok(Some(v));
+                }
+            }
+        }
+        Ok(Some(s.getattr("composer")?.getattr("comp")?).filter(|c| !c.is_none()))
+    }
+    /// Whether a command changes only what never prints (a lock, guides).
+    #[staticmethod]
+    fn _unprinted(command: &Obj<'_>) -> PyResult<bool> {
+        if let Some(children) = command.getattr_opt("commands")? {
+            for c in children.try_iter()? {
+                if !Self::_unprinted(&c?)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+        let Some(after) = command.getattr_opt("after")? else { return Ok(false) };
+        for k in after.try_iter()? {
+            if !matches!(k?.extract::<String>()?.as_str(), "locked" | "guides_v" | "guides_h") {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    /// An issued sheet changes only in its next revision: the first hand
+    /// edit asks to start it (once per sheet: after that it is open).
+    fn _issued_gate(s: &Bound<'_, Self>, inner: &Obj<'_>) -> PyResult<bool> {
+        let py = s.py();
+        let Some(sheet) = Self::_edited_sheet(s, inner)? else { return Ok(false) };
+        let (state, rev, _, next): (String, String, String, String) =
+            py.import("built_core")?.call_method1("sheet_rev_brief", (&sheet,))?.extract()?;
+        if state != "issued" || Self::_unprinted(inner)? {
+            return Ok(false);
+        }
+        let tr = |t: &str| -> PyResult<String> { py.import("built_core.i18n")?.call_method1("tr", (t,))?.extract() };
+        let number: String = sheet.getattr("number")?.extract()?;
+        s.setattr("_pending", ("rev", &sheet, inner))?;
+        s.setattr(
+            "_prompt",
+            (
+                tr("{number} is issued as {rev}")?.replace("{number}", &number).replace("{rev}", &rev),
+                tr("Changing it starts revision {next}. Until then its paper stays as issued.")?.replace("{next}", &next),
+                py.None(),
+                vec![("rev", tr("Start {next} and change")?.replace("{next}", &next)), ("cancel", tr("Cancel")?)],
+            ),
+        )?;
+        // The page shows the sheet as it is, not as the gesture left it.
+        s.setattr("_page", py.None())?;
+        if let Some(r) = renderer(&s.getattr("view")?).filter(|r| r.hasattr("page_drop_preview").unwrap_or(false)) {
+            r.call_method0("page_drop_preview")?;
+        }
+        Ok(true)
     }
     fn _choices(s: &Bound<'_, Self>) -> PyResult<Py<PyDict>> {
         let py = s.py();
@@ -1663,11 +1861,37 @@ impl Workspace {
             } else {
                 "▯"
             };
-            rows.push((
-                c.getattr("name")?,
-                format!("{} {shape} · {n} {}", c.getattr("paper")?.str()?, crate::settings_rows::tr(s.py(), if n == 1 { "item" } else { "items" })?),
-                c.is(&cur),
-            ));
+            // Number and title; the revision and status after the paper
+            // (docs/documentation.md §6, the register; its tree is U1).
+            let number: String = c.getattr("number")?.extract().unwrap_or_default();
+            let title = c.getattr("name")?.str()?.to_string();
+            let name = if number.is_empty() { title } else { format!("{number}  {title}") };
+            let mut sub = format!("{} {shape} · {n} {}", c.getattr("paper")?.str()?, crate::settings_rows::tr(s.py(), if n == 1 { "item" } else { "items" })?);
+            let view = s.getattr("view")?;
+            if !view.is_none() {
+                if let Ok(st) = crate::sheet_redraw::record::sheet_status(&view, &c) {
+                    let rev: String = st.as_any().get_item("rev")?.extract()?;
+                    let key: String = st.as_any().get_item("key")?.extract()?;
+                    if !rev.is_empty() && key != "changed" {
+                        // The revision says more than the item count here.
+                        sub = format!("{} {shape} · {rev}", c.getattr("paper")?.str()?);
+                    } else if key == "changed" {
+                        // "Changed since P02" names the revision already.
+                        sub = format!("{} {shape}", c.getattr("paper")?.str()?);
+                    }
+                    if st.as_any().get_item("missing")?.is_truthy()? {
+                        sub.push_str(&format!(" · {}", crate::settings_rows::tr(s.py(), "Issued drawing missing")?));
+                    } else if key != "up_to_date" {
+                        let word: String = st.as_any().get_item("word")?.extract()?;
+                        let word = match word.strip_prefix("Changed since ") {
+                            Some(r) => crate::settings_rows::tr(s.py(), "Changed since {rev}")?.replace("{rev}", r),
+                            None => crate::settings_rows::tr(s.py(), &word)?,
+                        };
+                        sub.push_str(&format!(" · {word}"));
+                    }
+                }
+            }
+            rows.push((name, sub, c.is(&cur)));
         }
         Ok(PyTuple::new(s.py(), rows)?.unbind())
     }
@@ -1801,6 +2025,17 @@ impl Workspace {
                     i32::from(auto),
                 )?,
                 item(
+                    "Issued drawings in folder",
+                    s.getattr("_toggle_store")?,
+                    "",
+                    "",
+                    i32::from(
+                        py.import("built_core")?
+                            .call_method1("sheet_issued_store", (s.getattr("composer")?.call_method0("_scene")?,))?
+                            .eq("folder")?,
+                    ),
+                )?,
+                item(
                     "Back to the model",
                     s.getattr("_back_to_model")?,
                     "",
@@ -1814,6 +2049,26 @@ impl Workspace {
             cluster.unbind(),
             PyList::new(py, [("Zoom", zoom), ("Sheet", sheet)])?.unbind(),
         ))
+    }
+    /// Where issued drawings are kept (docs/documentation.md §9 Q5): inside
+    /// the model file, or next to it in `<name> issued/`. They move at the
+    /// next save.
+    fn _toggle_store(s: &Bound<'_, Self>) -> PyResult<()> {
+        let py = s.py();
+        let scene = s.getattr("composer")?.call_method0("_scene")?;
+        let folder = py.import("built_core")?.call_method1("sheet_issued_store", (&scene,))?.eq("folder")?;
+        let store = if folder { "file" } else { "folder" };
+        let kw = PyDict::new(py);
+        kw.set_item("store", store)?;
+        py.import("built_core.command_protocol")?.getattr("run")?
+            .call((Self::_history(s)?, "set_issued_store"), Some(&kw))?;
+        let text = if folder {
+            "Issued drawings go back inside the model file at the next save"
+        } else {
+            "Issued drawings move next to the model at the next save"
+        };
+        let text: String = py.import("built_core.i18n")?.call_method1("tr", (text,))?.extract()?;
+        Self::flash(s, &text, 6000)
     }
     fn _toggle_auto(s: &Bound<'_, Self>) -> PyResult<()> {
         Self::set_auto_render(
@@ -1937,6 +2192,7 @@ impl Workspace {
                 Self::_answer(s, bid, text)?;
             }
             "export" => Self::export(s, rest)?,
+            "issue" | "rev_start" | "compare" => Self::_record_action(s, verb)?,
             "zoom" => Self::zoom_to(s, rest)?,
             "fit" => Self::fit(s, false)?,
             _ => {}
@@ -1944,11 +2200,26 @@ impl Workspace {
         Self::_touch(s)
     }
     fn _answer(s: &Bound<'_, Self>, bid: &str, text: &str) -> PyResult<()> {
-        let _ = text;
         let pending = s.getattr("_pending")?;
         s.setattr("_pending", s.py().None())?;
         if bid == "del" && !pending.is_none() && pending.get_item(0)?.eq("del")? {
             Self::_delete_sheet(s, pending.get_item(1)?.extract()?)?;
+        }
+        if bid == "issue" && !pending.is_none() && pending.get_item(0)?.eq("issue")? {
+            Self::_issue(s, &pending.get_item(1)?, text)?;
+        }
+        if bid == "rev" && !pending.is_none() && pending.get_item(0)?.eq("rev")? {
+            let py = s.py();
+            let sheet = pending.get_item(1)?;
+            let kw = PyDict::new(py);
+            kw.set_item("sheet", &sheet)?;
+            py.import("built_core.command_protocol")?.getattr("run")?
+                .call((Self::_history(s)?, "sheet_rev_start"), Some(&kw))?;
+            // The edit that asked, now in the open revision.
+            Self::_run(s, &pending.get_item(2)?)?;
+        }
+        if bid != "del" {
+            s.setattr("_page", s.py().None())?;
         }
         Ok(())
     }

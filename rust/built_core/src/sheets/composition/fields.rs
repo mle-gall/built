@@ -53,7 +53,49 @@ pub(crate) fn field_key(py: Python<'_>, label: &str) -> PyResult<Option<&'static
     }
     Ok(None)
 }
-static TOKENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([A-Za-z_]+)\}").unwrap());
+static TOKENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([A-Za-z_][A-Za-z_.]*)\}").unwrap());
+/// The sheet record's fields a title block or text may name
+/// (docs/documentation.md §1.1): `{sheet.number}`, `{sheet.title}`,
+/// `{sheet.rev}`, `{sheet.rev_date}`, `{set.name}`, `{set.count}`,
+/// `{project.name}`, `{project.author}`.
+fn record_values(py: Python<'_>, comp: &Obj, scene: &Obj) -> PyResult<Vec<(&'static str, String)>> {
+    if comp.is_none() {
+        return Ok(Vec::new());
+    }
+    let revs = crate::sheets::issues::revisions(comp)?;
+    let last = revs.last();
+    let get = |k: &str| last.and_then(|r| r[k].as_str()).unwrap_or("").to_owned();
+    let set = string(comp, "set").unwrap_or_default();
+    let mut count = 0;
+    if !set.is_empty() && !scene.is_none() {
+        for s in scene.getattr("compositions")?.try_iter()? {
+            if string(&s?, "set").unwrap_or_default() == set {
+                count += 1;
+            }
+        }
+    }
+    let _ = py;
+    Ok(vec![
+        ("sheet.number", string(comp, "number").unwrap_or_default()),
+        ("sheet.title", string(comp, "name")?),
+        ("sheet.rev", get("rev")),
+        ("sheet.rev_date", get("date")),
+        ("set.name", set),
+        ("set.count", if count > 0 { count.to_string() } else { String::new() }),
+    ])
+}
+/// A row value naming record fields reads them (one level: `{sheet.number}`).
+fn with_record(text: String, record: &[(&'static str, String)]) -> String {
+    if !text.contains('{') {
+        return text;
+    }
+    TOKENS
+        .replace_all(&text, |caps: &regex::Captures| {
+            let k = caps[1].to_ascii_lowercase();
+            record.iter().find(|(n, _)| *n == k).map_or_else(|| caps[0].to_owned(), |(_, v)| v.clone())
+        })
+        .into_owned()
+}
 pub(super) fn install(m: &Bound<PyModule>) -> PyResult<()> {
     let py = m.py();
     let names = PyDict::new(py);
@@ -127,6 +169,7 @@ fn field_values<'p>(py: Python<'p>, frame_uid: &str) -> PyResult<Bound<'p, PyDic
         }
     }
     let block = comp.getattr("cajetin").ok().filter(|c| !c.is_none());
+    let record = record_values(py, &comp, &get("scene")?)?;
     let row = |key: &str| -> PyResult<String> {
         let Some(c) = block.as_ref() else {
             return Ok(String::new());
@@ -136,13 +179,13 @@ fn field_values<'p>(py: Python<'p>, frame_uid: &str) -> PyResult<Bound<'p, PyDic
             if field_key(py, &r.get_item(0)?.str()?.to_string())? == Some(key) {
                 let value = r.get_item(1)?;
                 return Ok(if value.is_truthy()? {
-                    value.str()?.to_string()
+                    with_record(value.str()?.to_string(), &record)
                 } else {
                     String::new()
                 });
             }
         }
-        string(c, key)
+        Ok(with_record(string(c, key)?, &record))
     };
     let mut scale = String::new();
     if let Some(f) = bound.or(main) {
@@ -174,10 +217,12 @@ fn field_values<'p>(py: Python<'p>, frame_uid: &str) -> PyResult<Bound<'p, PyDic
         ("autor", row("autor")?),
         (
             "lamina",
-            if title.is_empty() {
-                name.clone()
-            } else {
+            if !title.is_empty() {
                 title
+            } else if let Some((_, n)) = record.iter().find(|(k, n)| *k == "sheet.number" && !n.is_empty()) {
+                n.clone()
+            } else {
+                name.clone()
             },
         ),
         ("nombre", name),
@@ -210,6 +255,11 @@ fn field_values<'p>(py: Python<'p>, frame_uid: &str) -> PyResult<Bound<'p, PyDic
             out.set_item(name, &value)?;
         }
     }
+    for (k, v) in &record {
+        out.set_item(k, v)?;
+    }
+    out.set_item("project.name", out.get_item("proyecto")?)?;
+    out.set_item("project.author", out.get_item("autor")?)?;
     Ok(out)
 }
 #[pyfunction]

@@ -350,7 +350,8 @@ def test_sheet_list_add_duplicate_rename_reorder_delete(host):
     _act(host, "open\x1f0")
     assert ws.composer.comp is comps[0]
     rows = host.view.renderer.last("ui_set_sheet_list")[0]
-    assert rows[0][0] == first and rows[0][2] is True
+    # The register row: number, then title (docs/documentation.md §6).
+    assert rows[0][0] == f"{comps[0].number}  {first}" and rows[0][2] is True
 
 
 # ---- the inspector (built_render sheet_inspector.rs) --------------------------------

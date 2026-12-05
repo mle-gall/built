@@ -311,6 +311,15 @@ fn igz_write_prepared_inner<'p>(
     let api = api(py)?;
     let [payload, mut geom, large, mut survey]: [Obj<'p>; 4] = prepared.extract()?;
     let large = large.is_truthy()?;
+    // Issued drawings (sheets/issues.rs): archive members, or files for the
+    // folder next to the model, never part of the JSON document.
+    let (issued, issued_folder, issued_cleanup) = match payload.cast::<PyDict>() {
+        Ok(d) => {
+            let take = |k: &str| d.call_method1("pop", (k, py.None()));
+            (take("_issued_blobs")?, take("_issued_folder")?, take("_issued_cleanup")?)
+        }
+        Err(_) => (py.None().into_bound(py), py.None().into_bound(py), py.None().into_bound(py)),
+    };
     let kw = PyDict::new(py);
     if let Some(stream) = stream {
         kw.set_item("blobs", stream.getattr("blobs")?)?;
@@ -366,6 +375,9 @@ fn igz_write_prepared_inner<'p>(
         missing += s.getattr("missing")?.extract::<usize>()?;
     }
     blobs.call_method1("update", (survey,))?;
+    if !issued.is_none() {
+        blobs.call_method1("update", (&issued,))?;
+    }
     let data = PyDict::new(py);
     let version = if geom.is_truthy()? {
         3
@@ -461,6 +473,15 @@ fn igz_write_prepared_inner<'p>(
             api.call_method1("_write_atomic", (path, bytes))?
         }
     };
+    if !issued_folder.is_none() || !issued_cleanup.is_none() {
+        // The document is written: now the folder it keeps drawings in.
+        let target: std::path::PathBuf = path.extract()?;
+        crate::sheets::issues::after_save(
+            &target,
+            issued_folder.cast::<PyDict>().ok(),
+            issued_cleanup.extract::<Option<Vec<String>>>()?,
+        )?;
+    }
     let stats = PyDict::new(py);
     if publication.is_some() {
         stats.set_item("_written_stat", published)?;

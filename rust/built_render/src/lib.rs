@@ -2903,6 +2903,10 @@ impl Renderer {
     fn page_set(&mut self, snapshot: String) {
         if let Some(ui) = self.ui.as_mut() { ui.page.set(snapshot); }
     }
+    /// Put back the items a refused gesture moved (sheet_page `drop_preview`).
+    fn page_drop_preview(&mut self) {
+        if let Some(ui) = self.ui.as_mut() { ui.page.drop_preview(); }
+    }
     /// Texture ownership follows the document, including while its model is in front.
     fn page_cache_frames(&mut self, keys: Vec<u64>) {
         if let Some(ui) = self.ui.as_mut() {

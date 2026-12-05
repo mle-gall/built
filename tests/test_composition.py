@@ -309,7 +309,16 @@ class TestIgzPersistence:
         load_into(fresh, path)
         assert len(fresh.compositions) == 2
         a, b = fresh.compositions
-        assert a.to_dict() == _full_comp().to_dict()
+        # Opened, a sheet takes its number from its title block's sheet row,
+        # which then reads the number (docs/documentation.md §1.7).
+        expected = _full_comp().to_dict()
+        got = a.to_dict()
+        assert got.pop("number") == expected["cajetin"]["lamina"]
+        rows = {r[1] for r in got["cajetin"]["campos"]} ^ {r[1] for r in expected["cajetin"]["campos"]}
+        assert rows <= {"{sheet.number}", expected["cajetin"]["lamina"]}
+        got["cajetin"]["campos"] = expected["cajetin"]["campos"]
+        got["cajetin"]["lamina"] = expected["cajetin"]["lamina"]
+        assert got == expected
         assert b.name == "Lámina 2" and b.paper == "A3"
 
     def test_clear_drops_compositions(self):

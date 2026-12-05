@@ -901,6 +901,15 @@
    true
   ],
   [
+   "sheet_issues",
+   "None",
+   "dict",
+   {},
+   true,
+   true,
+   true
+  ],
+  [
    "custom_scales",
    "None",
    "list",
