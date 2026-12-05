@@ -294,8 +294,9 @@ def test_thousands_of_doors_place_their_symbols_in_bounded_slices():
         apply(h, "place_group", template=g.uid, _pending=g, basis=[[1, 0, 0], [0, 1, 0], [0, 0, 1]],
               offset=[(i % 100) * 1.2, (i // 100) * 1.5, 0])
     scene.section_planes = [SectionPlane(Vec3(0, 0, 1.2), Vec3(0, 0, 1), active=True)]
+    # Fine named: at 1:400 the default by scale is Coarse (owner Q6).
     frame = MarcoVista(view_key="std:top", cam_target=(60, 37, 0), w_mm=400, h_mm=280, scale_n=400,
-                       style="vectorial", x_mm=10, y_mm=10)
+                       style="vectorial", x_mm=10, y_mm=10, plan_symbols="fine")
     sheet = Composicion(name="Doors")
     sheet.frames.append(frame)
     scene.compositions.append(sheet)
