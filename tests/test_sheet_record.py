@@ -83,7 +83,6 @@ def test_today_sheets_open_numbered_from_their_title_block(tmp_path):
     load_into(back, path)
     a, b = back.compositions
     assert (a.number, b.number) == ("A-101", "S-2")
-    assert a.uid and b.uid and a.uid != b.uid
     # The block's sheet row now reads the record, so a renumber reaches the paper.
     row = next(r for r in a.cajetin.campos if r[1] == "{sheet.number}")
     assert row

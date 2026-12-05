@@ -321,13 +321,12 @@ pub(crate) fn settle_new_sheet(scene: &Obj<'_>, sheet: &Obj<'_>) -> PyResult<()>
     Ok(())
 }
 
-/// Today's sheets: a uid, and a number from the title block's sheet row
-/// (else `S-<index>`); the row then reads the number (`{sheet.number}`).
+/// Today's sheets: a number from the title block's sheet row (else
+/// `S-<index>`); the row then reads the number (`{sheet.number}`). The uid
+/// comes with the first issue (`sheet_issue`), so an open and a save
+/// without changes write the same file.
 pub(crate) fn migrate_sheet(sheet: &Obj<'_>, raw: &Bound<'_, PyDict>, index: usize) -> PyResult<()> {
     let py = sheet.py();
-    if uid_of(sheet)?.is_empty() {
-        sheet.setattr("uid", new_uid(py)?)?;
-    }
     if raw.contains("number")? {
         return Ok(());
     }
