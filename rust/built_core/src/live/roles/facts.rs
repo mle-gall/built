@@ -6,7 +6,7 @@ pub(super) fn bounds(mut points: impl Iterator<Item = DVec3>) -> Option<(DVec3, 
     Some(points.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p))))
 }
 
-pub(super) struct MemberFacts<'a> {
+pub(in crate::live) struct MemberFacts<'a> {
     pub member: &'a Member,
     pub rule: &'a Rule,
 }

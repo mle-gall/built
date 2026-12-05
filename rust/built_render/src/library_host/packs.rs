@@ -182,6 +182,33 @@ fn definitions<'p>(ctx: &Bound<'p, PyAny>, p: &Value, rows: &[Value]) -> PyResul
     Ok(defs)
 }
 
+fn ask_pieces(ctx:&Bound<'_,PyAny>,junction:&str,mut members:Vec<(String,String,u64)>) -> PyResult<()> {
+    let Some((uid,name,count))=members.pop() else {return Ok(())};
+    let py=ctx.py();
+    let held=ctx.clone().unbind();
+    let id=junction.to_owned();
+    let done=func(py,move |py,args| {
+        let choice=args.get_item(0)?.extract::<Option<String>>()?;
+        if let Some(choice)=choice {
+            let ctx=held.bind(py);
+            let kw=PyDict::new(py);
+            kw.set_item("junction",&id)?;
+            kw.set_item("member",&uid)?;
+            kw.set_item("choice",if choice=="Split into separate elements" {"split"} else {"keep"})?;
+            let reply=core(ctx,"interaction_pieces",&kw)?;
+            if !reply.get_item("ok")?.is_truthy()? {flash(ctx,&reason(&reply,"The pieces changed")?)?;}
+            notify(&ctx.getattr("vp")?)?;
+            ask_pieces(ctx,&id,members.clone())?;
+        }
+        Ok(none(py))
+    })?;
+    let kw=PyDict::new(py);
+    kw.set_item("done",done)?;
+    py.import("built_render.chrome_forms")?.call_method("ask_choice",
+        (ctx.getattr("win")?,"Cut member",format!("{name} has {count} pieces"),vec!["Keep as one element","Split into separate elements"]),Some(&kw))?;
+    Ok(())
+}
+
 /// Apply… a detail to the selected members (main first), embedding the
 /// detail and what it needs in the same step.
 pub(super) fn apply(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
@@ -244,6 +271,22 @@ pub(super) fn apply(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
         return flash(ctx, &reason(&reply, "The detail does not apply here")?);
     }
     notify(&ctx.getattr("vp")?)?;
+    if super::presets::template_use(p)==Some("interaction") {
+        cs(py)?.call_method1("close",(ctx.getattr("win")?,))?;
+        let uid:String=reply.get_item("uid")?.extract()?;
+        let rows=val(py,&api.call_method1("live_rows",(&scene,))?)?;
+        let groups=scene.call_method0("groups_by_uid")?;
+        let mut members=Vec::new();
+        if let Some(row)=rows.as_array().and_then(|rows|rows.iter().find(|r|r["uid"]==uid)) {
+            for c in row["contents"].as_array().into_iter().flatten() {
+                if let (Some(member),Some(count))=(c["on"].as_str(),c["pieces"].as_u64().filter(|n|*n>1)) {
+                    let name=groups.get_item(member)?.getattr("name")?.extract::<String>()?;
+                    members.push((member.to_owned(),name,count));
+                }
+            }
+        }
+        ask_pieces(ctx,&uid,members)?;
+    }
     flash(ctx, &if along.is_some() { format!("{} applied along the Repeat, on every copy", text(&p["name"])) } else { format!("{} applied", text(&p["name"])) })
 }
 

@@ -373,7 +373,9 @@ impl Compiled {
             let test = check["test"].as_str().ok_or("Expected a check condition")?;
             let condition = expr::Condition::parse(test)
                 .map_err(|e| format!("{name}: {} at {}", e.expected, e.at))?;
-            checks.push((name.into(), test.into(), condition));
+            if check["each"].is_null() || Template(p).use_kind() != "interaction" {
+                checks.push((name.into(), test.into(), condition));
+            }
         }
         let params = component::params(p);
         let mut fields = Fields::default();

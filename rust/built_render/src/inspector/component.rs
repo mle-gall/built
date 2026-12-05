@@ -54,6 +54,7 @@ pub(crate) fn class_words(name: &str) -> String {
 pub(super) fn cuts_words(cuts: &str) -> &'static str {
     match cuts {
         "recess" => "cuts a recess",
+        "interaction" => "changes assembly members",
         "none" => "cuts nothing",
         _ => "cuts an opening",
     }
@@ -141,6 +142,21 @@ impl Component {
                 self.detail_picker = false;
             }
         });
+        for question in h["piece_questions"].as_array().into_iter().flatten() {
+            kit::caption_plain(ui,&format!("{} · {} pieces", label(&question["name"]),question["count"]));
+            for (choice,title) in [("keep","Keep as one element"),("split","Split into separate elements")] {
+                if kit::row_link(ui,title).clicked() {
+                    send(out,"component.interaction_pieces",json!({"owners":owners,"junction":question["junction"],"member":question["uid"],"choice":choice}));
+                }
+            }
+        }
+        if now.is_some_and(|i| details[i]["cuts"] == "interaction") {
+            let enabled = h["default_interaction"] == h["detail"];
+            let action = if enabled { "Clear model default" } else { "Use for new placements in this model" };
+            if kit::row_link(ui, action).clicked() {
+                send(out, "component.interaction_default", json!({"owners":owners,"detail":if enabled {Value::Null} else {h["detail"].clone()},"fill":h["fill_class"],"host":h["host_class"]}));
+            }
+        }
         let host = label(&h["host"]);
         let words = h["problem"].as_str().unwrap_or_else(|| cuts_words(now.and_then(|i|details[i]["cuts"].as_str()).unwrap_or("")));
         let line = if host.is_empty() { words.to_owned() } else { format!("In {host} · {words}") };

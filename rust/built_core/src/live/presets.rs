@@ -312,6 +312,12 @@ impl Preset {
         {
             return Err("Invalid preset".into());
         }
+        if template::Template(self).use_kind() == "interaction" &&
+            (self.values.contains_key("default_on") || self.values.get("rule").is_some_and(|rule|
+                rule.get("default_on").is_some() || rule["roles"].as_object().is_some_and(|roles|
+                    roles.values().any(|r| r.get("default_on").is_some())))) {
+            return Err("An interaction default belongs to the model".into());
+        }
         if matches!(self.primitive.as_str(),"junction" | "component" | "template") {
             // A component is a template with no required roles: the same
             // parameters, checked the same way (pass 8).

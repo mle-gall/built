@@ -402,14 +402,13 @@ fn outline(
             }
         }
         Cutter::Block(b) => {
-            let Some(Reference::Frame { junction, frame }) =
-                row.anchor.as_ref().map(|a| &a.reference)
-            else {
-                return Ok(None);
+            let base = match row.anchor.as_ref().map(|a| &a.reference) {
+                Some(Reference::Frame { junction, frame }) =>
+                    super::junction::local_frame(t, &row.owner, junction, frame),
+                None => b.frame.as_ref().map(DMat4::from_cols_array),
+                _ => None,
             };
-            let Some(base) = super::junction::local_frame(t, &row.owner, junction, frame) else {
-                return Ok(None);
-            };
+            let Some(base) = base else { return Ok(None) };
             let frame = base
                 * DMat4::from_translation(DVec3::from(b.at) / 1000.)
                 * DMat4::from_scale(DVec3::from(b.size) / 1000.);

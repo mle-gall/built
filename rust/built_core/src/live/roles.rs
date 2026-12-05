@@ -23,7 +23,7 @@
 //! The rules are data: built in (Stair), or the model's
 //! `structure.assemblies` (a Ladder, a Railing), by tag or class.
 use super::*;
-mod facts;
+pub(super) mod facts;
 use facts::MemberFacts;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -150,7 +150,7 @@ pub(crate) fn model_assemblies(scene: &Obj<'_>) -> PyResult<Vec<Assembly>> {
     assemblies_in(scene, table.as_ref())
 }
 
-fn assemblies_in(scene: &Obj<'_>, table: Option<&LiveTable>) -> PyResult<Vec<Assembly>> {
+pub(super) fn assemblies_in(scene: &Obj<'_>, table: Option<&LiveTable>) -> PyResult<Vec<Assembly>> {
     let mut out: Vec<Assembly> = Vec::new();
     let data = scene.getattr("plugin_data")?;
     if data.contains("bim_registry")? {
@@ -347,6 +347,13 @@ pub(crate) struct Member {
     /// The groups holding it, nearest first: (placement uid, tag key, tag
     /// label, record class).
     pub holders: Vec<(String, Option<String>, Option<String>, Option<String>, Option<String>)>,
+}
+
+pub(super) fn plain_member(g:&Obj<'_>,uid:&str) -> PyResult<Member> {
+    let record=g.getattr("ifc")?;
+    let field=|key:&str|record.get_item(key).ok().and_then(|v|v.extract::<String>().ok());
+    Ok(Member {owner:uid.to_owned(),class:field("class"),predefined:field("predefined_type"),
+        object_type:field("object_type"),manual:field("role"),..Default::default()})
 }
 
 impl Member {

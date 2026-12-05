@@ -125,7 +125,7 @@ pub(super) fn expand(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &pres
             continue;
         }
         let Some(child) = t.rows.get(&uid).cloned() else { continue };
-        remove_descendants(t, &uid)?;
+        remove_descendants(scene, t, &uid)?;
         // Its copy was cut as a plain solid (the joining member's end
         // cut): with no cut left, the copy's stack goes too.
         for binding in child.joint.roles.as_object().into_iter().flat_map(|o| o.values()) {
@@ -167,7 +167,7 @@ pub(in crate::live) fn sync(scene: &Obj<'_>, t: &mut LiveTable) -> PyResult<bool
 /// A copy's cut stack with no cut left: removed, the copy shows its
 /// uncut source again when it is still there, and the kept source goes
 /// when nothing else uses it.
-fn drop_empty_stack(scene: &Obj<'_>, t: &mut LiveTable, copy: &str) -> PyResult<()> {
+pub(super) fn drop_empty_stack(scene: &Obj<'_>, t: &mut LiveTable, copy: &str) -> PyResult<()> {
     let Some(id) = t.owners.get(copy).cloned() else { return Ok(()) };
     let Some(row) = t.rows.get(&id).filter(|r| r.kind == "cut_stack" && r.cuts.is_empty()).cloned() else { return Ok(()) };
     let source = row.source.as_deref().map(|uid| crate::live::cut::source(scene, uid)).transpose()?.flatten();

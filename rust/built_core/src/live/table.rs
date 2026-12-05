@@ -275,6 +275,8 @@ pub struct LiveTable {
     pub presets: Arc<std::collections::BTreeMap<String, super::presets::Preset>>,
     pub cut_targets: OrdSet<String>,
     pub junctions: OrdSet<String>,
+    pub interactions: OrdSet<String>,
+    pub interactions_dirty: OrdSet<String>,
     pub owned: HashMap<String, OrdSet<String>>,
     pub stock: HashMap<String, Arc<super::junction::Stock>>,
     /// Skips and Follow (docs/junctions.md §4.4), journalled with the table.
@@ -350,6 +352,7 @@ impl LiveTable {
         self.repeats.remove(uid);
         self.stock.remove(uid);
         self.junctions.remove(uid);
+        self.interactions.remove(uid);
         if let Some(owner) = row.junction.as_ref().or(row.joint.parent.as_ref()) {
             if let Some(children) = self.owned.get_mut(owner) {
                 children.remove(uid);
@@ -397,6 +400,7 @@ impl LiveTable {
         }
         if row.kind == "junction" {
             self.junctions.insert(row.uid.clone());
+            if !row.joint.takes.is_null() {self.interactions.insert(row.uid.clone());}
         }
         if let Some(owner) = row.junction.as_ref().or(row.joint.parent.as_ref()) {
             self.owned

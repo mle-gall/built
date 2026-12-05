@@ -431,7 +431,18 @@ fn hosted_details<'py>(scene: &Obj<'py>, placement: &Obj<'py>) -> PyResult<Obj<'
     }
     let ext = g.getattr("ext")?;
     let link = if ext.is_none() { None } else { Some(ext.call_method1("get", ("wall_host",))?).filter(|l| !l.is_none()) };
-    let Some(link) = link else { return Ok(py.None().into_bound(py)) };
+    let Some(link) = link else {
+        if let Some((_,uid))=crate::live::applied_interaction(scene,&g)? {
+            let host=scene.call_method0("groups_by_uid")?.call_method1("get",(uid,))?;
+            if !host.is_none() {
+                let mut v=crate::live::hosted_choices(scene,&host,&g)?;
+                if let Some(details)=v["details"].as_array_mut() {details.retain(|d|d["cuts"]=="interaction");}
+                v["host"]=serde_json::json!(host.getattr("name")?.extract::<String>()?);
+                return py.import("json")?.call_method1("loads",(v.to_string(),));
+            }
+        }
+        return Ok(py.None().into_bound(py))
+    };
     let host = crate::hosted_openings::resolve_host(scene, &link)?;
     if host.is_none() {
         // Its host was deleted: said so; the copy stays where it is.
@@ -485,6 +496,9 @@ fn set_hosted_detail<'py>(history: &Obj<'py>, placement: &Obj<'py>, detail: &str
     }
     if choices.get_item("detail")?.eq(detail)? {
         return answer(history, &history.getattr("revision")?, false);
+    }
+    if !g.getattr("ext")?.contains("wall_host")? {
+        return crate::live::change_interaction(history,&choices.get_item("junction")?.extract::<String>()?,detail);
     }
     let ext = py.import("copy")?.call_method1("deepcopy", (g.getattr("ext")?,))?;
     ext.set_item("junction", detail)?;

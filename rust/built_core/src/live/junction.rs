@@ -8,6 +8,7 @@ pub(super) mod walls;
 pub(super) use grid::{attach_holes, detach_holes};
 pub(super) mod along;
 pub(super) mod capture;
+pub(super) mod interaction;
 mod parts;
 mod seam;
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,8 @@ pub struct Fields {
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub overrides: Value,
     #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub takes: Value,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub params: Value,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub reason: Value,
@@ -44,13 +47,22 @@ pub struct Fields {
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub along: Value,
 }
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Stock {
     pub path: Vec<[f64; 3]>,
     pub dims: expr::Values,
     pub layout: Option<repeat::Layout>,
     pub state: &'static str,
     section: Value,
+    // Only interaction candidates need their pre-cut vertices. Cache them
+    // for the lifetime of the evaluated stock (also shared across undo).
+    vertices: std::sync::OnceLock<Arc<[DVec3]>>,
+}
+impl PartialEq for Stock {
+    fn eq(&self, other:&Self) -> bool {
+        self.path == other.path && self.dims == other.dims && self.layout == other.layout
+            && self.state == other.state && self.section == other.section
+    }
 }
 pub(super) fn stock(scene: &Obj<'_>, t: &LiveTable, r: &Row) -> PyResult<Stock> {
     let mut stock = Stock {
@@ -1008,6 +1020,12 @@ fn outside_role(
 
 pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<bool> {
     let mut row = (*t.rows[uid]).clone();
+    if !row.joint.takes.is_null() {
+        t.interactions_dirty.insert(uid.to_owned());
+        // Interaction membership and its owned rows are reconciled together after
+        // stock and Repeat evaluation, before the history transaction closes.
+        return Ok(false);
+    }
     if matches!(
         row.joint.reason["criterion"].as_str(),
         Some("opening_overlap" | "wall_edge" | "wall_faces")
@@ -1353,6 +1371,9 @@ pub(super) fn prepare(
     if !row.joint.along.is_null() {
         return along::expand(scene, t, row, p);
     }
+    if super::template::Template(p).use_kind() == "interaction" {
+        return interaction::prepare(scene, t, row, p);
+    }
     let roles = row
         .joint
         .roles
@@ -1674,7 +1695,7 @@ pub(super) fn prepare(
                 if child.kind == "repeat" {
                     detach_holes(scene, t, &child, false)?;
                 }
-                remove_descendants(t, &uid)?;
+                remove_descendants(scene, t, &uid)?;
                 let assembly = group(scene.py(), t, &row.owner)
                     .ok_or_else(|| err("Missing junction assembly"))?;
                 if let Some(part) = group(scene.py(), t, &child.owner) {
@@ -2327,12 +2348,17 @@ pub(super) fn forget_content(t: &mut LiveTable, row: &Row) {
     }
 }
 
-pub(super) fn remove_descendants(t: &mut LiveTable, uid: &str) -> PyResult<()> {
+pub(super) fn remove_descendants(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<()> {
     let mut pending = vec![uid.to_owned()];
     while let Some(parent) = pending.pop() {
         for child in t.owned.get(&parent).cloned().unwrap_or_default() {
+            if let Some(j) = t.rows.get(&parent).cloned() {
+                interaction::remove_member(scene,t,&j,&child)?;
+            }
+            let owner = t.rows.get(&child).filter(|r|r.joint.local["interaction_cut"]==true).map(|r|r.owner.clone());
             pending.push(child.clone());
             remove_cut(t, &child)?;
+            if let Some(owner)=owner {along::drop_empty_stack(scene,t,&owner)?;}
         }
     }
     Ok(())

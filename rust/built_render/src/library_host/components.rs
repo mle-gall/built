@@ -316,7 +316,7 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
 /// and class take, what each cuts, the one it has. One copy at a time.
 fn hosted(scene: &Bound<'_, PyAny>, groups: &[Bound<'_, PyAny>]) -> PyResult<Value> {
     let py = scene.py();
-    if groups.len() != 1 || ext_of(&groups[0], "wall_host")?.is_none() {
+    if groups.len() != 1 {
         return Ok(Value::Null);
     }
     let v = proto(py)?.call_method1("hosted_details", (scene, &groups[0]))?;
@@ -784,6 +784,14 @@ pub(crate) fn action(win: &Bound<'_, PyAny>, verb: &str, v: &Bound<'_, PyAny>) -
                 Ok(_) => { win.call_method1("notify", ("info", format!("Driven from {}", v["expr"].as_str().unwrap_or("")))).ok(); }
                 Err(e) => { win.call_method1("notify", ("warning", e.value(py).str()?.to_string())).ok(); }
             }
+        }
+        "interaction_pieces" => {
+            p.call_method1("interaction_pieces", (&history,v["junction"].as_str(),v["member"].as_str(),v["choice"].as_str()))?;
+            win.getattr("view")?.setattr("_panel_selection_sig",py.None())?;
+        }
+        "interaction_default" => {
+            p.call_method1("interaction_default", (&history,v["fill"].as_str(),v["host"].as_str(),v["detail"].as_str()))?;
+            win.getattr("view")?.setattr("_panel_selection_sig",py.None())?;
         }
         "hosted_detail" => {
             // Another hosted detail for this copy: what it cuts in its host

@@ -18,7 +18,7 @@ mod hole;
 mod joints;
 pub(crate) mod junction;
 pub(crate) mod kind;
-pub(crate) use junction::hosting::{cut_for, hosted_choices, hosted_cut, hosted_link, linked_detail, opening_conflict, recess_depth, wall_faces_changed, HostedCut};
+pub(crate) use junction::hosting::{applied_interaction, cut_for, hosted_choices, hosted_cut, hosted_link, linked_detail, opening_conflict, recess_depth, wall_faces_changed, HostedCut};
 mod meetings;
 mod pack;
 mod presets;
@@ -308,6 +308,8 @@ fn evaluate_geometry(
         g.setattr("mesh", mesh)?;
         return Ok("ok");
     }
+    let marker = PyDict::new(py);
+    let mesh = junction::interaction::pieces(t,row,g,mesh,&marker,active.as_deref())?;
     let result_store = mesh.getattr("_store")?.cast_into::<PyMeshStore>()?;
     let stamp = geometry::stamp(&result_store.try_borrow()?.inner);
     if row.junction.is_some() {
@@ -316,7 +318,6 @@ fn evaluate_geometry(
             (mesh.clone().unbind(), stamp.clone()),
         );
     }
-    let marker = PyDict::new(py);
     marker.set_item("row", &row.uid)?;
     if body_cut {
         marker.set_item("body_cut", true)?;
@@ -494,6 +495,7 @@ fn run(scene: &Obj<'_>, t: &mut LiveTable, seeds: HashSet<String>) -> PyResult<(
             }
         }
         if repeat && state == "ok" {
+            t.interactions_dirty.extend(t.interactions.iter().cloned());
             t.groups = Arc::new(index(root(scene)?));
         }
         if state == "ok" {
@@ -757,6 +759,7 @@ pub(crate) fn finish(
         }
     }
     if structure {
+        seeds.extend(t.interactions.iter().cloned());
         let next = index(document);
         // A copied placement inherits its marker and baked definition. Give
         // its recipe a fresh identity before another edit can write either.
@@ -855,7 +858,10 @@ pub(crate) fn finish(
                         junction::detach_holes(scene, &mut t, &row, false)?;
                     }
                     if row.kind == "junction" {
-                        junction::remove_descendants(&mut t, &id)?;
+                        for child in t.owned.get(&id).cloned().unwrap_or_default() {
+                            junction::interaction::remove_member(scene,&mut t,&row,&child)?;
+                        }
+                        junction::remove_descendants(scene, &mut t, &id)?;
                         seeds.extend(std::mem::take(&mut t.pending));
                     }
                     for cut in &row.cuts {
@@ -1064,6 +1070,10 @@ fn follow_roles(scene: &Obj<'_>, t: &mut LiveTable, owners: &[String]) -> PyResu
 /// A Repeat's copies changed: junctions applied along it follow in the same
 /// step (docs/junctions.md §2.8).
 fn along_sync(scene: &Obj<'_>, t: &mut LiveTable) -> PyResult<()> {
+    if junction::interaction::sync(scene, t)? {
+        let more = std::mem::take(&mut t.pending).into_iter().collect();
+        run(scene, t, more)?;
+    }
     if t.junctions.iter().any(|id| t.rows.get(id).is_some_and(|r| !r.joint.along.is_null()))
         && junction::along::sync(scene, t)?
     {
@@ -1092,6 +1102,7 @@ enum Edit {
     Reevaluate(String),
     /// Skip (or un-skip) meetings for a detail.
     Skip(String, Vec<String>, bool),
+    InteractionDefault(String,String,Option<String>),
     /// Follow a detail: new matching meetings are listed, never applied.
     Follow(String, bool),
     /// Capture a meeting's items as a detail and its first use (§5).
@@ -1634,6 +1645,20 @@ impl Mutation {
                 Arc::make_mut(&mut t.prefs).skip(detail, keys, *skip);
                 if t.prefs == before {
                     return Err(PyValueError::new_err("Nothing to change"));
+                }
+            }
+            Edit::InteractionDefault(fill,host,choice) => {
+                if let Some(uid) = choice {
+                    let allowed = junction::hosting::details_taking(&t,fill,host).into_iter()
+                        .any(|p| p.uid == *uid && template::Template(&p).use_kind() == "interaction");
+                    if !allowed {return Err(PyValueError::new_err("Choose an applicable interaction"));}
+                }
+                let defaults = &mut Arc::make_mut(&mut t.prefs).interactions;
+                if let Some(uid) = choice {
+                    defaults.entry(fill.clone()).or_default().insert(host.clone(),uid.clone());
+                } else if let Some(hosts) = defaults.get_mut(fill) {
+                    hosts.remove(host);
+                    if hosts.is_empty() { defaults.remove(fill); }
                 }
             }
             Edit::Follow(detail, on) => {
@@ -2556,6 +2581,9 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(junction::junction_view_rows, m)?)?;
     m.add_function(wrap_pyfunction!(junction::junction_markers, m)?)?;
     m.add_function(wrap_pyfunction!(junction_apply, m)?)?;
+    m.add_function(wrap_pyfunction!(template_apply, m)?)?;
+    m.add_function(wrap_pyfunction!(interaction_default, m)?)?;
+    m.add_function(wrap_pyfunction!(interaction_pieces, m)?)?;
     m.add_function(wrap_pyfunction!(junction_skip, m)?)?;
     m.add_function(wrap_pyfunction!(junction_follow, m)?)?;
     meetings::register(m)?;
@@ -2809,6 +2837,53 @@ fn live_cuts<'p>(scene: &Obj<'p>, owner: &str) -> PyResult<Obj<'p>> {
         .filter_map(|id| t.rows.get(id))
         .collect();
     to_py(scene.py(), &cuts)
+}
+
+pub(crate) fn change_interaction<'p>(history:&Obj<'p>, junction:&str, detail:&str) -> PyResult<Bound<'p,PyDict>> {
+    let scene=history.getattr("scene")?;
+    let t=current(scene.py(),root(&scene)?).unwrap_or_default();
+    let mut row=t.rows.get(junction).map(|r|(**r).clone()).ok_or_else(||PyValueError::new_err("Missing interaction"))?;
+    let previous=junction::detail(&t,&row)?;
+    let next=presets::lookup(&t,detail).ok_or_else(||PyValueError::new_err("Missing interaction template"))?;
+    let names=|p:&presets::Preset|junction::hosting::hosted_roles(p).map(|(a,b)|(a.to_owned(),b.to_owned())).ok_or_else(||PyValueError::new_err("Choose a hosted interaction"));
+    let (a,b)=names(&previous)?;
+    let (c,d)=names(&next)?;
+    row.joint.roles=serde_json::json!({c:row.joint.roles[a].clone(),d:row.joint.roles[b].clone()});
+    row.joint.detail=serde_json::json!({"uid":detail});
+    row.joint.overrides=serde_json::Value::Null;
+    edit(history, Edit::Set(vec![row],vec![]))
+}
+#[pyfunction]
+fn interaction_pieces<'p>(history:&Obj<'p>, junction:String, member:String, choice:&str) -> PyResult<Bound<'p,PyDict>> {
+    if !matches!(choice,"keep"|"split") {return Err(PyValueError::new_err("Choose how to keep the pieces"))}
+    let scene = history.getattr("scene")?;
+    let t = current(scene.py(),root(&scene)?).unwrap_or_default();
+    let mut row = t.rows.get(&junction).filter(|r|!r.joint.takes.is_null()).map(|r|(**r).clone())
+        .ok_or_else(||PyValueError::new_err("Missing interaction"))?;
+    if !row.joint.contents.as_array().into_iter().flatten().any(|c|c["on"]==member && c["pieces"].as_u64().unwrap_or(0)>1) {
+        return Err(PyValueError::new_err("That member no longer has separate pieces"));
+    }
+    row.joint.local["pieces"][member] = serde_json::json!(choice);
+    edit(history, Edit::Set(vec![row],vec![]))
+}
+#[pyfunction]
+#[pyo3(signature=(history,fill,host,detail=None))]
+fn interaction_default<'p>(history: &Obj<'p>, fill:String, host:String, detail:Option<String>) -> PyResult<Bound<'p,PyDict>> {
+    edit(history, Edit::InteractionDefault(fill,host,detail))
+}
+/// Apply an existing model template with per-use parameters in one history step.
+#[pyfunction]
+#[pyo3(signature=(history, template, roles, values=None))]
+fn template_apply<'p>(history: &Obj<'p>, template: String, roles: &Obj<'p>, values: Option<&Obj<'p>>) -> PyResult<Bound<'p, PyDict>> {
+    let uid = eid::new_uid();
+    let roles: serde_json::Map<String, serde_json::Value> = json(roles)?;
+    let overrides: serde_json::Map<String, serde_json::Value> = values.map(json).transpose()?.unwrap_or_default();
+    let row = serde_json::from_value(serde_json::json!({"uid":uid,"kind":"junction",
+        "detail":{"uid":template},"roles":roles,"overrides":overrides}))
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let reply = edit(history, Edit::Set(vec![row], vec![]))?;
+    reply.set_item("uid", uid)?;
+    Ok(reply)
 }
 
 /// Apply a detail to bound members: one binding map or a list (one step).
