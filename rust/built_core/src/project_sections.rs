@@ -145,9 +145,27 @@ pub(crate) fn section_inspector(
         ("Symbol".into(), edit("symbol", field(&p, "symbol")?)),
         ("Mode".into(), mode(&p)?.into()),
     ];
+    // An elevation plane replaces the model box's façade on the side its
+    // normal faces (docs/documentation.md §1.3).
+    let elevation = p.getattr_opt("elevation")?.map(|v| v.is_truthy()).transpose()?.unwrap_or(false);
+    let side = crate::sheets::template::side_of(crate::math::xyz(&p.getattr("normal")?)?.to_array());
+    let facade = side.and_then(|s| crate::sheets::template::SIDES.iter().find(|(k, _, _)| *k == s)).map(|(_, _, l)| *l);
+    fields.push((
+        "Use".into(),
+        match (elevation, facade) {
+            (true, Some(l)) => format!("Elevation · {l}"),
+            (true, None) => "Elevation (not upright)".into(),
+            (false, _) => "Section".into(),
+        },
+    ));
     let mut acts = vec![
         (format!("section:{uid}:eye"), "Switch frame".into()),
         (format!("section:{uid}:cut"), "Switch cut".into()),
+        if elevation {
+            (format!("section:{uid}:elevation:off"), "Use as section".into())
+        } else {
+            (format!("section:{uid}:elevation:on"), "Use as elevation".into())
+        },
     ];
     if p.getattr("active")?.is_truthy()? {
         let values = crate::model::module(scene.py(), "built_core")?
@@ -195,6 +213,13 @@ pub(crate) fn section_edit<'py>(
     let active = p.getattr("active")?.is_truthy()?;
     let hidden = p.getattr("hidden")?.is_truthy()?;
     match field_name {
+        "elevation" => {
+            let on = matches!(value.trim(), "1" | "on" | "true" | "yes");
+            if p.getattr_opt("elevation")?.map(|v| v.is_truthy()).transpose()?.unwrap_or(false) == on {
+                return Ok(None);
+            }
+            Ok(Some(history.call_method1("SetSectionElevationCommand", (&p, on))?))
+        }
         "eye" | "cut" => Ok(Some(history.call_method1(
             "SetSectionModeCommand",
             (

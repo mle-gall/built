@@ -94,6 +94,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     svg::register(m)?;
     super::issues::register(m)?;
     super::status::register(m)?;
+    super::template::register(m)?;
     model::register(m)?;
     page::register(m)?;
     super::display::register(m)?;

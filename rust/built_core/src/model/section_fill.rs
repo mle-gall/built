@@ -607,8 +607,8 @@ fn section_plane_archive<'py>(py: Python<'py>, plane: &Bound<'py, PyAny>) -> PyR
             out.set_item(key, v)?;
         }
     }
-    for key in ["active", "hidden"] {
-        if plane.getattr(key)?.is_truthy()? {
+    for key in ["active", "hidden", "elevation"] {
+        if plane.getattr_opt(key)?.map(|v| v.is_truthy()).transpose()?.unwrap_or(false) {
             out.set_item(key, true)?;
         }
     }
@@ -641,6 +641,7 @@ fn section_plane_load<'py>(py: Python<'py>, cls: &Bound<'py, PyAny>, raw: &Bound
     kw.set_item("active", get("active", false.into_pyobject(py)?.to_owned().into_any())?.is_truthy()?)?;
     kw.set_item("uid", raw.call_method1("get", ("uid",))?)?;
     kw.set_item("hidden", get("hidden", false.into_pyobject(py)?.to_owned().into_any())?.is_truthy()?)?;
+    kw.set_item("elevation", get("elevation", false.into_pyobject(py)?.to_owned().into_any())?.is_truthy()?)?;
     let point = vec.call1(PyTuple::new(py, raw.get_item("point")?.try_iter()?.collect::<PyResult<Vec<_>>>()?)?)?;
     let normal = vec.call1(PyTuple::new(py, raw.get_item("normal")?.try_iter()?.collect::<PyResult<Vec<_>>>()?)?)?;
     let sp = cls.call((point, normal), Some(&kw))?;

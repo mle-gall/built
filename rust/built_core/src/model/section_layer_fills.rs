@@ -160,7 +160,7 @@ fn layer_fills<'p>(
     Ok(result)
 }
 
-#[pyfunction(name="__init__",signature=(plane,point,normal,name="",symbol="",active=false,uid=None,hidden=false))]
+#[pyfunction(name="__init__",signature=(plane,point,normal,name="",symbol="",active=false,uid=None,hidden=false,elevation=false))]
 #[allow(clippy::too_many_arguments)]
 fn init(
     plane: &Obj,
@@ -171,6 +171,7 @@ fn init(
     #[pyo3(from_py_with = Bound::is_truthy)] active: bool,
     uid: Option<&Obj>,
     #[pyo3(from_py_with = Bound::is_truthy)] hidden: bool,
+    #[pyo3(from_py_with = Bound::is_truthy)] elevation: bool,
 ) -> PyResult<()> {
     let py = plane.py();
     let vec = py.import("built_core")?.getattr("Vec3")?;
@@ -184,6 +185,9 @@ fn init(
     plane.setattr("symbol", symbol)?;
     plane.setattr("active", active)?;
     plane.setattr("hidden", hidden)?;
+    // An elevation plane stands for the façade its normal faces
+    // (docs/documentation.md §1.3, owner Q2).
+    plane.setattr("elevation", elevation)?;
     plane.setattr("fill", py.None())?;
     plane.setattr("layer", py.None())?;
     // A new plane gets a random persistent uid (16 hex: concurrent
@@ -232,7 +236,7 @@ fn lazy<'p>(py: Python<'p>, name: &str) -> PyResult<Obj<'p>> {
         &m,
         name,
         &[
-            "point", "normal", "name", "symbol", "active", "uid", "hidden", "fill", "layer",
+            "point", "normal", "name", "symbol", "active", "uid", "hidden", "fill", "layer", "elevation",
         ],
         true,
         vec![

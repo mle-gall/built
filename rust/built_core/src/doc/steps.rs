@@ -621,6 +621,12 @@ fn run_section_label(s: &RecordStep, py: Python<'_>, scene: &Obj<'_>) -> PyResul
     sections(scene)
 }
 
+/// An elevation plane stands for a façade (docs/documentation.md §1.3).
+fn run_section_elevation(s: &RecordStep, py: Python<'_>, scene: &Obj<'_>) -> PyResult<()> {
+    s.arg(py, 0).setattr("elevation", s.arg(py, 1).is_truthy()?)?;
+    sections(scene)
+}
+
 fn run_rotate_sections(s: &RecordStep, py: Python<'_>, scene: &Obj<'_>) -> PyResult<()> {
     let m = rotation(py, &s.arg(py, 1), &s.arg(py, 2), s.arg(py, 3).extract()?)?;
     present::rotate_sections(s.items(py, 0)?, &m)?;
@@ -798,6 +804,7 @@ steps! {
     SetSectionMode = "SetSectionModeCommand";
     SetSectionFill = "SetSectionFillCommand";
     RenameSectionPlane = "RenameSectionPlaneCommand";
+    SetSectionElevation = "SetSectionElevationCommand";
     AddSheet = "AddSheetCommand";
     PlaceView = "PlaceViewCommand";
     Sheet = "SheetCommand";
@@ -1015,6 +1022,14 @@ impl RenameSectionPlane {
 }
 
 #[pymethods]
+impl SetSectionElevation {
+    #[new]
+    fn new(plane: Obj<'_>, elevation: Obj<'_>) -> PyClassInitializer<Self> {
+        PyClassInitializer::from(RecordStep::new("SetSectionElevationCommand", run_section_elevation, vec![("plane", plane), ("elevation", elevation)]).bumps(Bump::Sections)).add_subclass(Self)
+    }
+}
+
+#[pymethods]
 impl AddSheet {
     #[new]
     fn new(sheet: Obj<'_>) -> PyClassInitializer<Self> {
@@ -1034,7 +1049,9 @@ impl PlaceView {
 impl Sheet {
     #[new]
     fn new(inner: Obj<'_>) -> PyClassInitializer<Self> {
-        PyClassInitializer::from(RecordStep::new("SheetCommand", run_sheet_inner, vec![("inner", inner)])).add_subclass(Self)
+        // A sheet edit changes sheet records only: no placement comes or
+        // goes, so its feed step is complete (the sheet redraw scopes it, R1).
+        PyClassInitializer::from(RecordStep::new("SheetCommand", run_sheet_inner, vec![("inner", inner)]).rows()).add_subclass(Self)
     }
 }
 
