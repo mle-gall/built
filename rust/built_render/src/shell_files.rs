@@ -279,6 +279,8 @@ fn command<'py>(py: Python<'py>, win: &Any<'py>, name: &str, args: &Bound<'py, P
         "library" => m.call_method1("open_library", (win,)),
         "undo" => win.call_method0("_on_undo"),
         "redo" => win.call_method0("_on_redo"),
+        // In a text field (an inspector value, a search), its text.
+        "select_all" if select_all_text(win)? => Ok(nil(py)),
         "select_all" => win.call_method0("_on_select_all"),
         "select_none" => win.call_method0("_on_select_none"),
         "next_doc" => m.call_method1("step_document", (win, 1)),
@@ -291,6 +293,21 @@ fn command<'py>(py: Python<'py>, win: &Any<'py>, name: &str, args: &Bound<'py, P
             Ok(if truthy(&out) { out } else { nil(py) })
         }
     }
+}
+
+/// Select All in the window's focused text field: true when one took it.
+fn select_all_text(win: &Any<'_>) -> PyResult<bool> {
+    let doc = win.getattr("_doc")?;
+    if doc.is_none() {
+        return Ok(false);
+    }
+    let view = doc.getattr("stand_in")?;
+    let Some(renderer) = view.getattr("renderer").ok().filter(|r| !r.is_none()) else { return Ok(false) };
+    if !renderer.call_method0("ui_select_all_text")?.is_truthy()? {
+        return Ok(false);
+    }
+    view.call_method0("update")?;
+    Ok(true)
 }
 
 /// Window ▸ Library: the Library sheet.

@@ -1461,6 +1461,19 @@ impl Ui {
         true
     }
     pub fn ime_rect(&self) -> Option<(f32, f32, f32, f32)> { self.ime_rect }
+    /// Edit ▸ Select All (⌘A, a menu key equivalent that never reaches
+    /// the window as a key) while a text field has the keyboard: the
+    /// field's text, not the model. True when a field took it.
+    pub fn select_all_text(&mut self) -> bool {
+        if !self.ctx.wants_keyboard_input() {
+            return false;
+        }
+        for pressed in [true, false] {
+            self.events.push(egui::Event::Key { key: egui::Key::A, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::COMMAND });
+        }
+        self.ctx.request_repaint();
+        true
+    }
     pub fn text(&mut self, text: String) -> bool {
         if self.sketch_claims_key() && self.font_picker.is_none() {
             return self.sketch_text(text);
@@ -1573,6 +1586,11 @@ impl Ui {
             ("dialog", self.dialog.is_some()),
             ("choice", self.dialog.as_ref().is_some_and(|d| d.choice_open.is_some()) || self.lsheet.choice_open()),
             ("filter_focus", self.ctx.memory(|m| m.has_focus(egui::Id::new("dock_filter")))),
+            // What decides where the next click goes (scripted checks).
+            ("text_focus", self.ctx.wants_keyboard_input()),
+            ("sheets_pick", self.sheets.shown && self.sheets.dismissible_menu_open()),
+            ("pointer_captured", self.captured),
+            ("outside_press", self.outside_press),
         ].into()
     }
 
@@ -3611,6 +3629,7 @@ impl Ui {
                     if self.panels.data["selection"]["templateEditor"].is_object() {
                         let bounds=self.drawer_bounds(ctx,screen);
                         crate::inspector::template::guides(ctx,bounds,&self.panels.data,&mut self.actions);
+                        crate::inspector::template::no_role_banner(ctx,bounds,&self.panels.data,&mut self.actions);
                     }
                     let pos = &self.panels.data["templateDimension"];
                     if self.active == "dimension" && self.panels.data["selection"]["templateEditor"].is_object() {
@@ -5131,4 +5150,31 @@ fn a_size_typed_in_the_fillet_form_reaches_the_tool_on_enter() {
     }
     assert!(ui.key("Enter", true, 0));
     assert_eq!(ui.take_actions(), [r#"panel:["bevel.finish",null]"#]);
+}
+
+/// Edit ▸ Select All (⌘A) in a focused inspector field selects the field's
+/// text (the Scale of a sheet frame, any kit field), not the model.
+#[test]
+fn select_all_in_a_focused_field_selects_its_text() {
+    let Some(mut ui) = test_chrome() else { return };
+    ui.ctx = test_context();
+    let rows = vec![("Scale".to_owned(), "\u{1d}edit\u{1d}1:scale_n\u{1d}1:100".to_owned())];
+    let mut edits = std::collections::HashMap::new();
+    let ctx = ui.ctx.clone();
+    let field = egui::Id::new(("inspector_edit", "1:scale_n"));
+    let mut frame = |ui: &mut Ui, edits: &mut std::collections::HashMap<String, String>| {
+        let raw = egui::RawInput { events: std::mem::take(&mut ui.events), ..Default::default() };
+        let _ = ctx.run(raw, |c| {
+            egui::CentralPanel::default().show(c, |p| inspector_rows(p, &rows, edits, &mut Vec::new()));
+        });
+    };
+    frame(&mut ui, &mut edits);
+    assert!(!ui.select_all_text(), "no field has the keyboard: the model's Select All");
+    ui.ctx.memory_mut(|m| m.request_focus(field));
+    frame(&mut ui, &mut edits);
+    assert!(ui.select_all_text());
+    frame(&mut ui, &mut edits);
+    let range = egui::TextEdit::load_state(&ui.ctx, field).and_then(|s| s.cursor.char_range()).expect("a cursor");
+    let (lo, hi) = (range.primary.index.min(range.secondary.index), range.primary.index.max(range.secondary.index));
+    assert_eq!((lo, hi), (0, "1:100".chars().count()), "the whole value is selected");
 }
