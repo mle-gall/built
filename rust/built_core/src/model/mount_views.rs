@@ -352,6 +352,22 @@ fn mark_display_change(scene: &Obj<'_>, before: &Obj<'_>) -> PyResult<()> {
     scene.setattr("_mounted_view_bumps", total)
 }
 
+/// A batched lookup of the same source lease and local definition used by
+/// picking, including through nested mounts. Leave host occurrence state in
+/// the subscription; the draw cache only needs the source identity.
+#[cfg(any(unix, windows))]
+pub(crate) fn draw_sources<'p>(scene: &Obj<'p>) -> PyResult<Bound<'p, PyDict>> {
+    let sources = PyDict::new(scene.py());
+    if let Some(root) = scene.getattr_opt("_root")? {
+        if root.call_method0("_link_configs")?.is_truthy()? {
+            for entry in subscriptions(scene)?.values().iter() {
+                sources.update(entry.get_item(3)?.cast::<PyDict>()?.as_mapping())?;
+            }
+        }
+    }
+    Ok(sources)
+}
+
 /// Address an element through the placement that supplied its pick row.
 #[pyfunction]
 pub(super) fn mounted_element<'p>(

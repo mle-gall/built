@@ -102,6 +102,8 @@ impl DocumentModel {
     }
 }
 struct Entry {
+    #[cfg(any(unix, windows))]
+    draw_blocks: Arc<crate::resident::shared_blocks::Blocks>,
     journal: Arc<crate::mount_changes::Journal>,
     model: Py<DocumentModel>,
     id: u64,
@@ -125,6 +127,12 @@ pub struct DocumentLease {
     locator: Arc<Locator>,
     editor: bool,
     acquired_epoch: u64,
+}
+#[cfg(any(unix, windows))]
+impl DocumentLease {
+    pub(crate) fn draw_blocks(&self) -> Arc<crate::resident::shared_blocks::Blocks> {
+        self.locator.entry.lock().unwrap().draw_blocks.clone()
+    }
 }
 impl Drop for DocumentLease {
     fn drop(&mut self) {
@@ -214,6 +222,9 @@ impl DocumentRegistry {
                 .filter(|_| keep_old)
                 .map_or_else(fresh_id, |p| p.id);
             Arc::new(Entry {
+                #[cfg(any(unix, windows))]
+                draw_blocks: prior.as_ref().filter(|old| old.id == id)
+                    .map(|old| old.draw_blocks.clone()).unwrap_or_default(),
                 journal: prior.as_ref().filter(|old| old.id == id && continuing.is_some_and(|lease|
                     existing.as_ref().is_some_and(|slot| Arc::ptr_eq(slot, &lease.locator))))
                     .map(|old| old.journal.clone()).unwrap_or_default(),
@@ -230,6 +241,8 @@ impl DocumentRegistry {
         if let Some(old) = &prior {
             if old.id == entry.id && !split.is_empty() {
                 let fork = Arc::new(Entry {
+                    #[cfg(any(unix, windows))]
+                    draw_blocks: Default::default(),
                     journal: Default::default(),
                     model: old.model.clone_ref(py),
                     id: fresh_id(),

@@ -517,6 +517,34 @@ pub(super) fn mounted_prototypes<'p>(
         None, Some(previous.clone()), focus, None, Some(hidden), Some((prototypes, anchors)))
 }
 
+#[cfg(any(unix, windows))]
+fn draw_layout(scene: &Obj<'_>, prototypes: &[(Py<PyAny>, Py<PyAny>)]) -> PyResult<Option<super::shared_blocks::Layout>> {
+    use crate::document_registry::DocumentLease;
+    use std::sync::Arc;
+    let py = scene.py();
+    let default = scene.getattr_opt("_document_lease")?.and_then(|lease|
+        lease.cast::<DocumentLease>().ok().map(|lease| lease.get().draw_blocks()));
+    let sources = crate::model::draw_sources(scene)?;
+    if sources.is_empty() && default.is_none() { return Ok(None); }
+    let mut entries = Vec::with_capacity(prototypes.len());
+    for (group, mesh) in prototypes {
+        if let Some(address) = sources.get_item(group.bind(py))? {
+            let lease = address.get_item(0)?.cast_into::<DocumentLease>()?;
+            entries.push((Some(lease.get().draw_blocks()), Some(address.get_item(3)?.extract()?)));
+        } else {
+            let key = if default.is_some() {
+                crate::element_ids::known_definition_uid(mesh.bind(py))?
+            } else { None };
+            entries.push((default.clone(), key));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for owner in entries.iter().filter_map(|(owner, _)| owner.as_ref()) {
+        if seen.insert(Arc::as_ptr(owner)) { owner.prune(); }
+    }
+    Ok(Some(super::shared_blocks::Layout::new(entries)))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn bake_records<'py>(
     py: Python<'py>,
@@ -556,6 +584,8 @@ fn bake_records<'py>(
     let source_kw = PyDict::new(py);
     source_kw.set_item("texture_stamps", &texture_stamps)?;
     let mut meshes = Sources::new();
+    #[cfg(any(unix, windows))]
+    let mut prototype_groups = Vec::new();
     let lookup = PyDict::new(py);
     let prototype_paints = PyDict::new(py);
     let coordinates = PyList::empty(py);
@@ -751,6 +781,8 @@ fn bake_records<'py>(
                 }
                 lookup.set_item(&key, meshes.len())?;
                 prototype_paints.set_item(meshes.len(), &baked)?;
+                #[cfg(any(unix, windows))]
+                prototype_groups.push((group.clone().unbind(), mesh.clone().unbind()));
                 meshes.push(&arrays, !texture_ids.is_empty() || billboard.is_truthy()?)?;
             } else {
                 lookup.set_item(&key, -1)?;
@@ -827,6 +859,12 @@ fn bake_records<'py>(
         Some(Bound::new(py, crate::scene_bake::GeometryCache::empty())?)
     } else { None };
     let sprites = PySet::new(py, &billboard_codes)?;
+    #[cfg(any(unix, windows))]
+    let layout = if roots.is_none() && batch.is_none() {
+        draw_layout(scene, &prototype_groups)?.map(|layout| Bound::new(py, layout)).transpose()?
+    } else { None };
+    #[cfg(any(unix, windows))]
+    if let Some(layout) = &layout { range_sources.set_item("_layout", layout)?; }
     let built = assemble(
         py,
         meshes,
@@ -906,6 +944,10 @@ fn bake_records<'py>(
     packed.setattr("_bake_filtered", bake_filtered)?;
     if let Some(room) = range_sources.get_item("room")? {
         packed.setattr("_room", room)?;
+    }
+    #[cfg(any(unix, windows))]
+    if let Some(layout) = layout {
+        super::packed_scene::share_draw_blocks(&packed, layout.get())?;
     }
     if let Some(plan) = range_sources.get_item("plan")? {
         packed.setattr("_sprite_codes", sprites)?;
