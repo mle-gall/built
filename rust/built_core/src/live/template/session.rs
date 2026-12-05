@@ -829,7 +829,7 @@ fn template_layout<'p>(
 }
 
 #[pyfunction]
-#[pyo3(signature=(session,a,b,name,moves="second"))]
+#[pyo3(signature=(session,a,b,name,moves="second",at=0.5))]
 fn template_param_from_dimension<'p>(
     py: Python<'p>,
     mut session: PyRefMut<'p, EditSession>,
@@ -837,6 +837,7 @@ fn template_param_from_dimension<'p>(
     b: &Obj<'p>,
     name: &str,
     moves: &str,
+    at: f64,
 ) -> PyResult<Obj<'p>> {
     session.open()?;
     let face = |f: &Obj<'p>| -> PyResult<(DVec3, DVec3)> {
@@ -874,7 +875,10 @@ fn template_param_from_dimension<'p>(
         .or_insert_with(|| json!([]))
         .as_array_mut()
         .ok_or_else(|| invalid("Invalid stretch planes"))?;
-    planes.push(json!({"param":key,"at":(a+b)*0.5,"normal":normal,"side":if moves=="both"{"both"}else{"far"},"saved":delta.abs()}));
+    // The split plane: halfway between the faces unless dragged (`at`, the
+    // fraction of the way from the first face).
+    let split = a + (b - a) * at.clamp(0., 1.);
+    planes.push(json!({"param":key,"at":split,"normal":normal,"side":if moves=="both"{"both"}else{"far"},"saved":delta.abs()}));
     let compiled = Compiled::new(&p).map_err(invalid)?;
     let scene = session.history.bind(py).getattr("scene")?;
     let master = match session.master.as_ref() {

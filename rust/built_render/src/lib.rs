@@ -3228,6 +3228,8 @@ impl Renderer {
         self.ui.as_mut().is_some_and(|ui| ui.key(name, pressed, modifiers))
     }
     fn ui_text(&mut self, text: String) -> bool { self.ui.as_mut().is_some_and(|ui| ui.text(text)) }
+    /// Select All in the text field that has the keyboard, if one has.
+    fn ui_select_all_text(&mut self) -> bool { self.ui.as_mut().is_some_and(|ui| ui.select_all_text()) }
     /// The keystroke overlay (keycast.rs): `kind` "key", "tool" (with the
     /// tool's name), "typed" (the value field's text) or "button" (keys
     /// holds the button number and modifiers, "1:0").

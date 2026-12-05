@@ -228,7 +228,12 @@ pub(crate) fn template_dimension(ctx: &egui::Context, anchor: Pos2, distance: Op
             });
             if let Some(at) = split["at"].as_f64() {
                 row(ui, "Split at", &mut |ui| {
-                    ui.label(egui::RichText::new(format!("halfway · {}", grouped(at))).font(tokens::body()).color(tokens::INK));
+                    let halfway = split["fraction"].as_f64().is_none_or(|f| (f - 0.5).abs() < 1e-3);
+                    let where_ = if halfway { format!("halfway · {}", grouped(at)) } else { format!("{} from the {}", grouped(at), first.to_lowercase()) };
+                    ui.label(egui::RichText::new(where_).font(tokens::body()).color(tokens::INK));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new("drag the plane").font(tokens::meta()).color(tokens::FAINT));
+                    });
                 });
             }
             let says = consequence(split, moves, scope == 0, types, distance);

@@ -16,6 +16,18 @@ pub use schedule_table::{schedule_table, ScheduleEvent, ScheduleTable};
 mod editor;
 pub use editor::{geometry_tag, plane_quad, popover_head, section_head, section_link, set_by_word, try_cell};
 /// Register a floating field outside the fixed dock and drawer with native pointer routing.
+/// A popup that hangs from a panel (a dropdown's list, a row's menu) is
+/// drawn just above that panel, every frame it is open. egui raises a
+/// layer that was pressed and one that just appeared with a stable sort:
+/// when both happen in one pass (a quick click while the app is busy, as a
+/// sheet redraws after its scale changed) the panel could stay on top and
+/// hide the list until the window closed.
+pub(crate) fn hang(ctx: &egui::Context, panel: egui::LayerId, popup: egui::LayerId) {
+    if panel != popup && panel.order == popup.order {
+        ctx.set_sublayer(panel, popup);
+    }
+}
+
 pub(crate) fn overlay_hit(ctx: &egui::Context, rect: egui::Rect) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<egui::Rect>>(egui::Id::new("editor overlay hits")).push(rect));
 }
@@ -1184,6 +1196,9 @@ pub mod molecules {
                 }
                 ui.layer_id().id
             });
+        if let Some(list) = popup.inner {
+            super::hang(ui.ctx(), ui.layer_id(), egui::LayerId::new(egui::Order::Foreground, list));
+        }
         (selected, popup.inner)
     }
 

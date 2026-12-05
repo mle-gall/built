@@ -597,7 +597,9 @@ def bevel_state(self):
 Host.state = bevel_state
 """)
     steps = tmp_path / "steps"
-    steps.write_text("wait 650\nkey escape\nmenu panel:python_console\nwait 300\nmenu select_all\ntool fillet\nwait 500\nstate\n"
+    # Select All before the console opens: with its input in focus, Select
+    # All selects the input's text, not the model.
+    steps.write_text("wait 650\nkey escape\nmenu select_all\nmenu panel:python_console\nwait 300\ntool fillet\nwait 500\nstate\n"
                      "click 265 672\nclick 171 700\nwait 300\nstate\n"
                      "click 178 647\nclick 171 674\nwait 300\nstate\n"
                      "click 257 674\nwait 300\nstate\n"

@@ -271,3 +271,46 @@ def test_the_packs_schedules_list_doors_and_windows_with_type_and_copy_name():
         assert cells["type"] == ty
         assert cells["mark"] == (mark or (m.window.name))
         assert cells["host"] == "Wall"
+
+
+@pytest.mark.perf
+def test_thousands_of_doors_place_their_symbols_in_bounded_slices():
+    """The plan-symbol pass runs in the capture's own slices (R1's target,
+    sheets/redraw/capture.rs), never as one block at the end of the walk:
+    5000 door copies cut by the plan draw every symbol, and no slice of the
+    capture takes much longer than the slice target (the pass alone took
+    about 13 ms at 10,000 copies)."""
+    N = 5000
+    from time import thread_time
+    from built_core.camera import OrbitCamera
+    from built_core.composition import Composicion, MarcoVista
+    from built_core.section import SectionPlane
+    from built_render import sheet_frames
+    scene = Scene()
+    h = History(scene)
+    door = row(DOOR)
+    for i in range(N):
+        g = live.component_copy(scene, door, "900x2100")
+        apply(h, "place_group", template=g.uid, _pending=g, basis=[[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+              offset=[(i % 100) * 1.2, (i // 100) * 1.5, 0])
+    scene.section_planes = [SectionPlane(Vec3(0, 0, 1.2), Vec3(0, 0, 1), active=True)]
+    frame = MarcoVista(view_key="std:top", cam_target=(60, 37, 0), w_mm=400, h_mm=280, scale_n=400,
+                       style="vectorial", x_mm=10, y_mm=10)
+    sheet = Composicion(name="Doors")
+    sheet.frames.append(frame)
+    scene.compositions.append(sheet)
+    task = sheet_frames.prepare_drawing(SimpleNamespace(scene=scene, camera=OrbitCamera()), frame)
+    cpu = []
+    while True:
+        start = thread_time()
+        done = task.advance()
+        cpu.append((thread_time() - start) * 1000)
+        if done:
+            break
+    d = task.draw()
+    one = len(symbols(drawing(model(window=False))))
+    assert len(symbols(d)) == N * one
+    print(f"{N} doors: {len(cpu)} slices, max {max(cpu):.3f} ms CPU")
+    # The slice target is 2.8 ms; other windows and suite workers can
+    # deschedule this thread.
+    assert max(cpu) <= 4
