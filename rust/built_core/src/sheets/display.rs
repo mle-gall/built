@@ -264,7 +264,7 @@ pub fn paint(kind: ItemKind, f: &Fields, x: &Extra) -> Option<Vec<Op>> {
         ItemKind::Text => super::items_c::paint_text(&mut p, f, x),
         ItemKind::Schedule => {
             if let Some(s) = &x.schedule {
-                super::items_e::schedule_ops(&mut p, &super::items_e::Look::of(f), &s.slice);
+                p.ops = super::items_e::cached_ops(&super::items_e::Look::of(f), &s.slice);
             }
         }
         // On the page: what goes over the content the page draws itself.

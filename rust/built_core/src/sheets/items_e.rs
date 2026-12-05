@@ -507,6 +507,35 @@ pub fn schedule_ops(p: &mut Painter, look: &Look, s: &Slice) {
     }
 }
 
+/// A part's display list, kept by what it is drawn from (the slice and
+/// the look): the page asks every frame, the cells are measured once.
+pub fn cached_ops(look: &Look, s: &Arc<Slice>) -> Vec<super::paint::Op> {
+    type Kept = HashMap<(usize, String), Arc<Vec<super::paint::Op>>>;
+    static OPS: LazyLock<Mutex<Kept>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    let key = (Arc::as_ptr(s) as usize, format!("{look:?}"));
+    if let Some(hit) = OPS.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return hit.as_ref().clone();
+    }
+    let mut p = Painter::default();
+    schedule_ops(&mut p, look, s);
+    let mut kept = OPS.lock().unwrap_or_else(|e| e.into_inner());
+    if kept.len() > 256 {
+        kept.clear();
+    }
+    // The slice is held with its ops, so its address is not reused while kept.
+    kept.insert(key, Arc::new(p.ops.clone()));
+    HOLD.lock().unwrap_or_else(|e| e.into_inner()).push(s.clone());
+    let mut held = HOLD.lock().unwrap_or_else(|e| e.into_inner());
+    if held.len() > 512 {
+        let n = held.len() - 256;
+        held.drain(..n);
+        kept.clear();
+    }
+    p.ops
+}
+
+static HOLD: LazyLock<Mutex<Vec<Arc<Slice>>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
 /// The parts of a chain, in order: each part's lines, from one table.
 /// `parts`: each part's look and whether it is titled (the first).
 /// Parts with the same number show the same lines (a copied sheet).
@@ -940,8 +969,11 @@ fn live(py: Python<'_>, key: Key, f: &Fields) -> PyResult<(Arc<Slice>, bool)> {
 /// `live`, with the table's options and how many rows it lists.
 fn live_scoped(py: Python<'_>, key: Key, f: &Fields) -> PyResult<(Arc<Slice>, bool, Option<(bool, bool)>, usize)> {
     let id = chain_of(f, key);
-    let scene = context_scene(py).or_else(|| scene_of(py, key));
     let known = store().chains.get(&id).is_some_and(|c| c.parts.iter().any(|p| p.1 == key));
+    // A window keeps the tables (it synced its model just now): the page,
+    // read every frame, takes what is kept without asking the model.
+    let kept = known && store().managed.values().any(|t| t.elapsed() < MANAGED);
+    let scene = if kept { None } else { context_scene(py).or_else(|| scene_of(py, key)) };
     if let Some(scene) = &scene {
         let root = root_of(scene)?;
         let managed = store().managed.get(&root).is_some_and(|t| t.elapsed() < MANAGED);
@@ -965,7 +997,7 @@ fn live_scoped(py: Python<'_>, key: Key, f: &Fields) -> PyResult<(Arc<Slice>, bo
     let looks: Vec<(i64, Key, Look)> = parts
         .iter()
         .map(|(n, k)| {
-            let fields = if *k == key { f.clone() } else { read_fields(*k).unwrap_or_default() };
+            let fields = if *k == key { f.clone() } else { look_fields(*k) };
             (*n, *k, Look::of(&fields))
         })
         .collect();
@@ -982,6 +1014,14 @@ fn live_scoped(py: Python<'_>, key: Key, f: &Fields) -> PyResult<(Arc<Slice>, bo
     let out = slices.get(&key).cloned().unwrap_or_default();
     c.slices = Some((sig, slices));
     Ok((out, pending, scope, rows))
+}
+
+/// The fields a part's look reads (not a fixed table's rows).
+fn look_fields(key: Key) -> Fields {
+    const LOOK: [&str; 9] = ["w_mm", "h_mm", "size_mm", "line_mm", "border_mm", "color", "text_color", "show_title", "col_widths"];
+    let d = crate::doc::lock();
+    let Ok(node) = d.need(key) else { return Fields::default() };
+    Fields(node.attrs.iter().map(|(a, v)| (crate::doc::attr_name(*a), v)).filter(|(n, _)| LOOK.contains(n)).map(|(n, v)| (n.to_string(), v.clone())).collect())
 }
 
 /// What a part shows on the paper, and its state.

@@ -146,6 +146,11 @@ pub fn value_json(v: &Value) -> Json {
     }
 }
 
+fn fields_json_without(f: &super::model::Fields, skip: &str) -> Json {
+    Json::Object(f.0.iter().filter(|(k, v)| k.as_str() != skip && !matches!(v, Value::Opaque(_)))
+        .map(|(k, v)| (k.clone(), value_json(v))).collect())
+}
+
 fn fields_json(f: &super::model::Fields) -> Json {
     Json::Object(f.0.iter().filter(|(_, v)| !matches!(v, Value::Opaque(_)))
         .map(|(k, v)| (k.clone(), value_json(v))).collect())
@@ -160,7 +165,9 @@ pub fn page_json(s: &Sheet) -> Json {
         .map(|i| {
             let mut o = json!({
                 "key": i.key,
-                "fields": fields_json(&i.fields),
+                // A fixed table's rows are drawn, not inspected: the page
+                // (made every frame) does not carry them.
+                "fields": if i.kind == ItemKind::Schedule { fields_json_without(&i.fields, "rows") } else { fields_json(&i.fields) },
                 "kind": i.kind.name(),
                 "rect": rect(i),
                 "z": i.z,
