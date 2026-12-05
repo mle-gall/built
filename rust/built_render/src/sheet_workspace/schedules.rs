@@ -135,9 +135,10 @@ fn frame_for(sheet: &Obj<'_>, x0: f64, y0: f64, x1: f64, y1: f64) -> PyResult<(f
     let m: f64 = sheet.getattr("margin_mm")?.extract()?;
     let (w, h) = ((x1 - x0).abs(), (y1 - y0).abs());
     if w > 5.0 && h > 5.0 {
-        return Ok((x0.min(x1), y0.min(y1), w, h));
+        // Whole millimetres: what the inspector then shows.
+        return Ok((x0.min(x1).round(), y0.min(y1).round(), w.round(), h.round()));
     }
-    let (x, y) = (x0.clamp(m, pw - m - 20.0), y0.clamp(m, ph - m - 20.0));
+    let (x, y) = (x0.clamp(m, pw - m - 20.0).round(), y0.clamp(m, ph - m - 20.0).round());
     let w = 180f64.min(pw - m - x).max(20.0);
     let mut bottom = ph - m;
     let block = sheet.getattr("cajetin")?;
@@ -228,15 +229,56 @@ pub(super) fn place(ws: &Obj<'_>, key: &str, x0: f64, y0: f64, x1: f64, y1: f64)
     Ok(())
 }
 
-/// Library › Schedules › Place on this sheet: on the sheet in front, at
-/// its top left inside the margin (beside what is there is up to you).
+/// Library › Schedules › Place on this sheet: on the sheet in front, in
+/// its first free room (reading from the top left) at least 120 × 40 mm,
+/// else at the top left inside the margin.
 pub(crate) fn place_from_library(ws: &Obj<'_>, key: &str) -> PyResult<()> {
+    let py = ws.py();
     let sheet = ws.getattr("composer")?.getattr("comp")?;
     if sheet.is_none() {
         return Ok(());
     }
     let m: f64 = sheet.getattr("margin_mm")?.extract()?;
-    place(ws, key, m + 5.0, m + 5.0, m + 5.0, m + 5.0)
+    let (pw, ph): (f64, f64) = sheet.call_method0("page_size_mm")?.extract()?;
+    let core = py.import("built_core")?;
+    let mut taken: Vec<[f64; 4]> = Vec::new();
+    for item in sheet.call_method0("all_items")?.try_iter()? {
+        let item = item?;
+        let (w, h): (f64, f64) = core.call_method1("sheet_item_size", (&item,))?.extract()?;
+        let (x, y): (f64, f64) = (item.getattr("x_mm")?.extract()?, item.getattr("y_mm")?.extract()?);
+        taken.push([x - 4.0, y - 4.0, x + w + 4.0, y + h + 4.0]);
+    }
+    let fits = |x: f64, y: f64, w: f64, h: f64| !taken.iter().any(|r| x < r[2] && x + w > r[0] && y < r[3] && y + h > r[1]);
+    let (min_w, min_h) = (120f64.min(pw - 2.0 * m), 40f64.min(ph - 2.0 * m));
+    let mut spot = None;
+    let mut y = m;
+    'rows: while y + min_h <= ph - m + 1e-6 {
+        let mut x = m;
+        while x + min_w <= pw - m + 1e-6 {
+            if fits(x, y, min_w, min_h) {
+                // As wide as the room goes, up to 180 mm.
+                let mut w = min_w;
+                while w + 5.0 <= 180.0 && x + w + 5.0 <= pw - m && fits(x, y, w + 5.0, min_h) {
+                    w += 5.0;
+                }
+                spot = Some((x, y, w));
+                break 'rows;
+            }
+            x += 5.0;
+        }
+        y += 5.0;
+    }
+    match spot {
+        // A drag from the spot: the frame takes the room below it.
+        Some((x, y, w)) => {
+            let mut h = min_h;
+            while y + h + 5.0 <= ph - m && fits(x, y, w, h + 5.0) {
+                h += 5.0;
+            }
+            place(ws, key, x, y, x + w, y + h)
+        }
+        None => place(ws, key, m + 5.0, m + 5.0, m + 5.0, m + 5.0),
+    }
 }
 
 /// Continue a schedule whose last frame cannot show every line: one more
@@ -393,8 +435,17 @@ fn edit_cell_with(ws: &Obj<'_>, item: &Obj<'_>, element: &str, column: &str, typ
     kw.set_item("focus", true)?;
     fields.append(field.call(("value", "edit", label, typed.unwrap_or_else(|| cell["text"].as_str().unwrap_or("").to_owned())), Some(&kw))?)?;
     if source == "type_value" {
+        // How many copies follow the type: asked of the command (it
+        // refuses a type value without saying where it goes).
+        let copies = proto
+            .call_method1("schedule_cell_set", (history(ws)?, to_py(py, &e.data)?, element, column, cell["text"].as_str().unwrap_or("")))
+            .ok()
+            .and_then(|r| r.get_item("copies").ok())
+            .and_then(|c| c.extract::<usize>().ok())
+            .unwrap_or(0);
+        let all = if copies > 1 { tr(py, "The type · all {n} copies")?.replace("{n}", &copies.to_string()) } else { tr(py, "The type")? };
         let kw = PyDict::new(py);
-        kw.set_item("options", vec![("type", tr(py, "Change the type: every copy of it follows")?), ("copy", tr(py, "This copy only")?)])?;
+        kw.set_item("options", vec![("type", all), ("copy", tr(py, "This copy only")?)])?;
         fields.append(field.call(("to", "choice", tr(py, "Change")?, "type"), Some(&kw))?)?;
     }
     if !reason.is_empty() {
@@ -419,7 +470,11 @@ fn edit_cell_with(ws: &Obj<'_>, item: &Obj<'_>, element: &str, column: &str, typ
         let proto = py.import("built_core.command_protocol")?;
         let reply = proto.getattr("schedule_cell_set")?.call((&hist, to_py(py, &data)?, &el, &col, &value), Some(&kw));
         let reply = match reply {
-            Ok(r) => to_value(&r)?,
+            Ok(r) => {
+                // Its answer, without the step it ran (not data).
+                let text = |k: &str| -> Value { r.get_item(k).ok().and_then(|v| v.extract::<String>().ok()).map_or(Value::Null, Value::String) };
+                json!({"ok": r.get_item("ok").is_ok_and(|v| v.is_truthy().unwrap_or(false)), "rejected": text("rejected"), "error": text("error")})
+            }
             Err(err) => json!({"ok": false, "rejected": err.value(py).str()?.to_string()}),
         };
         if reply["ok"] == true {

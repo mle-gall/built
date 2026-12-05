@@ -1977,6 +1977,7 @@ impl Workspace {
                 "perfiles",
                 "niveles",
                 "llamadas",
+                "schedules",
             ] {
                 if let Some(items) = c.getattr(k).ok().filter(|i| !i.is_none()) {
                     n += items.len()?;

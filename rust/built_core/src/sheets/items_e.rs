@@ -354,13 +354,15 @@ impl Look {
         self.size * 0.6
     }
     /// Lines a part of this look holds under its title and header.
-    pub fn capacity(&self, titled: bool) -> usize {
-        let title = if titled && self.title { self.size * 2.8 } else { 0.0 };
+    /// (Every part is titled: the first by the schedule's name, the
+    /// others "… (continued)"; `_first` says which, for when they differ.)
+    pub fn capacity(&self, _first: bool) -> usize {
+        let title = if self.title { self.size * 2.8 } else { 0.0 };
         (((self.h - title - self.head_h()) / self.row_h()) + 1e-6).floor().max(1.0) as usize
     }
     /// The height a part needs for `lines` lines.
-    pub fn height_for(&self, titled: bool, lines: usize) -> f64 {
-        let title = if titled && self.title { self.size * 2.8 } else { 0.0 };
+    pub fn height_for(&self, _first: bool, lines: usize) -> f64 {
+        let title = if self.title { self.size * 2.8 } else { 0.0 };
         title + self.head_h() + lines as f64 * self.row_h()
     }
     /// Each column's width: its widest text, then all scaled to the

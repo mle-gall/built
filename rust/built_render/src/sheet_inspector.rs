@@ -244,7 +244,7 @@ fn catalogue(kind: &str) -> &'static [Row] {
             ("size_mm", "Bubble text", F::Num("mm")), ("w_mm", "Width", F::Num("mm")), ("h_mm", "Height", F::Num("mm")),
             ("color", "Colour", F::Color), ("locked", "Locked", F::Check)],
         "schedule" => &[("show_title", "Title", F::Check), ("size_mm", "Text height", F::Num("mm")),
-            ("w_mm", "Width", F::Num("mm")), ("h_mm", "Height", F::Num("mm")), ("color", "Pen colour", F::Color),
+            ("w_mm", "Width", F::Num("mm")), ("h_mm", "Height", F::Num("mm")), ("color", "Colour", F::Color),
             ("locked", "Locked", F::Check)],
         "profile" => &[("title", "Title", F::Text), ("scale_n", "Scale 1:N (0 fits)", F::Num("")),
             ("exag", "Exaggeration (0 fits)", F::Num("×")), ("grid", "Grid", F::Check), ("fill", "Fill", F::Check),
@@ -502,7 +502,7 @@ fn schedule_section(owner: &str, item: &Item) -> (String, Vec<(String, String)>)
     let status = match s["status"].as_str().unwrap_or("") {
         "pending" => tr("Updating…"),
         "issued" => tr("As issued"),
-        "changed" => tr("Changed since its issue · the paper shows the issue until the next revision"),
+        "changed" => tr("Changed since its issue"),
         "problem" => clean(s["problem"].as_str().unwrap_or("")),
         _ => tr("Up to date"),
     };
@@ -533,7 +533,7 @@ fn schedule_section(owner: &str, item: &Item) -> (String, Vec<(String, String)>)
     if !f["schedule"].as_str().unwrap_or("").is_empty() {
         out.push((tr("Update now"), format!("{ED}button{ED}{owner}:sched_refresh")));
         out.push((tr("Show in Library"), format!("{ED}button{ED}{owner}:sched_library")));
-        out.push((String::new(), tr("Double-click a value on the sheet to change it in the model")));
+        out.push((tr("Values"), tr("Double-click to edit")));
     }
     (String::new(), out)
 }
@@ -627,6 +627,28 @@ pub fn edit(doc: &Snapshot, fid: &str, raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_placed_schedule_shows_its_state_and_its_options_change_the_schedule() {
+        let d = Snapshot::parse(r#"{"key":7,"size":[420,297],"margin":10,"border":{"on":false},"guides":{"v":[],"h":[]},
+            "fields":{},"choices":{},
+            "items":[{"key":5,"kind":"schedule","rect":[200,20,100,40],"locked":false,"hidden":false,"editable":true,
+                      "fields":{"name":"Door schedule","schedule":"door-schedule","show_title":true,"size_mm":2.0,"w_mm":100.0},
+                      "schedule":{"status":"changed","more":3,"part":1,"rows":12,"linked":true,"source":true}}]}"#).unwrap();
+        let (title, sections) = sections(&d, &[5]);
+        assert_eq!(title, "Schedule");
+        let rows = &sections[0].1;
+        let get = |label: &str| rows.iter().find(|r| r.0 == label).map(|r| r.1.clone());
+        assert_eq!(get("Schedule").unwrap(), "Door schedule");
+        assert!(get("Status").unwrap().starts_with("Changed since its issue"));
+        assert!(get("Frame").unwrap().contains("3 more lines"));
+        assert!(get("Linked files").unwrap().ends_with("5:linked\u{1d}1"));
+        assert!(get("Continue on another frame").is_some());
+        assert_eq!(edit(&d, "5:linked", "0").unwrap(), format!("schedopt{SEP}5{SEP}linked{SEP}0"));
+        assert_eq!(edit(&d, "5:sched_continue", "").unwrap(), format!("sched_continue{SEP}5"));
+        // Its look is the item's own: one step on the sheet.
+        assert!(edit(&d, "5:size_mm", "2.5 mm").unwrap().starts_with(&format!("set{SEP}5{SEP}")));
+    }
 
     fn doc() -> Snapshot {
         Snapshot::parse(r#"{"key":7,"size":[420,297],"margin":10,"border":{"on":false},"guides":{"v":[],"h":[]},

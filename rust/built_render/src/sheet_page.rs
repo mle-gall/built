@@ -864,7 +864,7 @@ impl Page {
                         // A schedule's cell: edited where it is (the model's value).
                         if let Some((element, column)) = self.item(k).and_then(|i| schedule_cell(i, mm)) {
                             self.selection = vec![k];
-                            out.push(format!("schedcell\x1f{k}\x1f{element}\x1f{column}"));
+                            out.push(format!("sheets:schedcell\x1f{k}\x1f{element}\x1f{column}"));
                             return;
                         }
                         if self.item(k).is_some_and(|i| i.kind == "text" && !i.locked) {
@@ -1795,5 +1795,25 @@ mod tests {
         p.set(moved);
         assert!(p.preview.is_empty());
         assert_eq!(p.doc.as_ref().unwrap().items[0].rect, [30.0, 20.0, 190.0, 150.0]);
+    }
+
+    #[test]
+    fn a_double_click_on_a_schedule_cell_asks_for_its_element_and_column() {
+        let mut p = Page { tool: "select".into(), ..Default::default() };
+        p.set(r#"{"key":7,"size":[420,297],"margin":10,"border":{"on":false},"guides":{"v":[],"h":[]},
+            "items":[{"key":5,"kind":"schedule","rect":[200,20,100,40],"locked":false,"hidden":false,"editable":true,
+                      "schedule":{"status":"up_to_date","more":0,"hit":{"xs":[0,40,100],"keys":["mark","w"],
+                                  "rows":[[10,14,"uid-a"],[14,18,"uid-b"],[18,22,""]]}}}]}"#.into());
+        p.zoom = 2.0;
+        p.origin = pos2(100.0, 50.0);
+        let item = p.item(5).unwrap().clone();
+        assert_eq!(schedule_cell(&item, [260.0, 35.0]), Some(("uid-b".into(), "w".into())));
+        assert_eq!(schedule_cell(&item, [210.0, 31.0]), Some(("uid-a".into(), "mark".into())));
+        assert_eq!(schedule_cell(&item, [210.0, 39.0]), None, "the totals");
+        assert_eq!(schedule_cell(&item, [210.0, 22.0]), None, "the header");
+        let mut out = Vec::new();
+        p.pointer("double", at(&p, 260.0, 35.0), 1, 0, &mut out);
+        assert_eq!(out, vec!["sheets:schedcell\u{1f}5\u{1f}uid-b\u{1f}w".to_string()]);
+        assert_eq!(p.selection, vec![5]);
     }
 }
