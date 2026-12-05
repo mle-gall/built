@@ -397,3 +397,34 @@ def test_adopt_stair_keeps_world_geometry_and_globalids(tmp_path):
     apply(history, "undo")
     assert {g.uid for g in scene.groups} == set(ids)
     assert points() == before
+
+
+def test_converted_stair_keeps_its_ifc_members(tmp_path):
+    from core.ifc_identity import object_guid
+    from formats.ifc.export import save_ifc
+    from tests.dev_deps import need
+
+    ifcopenshell = need("ifcopenshell")
+    fixture = Path(__file__).parent / "fixtures" / "built_format" / "templates" / "stair.built"
+    scene = Scene()
+    igz.load_into(scene, fixture)
+    group, = scene.groups
+    expected = {g.name: object_guid(scene, {"group": g}) for g in group.children}
+    assert set(expected) == {"Post", "Tread", "Stringer"}
+    for stage in ("converted", "reopened"):
+        ifc = tmp_path / f"{stage}.ifc"
+        save_ifc(scene, ifc)
+        model = ifcopenshell.open(str(ifc))
+        stair, = model.by_type("IfcStair")
+        assert stair.Name == "Stair" and stair.PredefinedType == "NOTDEFINED"
+        assert stair.IsTypedBy[0].RelatingType.is_a("IfcStairType")
+        aggregate, = stair.IsDecomposedBy
+        assert aggregate.is_a("IfcRelAggregates")
+        assert {e.Name: e.GlobalId for e in aggregate.RelatedObjects} == expected
+        assert all(e.is_a("IfcMember") and e.PredefinedType == "NOTDEFINED"
+                   for e in aggregate.RelatedObjects)
+        if stage == "converted":
+            path = tmp_path / "converted.built"
+            igz.save_scene(scene, path)
+            scene = Scene()
+            igz.load_into(scene, path)

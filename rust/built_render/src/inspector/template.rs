@@ -1557,7 +1557,7 @@ mod tests {
             (4, vec!["Drawer", "Part · Box", "Show when", "side", "==", "'Left'", "Width", "Height", "Back to template ›"]),
             (5, vec!["Lay out all types", "Workbench · 2 types", "Workbench 1200", "Copies", "Try", "✓ fits", "+ Type", "CSV…", "Try all", "Name"]),
             (6, vec!["600 fails · Rail: W is 600, expected a value at least 900", "Set Width's minimum to 900"]),
-            (7, vec!["Plate", "Role · takes a member when", "Has", "6", "band", "'horizontal'", "any number · none is fine", "No role", "1 member · Brace"]),
+            (7, vec!["Plate", "Role · takes a member when", "Has", "6", "band", "'horizontal'", "Count", "Many", "Relation", "Meets", "From role", "Order", "No role", "1 member · Brace"]),
         ] {
             let mut d = json!({"template":if board == 0 { plain.clone() } else { template.clone() },"params":[],"roles":[],
                 "copies":{"count":3,"names":["WB-1","WB-3"],"types":{"1200":2}},"parts":9});
