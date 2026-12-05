@@ -1922,6 +1922,38 @@ mod tests {
         assert_eq!(ui.large_sheet_state(), Default::default());
     }
 
+    /// A toast (a refusal) posted while a large sheet is open is drawn over
+    /// it, also after a click raised the sheet: never hidden behind it.
+    #[test]
+    fn toasts_draw_above_an_open_sheet() {
+        let Some(mut ui) = super::super::test_chrome() else { return };
+        ui.ctx = crate::ui::test_context();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280., 800.));
+        ui.screen = screen;
+        ui.set_large_sheet(&spec_json()).unwrap();
+        ui.history.push(("1".into(), "Nothing to place here".into(), "".into(), "warning".into(), "".into(), 1.));
+        let ctx = ui.ctx.clone();
+        let mut frame = |ui: &mut super::super::Ui, events: Vec<egui::Event>| {
+            let raw = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let _ = ctx.run(raw, |c| {
+                ui.large_sheet(c, screen);
+                ui.notices(c, screen);
+            });
+        };
+        for _ in 0..30 { frame(&mut ui, vec![]); }
+        let sheet = ui.lsheet.rect.expect("the sheet is laid out");
+        // A click on the sheet raises its area to the top of its order.
+        let at = sheet.center();
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(&mut ui, vec![egui::Event::PointerMoved(at), press(true)]);
+        frame(&mut ui, vec![press(false)]);
+        frame(&mut ui, vec![]);
+        let toast = ui.ctx.memory(|m| m.area_rect(egui::Id::new("notices"))).expect("the toast is shown");
+        assert!(sheet.intersects(toast), "the toast sits over the sheet: {toast:?} {sheet:?}");
+        let top = ui.ctx.layer_id_at(toast.center()).expect("a layer under the toast");
+        assert_eq!(top.id, egui::Id::new("notices"), "the toast is the topmost layer, not {top:?}");
+    }
+
     #[test]
     fn escape_dismisses_the_innermost_thing_then_closes() {
         let mut s = LargeSheet::default();

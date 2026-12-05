@@ -66,8 +66,11 @@ impl Ui {
                 self.free_right(ctx, screen)
             };
             let center = (right + GUT) / 2.;
+            // Above every sheet and panel (they are Foreground areas that
+            // rise when clicked): a refusal is never drawn behind the
+            // Library or another large sheet.
             egui::Area::new("notices".into())
-                .order(egui::Order::Foreground)
+                .order(egui::Order::Tooltip)
                 .pivot(egui::Align2::CENTER_BOTTOM)
                 .fixed_pos(pos2(center, screen.bottom() - BOT_H - SPACE_S))
                 .fade_in(false)
