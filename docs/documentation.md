@@ -418,6 +418,16 @@ places them by transform, testing occlusion only inside their boxes.
 FrameKey of each frame, schedule row hash)`. It is what an issue records in
 `revisions[].drawn` and what *Changed since* compares.
 
+*Built in S1.* The stamp hashes the sheet's printed fields, every item's
+fields (not uid, lock, group) and each frame's drawing: a vector drawing
+canonically (segments quantized to a micrometre of paper, ends ordered, the
+set sorted, fills likewise), so the same model drawn again after a reopen
+or by another thread split stamps the same. A shaded (raster) view is
+stamped by its fields and the model changes known to reach it while frozen
+(pixels are not compared): after a reopen an edit it shows is caught again,
+but a change made through an unexplained version bump (no history step) is
+not. Schedule row hashes join when K2 places schedules.
+
 ---
 
 ## 4. Schedules

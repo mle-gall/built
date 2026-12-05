@@ -1872,9 +1872,12 @@ impl Workspace {
                 if let Ok(st) = crate::sheet_redraw::record::sheet_status(&view, &c) {
                     let rev: String = st.as_any().get_item("rev")?.extract()?;
                     let key: String = st.as_any().get_item("key")?.extract()?;
-                    if !rev.is_empty() {
+                    if !rev.is_empty() && key != "changed" {
                         // The revision says more than the item count here.
                         sub = format!("{} {shape} · {rev}", c.getattr("paper")?.str()?);
+                    } else if key == "changed" {
+                        // "Changed since P02" names the revision already.
+                        sub = format!("{} {shape}", c.getattr("paper")?.str()?);
                     }
                     if st.as_any().get_item("missing")?.is_truthy()? {
                         sub.push_str(&format!(" · {}", crate::settings_rows::tr(s.py(), "Issued drawing missing")?));
