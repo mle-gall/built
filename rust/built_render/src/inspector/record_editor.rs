@@ -188,6 +188,7 @@ pub(super) fn class_picker(
                     }
                 })
             });
+        kit::hang(ui.ctx(), ui.layer_id(), area.response.layer_id);
         if ui.input(|i| i.key_pressed(egui::Key::Escape))
             || (area.response.clicked_elsewhere() && !resp.clicked())
         {

@@ -409,7 +409,7 @@ impl Ui {
         let n = self.sheets.list.len();
         let mut clicked: Option<String> = None;
         let mut rename = false;
-        egui::Area::new(egui::Id::new("sheets_menu"))
+        let menu = egui::Area::new(egui::Id::new("sheets_menu"))
             .fixed_pos(at)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -426,6 +426,7 @@ impl Ui {
                     if menu_row(ui, &row("del", "Delete…", n > 1)) { clicked = Some(format!("del{SEP}{i}")); }
                 });
             });
+        super::kit::hang(ctx, egui::LayerId::new(egui::Order::Foreground, egui::Id::new("sheets_dock")), menu.response.layer_id);
         if rename {
             self.sheets.row_menu = None;
             self.rename_sheet(i);
@@ -439,7 +440,7 @@ impl Ui {
     fn sheets_pick(&mut self, ctx: &egui::Context) {
         let Some((id, options, at, anchor)) = self.sheets.pick.clone() else { return };
         let mut chosen: Option<usize> = None;
-        egui::Area::new(egui::Id::new("sheets_pick"))
+        let list = egui::Area::new(egui::Id::new("sheets_pick"))
             .pivot(egui::Align2::RIGHT_TOP)
             .fixed_pos(pos2(anchor.max.x, anchor.max.y + 4.0))
             .order(egui::Order::Foreground)
@@ -458,6 +459,8 @@ impl Ui {
                     });
                 });
             });
+        // Over the dock it hangs from, also after a quick click (kit::hang).
+        super::kit::hang(ctx, egui::LayerId::new(egui::Order::Foreground, egui::Id::new("sheets_dock")), list.response.layer_id);
         if let Some(i) = chosen {
             self.sheets.pick = None;
             if i != at { self.actions.push(format!("sheets:edit{SEP}{id}{SEP}{i}")); }
@@ -759,5 +762,130 @@ mod tests {
         assert!(!s.popup_open());
         s.prompt = Some(("Delete?".into(), String::new(), None, vec![("yes".into(), "Delete".into())]));
         assert!(s.popup_open());
+    }
+
+    /// A frame's dock used as a person does: the real pointer, key and text
+    /// entry points, the document's answer to each edit played back.
+    struct Dock { ui: Ui, screen: Rect, labels: Vec<(String, Rect)> }
+
+    impl Dock {
+        fn new() -> Option<Self> {
+            let mut ui = super::super::test_chrome()?;
+            ui.ctx = super::super::test_context();
+            let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600., 1000.));
+            ui.screen = screen;
+            ui.show_sheets(true);
+            ui.page.doc = Some(crate::sheet_page::Snapshot::parse(&Self::doc(50.)).unwrap());
+            ui.page.selection = vec![1];
+            let mut d = Dock { ui, screen, labels: Vec::new() };
+            for _ in 0..3 { d.frame(); }
+            Some(d)
+        }
+        fn doc(scale: f64) -> String {
+            format!(r#"{{"key":7,"size":[297,210],"margin":10,"border":{{"on":false}},"guides":{{"v":[],"h":[]}},
+                "fields":{{"name":"Ground floor","paper":"A4","landscape":true,"margin_mm":10.0}},
+                "choices":{{"views":[["std:top","Top (plan)"]],"styles":[["sombreado","Model style"],["vectorial","Vector"]]}},
+                "items":[{{"key":1,"kind":"frame","rect":[20,20,180,120],"locked":false,"hidden":false,"editable":true,
+                          "fields":{{"view_key":"std:top","scale_n":{scale},"style":"vectorial","w_mm":180.0,"plan_symbols":"","locked":false}}}}]}}"#)
+        }
+        /// One pass; the document then takes the scale an edit typed.
+        fn frame(&mut self) {
+            let ctx = self.ui.ctx.clone();
+            let raw = egui::RawInput { screen_rect: Some(self.screen), events: std::mem::take(&mut self.ui.events), focused: true, ..Default::default() };
+            let screen = self.screen;
+            let ui = &mut self.ui;
+            let out = ctx.run(raw, |c| ui.sheets_frame(c, screen, 0.0));
+            self.labels = out.shapes.into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some((t.galley.text().to_owned(), Rect::from_min_size(t.pos, t.galley.size()))),
+                _ => None,
+            }).collect();
+            let areas = self.ui.sheets_areas();
+            self.ui.hit = areas.iter().filter(|(_, on)| *on)
+                .filter_map(|(n, _)| ctx.memory(|m| m.area_rect(egui::Id::new(*n)))).collect();
+            for a in self.ui.take_actions() {
+                if let Some(set) = a.strip_prefix("sheets:set\u{1f}1\u{1f}") {
+                    let changes: serde_json::Value = serde_json::from_str(set).unwrap();
+                    if let Some(n) = changes["scale_n"].as_f64() {
+                        self.ui.page.doc = Some(crate::sheet_page::Snapshot::parse(&Self::doc(n)).unwrap());
+                    }
+                }
+            }
+        }
+        fn click(&mut self, at: Pos2) {
+            self.ui.pointer("move", at.x, at.y, 0, 0);
+            self.frame();
+            self.ui.pointer("press", at.x, at.y, 1, 0);
+            self.frame();
+            self.ui.pointer("release", at.x, at.y, 1, 0);
+            self.frame();
+        }
+        /// A quick click: press and release reach the chrome before its next
+        /// pass (a busy frame), as one pass's input.
+        fn quick_click(&mut self, at: Pos2) {
+            self.ui.pointer("move", at.x, at.y, 0, 0);
+            self.ui.pointer("press", at.x, at.y, 1, 0);
+            self.ui.pointer("release", at.x, at.y, 1, 0);
+            self.frame();
+        }
+        fn key(&mut self, name: &str) {
+            if self.ui.claims_key(name, 0) {
+                self.ui.key(name, true, 0);
+                self.ui.key(name, false, 0);
+            }
+            self.frame();
+        }
+        fn text(&mut self, text: &str) {
+            self.ui.text(text.into());
+            self.frame();
+        }
+        /// Where a row's control is: right of its label.
+        fn control(&self, label: &str) -> Pos2 {
+            let r = self.labels.iter().find(|(t, _)| t == label).unwrap_or_else(|| panic!("{label} in {:?}", self.labels)).1;
+            pos2(r.min.x + 150., r.center().y)
+        }
+        /// The choice's list is open and seen: nothing is drawn over it.
+        fn menu_open(&self) -> bool {
+            let list = egui::Id::new("sheets_pick");
+            self.ui.sheets.pick.is_some() && self.ui.ctx.memory(|m| m.area_rect(list))
+                .and_then(|r| self.ui.ctx.layer_id_at(r.center())).is_some_and(|l| l.id == list)
+        }
+    }
+
+    /// After a typed Scale (Enter), a frame's choices still open over the
+    /// dock: also after the list was opened once while the Scale field had
+    /// the keyboard, and with quick clicks (press and release in one pass,
+    /// as while a vector frame redraws for its new scale: owner report).
+    #[test]
+    fn a_choice_opens_over_the_dock_after_a_scale_was_typed() {
+        let Some(mut d) = Dock::new() else { return };
+        let scale = d.control("Scale");
+        let symbols = d.control("Plan symbols");
+        for quick in [false, true] {
+            let click = |d: &mut Dock, at: Pos2| if quick { d.quick_click(at) } else { d.click(at) };
+            // Typing in the field, then the choice at once (no Enter).
+            click(&mut d, scale);
+            d.key("Backspace");
+            d.key("Backspace");
+            d.text("40");
+            click(&mut d, symbols);
+            d.frame();
+            assert!(d.menu_open(), "quick {quick}: the list opens while the field had the keyboard");
+            d.key("Escape");
+            assert!(d.ui.sheets.pick.is_none());
+            // A new scale, typed and entered, then the choice again.
+            click(&mut d, scale);
+            for _ in 0..6 { d.key("Backspace"); }
+            d.text(if quick { "1:20" } else { "1:25" });
+            d.key("Enter");
+            d.frame();
+            assert!(d.labels.iter().any(|(t, _)| t == if quick { "1:20" } else { "1:25" }), "the scale was set");
+            click(&mut d, symbols);
+            d.frame();
+            assert!(d.menu_open(), "quick {quick}: the list opens over the dock after the scale was entered");
+            let coarse = d.labels.iter().find(|(t, _)| t == "Coarse").unwrap().1.center();
+            d.click(coarse);
+            d.frame();
+            assert!(d.ui.sheets.pick.is_none(), "a choice closes the list");
+        }
     }
 }

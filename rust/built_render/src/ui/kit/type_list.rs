@@ -482,6 +482,7 @@ pub fn type_grid_with_formulas(ui: &mut egui::Ui, salt: &str, spec: &TypeGrid, o
                                     });
                                 });
                                 overlay_hit(ui.ctx(),area.response.rect);
+                                super::hang(ui.ctx(),ui.layer_id(),area.response.layer_id);
                                 ui.data_mut(|d|d.insert_temp(popup,area.response.rect));
                             }
                             picking |= under_menu;
