@@ -8,6 +8,7 @@ pub(super) mod walls;
 pub(super) use grid::{attach_holes, detach_holes};
 pub(super) mod along;
 pub(super) mod capture;
+pub(super) mod interaction;
 mod parts;
 mod seam;
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,8 @@ pub struct Fields {
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub overrides: Value,
     #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub takes: Value,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub params: Value,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub reason: Value,
@@ -44,13 +47,22 @@ pub struct Fields {
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub along: Value,
 }
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Stock {
     pub path: Vec<[f64; 3]>,
     pub dims: expr::Values,
     pub layout: Option<repeat::Layout>,
     pub state: &'static str,
     section: Value,
+    // Only interaction candidates need their pre-cut vertices. Cache them
+    // for the lifetime of the evaluated stock (also shared across undo).
+    vertices: std::sync::OnceLock<Arc<[DVec3]>>,
+}
+impl PartialEq for Stock {
+    fn eq(&self, other:&Self) -> bool {
+        self.path == other.path && self.dims == other.dims && self.layout == other.layout
+            && self.state == other.state && self.section == other.section
+    }
 }
 pub(super) fn stock(scene: &Obj<'_>, t: &LiveTable, r: &Row) -> PyResult<Stock> {
     let mut stock = Stock {
@@ -1008,6 +1020,12 @@ fn outside_role(
 
 pub(super) fn evaluate(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<bool> {
     let mut row = (*t.rows[uid]).clone();
+    if !row.joint.takes.is_null() {
+        t.interactions_dirty.insert(uid.to_owned());
+        // Interaction membership and its owned rows are reconciled together after
+        // stock and Repeat evaluation, before the history transaction closes.
+        return Ok(false);
+    }
     if matches!(
         row.joint.reason["criterion"].as_str(),
         Some("opening_overlap" | "wall_edge" | "wall_faces")
@@ -1353,6 +1371,9 @@ pub(super) fn prepare(
     if !row.joint.along.is_null() {
         return along::expand(scene, t, row, p);
     }
+    if super::template::Template(p).use_kind() == "interaction" {
+        return interaction::prepare(scene, t, row, p);
+    }
     let roles = row
         .joint
         .roles
@@ -1513,65 +1534,8 @@ pub(super) fn prepare(
             continue;
         }
         if let Some(spec) = item.get("junction") {
-            let mut child_roles = spec["roles"].clone();
-            for binding in child_roles
-                .as_object_mut()
-                .ok_or_else(|| err("Missing child roles"))?
-                .values_mut()
-            {
-                let extra = binding.as_object().cloned();
-                let name = binding
-                    .as_str()
-                    .or_else(|| binding["placement"].as_str())
-                    .and_then(|s| s.strip_prefix('@'))
-                    .ok_or_else(|| err("Expected child role reference"))?;
-                *binding = if let Some(role) = row.joint.roles.get(name) {
-                    role.clone()
-                } else {
-                    let owner = content_ids(row, name).1;
-                    if !t.groups.contains_key(&owner) {
-                        return Err(err("Missing child role part"));
-                    }
-                    json!({"placement":owner})
-                };
-                for (k, v) in extra
-                    .into_iter()
-                    .flatten()
-                    .filter(|(k, _)| k != "placement")
-                {
-                    binding[k] = v;
-                }
-            }
-            let mut child: Row = serde_json::from_value(json!({
-                "kind":"junction","uid":uid,"junction":row.uid,"parent":row.uid,"key":key,
-                "detail":spec["detail"],"roles":child_roles,"overrides":spec["params"]
-            }))
-            .map_err(err)?;
-            if let Some(old) = t.rows.get(&uid) {
-                child.joint.local = old.joint.local.clone();
-                child.joint.contents = old.joint.contents.clone();
-            }
-            for (param, value) in child.joint.overrides.as_object_mut().into_iter().flatten() {
-                if value.is_string() {
-                    bindings.push(
-                        json!({"row":uid,"field":format!("/overrides/{param}"),"param":value}),
-                    );
-                    *value = json!(0.);
-                }
-            }
-            // The child resolves its assembly and ancestor chain through the table.
-            t.insert(row.clone()).map_err(err)?;
-            let preset = detail(t, &child)?;
-            prepare(scene, t, &mut child, &preset)?;
-            // A captured junction becomes a child: its assembly moves under ours.
-            if t.adopt.contains(&child.owner) {
-                if let Some(own) = t.groups.get(&row.owner).copied() {
-                    let _ = own;
-                    capture::reparent(scene, t, &child.owner, &row.owner)?;
-                }
-            }
+            let child = prepare_child(scene, t, row, key, spec, &mut bindings, None, None)?;
             contents.push(local_content(&child));
-            t.insert(child.clone()).map_err(err)?;
             if let Some(spec) = spec.get("repeat").filter(|_| {
                 !row.joint.local["removed"]
                     .as_array()
@@ -1674,7 +1638,7 @@ pub(super) fn prepare(
                 if child.kind == "repeat" {
                     detach_holes(scene, t, &child, false)?;
                 }
-                remove_descendants(t, &uid)?;
+                remove_descendants(scene, t, &uid)?;
                 let assembly = group(scene.py(), t, &row.owner)
                     .ok_or_else(|| err("Missing junction assembly"))?;
                 if let Some(part) = group(scene.py(), t, &child.owner) {
@@ -1720,6 +1684,83 @@ pub(super) fn prepare(
     row.joint.bindings = json!(bindings);
     Ok(())
 }
+/// Expand a nested detail using the roles and member placements of its parent.
+fn prepare_child(
+    scene: &Obj<'_>,
+    t: &mut LiveTable,
+    row: &Row,
+    key: &str,
+    spec: &Value,
+    bindings: &mut Vec<Value>,
+    many: Option<&BTreeMap<String, Vec<String>>>,
+    numbers: Option<&expr::Values>,
+) -> PyResult<Row> {
+    let uid = content_ids(row, key).0;
+    let mut child_roles = spec["roles"].clone();
+    for binding in child_roles
+        .as_object_mut()
+        .ok_or_else(|| err("Missing child roles"))?
+        .values_mut()
+    {
+        let extra = binding.as_object().cloned();
+        let name = binding
+            .as_str()
+            .or_else(|| binding["placement"].as_str())
+            .and_then(|s| s.strip_prefix('@'))
+            .ok_or_else(|| err("Expected child role reference"))?;
+        *binding = if let Some(role) = row.joint.roles.get(name) {
+            role.clone()
+        } else if let Some(uid) = many.and_then(|m| m.get(name)).and_then(|v| v.first()) {
+            member_binding(t, uid)
+        } else {
+            let owner = content_ids(row, name).1;
+            if !t.groups.contains_key(&owner) {
+                return Err(err("Missing child role part"));
+            }
+            json!({"placement":owner})
+        };
+        for (k, v) in extra
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| k != "placement")
+        {
+            binding[k] = v;
+        }
+    }
+    let mut child: Row = serde_json::from_value(json!({
+        "kind":"junction","uid":uid,"junction":row.uid,"parent":row.uid,"key":key,
+        "detail":spec["detail"],"roles":child_roles,"overrides":spec["params"]
+    }))
+    .map_err(err)?;
+    if let Some(old) = t.rows.get(&uid) {
+        child.joint.local = old.joint.local.clone();
+        child.joint.contents = old.joint.contents.clone();
+    }
+    for (param, value) in child.joint.overrides.as_object_mut().into_iter().flatten() {
+        if value.is_string() {
+            if let Some(params) = numbers {
+                *value = json!(expr::field(value, params, &expr::Values::new()).map_err(err)?);
+                continue;
+            }
+            bindings.push(json!({"row":uid,"field":format!("/overrides/{param}"),"param":value}));
+            *value = json!(0.);
+        }
+    }
+    // The child resolves its assembly and ancestor chain through the table.
+    t.insert(row.clone()).map_err(err)?;
+    let preset = detail(t, &child)?;
+    prepare(scene, t, &mut child, &preset)?;
+    // A captured junction becomes a child: its assembly moves under ours.
+    if t.adopt.contains(&child.owner) {
+        if let Some(own) = t.groups.get(&row.owner).copied() {
+            let _ = own;
+            capture::reparent(scene, t, &child.owner, &row.owner)?;
+        }
+    }
+    t.insert(child.clone()).map_err(err)?;
+    Ok(child)
+}
+
 /// A stored station binding reads the source member's stock and its profile
 /// sketch even when the Repeat's layout does not move.
 pub(super) fn bind_station_inputs(t: &LiveTable, binding: &Value, inputs: &mut Vec<Reference>) {
@@ -1942,7 +1983,7 @@ pub(super) fn release(scene: &Obj<'_>, t: &mut LiveTable, j: &Row) -> PyResult<(
             .collect();
         let export = json!({
             "uid": j.uid, "owner": j.owner, "parent": j.joint.parent,
-            "roles": j.joint.roles, "meeting": j.joint.meeting,
+            "roles": j.joint.roles, "meeting": j.joint.meeting, "takes":j.joint.takes,
             "detail": j.joint.detail, "contents": j.joint.contents,
             "params": j.joint.params, "overrides": j.joint.overrides, "state": j.state,
         });
@@ -2327,12 +2368,17 @@ pub(super) fn forget_content(t: &mut LiveTable, row: &Row) {
     }
 }
 
-pub(super) fn remove_descendants(t: &mut LiveTable, uid: &str) -> PyResult<()> {
+pub(super) fn remove_descendants(scene: &Obj<'_>, t: &mut LiveTable, uid: &str) -> PyResult<()> {
     let mut pending = vec![uid.to_owned()];
     while let Some(parent) = pending.pop() {
         for child in t.owned.get(&parent).cloned().unwrap_or_default() {
+            if let Some(j) = t.rows.get(&parent).cloned() {
+                interaction::remove_member(scene,t,&j,&child)?;
+            }
+            let owner = t.rows.get(&child).filter(|r|r.joint.local["interaction_cut"]==true).map(|r|r.owner.clone());
             pending.push(child.clone());
             remove_cut(t, &child)?;
+            if let Some(owner)=owner {along::drop_empty_stack(scene,t,&owner)?;}
         }
     }
     Ok(())

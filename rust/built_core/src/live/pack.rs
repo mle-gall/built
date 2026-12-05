@@ -252,7 +252,7 @@ fn expression_names(v: &Value, out: &mut BTreeSet<String>) -> Result<(), String>
                 if matches!(
                     k.as_str(),
                     "key" | "on" | "name" | "prompt" | "group" | "unit" | "lock" | "kind"
-                        | "operation" | "end" | "face" | "frame" | "type" | "standard"
+                        | "role" | "zone" | "into" | "type_of" | "operation" | "end" | "face" | "frame" | "type" | "standard"
                         | "grade" | "preset" | "component" | "detail" | "run" | "material"
                         | "table" | "library" | "family" | "catalogue" | "class" | "axis" | "process" | "contact" | "arrangement" | "ref" | "meeting"
                 ) {
@@ -742,6 +742,22 @@ fn segment_distance(p: DVec3, a: DVec3, b: DVec3) -> f64 {
 /// Bind a detail's roles to picked members, in role order (the first pick
 /// is the main or host role). Ends are the ones nearest the other member.
 pub(super) fn bind(scene: &Obj<'_>, t: &LiveTable, p: &presets::Preset, picks: &[String]) -> PyResult<Value> {
+    if super::template::Template(p).use_kind() == "interaction" {
+        let roles = p.values["roles"].as_object().ok_or_else(||err("Missing interaction roles"))?;
+        let sources: BTreeSet<_> = roles.values().filter_map(|s|s["from"].as_str()?.strip_prefix('@')).collect();
+        let mut singles:Vec<_> = roles.iter().filter(|(_,r)|r["count"]!="many").collect();
+        singles.sort_by_key(|(k,r)|(sources.contains(k.as_str()),r["order"].as_i64().unwrap_or(0),k.as_str()));
+        if picks.len()!=singles.len() {
+            return Err(err(format!("Select {} for {}",singles.iter().map(|(k,r)|r["name"].as_str().unwrap_or(k)).collect::<Vec<_>>().join(", then "),p.name)));
+        }
+        let mut ordered=picks.to_vec();
+        // An explicitly adopted assembly can be picked before its component.
+        if ordered.len()==2 && sources.contains(singles[1].0.as_str()) {
+            let is_assembly=|id:&str|group(scene.py(),t,id).is_some_and(|g|g.getattr("ext").is_ok_and(|e|e.contains("built.assembly").unwrap_or(false)));
+            if is_assembly(&ordered[0]) && !is_assembly(&ordered[1]) {ordered.swap(0,1);}
+        }
+        return Ok(Value::Object(singles.into_iter().zip(ordered).map(|((name,_),uid)|(name.clone(),json!({"placement":uid}))).collect()));
+    }
     let roles = role_order(p.values.get("roles").unwrap_or(&Value::Null));
     if roles.len() < 2 {
         return Err(err("This detail has no roles to bind"));
@@ -990,6 +1006,7 @@ pub fn export(details: &[Value], meta: &Value, src: &Sources<'_>, created_with: 
         if !seen.insert(uid.clone()) {
             continue;
         }
+        presets_row_check(&row).map_err(err)?;
         features_of(&row, &mut features);
         let mut depends = Vec::new();
         for dep in direct_deps(&row) {
@@ -1375,7 +1392,7 @@ fn read_v1(manifest: &Value, known: &Known) -> PyResult<Plan> {
 
 fn presets_row_check(row: &Value) -> Result<(), String> {
     let p: presets::Preset = serde_json::from_value(row.clone()).map_err(|e| e.to_string())?;
-    p.check().map_err(|e| e.to_string())?;
+    p.check()?;
     // A type table must read, and its rows must pass its own rules.
     if let Some(types) = row.get("types").filter(|t| !t.is_null()) {
         let table = built_types::Table::from_value(types)?;
@@ -1732,7 +1749,7 @@ pub(super) fn junction_bind<'p>(scene: &Obj<'p>, detail: &Obj<'p>, placements: V
     } else {
         serde_json::from_value(to_value(detail)?).map_err(err)?
     };
-    if p.primitive != "junction" {
+    if p.primitive != "junction" && super::template::Template(&p).use_kind() != "interaction" {
         return Err(err("Not a junction detail"));
     }
     to_py(scene.py(), &bind(scene, &t, &p, &placements)?)

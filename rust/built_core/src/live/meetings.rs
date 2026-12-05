@@ -19,13 +19,15 @@ use std::time::Instant;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Prefs {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub interactions: BTreeMap<String, BTreeMap<String,String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub skips: BTreeMap<String, BTreeSet<String>>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub follow: BTreeSet<String>,
 }
 impl Prefs {
     pub fn is_empty(&self) -> bool {
-        self.skips.is_empty() && self.follow.is_empty()
+        self.skips.is_empty() && self.follow.is_empty() && self.interactions.is_empty()
     }
     pub(super) fn skip(&mut self, detail: &str, keys: &[String], skip: bool) {
         let set = self.skips.entry(detail.into()).or_default();

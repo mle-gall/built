@@ -776,6 +776,7 @@ class JunctionInventory:
         self.hidden = set()
         self.top = {}
         self.members = {}
+        assembly_members = {}
         repeat_sources = {r["uid"]: r.get("source") for r in rows if r["kind"] == "repeat"}
         owners = {r["owner"]: uid for uid, r in self.rows.items()}
         for uid, row in self.rows.items():
@@ -791,8 +792,17 @@ class JunctionInventory:
                 return placement[-1] if isinstance(placement, list) else placement
             self.members[uid] = ([member(roles[first])] +
                                  [member(v) for k, v in roles.items() if k != first]) if first else []
+            for taken in (row.get("takes") or {}).values():
+                self.members[uid].extend(m for m in taken if m not in self.members[uid])
             for c in row.get("contents", []):
                 placed = c.get("placement")
+                if c.get("into") and placed:
+                    # An interaction can realize a connection with a member
+                    # that belongs to the source assembly in the IFC tree.
+                    assembly_members[placed] = uid
+                    continue
+                if c.get("kind") == "left_out":
+                    self.hidden.add(c["on"])
                 child_uid = c.get("junction") or owners.get(placed)
                 if child_uid and child_uid != uid:
                     self.top[child_uid] = uid
@@ -821,7 +831,7 @@ class JunctionInventory:
                 top = self.top[top]
             self.roots[uid] = self.roots.get(top, top)
         self.realizers = {uid: [] for uid in self.rows}
-        for placed, uid in self.parts.items():
+        for placed, uid in (self.parts | assembly_members).items():
             while uid in self.rows:
                 self.realizers[uid].append(placed)
                 uid = self.top.get(uid)

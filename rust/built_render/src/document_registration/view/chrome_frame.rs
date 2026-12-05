@@ -613,6 +613,43 @@ fn options<'py>(a: &Args<'py>) -> Reply<'py> {
     let flag = |name: &str| -> PyResult<i32> { Ok(tool.getattr(name)?.is_truthy()? as i32) };
     let (held_tool, held_host, held_view) = (tool.clone().unbind(), host.clone().unbind(), view.clone().unbind());
     match name.as_str() {
+        "PlaceGroupTool" if truthy(&tool,"_interaction_choices")? => {
+            let choices: serde_json::Value = serde_json::from_str(&tool.getattr("_interaction_choices")?.extract::<String>()?).unwrap_or_default();
+            let details: Vec<(String,String)> = choices["details"].as_array().into_iter().flatten()
+                .filter_map(|p|Some((p["name"].as_str()?.to_owned(),p["uid"].as_str()?.to_owned()))).collect();
+            let selected = choices["selected"]["uid"].as_str();
+            let index = details.iter().position(|(_, id)| Some(id.as_str()) == selected)
+                .map_or(0, |i| i + 1);
+            let current = choices["selected"]["name"].as_str().unwrap_or("None");
+            let scope = choices["scope"].as_str().unwrap_or_default().to_owned();
+            let run = action(py, move |py| {
+                let win = ui(py)?.call_method1("_window", (held_view.bind(py),))?;
+                let scene = win.getattr("viewport")?.getattr("scene")?.unbind();
+                let scope = scope.clone();
+                let ids = details.clone();
+                let mut labels: Vec<_> = details.iter().map(|(name, _)| name.clone()).collect();
+                labels.insert(0, "None".to_owned());
+                let done = crate::settings_rows::func(py, move |py, args| {
+                    let Some(chosen) = args.get_item(0)?.extract::<Option<String>>()? else {
+                        return Ok(py.None());
+                    };
+                    let picked = ids.iter().find(|(name, _)| *name == chosen)
+                        .map_or("", |(_, id)| id.as_str());
+                    let scene = scene.bind(py);
+                    let picks = scene.getattr("__dict__")?
+                        .call_method1("setdefault", ("_interaction_picks", PyDict::new(py)))?;
+                    picks.set_item(&scope, picked)?;
+                    Ok(py.None())
+                })?;
+                let kw = PyDict::new(py);
+                kw.set_item("done", done)?;
+                py.import("built_render.chrome_forms")?.call_method("ask_choice",
+                    (win, crate::ui::tr("Hosted detail"), crate::ui::tr("Use for this placement"), labels, index),
+                    Some(&kw),
+                ).map(drop)
+            })?;
+            out.append(("interaction_detail", format!("Hosted detail · {current}"), "", 0, run))?;
+        }
         "CutTool" => {
             let on = truthy(&source.getattr("scene")?, "show_all_cutters")?;
             let run = action(py, move |py| {

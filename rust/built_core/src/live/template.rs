@@ -82,7 +82,7 @@ pub(super) fn as_assembly(p: &Preset) -> Option<roles::Assembly> {
     let rule = p.values.get("rule").and_then(|r| r.get("assembly")).unwrap_or(&Value::Null);
     let defs = p.values.get("roles")?.as_object()?;
     let mut rows: Vec<_> = defs.iter().filter(|(_, r)| r["relation"] == "part_of").collect();
-    if rows.is_empty() && rule.is_null() { return None; }
+    if rows.is_empty() && (rule.is_null() || Template(p).use_kind() == "interaction") { return None; }
     rows.sort_by_key(|(_, r)| r["order"].as_i64().unwrap_or(i64::MAX));
     let roles = rows
         .into_iter()
@@ -373,7 +373,9 @@ impl Compiled {
             let test = check["test"].as_str().ok_or("Expected a check condition")?;
             let condition = expr::Condition::parse(test)
                 .map_err(|e| format!("{name}: {} at {}", e.expected, e.at))?;
-            checks.push((name.into(), test.into(), condition));
+            if check["each"].is_null() || Template(p).use_kind() != "interaction" {
+                checks.push((name.into(), test.into(), condition));
+            }
         }
         let params = component::params(p);
         let mut fields = Fields::default();

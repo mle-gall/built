@@ -182,6 +182,84 @@ fn definitions<'p>(ctx: &Bound<'p, PyAny>, p: &Value, rows: &[Value]) -> PyResul
     Ok(defs)
 }
 
+fn ask_pieces(
+    ctx: &Bound<'_, PyAny>,
+    mut members: Vec<(String,String, String, u64)>,
+) -> PyResult<()> {
+    let Some((id, uid, name, count)) = members.pop() else {
+        return Ok(());
+    };
+    let py = ctx.py();
+    let held = ctx.clone().unbind();
+    let done = func(py, move |py, args| {
+        let choice = args.get_item(0)?.extract::<Option<String>>()?;
+        if let Some(choice) = choice {
+            let ctx = held.bind(py);
+            let kw = PyDict::new(py);
+            kw.set_item("junction", &id)?;
+            kw.set_item("member", &uid)?;
+            kw.set_item(
+                "choice",
+                if choice == crate::ui::tr("Split into separate elements") {
+                    "split"
+                } else {
+                    "keep"
+                },
+            )?;
+            let reply = core(ctx, "interaction_pieces", &kw)?;
+            if !reply.get_item("ok")?.is_truthy()? {
+                flash(ctx, &reason(&reply, "The pieces changed")?)?;
+            }
+            notify(&ctx.getattr("vp")?)?;
+            ask_pieces(ctx, members.clone())?;
+        }
+        Ok(none(py))
+    })?;
+    let kw = PyDict::new(py);
+    kw.set_item("done", done)?;
+    py.import("built_render.chrome_forms")?.call_method(
+        "ask_choice",
+        (
+            ctx.getattr("win")?,
+            crate::ui::tr("Cut member"),
+            format!("{name} has {count} pieces"),
+            vec![crate::ui::tr("Keep as one element"), crate::ui::tr("Split into separate elements")],
+        ),
+        Some(&kw),
+    )?;
+    Ok(())
+}
+
+/// A new disconnection can follow placement, a move, a resize or an edit
+/// to the assembly. Ask once for each unresolved member in this window.
+pub(crate) fn prompt_pieces(view: &Bound<'_, PyAny>, win: &Bound<'_, PyAny>, scene: &Bound<'_, PyAny>) -> PyResult<()> {
+    let Some(version) = scene.getattr_opt("version")? else { return Ok(()) };
+    let token = (scene.as_ptr() as usize, version.extract::<u64>()?);
+    if view.getattr_opt("_piece_question_version")?.is_some_and(|v| v.extract().ok() == Some(token)) {
+        return Ok(());
+    }
+    let py = scene.py();
+    let questions: Vec<(String, String, String, u64)> =
+        proto(py)?.call_method1("interaction_questions", (scene,))?.extract()?;
+    let old: Vec<(String, String, String, u64)> = view.getattr_opt("_piece_questions")?.and_then(|v| v.extract().ok()).unwrap_or_default();
+    let new: Vec<_> = questions.iter().filter(|q| !old.contains(q)).cloned().collect();
+    view.setattr("_piece_questions", questions)?;
+    view.setattr("_piece_question_version", token)?;
+    if !new.is_empty() {
+        // The native form host can acquire input only after the paint ends.
+        let ctx = ctx_of(py, win, view)?.unbind();
+        let show = func(py, move |py, _| {
+            let ctx = ctx.bind(py);
+            if ctx.getattr("win")?.getattr("viewport")?.getattr("scene")?.is(&ctx.getattr("scene")?) {
+                ask_pieces(ctx, new.clone())?;
+            }
+            Ok(none(py))
+        })?;
+        py.import("views.wgpu_ui")?.call_method1("later", (view, 0, show))?;
+    }
+    Ok(())
+}
+
 /// Apply… a detail to the selected members (main first), embedding the
 /// detail and what it needs in the same step.
 pub(super) fn apply(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
@@ -201,7 +279,7 @@ pub(super) fn apply(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
     // A Repeat picked (its assembly or one of its copies): the detail goes
     // along it, on every copy (docs/junctions.md §2.8), bound to its source.
     let mut along = None;
-    {
+    if super::presets::template_use(p) != Some("interaction") {
         let groups = scene.call_method0("groups_by_uid")?;
         let mut sources = std::collections::HashMap::new();
         for r in api.call_method1("live_rows", (&scene,))?.try_iter()? {
@@ -244,6 +322,10 @@ pub(super) fn apply(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
         return flash(ctx, &reason(&reply, "The detail does not apply here")?);
     }
     notify(&ctx.getattr("vp")?)?;
+    if super::presets::template_use(p)==Some("interaction") {
+        cs(py)?.call_method1("close",(ctx.getattr("win")?,))?;
+
+    }
     flash(ctx, &if along.is_some() { format!("{} applied along the Repeat, on every copy", text(&p["name"])) } else { format!("{} applied", text(&p["name"])) })
 }
 

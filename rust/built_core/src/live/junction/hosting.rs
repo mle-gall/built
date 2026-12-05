@@ -64,21 +64,120 @@ fn failed_role<'a, 'b>(p: &'a presets::Preset, fill: &'b str, host: &'b str) -> 
     None
 }
 
+/// The bound component and assembly of a hosted interaction. A crossing
+/// without an attached role is applied through the Junction tool.
+pub(in crate::live) fn hosted_roles(p: &presets::Preset) -> Option<(&str, &str)> {
+    let roles = p.values.get("roles")?.as_object()?;
+    let component = roles
+        .iter()
+        .find(|(_, s)| s["attached"] == true && s["count"] != "many")?
+        .0
+        .as_str();
+    let assembly = roles
+        .values()
+        .filter(|s| s["count"] == "many")
+        .find_map(|s| s["from"].as_str()?.strip_prefix('@'))?;
+    Some((component, assembly))
+}
+
+fn interaction_fits(p: &presets::Preset, fill: &str, host: &str) -> bool {
+    interaction_terms(p, fill, host, None, None)
+}
+
+fn interaction_terms(
+    p: &presets::Preset,
+    fill: &str,
+    host: &str,
+    fill_template: Option<&str>,
+    host_template: Option<&str>,
+) -> bool {
+    let Some((component, assembly)) = hosted_roles(p) else {
+        return false;
+    };
+    if p.values
+        .get("rule")
+        .and_then(|r| r["assembly"]["classes"].as_array())
+        .is_some_and(|classes| !classes.is_empty() && !classes.iter().any(|c| c == host))
+    {
+        return false;
+    }
+    for (name, class, template) in [
+        (component, fill, fill_template),
+        (assembly, host, host_template),
+    ] {
+        let term = &p.values["roles"][name];
+        let mut texts = BTreeMap::from([("class".to_owned(), class.to_owned())]);
+        if let Some(template) = template {
+            texts.insert("template".into(), template.into());
+        }
+        if let Some(test) = term["takes"].as_str().filter(|s| !s.is_empty()) {
+            if !expr::condition(test, &expr::Values::new(), &texts).unwrap_or(false) {
+                return false;
+            }
+        }
+        let rule = &p.values.get("rule").unwrap_or(&Value::Null)["roles"][name];
+        if built_types::hosting::host_rank(rule, "may_be_chosen_on", class).is_none() {
+            return false;
+        }
+    }
+    true
+}
+
+pub(super) fn template_of(t: &LiveTable, g: &Obj<'_>) -> PyResult<Option<String>> {
+    let ext = metadata(g)?;
+    if let Some(key) = ext
+        .get_item("built.assembly")?
+        .and_then(|s| s.extract::<String>().ok())
+    {
+        return Ok(Some(
+            t.presets
+                .values()
+                .find(|p| {
+                    p.values
+                        .get("rule")
+                        .is_some_and(|r| r["assembly"]["key"] == key)
+                })
+                .map(|p| p.uid.clone())
+                .unwrap_or(key),
+        ));
+    }
+    Ok(ext
+        .get_item(component::EXT_COMPONENT)?
+        .and_then(|s| s.get_item("preset").ok())
+        .and_then(|s| s.extract().ok()))
+}
+
 fn hosted_details(t: &LiveTable) -> Vec<presets::Preset> {
     let mut model: Vec<presets::Preset> = t.presets.values().cloned().collect();
     model.sort_by(|a, b| a.uid.cmp(&b.uid));
     model
         .into_iter()
-        .chain(presets::builtins().filter(|b| !t.presets.contains_key(&b.uid)).cloned())
-        .filter(|p| p.primitive == "junction" && p.values.get("meeting") == Some(&json!("hosted")))
+        .chain(
+            presets::builtins()
+                .filter(|b| !t.presets.contains_key(&b.uid))
+                .cloned(),
+        )
+        .filter(|p| {
+            p.primitive == "junction"
+                && (p.values.get("meeting") == Some(&json!("hosted")) || hosted_roles(p).is_some())
+        })
         .collect()
 }
 
 /// A stored opening from an older file keeps a cutting detail even if its
 /// host would now default to a fitting.
 pub(in crate::live) fn detail_for(t: &LiveTable, fill: &str, host: &str, generic_only: bool, cutting: bool) -> Option<presets::Preset> {
+    if !generic_only && !cutting {
+        if let Some(p) = t.prefs.interactions.get(fill).and_then(|hosts|hosts.get(host)).and_then(|id|presets::lookup(t,id))
+            .filter(|p| interaction_fits(p,fill,host)) {return Some(p)}
+    }
+    standard_detail(t,fill,host,generic_only,cutting)
+}
+
+fn standard_detail(t: &LiveTable, fill:&str, host:&str, generic_only:bool, cutting:bool) -> Option<presets::Preset> {
     let details = hosted_details(t);
     let preferred = details.iter()
+        .filter(|p| super::super::template::Template(p).use_kind() != "interaction")
         .filter(|p| !cutting || HostedCut::of(p) != HostedCut::Nothing)
         .filter_map(|p| {
             let rule = p.values.get("rule").unwrap_or(&Value::Null);
@@ -114,7 +213,7 @@ pub(in crate::live) fn details_taking(t: &LiveTable, fill: &str, host: &str) -> 
         add(&p); // default_rank already checks both roles and availability.
     }
     for p in &all {
-        if failed_role(p, fill, host).is_none() {
+        if if super::super::template::Template(p).use_kind() == "interaction" { interaction_fits(p,fill,host) } else { failed_role(p, fill, host).is_none() } {
             add(p);
         }
     }
@@ -126,15 +225,50 @@ pub(in crate::live) fn details_taking(t: &LiveTable, fill: &str, host: &str) -> 
 /// detail's rule takes the host's class, else the rule's (`detail_for`).
 pub(in crate::live) fn chosen(t: &LiveTable, named: Option<&str>, fill: &str, host: &str, explicit: bool) -> Option<presets::Preset> {
     named.filter(|_| explicit).and_then(|id| presets::lookup(t, id))
-        .filter(|p| p.values.get("meeting") == Some(&json!("hosted")) && failed_role(p, fill, host).is_none())
+        .filter(|p| if super::super::template::Template(p).use_kind() == "interaction" {interaction_fits(p,fill,host)} else {p.values.get("meeting") == Some(&json!("hosted")) && failed_role(p, fill, host).is_none()})
         .or_else(|| detail_for(t, fill, host, false, false))
 }
 
-fn selected(t: &LiveTable, fill: &Obj, host: &Obj, junction: &str) -> PyResult<Option<presets::Preset>> {
+fn selected(
+    t: &LiveTable,
+    fill: &Obj,
+    host: &Obj,
+    junction: &str,
+) -> PyResult<Option<presets::Preset>> {
     let named = crate::hosted_openings::picked_detail(&fill.getattr("ext")?)?;
-    let current = t.rows.get(junction).and_then(|row| row.joint.detail["uid"].as_str());
-    let preferred = named.as_deref().or(current);
-    Ok(chosen(t, preferred, &class_of(fill)?, &class_of(host)?, preferred.is_some()))
+    let current = t
+        .rows
+        .get(junction)
+        .and_then(|row| row.joint.detail["uid"].as_str());
+    let fill_class = class_of(fill)?;
+    let host_class = class_of(host)?;
+    let model = t
+        .prefs
+        .interactions
+        .get(&fill_class)
+        .and_then(|hosts| hosts.get(&host_class));
+    let preferred = named.as_deref().or(current).or(model.map(String::as_str));
+    if let Some(p) = preferred
+        .and_then(|id| presets::lookup(t, id))
+        .filter(|p| hosted_roles(p).is_some())
+    {
+        if interaction_terms(
+            &p,
+            &fill_class,
+            &host_class,
+            template_of(t, fill)?.as_deref(),
+            template_of(t, host)?.as_deref(),
+        ) {
+            return Ok(Some(p));
+        }
+    }
+    Ok(preferred
+        .and_then(|id| presets::lookup(t, id))
+        .filter(|p| {
+            p.values.get("meeting") == Some(&json!("hosted"))
+                && failed_role(p, &fill_class, &host_class).is_none()
+        })
+        .or_else(|| standard_detail(t, &fill_class, &host_class, false, false)))
 }
 
 fn hosted_id(host: &Obj, fill: &Obj) -> PyResult<String> {
@@ -156,6 +290,9 @@ fn table(scene: &Obj<'_>) -> PyResult<LiveTable> {
 
 /// What the hosted detail of `fill` in `host` cuts, and that detail's uid.
 pub(crate) fn hosted_cut(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyResult<(HostedCut, Option<String>)> {
+    if metadata(fill)?.get_item("interaction_none")?.is_some_and(|v|v.is_truthy().unwrap_or(false)) {
+        return Ok((HostedCut::Nothing,None));
+    }
     let t = table(scene)?;
     // The detail the copy names, else the one its junction has (an older
     // file keeps the generic opening it had), else the rule's.
@@ -166,11 +303,134 @@ pub(crate) fn hosted_cut(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) -> PyR
     })
 }
 
+/// The nearest assembly behind a picked face that the pending copy can
+/// interact with. An ordinary hosted component keeps its normal face picker.
+pub(crate) fn placement_interactions<'p>(
+    scene: &Obj<'p>,
+    face: &Obj<'p>,
+    copy: &Obj<'p>,
+    hosts: &[String],
+) -> PyResult<Option<(Obj<'p>, Value)>> {
+    if !scene.hasattr("_root")? || !face.hasattr("_doc_key")? {
+        return Ok(None);
+    }
+    let Some(t) = current(scene.py(), root(scene)?) else {
+        return Ok(None);
+    };
+    let interactions: Vec<_> = t
+        .presets
+        .values()
+        .filter(|p| hosted_roles(p).is_some())
+        .collect();
+    if interactions.is_empty() {
+        return Ok(None);
+    }
+    let mut ancestor = Some(face.getattr("_doc_key")?.extract()?);
+    let fill = class_of(copy)?;
+    let fill_template = template_of(&t, copy)?;
+    while let Some(k) = ancestor {
+        let uid = {
+            let d = doc::lock();
+            let Some(n) = d.node(k) else { break };
+            ancestor = n.owners.first().copied();
+            match &n.data {
+                Data::Placement(p) if !n.children.is_empty() => p.uid.clone(),
+                _ => None,
+            }
+        };
+        let Some(g) = uid.as_deref().and_then(|u| group(scene.py(), &t, u)) else {
+            continue;
+        };
+        if g.getattr("locked")?.is_truthy()? {
+            return Ok(None);
+        }
+        let class = class_of(&g)?;
+        if !hosts
+            .iter()
+            .any(|c| built_types::hosting::is_class(&class, c))
+        {
+            continue;
+        }
+        let template = template_of(&t, &g)?;
+        let mut choices: Vec<_> = interactions
+            .iter()
+            .filter(|p| {
+                interaction_terms(
+                    p,
+                    &fill,
+                    &class,
+                    fill_template.as_deref(),
+                    template.as_deref(),
+                )
+            })
+            .map(|p| json!({"uid":p.uid,"name":p.name}))
+            .collect();
+        choices.sort_by(|a, b| {
+            a["name"]
+                .as_str()
+                .cmp(&b["name"].as_str())
+                .then_with(|| a["uid"].as_str().cmp(&b["uid"].as_str()))
+        });
+        if choices.is_empty() {
+            continue;
+        }
+        let default = t.prefs.interactions.get(&fill).and_then(|m| m.get(&class));
+        let scope = json!([
+            fill_template.as_deref().unwrap_or(&fill),
+            template.as_deref().unwrap_or(&class),
+            default
+        ]).to_string();
+        let remembered: Option<String> = scene.getattr_opt("_interaction_picks")?
+            .and_then(|picks| picks.get_item(&scope).ok())
+            .and_then(|v| v.extract().ok());
+        let ext = metadata(copy)?;
+        let picked = crate::hosted_openings::picked_detail(&ext)?;
+        let none = remembered.as_deref() == Some("") || (remembered.is_none()
+            && ext.get_item("interaction_none")?.is_some_and(|v| v.is_truthy().unwrap_or(false)));
+        let active = if none { None } else {
+            [remembered.as_ref(), picked.as_ref(), default].into_iter().flatten()
+                .find_map(|id| choices.iter().find(|c| c["uid"] == *id)).cloned()
+        };
+        return Ok(Some((g, json!({"details":choices,"selected":active,"none":none,"scope":scope}))));
+    }
+    Ok(None)
+}
+
 /// What a copy of class `class` (naming detail `named`) would cut in a host
 /// of class `host` (the place tool's preview, before anything is placed).
 pub(crate) fn cut_for(scene: &Obj<'_>, named: Option<&str>, class: &str, host: &str) -> PyResult<HostedCut> {
     let t = table(scene)?;
     Ok(chosen(&t, named, class, host, named.is_some()).map(|p| HostedCut::of(&p)).unwrap_or(HostedCut::Opening))
+}
+
+/// A placed template can acquire its meeting after placement. Locate that
+/// explicit use through the copy's placement dependency as well.
+pub(crate) fn applied_interaction(
+    scene: &Obj<'_>,
+    fill: &Obj<'_>,
+) -> PyResult<Option<(String, String)>> {
+    if !scene.hasattr("_root")? {
+        return Ok(None);
+    }
+    let Some(t) = current(scene.py(), root(scene)?) else {
+        return Ok(None);
+    };
+    let uid: String = fill.getattr("uid")?.extract()?;
+    for id in t.users(&Key::Placement(uid.clone())) {
+        let j = &t.rows[id];
+        if j.joint.takes.is_null() {
+            continue;
+        }
+        let p = detail(&t, j)?;
+        if let Some((component, assembly)) = hosted_roles(&p) {
+            if placement(&j.joint.roles[component]) == Some(&uid) {
+                if let Some(host) = placement(&j.joint.roles[assembly]) {
+                    return Ok(Some((id.clone(), host.to_owned())));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// The hosted details a placed copy may take in its host, with what each
@@ -188,8 +448,13 @@ pub(crate) fn hosted_choices(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) ->
         Some(flag) => flag,
         None => presets::lookup(&t, uid).is_none_or(|p| failed_role(&p, &fill_class, &host_class).is_some()),
     });
-    let now = requested.or(linked_detail(scene, host, fill)?)
-        .or_else(|| detail_for(&t, &fill_class, &host_class, false, false).map(|p| p.uid));
+    let juid=applied_interaction(scene,fill)?.map(|(id,_)|id).unwrap_or(hosted_id(host,fill)?);
+    let linked=t.rows.get(&juid).and_then(|j|j.joint.detail["uid"].as_str()).map(str::to_owned);
+    let interaction_none = ext.get_item("interaction_none")?.map(|v| v.is_truthy()).transpose()?.unwrap_or(false)
+        && requested.is_none() && linked.is_none();
+    let now = requested.or(linked).or_else(|| {
+        if interaction_none { None } else { detail_for(&t, &fill_class, &host_class, false, false).map(|p| p.uid) }
+    });
     let saved = now.as_ref().and_then(|uid| presets::lookup(&t, uid));
     let problem = match &saved {
         Some(p) => failed_role(p, &fill_class, &host_class).map(|(role, allowed, actual)| {
@@ -203,11 +468,23 @@ pub(crate) fn hosted_choices(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) ->
         None if now.is_some() => Some("The saved detail is missing".into()),
         _ => None,
     };
-    let list: Vec<Value> = details_taking(&t, &fill_class, &host_class)
-        .iter()
-        .map(|p| json!({"uid": p.uid, "name": p.name, "cuts": HostedCut::of(p).word()}))
+    let fill_template = template_of(&t,fill)?;
+    let host_template = template_of(&t,host)?;
+    let mut choices = details_taking(&t, &fill_class, &host_class);
+    choices.retain(|p|hosted_roles(p).is_none());
+    choices.extend(hosted_details(&t).into_iter().filter(|p|interaction_terms(p,&fill_class,&host_class,fill_template.as_deref(),host_template.as_deref())));
+    let list: Vec<Value> = choices.iter()
+        .map(|p| json!({"uid": p.uid, "name": p.name, "cuts": if hosted_roles(p).is_some() {"interaction"} else {HostedCut::of(p).word()}}))
         .collect();
-    Ok(json!({"details": list, "detail": now,"detail_name":saved.map(|p|p.name),"problem":problem}))
+    let mut questions = Vec::new();
+    if let Some(j) = t.rows.get(&juid).filter(|r|!r.joint.takes.is_null()) {
+        for c in j.joint.contents.as_array().into_iter().flatten() {
+            if let Some(uid) = c["on"].as_str().filter(|uid|j.joint.local["pieces"][*uid].is_null() && c["pieces"].as_u64().unwrap_or(0)>1) {
+                questions.push(json!({"junction":juid,"uid":uid,"name":capture::name_of(scene.py(),&t,uid),"count":c["pieces"]}));
+            }
+        }
+    }
+    Ok(json!({"junction":juid,"interaction_none":interaction_none,"piece_questions":questions,"fill_class":fill_class,"host_class":host_class,"default_interaction":t.prefs.interactions.get(&fill_class).and_then(|hosts|hosts.get(&host_class)),"details": list, "detail": now,"detail_name":saved.map(|p|p.name),"problem":problem}))
 }
 
 /// A recess's depth (mm): the detail's `depth` expression, over its own
@@ -333,13 +610,13 @@ pub(in crate::live) fn remove_junction(scene: &Obj<'_>, t: &mut LiveTable, uid: 
     let mut pending = vec![j.uid.clone()];
     while let Some(parent) = pending.pop() {
         for child in t.owned.get(&parent).cloned().unwrap_or_default() {
-            if let Some(r) = t.rows.get(&child) {
+            if let Some(r) = t.rows.get(&child).filter(|r| r.kind != "cut") {
                 parts.push(r.owner.clone());
             }
             pending.push(child);
         }
     }
-    remove_descendants(t, &j.uid)?;
+    remove_descendants(scene, t, &j.uid)?;
     for owner in parts.iter().filter(|o| **o != j.owner) {
         Arc::make_mut(&mut t.groups).remove(owner);
     }
@@ -415,6 +692,12 @@ pub(crate) fn hosted_link(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>, face:
         "roles":{"host":host_binding(fill, &owner)?,"hosted":{"placement":fill_uid,"attached":true,"relative":relative,
         "face":face.to_cols_array(),"thickness":thickness,"anchored":true,"carry_axes":true}}}))
     .map_err(err)?;
+    if let Some((component,assembly)) = hosted_roles(&p) {
+        let fill = j.joint.roles["hosted"].clone();
+        let host = j.joint.roles["host"].clone();
+        j.joint.roles[component] = fill;
+        j.joint.roles[assembly] = host;
+    }
     prepare(scene, &mut t, &mut j, &p)?;
     Arc::make_mut(&mut t.presets).insert(p.uid.clone(), p);
     t.insert(j).map_err(err)?;
@@ -605,7 +888,7 @@ pub(in crate::live) fn sync_poses(
     let mut recut = false;
     for uid in affected {
         let j = &t.rows[uid];
-        if j.joint.meeting.as_deref() != Some("hosted") {
+        if j.joint.meeting.as_deref() != Some("hosted") && j.joint.roles["hosted"]["anchored"] != true {
             continue;
         }
         let binding = &j.joint.roles["hosted"];

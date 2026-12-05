@@ -1,0 +1,208 @@
+{
+  "uid": "abcd000000000035",
+  "primitive": "template",
+  "rev": 1,
+  "name": "Joist penetration",
+  "pack": "",
+  "record": {},
+  "locks": {},
+  "values": {
+    "roles": {
+      "duct": {
+        "count": "one",
+        "attached": false
+      },
+      "floor": {
+        "count": "one",
+        "takes": "template == 'abcd000000000033'"
+      },
+      "joists": {
+        "count": "many",
+        "from": "@floor",
+        "takes": "role == 'joist' and crosses(frame)"
+      }
+    },
+    "params": [
+      {
+        "key": "clearance",
+        "expr": 2,
+        "name": "Clearance"
+      },
+      {
+        "key": "ratio",
+        "kind": "number",
+        "expr": 0.4,
+        "name": "Ratio",
+        "unit": ""
+      },
+      {
+        "key": "method",
+        "kind": "choice",
+        "choices": [
+          "Hole",
+          "Trim"
+        ],
+        "expr": "Hole",
+        "name": "Method"
+      }
+    ],
+    "zones": {
+      "frame": {
+        "frame": "@duct",
+        "at": [
+          0,
+          -20,
+          -10
+        ],
+        "size": [
+          "duct.width",
+          "duct.depth + 40",
+          "duct.height + 20"
+        ]
+      }
+    },
+    "checks": [
+      {
+        "key": "ratio_check",
+        "name": "Joist depth",
+        "each": "joists",
+        "test": "duct.width + 2 * clearance <= joists.height * ratio"
+      }
+    ],
+    "contents": [
+      {
+        "key": "bore",
+        "on": "@joists",
+        "when": "method == 'Hole'",
+        "row": {
+          "kind": "cut",
+          "cutter": {
+            "hole": {
+              "zone": "frame",
+              "d": "duct.width + 2 * clearance"
+            }
+          }
+        }
+      },
+      {
+        "key": "trim",
+        "on": "@joists",
+        "when": "method == 'Trim'",
+        "row": {
+          "kind": "cut",
+          "cutter": {
+            "zone": "frame"
+          }
+        }
+      },
+      {
+        "key": "west",
+        "when": "method == 'Trim'",
+        "member": {
+          "role": "trimmer",
+          "frame": "@duct",
+          "into": "@floor",
+          "type_of": "@joists",
+          "path": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              "duct.depth",
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "key": "east",
+        "when": "method == 'Trim'",
+        "member": {
+          "role": "trimmer",
+          "frame": "@duct",
+          "into": "@floor",
+          "type_of": "@joists",
+          "path": [
+            [
+              "duct.width",
+              0,
+              0
+            ],
+            [
+              "duct.width",
+              "duct.depth",
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "key": "west_start",
+        "when": "method == 'Trim'",
+        "junction": {
+          "detail": {
+            "uid": "abcd000000000034"
+          },
+          "roles": {
+            "main": "@joists",
+            "joining": {
+              "placement": "@west",
+              "end": "start"
+            }
+          }
+        }
+      },
+      {
+        "key": "west_end",
+        "when": "method == 'Trim'",
+        "junction": {
+          "detail": {
+            "uid": "abcd000000000034"
+          },
+          "roles": {
+            "main": "@joists",
+            "joining": {
+              "placement": "@west",
+              "end": "end"
+            }
+          }
+        }
+      },
+      {
+        "key": "east_start",
+        "when": "method == 'Trim'",
+        "junction": {
+          "detail": {
+            "uid": "abcd000000000034"
+          },
+          "roles": {
+            "main": "@joists",
+            "joining": {
+              "placement": "@east",
+              "end": "start"
+            }
+          }
+        }
+      },
+      {
+        "key": "east_end",
+        "when": "method == 'Trim'",
+        "junction": {
+          "detail": {
+            "uid": "abcd000000000034"
+          },
+          "roles": {
+            "main": "@joists",
+            "joining": {
+              "placement": "@east",
+              "end": "end"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -473,6 +473,7 @@ pub fn before_frame(view: &Obj<'_>, win: &Obj<'_>) -> PyResult<()> {
     if scene.is_none() {
         return Ok(());
     }
+    crate::library_host::prompt_pieces(view,win,&scene)?;
     follow(&scene, &history)?;
     track_inside(&scene)?;
     // Stamps an open left for later are checked a few milliseconds a frame.

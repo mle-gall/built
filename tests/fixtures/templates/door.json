@@ -1,0 +1,201 @@
+{
+  "uid": "abcd000000000007",
+  "primitive": "template",
+  "rev": 1,
+  "name": "Framed door opening",
+  "pack": "",
+  "record": {},
+  "locks": {},
+  "values": {
+    "roles": {
+      "opening": {
+        "attached": true
+      },
+      "wall": {
+        "count": "one"
+      },
+      "crossed": {
+        "from": "@wall",
+        "count": "many",
+        "takes": "role == 'stud' and crosses(rough)"
+      },
+      "bottom": {
+        "count": "many",
+        "from": "@wall",
+        "takes": "role == 'plate' and at == 'bottom' and crosses(rough)"
+      }
+    },
+    "params": [
+      {
+        "key": "gap",
+        "expr": 0
+      },
+      {
+        "key": "head",
+        "kind": "length",
+        "expr": 150
+      }
+    ],
+    "zones": {
+      "rough": {
+        "frame": "@opening",
+        "at": [
+          "-gap",
+          "-wall.depth - gap",
+          -50
+        ],
+        "size": [
+          "opening.width + 2 * gap",
+          "2 * wall.depth + 2 * opening.depth + 2 * gap",
+          "opening.height"
+        ]
+      }
+    },
+    "checks": [
+      {
+        "key": "fits",
+        "name": "Opening under the top plate",
+        "test": "opening.height + head <= wall.height - 2 * bottom.height"
+      },
+      {
+        "key": "stud_count",
+        "name": "Crossed studs",
+        "test": "crossed.count <= 3"
+      }
+    ],
+    "contents": [
+      {
+        "key": "notch",
+        "on": "@crossed",
+        "row": {
+          "kind": "cut",
+          "cutter": {
+            "zone": "rough"
+          }
+        }
+      },
+      {
+        "key": "header",
+        "member": {
+          "role": "header",
+          "frame": "@opening",
+          "into": "@wall",
+          "type_of": "@crossed",
+          "path": [
+            [
+              0,
+              0,
+              "opening.height"
+            ],
+            [
+              "opening.width",
+              0,
+              "opening.height"
+            ]
+          ]
+        }
+      },
+      {
+        "key": "plate_cut",
+        "on": "@bottom",
+        "row": {
+          "kind": "cut",
+          "cutter": {
+            "zone": "rough"
+          }
+        }
+      },
+      {
+        "key": "jack_left",
+        "member": {
+          "into": "@wall",
+          "role": "stud",
+          "frame": "@opening",
+          "type_of": "@crossed",
+          "path": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              "opening.height + head"
+            ]
+          ]
+        }
+      },
+      {
+        "key": "king_left",
+        "member": {
+          "into": "@wall",
+          "role": "stud",
+          "frame": "@opening",
+          "type_of": "@crossed",
+          "path": [
+            [
+              -40,
+              0,
+              0
+            ],
+            [
+              -40,
+              0,
+              "opening.height + head"
+            ]
+          ]
+        }
+      },
+      {
+        "key": "jack_right",
+        "member": {
+          "into": "@wall",
+          "role": "stud",
+          "frame": "@opening",
+          "type_of": "@crossed",
+          "path": [
+            [
+              "opening.width",
+              0,
+              0
+            ],
+            [
+              "opening.width",
+              0,
+              "opening.height + head"
+            ]
+          ]
+        }
+      },
+      {
+        "key": "king_right",
+        "member": {
+          "into": "@wall",
+          "role": "stud",
+          "frame": "@opening",
+          "type_of": "@crossed",
+          "path": [
+            [
+              "opening.width + 40",
+              0,
+              0
+            ],
+            [
+              "opening.width + 40",
+              0,
+              "opening.height + head"
+            ]
+          ]
+        }
+      }
+    ],
+    "rule": {
+      "assembly": {
+        "classes": [
+          "IfcWall"
+        ]
+      }
+    }
+  }
+}

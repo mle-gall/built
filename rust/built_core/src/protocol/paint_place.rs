@@ -301,13 +301,27 @@ fn place_group<'py>(
     } else {
         None
     };
+    let old_host_ext = if link.is_some() {
+        let ext = g.getattr("ext")?;
+        Some(if ext.is_none() { ext } else { ext.call_method0("copy")? })
+    } else { None };
     let before = history.getattr("revision")?;
     let run = (|| -> PyResult<()> {
         if let Some(link) = &link {
             if g.getattr("ext")?.is_none() {
                 g.setattr("ext", PyDict::new(py))?;
             }
-            g.getattr("ext")?.set_item("wall_host", link)?;
+            let ext = g.getattr("ext")?;
+            if let Some(detail) = link.call_method1("pop", ("interaction", py.None()))?.extract::<Option<String>>()? {
+                ext.set_item("interaction_none", detail.is_empty())?;
+                ext.set_item("junction_picked", !detail.is_empty())?;
+                if detail.is_empty() {
+                    ext.call_method1("pop", ("junction", py.None()))?;
+                } else {
+                    ext.set_item("junction", detail)?;
+                }
+            }
+            ext.set_item("wall_host", link)?;
         }
         if link.is_some() && pose.is_none() {
             g.setattr("xform", &m)?;
@@ -379,6 +393,7 @@ fn place_group<'py>(
     if history.getattr("revision")?.eq(&before)? {
         g.setattr("xform", pose)?;
         g.setattr("axes", old_axes)?;
+        if let Some(ext) = old_host_ext { g.setattr("ext", ext)?; }
         if let Some(state) = state {
             mesh.call_method1("restore_state", (state,))?;
         }
@@ -431,7 +446,18 @@ fn hosted_details<'py>(scene: &Obj<'py>, placement: &Obj<'py>) -> PyResult<Obj<'
     }
     let ext = g.getattr("ext")?;
     let link = if ext.is_none() { None } else { Some(ext.call_method1("get", ("wall_host",))?).filter(|l| !l.is_none()) };
-    let Some(link) = link else { return Ok(py.None().into_bound(py)) };
+    let Some(link) = link else {
+        if let Some((_,uid))=crate::live::applied_interaction(scene,&g)? {
+            let host=scene.call_method0("groups_by_uid")?.call_method1("get",(uid,))?;
+            if !host.is_none() {
+                let mut v=crate::live::hosted_choices(scene,&host,&g)?;
+                if let Some(details)=v["details"].as_array_mut() {details.retain(|d|d["cuts"]=="interaction");}
+                v["host"]=serde_json::json!(host.getattr("name")?.extract::<String>()?);
+                return py.import("json")?.call_method1("loads",(v.to_string(),));
+            }
+        }
+        return Ok(py.None().into_bound(py))
+    };
     let host = crate::hosted_openings::resolve_host(scene, &link)?;
     if host.is_none() {
         // Its host was deleted: said so; the copy stays where it is.
@@ -486,8 +512,13 @@ fn set_hosted_detail<'py>(history: &Obj<'py>, placement: &Obj<'py>, detail: &str
     if choices.get_item("detail")?.eq(detail)? {
         return answer(history, &history.getattr("revision")?, false);
     }
+    let ext = g.getattr("ext")?;
+    if ext.is_none() || !ext.contains("wall_host")? {
+        return crate::live::change_interaction(history,&choices.get_item("junction")?.extract::<String>()?,detail);
+    }
     let ext = py.import("copy")?.call_method1("deepcopy", (g.getattr("ext")?,))?;
     ext.set_item("junction", detail)?;
+    ext.call_method1("pop", ("interaction_none", py.None()))?;
     // The person's choice: a swap to another item keeps it (the rule's
     // pick follows the new item's class).
     ext.set_item("junction_picked", true)?;

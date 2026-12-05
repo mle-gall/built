@@ -748,7 +748,11 @@ fn command_action<'py>(a: &Args<'py>) -> Reply<'py> {
                 let cut=attr(&view, "_ui_command_scope")?.eq("Cut presets")?;
                 if attr(&view, "_ui_command_scope")?.eq("Junction details")? {
                     if verb == "cmdrun" {
-                        if let Ok(preset)=action.get_item("preset"){
+                        if action.get_item("use_kind").is_ok_and(|kind| kind.eq("interaction").unwrap_or(false)) {
+                            let library = py.import("built_render.wgpu_library")?;
+                            let ctx = library.getattr("Ctx")?.call1((&win, &view))?;
+                            library.getattr("PresetsProvider")?.call0()?.call_method1("run", (ctx, "apply", &action))?;
+                        } else if let Ok(preset)=action.get_item("preset"){
                             win.call_method1("_activate_tool",("junction",))?;
                             let machine=win.getattr("_tools")?.get_item("junction")?.getattr("_machine")?;
                             machine.call_method1("set",("preset",&preset))?;

@@ -20,6 +20,8 @@ pub enum Cutter {
 /// Sizes and the near corner are millimetres along the frame's axes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Block {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<[f64; 16]>,
     pub size: [f64; 3],
     #[serde(default)]
     pub at: [f64; 3],
@@ -751,7 +753,7 @@ fn operand<'p>(
                     Some(p) => DMat4::from_translation(p),
                     None => return Ok(Err("ref_lost")),
                 },
-                None => DMat4::IDENTITY,
+                None => b.frame.as_ref().map(DMat4::from_cols_array).unwrap_or(DMat4::IDENTITY),
             };
             let mut unit = cut.clone();
             unit.size = [1.; 3];
@@ -1153,6 +1155,11 @@ pub(super) fn bodies<'p>(
         ) {
             Ok((_, results)) => mesh = results.get_item(0)?.getattr("mesh")?,
             Err(e) if e.is_instance_of::<crate::solids::SolidError>(py) => {
+                if cut.joint.local["interaction_cut"] == true && e.value(py).str()?.to_str()? == "empty" {
+                    // The placement and its stock remain addressable. This cut
+                    // represents a left-out member until the pattern changes.
+                    return Ok(Ok(py.import("built_core.mesh")?.call_method0("Mesh")?));
+                }
                 skipped.push((
                     id.clone(),
                     match e.value(py).str()?.to_str()? {

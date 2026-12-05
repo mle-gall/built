@@ -54,6 +54,7 @@ pub(crate) fn class_words(name: &str) -> String {
 pub(super) fn cuts_words(cuts: &str) -> &'static str {
     match cuts {
         "recess" => "cuts a recess",
+        "interaction" => "changes assembly members",
         "none" => "cuts nothing",
         _ => "cuts an opening",
     }
@@ -110,8 +111,9 @@ impl Component {
             return;
         }
         let now = details.iter().position(|d| d["uid"] == h["detail"]);
+        let explicit_none = h["interaction_none"] == true;
         kit::property_control(ui, "Hosted detail", |ui| {
-            let resp = kit::dropdown(ui, "", now.map(|i| label(&details[i]["name"])).or(h["detail_name"].as_str()).or(h["detail"].as_str()).unwrap_or("Choose detail"), self.detail_picker, ui.available_width());
+            let resp = kit::dropdown(ui, "", now.map(|i| label(&details[i]["name"])).or(h["detail_name"].as_str()).or(h["detail"].as_str()).unwrap_or(if explicit_none { "None" } else { "Choose detail" }), self.detail_picker, ui.available_width());
             if resp.clicked() {
                 self.detail_picker = !self.detail_picker;
             }
@@ -141,8 +143,23 @@ impl Component {
                 self.detail_picker = false;
             }
         });
+        for question in h["piece_questions"].as_array().into_iter().flatten() {
+            kit::caption_plain(ui,&format!("{} · {} pieces", label(&question["name"]),question["count"]));
+            for (choice,title) in [("keep",crate::ui::tr("Keep as one element")),("split",crate::ui::tr("Split into separate elements"))] {
+                if kit::row_link(ui,&title).clicked() {
+                    send(out,"component.interaction_pieces",json!({"owners":owners,"junction":question["junction"],"member":question["uid"],"choice":choice}));
+                }
+            }
+        }
+        if now.is_some_and(|i| details[i]["cuts"] == "interaction") {
+            let enabled = h["default_interaction"] == h["detail"];
+            let action = if enabled { crate::ui::tr("Clear model default") } else { crate::ui::tr("Use for new placements in this model") };
+            if kit::row_link(ui, &action).clicked() {
+                send(out, "component.interaction_default", json!({"owners":owners,"detail":if enabled {Value::Null} else {h["detail"].clone()},"fill":h["fill_class"],"host":h["host_class"]}));
+            }
+        }
         let host = label(&h["host"]);
-        let words = h["problem"].as_str().unwrap_or_else(|| cuts_words(now.and_then(|i|details[i]["cuts"].as_str()).unwrap_or("")));
+        let words = h["problem"].as_str().unwrap_or_else(|| cuts_words(now.and_then(|i|details[i]["cuts"].as_str()).unwrap_or(if explicit_none { "none" } else { "" })));
         let line = if host.is_empty() { words.to_owned() } else { format!("In {host} · {words}") };
         ui.label(egui::RichText::new(line).font(tokens::meta()).color(tokens::DIM));
     }
@@ -251,6 +268,9 @@ impl Component {
             return;
         }
         if d["kind"] == "plain" {
+            if d["hosted"].is_object() {
+                self.hosted_detail(ui,out,&d["hosted"],&owners,layers);
+            }
             kit::disclosure(ui, "component record", "Parameters", true, |ui| {
                 let copies = d["copies"].as_u64().unwrap_or(1);
                 let words = if copies > 1 { format!("None yet · {copies} copies would follow") } else { "None yet".to_owned() };

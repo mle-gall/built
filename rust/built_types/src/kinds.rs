@@ -42,10 +42,12 @@ pub fn kind_words(class: &str) -> String {
 pub fn template_use(primitive: &str, roles: Option<&serde_json::Value>, assembly: bool, meeting: bool) -> Option<&'static str> {
     if !matches!(primitive, "template" | "component" | "junction") { return None; }
     let roles = roles.and_then(serde_json::Value::as_object);
-    Some(if assembly || roles.is_some_and(|r| r.values().any(|v| v["relation"] == "part_of")) {
+    Some(if roles.is_some_and(|r| r.values().any(|v| v["relation"] == "part_of")) {
         "assembly"
     } else if roles.is_some_and(|r| r.values().any(|v| v["count"] == "many")) {
         "interaction"
+    } else if assembly {
+        "assembly"
     } else if primitive == "junction" || meeting || roles.is_some_and(|r| r.iter().any(|(key, v)| v["required"].as_bool().unwrap_or(key != "host"))) {
         "detail"
     } else {

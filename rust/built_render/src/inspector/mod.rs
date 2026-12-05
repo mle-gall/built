@@ -348,7 +348,7 @@ impl Panels {
     }
     /// A selected junction's record, first in the inspector (§11).
     pub fn junction(&mut self, ui: &mut Ui, out: &mut Vec<String>) {
-        self.records.junction_record(ui, out);
+        self.records.junction_record(ui, out, &mut self.popup_layers);
     }
     /// The Type section asks whether a Custom member keeps its edits.
     pub fn asking(&self) -> bool {
