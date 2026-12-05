@@ -506,8 +506,8 @@ impl Workspace {
                     "_prompt",
                     (
                         tr("Issue {number} as {rev}?")?.replace("{number}", &number).replace("{rev}", &label),
-                        tr("The page is kept as it prints now, inside the record of this model. Its paper shows this drawing until the next revision starts.")?,
-                        tr("Purpose (for comment, for construction…)")?,
+                        tr("The page is kept as it prints now. Its paper shows this drawing until the next revision starts. Purpose (for comment, for construction…):")?,
+                        "",
                         vec![("issue", tr("Issue")?), ("cancel", tr("Cancel")?)],
                     ),
                 )?;

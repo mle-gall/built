@@ -86,11 +86,29 @@ def _added_fields(x):
     return x
 
 
+SHEET_RECORD = ("uid", "number", "set", "made_by", "revisions")
+
+
+def _sheet_record(py, rs):
+    """The reference predates the sheet record (docs/documentation.md §1.1):
+    a sheet's uid, number, set, rule and revisions come across from Rust."""
+    if isinstance(py, dict) and isinstance(rs, dict):
+        out = {k: _sheet_record(v, rs.get(k)) for k, v in py.items()}
+        if "margin_mm" in py and "paper" in py:
+            for k in SHEET_RECORD:
+                if k not in py and k in rs:
+                    out[k] = rs[k]
+        return out
+    if isinstance(py, list) and isinstance(rs, list) and len(py) == len(rs):
+        return [_sheet_record(a, b) for a, b in zip(py, rs)]
+    return py
+
+
 def test_every_state_agrees(runs):
     py, rs = runs
     assert len(py["states"]) == len(rs["states"])
     for i, (a, b) in enumerate(zip(py["states"], rs["states"])):
-        assert norm(_added_fields(a)) == norm(b), f"state {i}"
+        assert norm(_sheet_record(_added_fields(a), b)) == norm(b), f"state {i}"
 
 
 def test_undoing_a_move_is_exact(runs):
@@ -161,7 +179,8 @@ def test_reopened_documents_agree(runs):
     py, rs = runs
     for when in ("initial", "final", "shared"):
         for name in ("doc.igz", "doc.built"):
-            expected = _persistent_id_changes(_added_fields(py[when][name]["reopened"]), rs[when][name]["reopened"])
+            got = rs[when][name]["reopened"]
+            expected = _sheet_record(_persistent_id_changes(_added_fields(py[when][name]["reopened"]), got), got)
             assert norm(expected) == norm(rs[when][name]["reopened"]), (when, name)
 
 

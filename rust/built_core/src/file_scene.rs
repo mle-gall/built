@@ -391,11 +391,15 @@ pub fn igz_archive_scene_fields(scene: &Obj<'_>, out: &Dict<'_>, stream: &Obj<'_
     let comps = attr(scene, "compositions")?;
     if comps.is_truthy()? {
         let class = py.import("built_core.composition")?.getattr("Composicion")?;
+        let mut index = 0;
         out.set_item(
             "compositions",
             rows(&comps, |c| {
+                index += 1;
                 if c.get_type().is(&class) {
-                    Ok(crate::file_sheet::igz_archive_sheet(py, c)?.into_any())
+                    let raw = crate::file_sheet::archive_sheet(py, c, true)?;
+                    crate::sheets::issues::number_archived(&raw, index - 1)?;
+                    Ok(raw.into_any())
                 } else {
                     record(c)
                 }

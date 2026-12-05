@@ -76,9 +76,14 @@ def test_today_sheets_open_numbered_from_their_title_block(tmp_path):
     scene.compositions.extend([titled, plain])
     path = tmp_path / "today.igz"
     save_scene(scene, path, backup=False)
-    raw = json.loads(zipfile.ZipFile(path).read("document.json")) if zipfile.is_zipfile(path) \
-        else json.loads(path.read_text())
-    assert all("number" not in c for c in raw["scene"]["compositions"])     # as written today
+    # A file as written before sheets had numbers.
+    doc = json.loads(path.read_text())
+    for raw in doc["scene"]["compositions"]:
+        assert raw.pop("number")                       # written numbered today
+        for row in (raw.get("cajetin") or {}).get("campos", []):
+            if row[1] == "{sheet.number}":
+                row[1] = "A-101"
+    path.write_text(json.dumps(doc))
     back = Scene()
     load_into(back, path)
     a, b = back.compositions
@@ -123,10 +128,11 @@ def test_a_new_or_copied_sheet_gets_its_own_number_uid_and_no_revisions():
     first = Composicion(name="Plan")
     history.execute(InsertSheetCommand(first))
     first.number = "A-109"
+    first.uid = "issued-sheet"
     first.revisions = [{"rev": "P01", "issue": "001", "date": "", "purpose": "", "drawn": ""}]
     copy = Composicion.from_dict(first.to_dict())
     history.execute(InsertSheetCommand(copy))
-    assert copy.number == "A-110" and copy.uid != first.uid
+    assert copy.number == "A-110" and copy.uid == ""
     assert list(copy.revisions) == [] and copy.made_by is None
     history.undo()
     assert len(scene.compositions) == 1

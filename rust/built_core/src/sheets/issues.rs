@@ -286,8 +286,9 @@ pub fn number_after(last: &str, count: usize) -> String {
 }
 
 /// A sheet entering the model (a new sheet, a duplicate, a pasted or
-/// template sheet): its own uid, a number of its own, no revisions and no
-/// rule. Runs inside the step that adds it.
+/// template sheet): a number of its own; a copy also leaves its source's
+/// uid, revisions and rule behind (its uid comes with its first issue).
+/// Runs inside the step that adds it.
 pub(crate) fn settle_new_sheet(scene: &Obj<'_>, sheet: &Obj<'_>) -> PyResult<()> {
     let py = sheet.py();
     let mut uids = Vec::new();
@@ -302,10 +303,8 @@ pub(crate) fn settle_new_sheet(scene: &Obj<'_>, sheet: &Obj<'_>) -> PyResult<()>
     }
     let uid = uid_of(sheet)?;
     let copy = !uid.is_empty() && uids.contains(&uid);
-    if uid.is_empty() || copy {
-        sheet.setattr("uid", new_uid(py)?)?;
-    }
     if copy {
+        sheet.setattr("uid", "")?;
         // A copy of an issued sheet is a new sheet: it was never sent.
         sheet.setattr("revisions", PyList::empty(py))?;
         sheet.setattr("made_by", py.None())?;
@@ -321,13 +320,52 @@ pub(crate) fn settle_new_sheet(scene: &Obj<'_>, sheet: &Obj<'_>) -> PyResult<()>
     Ok(())
 }
 
+/// A sheet written without a number is written numbered, as an open would
+/// number it (`migrate_sheet`), so a save, an open and a save again write
+/// the same file.
+pub(crate) fn number_archived(raw: &Bound<'_, PyDict>, index: usize) -> PyResult<()> {
+    let py = raw.py();
+    if raw.get_item("number")?.is_some_and(|n| n.is_truthy().unwrap_or(false)) {
+        return Ok(());
+    }
+    let mut number = String::new();
+    if let Some(block) = raw.get_item("cajetin")?.and_then(|b| b.cast_into::<PyDict>().ok()) {
+        let mut row = None;
+        if let Some(rows) = block.get_item("campos")? {
+            for r in rows.try_iter()? {
+                let r = r?;
+                if crate::sheets::composition::field_key(py, &r.get_item(0)?.str()?.to_string())? == Some("lamina") {
+                    row = Some(r);
+                    break;
+                }
+            }
+        }
+        let value = match &row {
+            Some(r) => r.get_item(1)?,
+            None => block.get_item("lamina")?.unwrap_or_else(|| py.None().into_bound(py)),
+        };
+        let value = if value.is_truthy()? { value.str()?.to_string() } else { String::new() };
+        if !value.trim().is_empty() && !value.contains('{') {
+            number = value.trim().to_owned();
+            match &row {
+                Some(r) => r.set_item(1, "{sheet.number}")?,
+                None => block.set_item("lamina", "{sheet.number}")?,
+            }
+        }
+    }
+    if number.is_empty() {
+        number = format!("S-{}", index + 1);
+    }
+    raw.set_item("number", number)
+}
+
 /// Today's sheets: a number from the title block's sheet row (else
 /// `S-<index>`); the row then reads the number (`{sheet.number}`). The uid
 /// comes with the first issue (`sheet_issue`), so an open and a save
 /// without changes write the same file.
 pub(crate) fn migrate_sheet(sheet: &Obj<'_>, raw: &Bound<'_, PyDict>, index: usize) -> PyResult<()> {
     let py = sheet.py();
-    if raw.contains("number")? {
+    if raw.get_item("number")?.is_some_and(|n| n.is_truthy().unwrap_or(false)) {
         return Ok(());
     }
     let mut number = String::new();

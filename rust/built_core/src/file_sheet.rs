@@ -218,15 +218,24 @@ pub fn igz_archive_sheet<'py>(
     py: Python<'py>,
     sheet: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyDict>> {
+    archive_sheet(py, sheet, false)
+}
+
+pub(crate) fn archive_sheet<'py>(
+    py: Python<'py>,
+    sheet: &Bound<'py, PyAny>,
+    numbered: bool,
+) -> PyResult<Bound<'py, PyDict>> {
     let out = PyDict::new(py);
     for key in ["name", "paper", "landscape", "margin_mm"] {
         out.set_item(key, sheet.getattr(key)?)?;
     }
     let plain = |v: Bound<'py, PyAny>| crate::doc::value::Value::from_py(&v)?.to_py(py);
-    // An empty number is numbered at the next open (`issues::migrate_sheet`).
+    // An empty number: numbered by the scene writer (`issues::number_archived`,
+    // its place kept here) or at the next open (`issues::migrate_sheet`).
     for key in ["uid", "number"] {
         let v = sheet.getattr(key)?;
-        if v.is_truthy()? {
+        if v.is_truthy()? || (key == "number" && numbered) {
             out.set_item(key, v)?;
         }
     }
