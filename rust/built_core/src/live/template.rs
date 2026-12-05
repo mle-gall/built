@@ -603,7 +603,7 @@ pub(super) fn adopt(scene: &Obj<'_>, t: &mut LiveTable, uid: &str, preset: &Pres
     for member in members {
         junction::capture::reparent(scene, t, member, uid)?;
     }
-    roles::follow(scene, t, members)?;
+    // The History hook derives roles after all membership edits are present.
     Ok(())
 }
 

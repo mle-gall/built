@@ -616,6 +616,9 @@ pub(crate) fn finish(
     // Rows made or re-set by this step: their record is the step's own, not
     // a hand edit (roles.rs `adopt_manual`).
     let created = seeds.clone();
+    // Adoption writes existing GUIDs into the records while reparenting.
+    // These edits do not express a manual role choice.
+    let adopting = command.cast::<Mutation>().is_ok_and(|cmd| matches!(cmd.borrow().0, Edit::AdoptAssembly(..)));
     let mut record_owners = Vec::new();
     let mut structure = false;
     let mut records = HashSet::new();
@@ -906,7 +909,7 @@ pub(crate) fn finish(
         let Some(uid) = owner.as_ref().and_then(|id| t.owners.get(id)).cloned() else {
             continue;
         };
-        if !created.contains(&uid) {
+        if !adopting && !created.contains(&uid) {
             record_owners.extend(owner.clone());
         }
         let row = &t.rows[&uid];

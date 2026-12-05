@@ -428,3 +428,20 @@ def test_converted_stair_keeps_its_ifc_members(tmp_path):
             igz.save_scene(scene, path)
             scene = Scene()
             igz.load_into(scene, path)
+
+
+def test_adoption_preserves_only_explicit_manual_roles():
+    from tests.test_presets_1129 import steel_model, stair_parts
+
+    scene, history = steel_model()
+    parts, _ = stair_parts(history, group_them=False)
+    sloped, level, _ = parts
+    # An existing record may name a different role in the new assembly.
+    for member in (sloped, level):
+        member.ifc = dict(member.ifc, **{"class": "IfcMember", "predefined_type": "POST"})
+    sloped.ifc = dict(sloped.ifc, role="post")
+    template = next(p for p, _ in live.preset_catalog(scene) if p["name"] == "Stair")
+    reply = live.template_adopt(history, template["uid"], [sloped.uid, level.uid])
+    assert reply["ok"], reply
+    assert sloped.ifc["role"] == "post" and sloped.ifc["predefined_type"] == "POST"
+    assert level.ifc.get("role") is None and level.ifc["object_type"] == "TREAD"
