@@ -890,7 +890,7 @@ fn keep_guids(scene: &Obj<'_>, g: &Obj<'_>) -> PyResult<()> {
 }
 
 /// Move a placement under the junction's assembly, keeping its world pose.
-pub(super) fn reparent(scene: &Obj<'_>, t: &mut LiveTable, uid: &str, assembly: &str) -> PyResult<()> {
+pub(in crate::live) fn reparent(scene: &Obj<'_>, t: &mut LiveTable, uid: &str, assembly: &str) -> PyResult<()> {
     let py = scene.py();
     let (Some(g), Some(a)) = (group(py, t, uid), group(py, t, assembly)) else {
         return Err(err("Missing placement to move"));

@@ -1703,6 +1703,67 @@
       "naming": "",
       "node": "",
       "locks": {}
+    },
+    {
+      "uid": "8125890980f6e04b",
+      "name": "Stair",
+      "pack": "",
+      "locks": {},
+      "primitive": "template",
+      "rev": 1,
+      "record": {
+        "class": "IfcStair"
+      },
+      "values": {
+        "rule": {
+          "assembly": {
+            "key": "stair",
+            "tags": [
+              "Stair",
+              "Stairs"
+            ],
+            "classes": [
+              "IfcStair"
+            ]
+          }
+        },
+        "roles": {
+          "post": {
+            "name": "Post",
+            "relation": "part_of",
+            "count": "many",
+            "order": 0,
+            "takes": "band == 'vertical'",
+            "files_as": {
+              "predefined_type": "POST",
+              "class": "IfcMember"
+            }
+          },
+          "tread": {
+            "name": "Tread",
+            "relation": "part_of",
+            "count": "many",
+            "order": 1,
+            "takes": "band == 'horizontal'",
+            "files_as": {
+              "predefined_type": "USERDEFINED",
+              "class": "IfcMember",
+              "object_type": "TREAD"
+            }
+          },
+          "stringer": {
+            "name": "Stringer",
+            "relation": "part_of",
+            "count": "many",
+            "order": 2,
+            "takes": "band == 'other'",
+            "files_as": {
+              "predefined_type": "STRINGER",
+              "class": "IfcMember"
+            }
+          }
+        }
+      }
     }
   ]
 }

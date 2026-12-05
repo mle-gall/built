@@ -38,6 +38,21 @@ pub fn kind_words(class: &str) -> String {
     KINDS.iter().find(|(c, _)| *c == class).map_or_else(|| class_words(class), |(_, w)| (*w).to_owned())
 }
 
+/// A template's Library use, shared by the model editor and the catalogue.
+pub fn template_use(primitive: &str, roles: Option<&serde_json::Value>, assembly: bool, meeting: bool) -> Option<&'static str> {
+    if !matches!(primitive, "template" | "component" | "junction") { return None; }
+    let roles = roles.and_then(serde_json::Value::as_object);
+    Some(if assembly || roles.is_some_and(|r| r.values().any(|v| v["relation"] == "part_of")) {
+        "assembly"
+    } else if roles.is_some_and(|r| r.values().any(|v| v["count"] == "many")) {
+        "interaction"
+    } else if primitive == "junction" || meeting || roles.is_some_and(|r| r.iter().any(|(key, v)| v["required"].as_bool().unwrap_or(key != "host"))) {
+        "detail"
+    } else {
+        "component"
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

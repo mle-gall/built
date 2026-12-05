@@ -116,7 +116,7 @@ pub(crate) struct Assembly {
 }
 
 impl Assembly {
-    fn matches(&self, tag: Option<&str>, label: Option<&str>, class: Option<&str>) -> bool {
+    pub(super) fn matches(&self, tag: Option<&str>, label: Option<&str>, class: Option<&str>) -> bool {
         let named = |t: Option<&str>| t.is_some_and(|t| self.tags.iter().any(|x| x.eq_ignore_ascii_case(t.trim())));
         named(tag) || named(label) || class.is_some_and(|c| self.classes.iter().any(|x| x == c))
     }
@@ -139,36 +139,18 @@ impl Assembly {
 /// type TREAD (IfcPlate is a planar sheet, IfcSlab a landing, and
 /// IfcStairFlight the whole run of steps, not one of them).
 pub(crate) fn builtin_assemblies() -> Vec<Assembly> {
-    let role = |key: &str, label: &str, when: &str, pt: &str, ot: Option<&str>| Role {
-        key: key.into(),
-        label: label.into(),
-        condition: RoleCondition { takes: format!("band == '{when}'") },
-        class: "IfcMember".into(),
-        predefined_type: Some(pt.into()),
-        object_type: ot.map(Into::into),
-    };
-    vec![Assembly {
-        key: "stair".into(),
-        label: "Stair".into(),
-        tags: vec!["Stair".into(), "Stairs".into()],
-        classes: vec!["IfcStair".into()],
-        class: "IfcStair".into(),
-        node: None,
-        rule: Rule {
-            tolerance: default_tolerance(),
-            tolerance_mm: default_tolerance(),
-            roles: vec![
-                role("post", "Post", "vertical", "POST", None),
-                role("tread", "Tread", "horizontal", "USERDEFINED", Some("TREAD")),
-                role("stringer", "Stringer", "other", "STRINGER", None),
-            ],
-        },
-    }]
+    static RULES: std::sync::LazyLock<Vec<Assembly>> = std::sync::LazyLock::new(|| presets::builtins().filter_map(template::as_assembly).collect());
+    RULES.clone()
 }
 
-/// The model's assembly rules: its registry's `structure.assemblies`, each
-/// replacing a built-in one of the same key, then the built-in ones.
+/// Model templates override bundled rules by key. Extension clients can
+/// still provide legacy rules before their first save.
 pub(crate) fn model_assemblies(scene: &Obj<'_>) -> PyResult<Vec<Assembly>> {
+    let table = current(scene.py(), root(scene)?);
+    assemblies_in(scene, table.as_ref())
+}
+
+fn assemblies_in(scene: &Obj<'_>, table: Option<&LiveTable>) -> PyResult<Vec<Assembly>> {
     let mut out: Vec<Assembly> = Vec::new();
     let data = scene.getattr("plugin_data")?;
     if data.contains("bim_registry")? {
@@ -176,6 +158,12 @@ pub(crate) fn model_assemblies(scene: &Obj<'_>) -> PyResult<Vec<Assembly>> {
             if !raw.is_none() {
                 out = json::<Vec<Assembly>>(&raw).unwrap_or_default().into_iter().filter(|a| a.validate().is_ok()).collect();
             }
+        }
+    }
+    if let Some(t) = table {
+        for a in t.presets.values().filter_map(template::as_assembly) {
+            out.retain(|old| old.key != a.key);
+            out.push(a);
         }
     }
     for a in builtin_assemblies() {
@@ -358,17 +346,47 @@ pub(crate) struct Member {
     place: Option<((DVec3, DVec3), (DVec3, DVec3))>,
     /// The groups holding it, nearest first: (placement uid, tag key, tag
     /// label, record class).
-    pub holders: Vec<(String, Option<String>, Option<String>, Option<String>)>,
+    pub holders: Vec<(String, Option<String>, Option<String>, Option<String>, Option<String>)>,
 }
 
 impl Member {
     /// The assembly it is inside (the nearest holder an assembly rule
     /// matches), and that holder's uid.
     pub fn assembly<'a>(&self, rules: &'a [Assembly]) -> Option<(&'a Assembly, &str)> {
-        self.holders.iter().find_map(|(uid, tag, label, class)| {
-            rules.iter().find(|a| a.matches(tag.as_deref(), label.as_deref(), class.as_deref())).map(|a| (a, uid.as_str()))
+        self.holders.iter().find_map(|(uid, tag, label, class, bound)| {
+            resolve(rules, bound.as_deref(), tag.as_deref(), label.as_deref(), class.as_deref()).map(|a| (a, uid.as_str()))
         })
     }
+}
+
+fn resolve<'a>(rules: &'a [Assembly], bound: Option<&str>, tag: Option<&str>, label: Option<&str>, class: Option<&str>) -> Option<&'a Assembly> {
+    rules.iter().find(|a| match bound {
+        Some(key) => a.key == key,
+        None => a.matches(tag, label, class),
+    })
+}
+
+pub(super) fn group_rule<'a>(scene: &Obj<'_>, group: &Obj<'_>, rules: &'a [Assembly]) -> PyResult<Option<&'a Assembly>> {
+    let tag = group.getattr("layer")?.extract::<Option<String>>()?;
+    let label = if let Some(key) = &tag {
+        scene.call_method1("layer", (key,))?.getattr_opt("name")?.and_then(|l| l.extract::<String>().ok())
+    } else { None };
+    let bound = group.getattr("ext")?.get_item("built.assembly").ok().and_then(|v| v.extract::<String>().ok());
+    let class = group.getattr("ifc")?.get_item("class").ok().and_then(|v| v.extract::<String>().ok());
+    Ok(resolve(rules, bound.as_deref(), tag.as_deref(), label.as_deref(), class.as_deref()))
+}
+
+#[pyfunction]
+fn assembly_types<'p>(scene: &Obj<'p>, groups: &Obj<'p>) -> PyResult<Obj<'p>> {
+    let rules = model_assemblies(scene)?;
+    let out = PyDict::new(scene.py());
+    for group in groups.try_iter()? {
+        let g = group?;
+        if let Some(a) = group_rule(scene, &g, &rules)? {
+            out.set_item(g.getattr("uid")?, (&a.key, &a.label))?;
+        }
+    }
+    Ok(out.into_any())
 }
 
 fn text(v: &doc::value::Value) -> Option<String> {
@@ -441,7 +459,8 @@ pub(crate) fn members(t: &LiveTable, owners: &[String]) -> Vec<Member> {
             }
             if at != k {
                 let class = node.attr(ifc).and_then(|r| field(r, "class")).and_then(text);
-                holders.push((p.uid.clone().unwrap_or_default(), p.tag.clone(), None, class));
+                let bound = node.attr(ext).and_then(|e| field(e, "built.assembly")).and_then(text);
+                holders.push((p.uid.clone().unwrap_or_default(), p.tag.clone(), None, class, bound));
             }
             let Some(parent) = node.owners.first() else { break };
             at = *parent;
@@ -625,7 +644,7 @@ pub(crate) fn follow(scene: &Obj<'_>, t: &LiveTable, owners: &[String]) -> PyRes
     }
     let py = scene.py();
     let model = model_rule(scene)?;
-    let assemblies = model_assemblies(scene)?;
+    let assemblies = assemblies_in(scene, Some(t))?;
     let mut changed = Vec::new();
     let mut refile: Vec<(Obj<'_>, String)> = Vec::new();
     let mut writes: Vec<(Obj<'_>, Role, bool)> = Vec::new();
@@ -944,7 +963,7 @@ pub(crate) fn roles_of<'p>(scene: &Obj<'p>, group: String, labels: bool) -> PyRe
     let none = || Ok(py.None().into_bound(py));
     let Some(t) = current(py, root(scene)?) else { return none() };
     let Some(&k) = t.groups.get(&group) else { return none() };
-    let (name, tag, label, class, inside) = {
+    let (name, tag, label, class, bound, inside) = {
         let d = doc::lock();
         let Some(n) = d.node(k) else { return none() };
         let Data::Placement(p) = &n.data else { return none() };
@@ -975,10 +994,11 @@ pub(crate) fn roles_of<'p>(scene: &Obj<'p>, group: String, labels: bool) -> PyRe
             }
             stack.extend(cn.children.iter().copied());
         }
-        (p.name.clone().unwrap_or_default(), p.tag.clone(), label, class, owners)
+        let bound = doc::attr_id("ext").ok().and_then(|a| n.attr(a)).and_then(|e| field(e, "built.assembly")).and_then(text);
+        (p.name.clone().unwrap_or_default(), p.tag.clone(), label, class, bound, owners)
     };
     let assemblies = model_assemblies(scene)?;
-    let matched = assemblies.iter().find(|a| a.matches(tag.as_deref(), label.as_deref(), class.as_deref()));
+    let matched = resolve(&assemblies, bound.as_deref(), tag.as_deref(), label.as_deref(), class.as_deref());
     let builtin = matched.is_some_and(|a| builtin_assemblies().iter().any(|b| b == a));
     let rule = match matched {
         Some(a) => a.rule.clone(),
@@ -1148,23 +1168,6 @@ pub(crate) fn member_assembly_rule<'p>(history: &Obj<'p>, assembly: &Obj<'p>) ->
 }
 
 /// Write one assembly rule into the model's structure registry.
-pub(crate) fn store_assembly(scene: &Obj<'_>, assembly: &Assembly) -> PyResult<()> {
-    let py = scene.py();
-    let api = py.import("built_core.structure")?;
-    let registry = api.getattr("bim_registry")?.call_method1("get", (scene,))?;
-    let registry = py.import("copy")?.call_method1("deepcopy", (registry,))?;
-    let section = registry.call_method1("setdefault", ("structure", PyDict::new(py)))?;
-    let mut rules: Vec<serde_json::Value> = match section.get_item("assemblies") {
-        Ok(raw) if !raw.is_none() => json(&raw).unwrap_or_default(),
-        _ => Vec::new(),
-    };
-    rules.retain(|r| r["key"] != assembly.key.as_str());
-    rules.push(serde_json::json!(assembly));
-    section.set_item("assemblies", to_py(py, &rules)?)?;
-    api.call_method1("SetRegistryCommand", (&registry,))?.call_method1("do", (scene,))?;
-    Ok(())
-}
-
 /// Write the model's rule into its structure registry.
 pub(crate) fn store_rule(scene: &Obj<'_>, rule: &Rule) -> PyResult<()> {
     let py = scene.py();
@@ -1183,6 +1186,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(member_role_rule, m)?)?;
     m.add_function(wrap_pyfunction!(member_assembly_rule, m)?)?;
     m.add_function(wrap_pyfunction!(assembly_roles, m)?)?;
+    m.add_function(wrap_pyfunction!(assembly_types, m)?)?;
     m.add_function(wrap_pyfunction!(template_roles, m)?)?;
     m.add_function(wrap_pyfunction!(role_condition_error, m)?)?;
     Ok(())

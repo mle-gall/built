@@ -397,6 +397,11 @@ fn igz_write_prepared_inner<'p>(
                 data.set_item("ext", ext)?;
             }
             crate::exact::file::write_header(&data, s)?;
+            if let Some(rows) = doc_ext.as_ref().and_then(|e| e.get_item("built.presets").ok()?.get_item("rows").ok()) {
+                if rows.try_iter()?.any(|r| r.is_ok_and(|r| r.get_item("primitive").is_ok_and(|v| v.eq("template").unwrap_or(false)))) {
+                    data.get_item("requires")?.unwrap().call_method1("append", (crate::file_ids::TEMPLATES,))?;
+                }
+            }
             data.set_item("app_version", api.getattr("__version__")?)?;
             data.set_item("scene", &payload)?;
             container = true;
