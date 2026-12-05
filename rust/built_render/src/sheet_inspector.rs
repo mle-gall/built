@@ -141,6 +141,9 @@ fn record_sections(doc: &Snapshot) -> Vec<(String, Vec<(String, String)>)> {
     if rec["missing"].as_bool() == Some(true) {
         status = tr("Issued drawing missing");
     }
+    if let Some(shown) = rec["compare"].as_str().filter(|r| !r.is_empty()) {
+        status = tr("Showing {rev} as issued").replace("{rev}", shown);
+    }
     let lost = rec["lost"].as_u64().unwrap_or(0);
     if lost > 0 {
         status = format!("{status} · {}", tr("Lost {n}").replace("{n}", &lost.to_string()));
@@ -421,6 +424,36 @@ mod tests {
         assert_eq!(edit(&d, "sheet:paper", "0").unwrap(), "sheet\u{1f}{\"paper\":\"A4\"}");
         assert_eq!(edit(&d, "sheet:name", "Plans"), None);              // unchanged: nothing
         assert_eq!(edit(&d, "sheet:margin_mm", "12,5 mm").unwrap(), "sheet\u{1f}{\"margin_mm\":12.5}");
+    }
+
+    #[test]
+    fn the_sheet_record_and_its_revision_actions() {
+        let page = |state: &str, compare: &str| Snapshot::parse(&format!(r#"{{"key":7,"size":[420,297],"margin":10,
+            "border":{{"on":false}},"guides":{{"v":[],"h":[]}},
+            "fields":{{"name":"Plans","number":"A-101","made_by":null,
+              "revisions":[{{"rev":"P01","issue":"001","date":"2026-12-05","purpose":"For comment"}},
+                           {{"rev":"P02","issue":"","date":"","purpose":""}}]}},
+            "choices":{{"record":{{"word":"Changed since P01","state":"{state}","rev":"P02","next":"P03",
+              "last_issued":"P01","compare":"{compare}","lost":0,"missing":false}}}},"items":[]}}"#)).unwrap();
+        let d = page("open", "");
+        let (_, secs) = sections(&d, &[]);
+        assert!(secs[0].1.iter().any(|(l, v)| l == "Number" && v.ends_with("A-101")));
+        let record = &secs[1].1;
+        assert!(record.contains(&("Made by".into(), "By hand".into())));
+        assert!(record.contains(&("Set".into(), "Not in a set".into())));
+        let revs = &secs[2].1;
+        assert!(revs.contains(&("P01".into(), "2026-12-05 · For comment".into())));
+        assert!(revs.contains(&("P02".into(), "In progress".into())));
+        let buttons: Vec<&str> = revs.iter().filter(|(_, v)| v.contains("button")).map(|(l, _)| l.as_str()).collect();
+        assert_eq!(buttons, ["Issue P02…", "Show P01"]);
+        assert_eq!(edit(&d, "sheet:issue", "").unwrap(), "issue\u{1f}sheet");
+        // Issued: the next revision starts first; comparing says so.
+        let (_, secs) = sections(&page("issued", ""), &[]);
+        let buttons: Vec<&str> = secs[2].1.iter().filter(|(_, v)| v.contains("button")).map(|(l, _)| l.as_str()).collect();
+        assert_eq!(buttons, ["Start P03"]);
+        let (_, secs) = sections(&page("open", "P01"), &[]);
+        assert!(secs[1].1.contains(&("Status".into(), "Showing P01 as issued".into())));
+        assert_eq!(edit(&d, "sheet:number", "A-102").unwrap(), "sheet\u{1f}{\"number\":\"A-102\"}");
     }
 
     #[test]
