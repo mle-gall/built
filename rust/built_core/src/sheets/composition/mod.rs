@@ -139,7 +139,7 @@ pub(crate) fn install(m: &Bound<'_, PyModule>) -> PyResult<()> {
             "eq",
             !matches!(
                 name.as_str(),
-                "EtiquetaItem" | "NivelItem" | "LlamadaItem" | "CotaAngularItem"
+                "EtiquetaItem" | "NivelItem" | "LlamadaItem" | "CotaAngularItem" | "TablaItem"
             ),
         )?;
         let class = dc.getattr("dataclass")?.call((class,), Some(&kw))?;

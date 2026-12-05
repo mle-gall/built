@@ -1409,6 +1409,14 @@ impl Workspace {
                 return Ok(());
             }
         }
+        if tool == "tabla" {
+            let key: Option<String> = s.getattr_opt("_schedule_choice")?.and_then(|v| v.extract().ok());
+            match key {
+                Some(k) => super::schedules::place(s.as_any(), &k, x0, y0, x1, y1)?,
+                None => super::schedules::pick(s.as_any())?,
+            }
+            return Ok(());
+        }
         let template = if tool == "cajetin" {
             super::_cajetin_template(py)?
         } else {
@@ -1969,6 +1977,7 @@ impl Workspace {
                 "perfiles",
                 "niveles",
                 "llamadas",
+                "schedules",
             ] {
                 if let Some(items) = c.getattr(k).ok().filter(|i| !i.is_none()) {
                     n += items.len()?;
@@ -2206,6 +2215,8 @@ impl Workspace {
         let json = |v: &str| py.import("json")?.call_method1("loads", (v,));
         match verb {
             "tool" if rest == "imagen" => Self::_add_image(s)?,
+            // Which schedule first; then a click places it.
+            "tool" if rest == "tabla" => super::schedules::pick(s.as_any())?,
             "tool" if mode(rest).is_some() => Self::_tool(s, rest)?,
             "save_titleblock" => {
                 crate::library_host::views::save_title_block(&host_window(s)?)?;
@@ -2315,7 +2326,9 @@ impl Workspace {
             "follow" | "hand" | "template_update" | "template_new" => Self::_template_action(s, verb, rest)?,
             "zoom" => Self::zoom_to(s, rest)?,
             "fit" => Self::fit(s, false)?,
-            _ => {}
+            _ => {
+                super::schedules::action(s.as_any(), verb, rest)?;
+            }
         }
         Self::_touch(s)
     }

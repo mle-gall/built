@@ -143,6 +143,7 @@ const RAIL_SVG: &[(&str, &str)] = &[
     ("comp_escala", include_str!("../assets/sheet_icons/comp_escala.svg")),
     ("comp_norte", include_str!("../assets/sheet_icons/comp_norte.svg")),
     ("comp_leyenda", include_str!("../assets/sheet_icons/comp_leyenda.svg")),
+    ("comp_tabla", include_str!("../assets/sheet_icons/comp_tabla.svg")),
     ("comp_perfil", include_str!("../assets/sheet_icons/comp_perfil.svg")),
     ("comp_flecha", include_str!("../assets/sheet_icons/comp_flecha.svg")),
     ("comp_terreno", include_str!("../assets/sheet_icons/comp_terreno.svg")),

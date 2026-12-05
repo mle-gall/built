@@ -147,7 +147,9 @@ def schedule_window_plugin(app):
     def place():
         built_render.delivery_action(app.window, app.window._host.view, "place_schedule:fasteners")
         sheet = app.scene.compositions[-1]
-        Path(__file__).with_suffix(".json").write_text(json.dumps([t.text for t in sheet.texts]))
+        # A schedule item holding the table (header first), as cells.
+        cells = [str(c) for part in sheet.schedules for row in part.rows for c in row]
+        Path(__file__).with_suffix(".json").write_text(json.dumps(cells))
 
     app.add_menu_action("Show schedules", show)
     app.add_menu_action("Place bolt schedule", place)

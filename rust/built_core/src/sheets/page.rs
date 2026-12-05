@@ -146,6 +146,11 @@ pub fn value_json(v: &Value) -> Json {
     }
 }
 
+fn fields_json_without(f: &super::model::Fields, skip: &str) -> Json {
+    Json::Object(f.0.iter().filter(|(k, v)| k.as_str() != skip && !matches!(v, Value::Opaque(_)))
+        .map(|(k, v)| (k.clone(), value_json(v))).collect())
+}
+
 fn fields_json(f: &super::model::Fields) -> Json {
     Json::Object(f.0.iter().filter(|(_, v)| !matches!(v, Value::Opaque(_)))
         .map(|(k, v)| (k.clone(), value_json(v))).collect())
@@ -160,7 +165,9 @@ pub fn page_json(s: &Sheet) -> Json {
         .map(|i| {
             let mut o = json!({
                 "key": i.key,
-                "fields": fields_json(&i.fields),
+                // A fixed table's rows are drawn, not inspected: the page
+                // (made every frame) does not carry them.
+                "fields": if i.kind == ItemKind::Schedule { fields_json_without(&i.fields, "rows") } else { fields_json(&i.fields) },
                 "kind": i.kind.name(),
                 "rect": rect(i),
                 "z": i.z,
@@ -178,10 +185,13 @@ pub fn page_json(s: &Sheet) -> Json {
             if let Some((k, v)) = extra {
                 o[k] = v;
             }
+            if let Some(info) = &i.info {
+                o["schedule"] = info.clone();
+            }
             if let Some(ops) = &i.display {
                 o["display"] = super::paint::ops_json(ops);
-                // Frames, texts and title blocks are picked by their box.
-                let boxed = matches!(i.kind, ItemKind::Frame | ItemKind::Text | ItemKind::TitleBlock);
+                // Frames, texts, title blocks and schedules are picked by their box.
+                let boxed = matches!(i.kind, ItemKind::Frame | ItemKind::Text | ItemKind::TitleBlock | ItemKind::Schedule);
                 if let Some(b) = super::paint::bounds(ops).filter(|_| !boxed) {
                     // The ink box on the page: what a click picks.
                     o["bounds"] = json!([i.rect[0] + b[0], i.rect[1] + b[1], b[2] - b[0], b[3] - b[1]]);

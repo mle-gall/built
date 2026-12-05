@@ -19,6 +19,7 @@ pub(crate) const ITEMS: &[(&str, &str)] = &[
     ("perfiles", "PerfilTerreno"),
     ("niveles", "NivelItem"),
     ("llamadas", "LlamadaItem"),
+    ("schedules", "TablaItem"),
 ];
 const BORDER: &[(&str, &str)] = &[
     ("mm", "border_mm"),

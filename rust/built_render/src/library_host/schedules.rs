@@ -249,6 +249,36 @@ fn set_cell(ctx: &Bound<'_, PyAny>, st: &Bound<'_, PyAny>, data: &Value, element
     Ok(())
 }
 
+// ---- On a sheet ------------------------------------------------------------------------------
+
+/// Place on this sheet: the schedule on the sheet in front (its top left
+/// inside the margin; a longer one continues beside it, then on new
+/// sheets). From the model, Sheets opens on its sheet (a first sheet is
+/// made when the model has none).
+pub(crate) fn place_on_sheet(win: &Bound<'_, PyAny>, key: &str, name: &str) -> PyResult<()> {
+    let py = win.py();
+    let find = || -> PyResult<Bound<'_, PyAny>> {
+        Ok(match win.getattr_opt("view")?.filter(|v| !v.is_none()) {
+            Some(view) => py.import("built_render.sheet_workspace")?.call_method1("workspace_of", (view,))?,
+            None => py.None().into_bound(py),
+        })
+    };
+    let mut ws = find()?;
+    if ws.is_none() && win.hasattr("_ensure_composer")? {
+        win.call_method0("_ensure_composer")?.call_method0("show")?;
+        ws = find()?;
+    }
+    if ws.is_none() {
+        win.call_method1("notify", ("info", format!("Open a sheet first: {name} goes on the sheet in front")))?;
+        return Ok(());
+    }
+    if ws.getattr("composer")?.getattr("comp")?.is_none() {
+        ws.call_method1("action", ("add",))?;
+        ws.call_method1("_tool", ("select",))?;
+    }
+    crate::sheet_workspace::place_schedule(&ws, key)
+}
+
 // ---- New schedule…, Edit… ---------------------------------------------------------------------
 
 /// A schedule's data from the form's answers.

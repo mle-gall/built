@@ -98,6 +98,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     model::register(m)?;
     page::register(m)?;
     super::display::register(m)?;
+    super::items_e::register(m)?;
     m.add_function(wrap_pyfunction!(super::camera::sheet_frame_camera, m)?)?;
     m.add_function(wrap_pyfunction!(super::visibility::sheet_frame_hidden_tags, m)?)?;
     m.add_function(wrap_pyfunction!(super::visibility::sheet_frame_hidden, m)?)?;

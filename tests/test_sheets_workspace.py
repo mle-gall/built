@@ -773,11 +773,14 @@ def test_every_tool_of_the_rail_runs_on_the_page(host, monkeypatch):
     ws = _sheets(host)
     rail = {t for group in sheet_workspace.RAIL for t in group}
     assert rail <= sheet_workspace.NATIVE_TOOLS
-    for tool in sorted(rail - {"imagen"}):
+    for tool in sorted(rail - {"imagen", "tabla"}):
         _run_actions(host, f"sheets:tool\x1f{tool}")
         assert ws.composer.tool_mode == tool
         host.view.draw_frame()
         assert host.view.renderer.last("ui_set_sheet_active") == (tool,)
+    # Schedule asks which schedule first (this model has none: it says so).
+    _run_actions(host, "sheets:tool\x1ftabla")
+    assert ws.composer.tool_mode == "select"
     groups = host.view.renderer.last("ui_set_sheet_tools")[0]
     assert not any("classic" in t[1] for g in groups for t in g)
 

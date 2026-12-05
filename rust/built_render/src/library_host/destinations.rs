@@ -105,7 +105,7 @@ fn remember(py: Python<'_>, kind: &str, key: &str) -> PyResult<()> {
     set_pref(py, LAST_KEY, &map.to_string())
 }
 
-pub(super) fn changed() {
+pub(crate) fn changed() {
     collections::REVISION.fetch_add(1, Ordering::Relaxed);
 }
 
@@ -189,6 +189,22 @@ pub(crate) fn model_put_entries(py: Python<'_>, vp: &Bound<'_, PyAny>, scene: &B
             model_put(map, &e, value);
         }
     })
+}
+
+/// The step that keeps `e` in the model (a new revision over the one it
+/// holds), not run: the caller runs it with its own (a schedule placed on
+/// a sheet from another destination, an option of a placed schedule).
+pub(crate) fn model_put_command<'p>(py: Python<'p>, scene: &Bound<'p, PyAny>, mut e: store::Entry) -> PyResult<Bound<'p, PyAny>> {
+    e.check().map_err(err)?;
+    let old = model_entries(py, scene, &e.kind)?.into_iter().find(|o| o.id == e.id);
+    e.rev = store::next_revision(old.as_ref(), e.rev);
+    let value = serde_json::to_value(&e).map_err(|x| err(x.to_string()))?;
+    let mut map = model_map(py, scene)?;
+    if !map.is_object() {
+        map = json!({});
+    }
+    model_put(&mut map, &e, value);
+    py.import("built_core.history")?.call_method1("SetPluginDataCommand", (MODEL_KEY, to_py(py, &map)?))
 }
 
 // ---- migration -------------------------------------------------------------------------------
@@ -468,10 +484,10 @@ pub(crate) fn items(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&
             "styles" => {
                 row["hex"] = json!(hex_of(&e.data["face_color"]));
             }
-            "schedules" | "recipes" => {
-                // Nothing to apply: a schedule shows its table in the
-                // detail, a recipe is read by Generate set; Copy to… keeps
-                // either in the model.
+            "recipes" => {
+                // Nothing to apply: a recipe is read by Generate set; Copy
+                // to… keeps it in the model. (A schedule is placed on the
+                // sheet in front.)
                 let mut v = verbs.clone();
                 v.retain(|x| *x != "apply");
                 row["verbs"] = json!(v);
@@ -820,6 +836,11 @@ fn apply(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>, kind: &str, entry: &st
             // The sheet is under the Library: leave it to see the block land.
             cs(py)?.call_method1("close", (&win,))?;
             super::views::use_block(&win, &entry.name, &entry.data)?;
+        }
+        "schedules" => {
+            let key: String = item.get_item("key")?.extract()?;
+            cs(py)?.call_method1("close", (&win,))?;
+            super::schedules::place_on_sheet(&win, &key, &entry.name)?;
         }
         _ => flash(ctx, "This kind is used from its own tool")?,
     }

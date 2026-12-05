@@ -179,7 +179,9 @@ pub fn sheet_stamp(view: &Obj<'_>, sheet: &Obj<'_>) -> PyResult<Option<String>> 
     let scene = view.getattr("source_viewport")?.getattr("scene")?;
     let c = state(view)?;
     let mut cache = c.borrow_mut();
-    let mut sig = scene.getattr("version")?.extract::<i64>()?.to_string();
+    // Placed schedules' tables change between model versions (they settle).
+    let tables: u64 = core(py)?.call_method0("sheet_schedules_generation")?.extract()?;
+    let mut sig = format!("{}:{tables}", scene.getattr("version")?.extract::<i64>()?);
     let frames = frame_keys(sheet)?;
     for (_, f) in &frames {
         let k = cache.observe(f)?;
@@ -247,8 +249,10 @@ pub fn sheet_status<'p>(view: &Obj<'p>, sheet: &Obj<'p>) -> PyResult<Bound<'p, P
     let c = state(view)?;
     let (pending, sig, missing) = {
         let mut cache = c.borrow_mut();
-        let mut pending = false;
-        let mut sig = format!("{}:{state_word}:{rev}:{drawn}", scene.getattr("version")?.extract::<i64>()?);
+        // A placed schedule waiting for a change to settle is pending too.
+        let mut pending = core.call_method1("sheet_schedules_pending", (sheet,))?.is_truthy()?;
+        let tables: u64 = core.call_method0("sheet_schedules_generation")?.extract()?;
+        let mut sig = format!("{}:{tables}:{state_word}:{rev}:{drawn}", scene.getattr("version")?.extract::<i64>()?);
         for f in sheet.getattr("frames")?.try_iter()? {
             let f = f?;
             let k = cache.observe(&f)?;
@@ -312,6 +316,9 @@ pub fn issue_sheets<'p>(
     let core = core(py)?;
     let frames = py.import("built_render.sheet_frames")?;
     let sheets: Vec<Obj<'p>> = sheets.try_iter()?.collect::<PyResult<_>>()?;
+    // Placed schedules issue as the current model makes them (no change
+    // left waiting to settle).
+    core.call_method1("sheet_schedules_sync", (history.getattr("scene")?, history, false, true))?;
     let drawings = PyDict::new(py);
     let mut frozen = Vec::new();
     let result = (|| -> PyResult<Bound<'p, PyDict>> {
@@ -331,6 +338,9 @@ pub fn issue_sheets<'p>(
                 }
                 let receipt = set_sheet_issued(view, sheet, true, providers, None)?
                     .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("nothing to issue"))?;
+                // Each placed schedule part as it prints now: the paper
+                // shows it until the next revision (sheets/items_e.rs).
+                receipt.update(core.call_method1("sheet_schedule_receipt", (sheet,))?.cast::<PyDict>()?.as_mapping())?;
                 frozen.push(sheet.clone());
                 let path = py
                     .import("os.path")?

@@ -96,8 +96,9 @@ impl Snapshot {
 
 /// The tools a click or a drag on the page places an item with
 /// (built_core sheets::create PLACE_TOOLS).
-pub const PLACE_TOOLS: [&str; 16] = ["vista", "texto", "llamada", "cajetin", "escala", "norte", "leyenda", "perfil",
-                                     "linea", "flecha", "terreno", "rect", "elipse", "poligono", "etiqueta", "nivel"];
+pub const PLACE_TOOLS: [&str; 17] = ["vista", "texto", "llamada", "cajetin", "escala", "norte", "leyenda", "perfil",
+                                     "linea", "flecha", "terreno", "rect", "elipse", "poligono", "etiqueta", "nivel",
+                                     "tabla"];
 /// The placement tools a click (press and release on one spot) does not
 /// finish: the second click does (the composer's `TOOLS` drag flag).
 pub const TWO_POINT_TOOLS: [&str; 10] = ["vista", "etiqueta", "llamada", "perfil", "linea", "flecha", "terreno", "rect",
@@ -666,6 +667,7 @@ impl Page {
             (_, "pan") => "Drag to move the sheet. Scroll pans, ⌘-scroll zooms.",
             (_, "zoom") | (_, "zoom_ventana") => "Click to zoom in, ⌥-click to zoom out.",
             (_, "vista") => "Drag a rectangle to place a model view.",
+            (_, "tabla") => "Click where the schedule's top left goes, or drag its frame: a longer schedule continues beside it.",
             (_, t) if PLACE_TOOLS.contains(&t) => "Click to place it, or drag its box.",
             (_, "cota_cadena") | (_, "cota_base") => match self.pick.as_ref().map_or(0, |p| p.pts.len()) {
                 0 => "Click the first point of the run: it snaps to the drawing.",
@@ -859,6 +861,12 @@ impl Page {
                     // A text block: typed in where it is.
                     let mm = self.to_mm(p);
                     if let Some(k) = self.hit(mm) {
+                        // A schedule's cell: edited where it is (the model's value).
+                        if let Some((element, column)) = self.item(k).and_then(|i| schedule_cell(i, mm)) {
+                            self.selection = vec![k];
+                            out.push(format!("sheets:schedcell\x1f{k}\x1f{element}\x1f{column}"));
+                            return;
+                        }
                         if self.item(k).is_some_and(|i| i.kind == "text" && !i.locked) {
                             self.edit_text(k);
                             return;
@@ -1289,6 +1297,9 @@ impl Page {
                     let dimension = matches!(item.kind.as_str(), "dimension" | "angular" | "radial");
                     let ink = (dimension && self.selection.contains(&item.key)).then_some(ACCENT);
                     crate::sheet_display::paint(&painter, ctx, &mut self.pictures, &item.data["display"], place, ink);
+                    if item.kind == "schedule" {
+                        paint_schedule_chrome(&painter, item, rect);
+                    }
                 }
             }
         }
@@ -1362,6 +1373,47 @@ impl Page {
         }
     }
 
+}
+
+/// The cell of a placed schedule under page point `mm`: its element key
+/// and column key (the page's hit map, sheets/items_e.rs `info`).
+pub fn schedule_cell(item: &Item, mm: [f64; 2]) -> Option<(String, String)> {
+    let hit = &item.data["schedule"]["hit"];
+    let (x, y) = (mm[0] - item.rect[0], mm[1] - item.rect[1]);
+    let row = hit["rows"].as_array()?.iter().find(|r| {
+        let (a, b) = (r[0].as_f64().unwrap_or(0.0), r[1].as_f64().unwrap_or(0.0));
+        y >= a && y < b
+    })?;
+    let key = row[2].as_str().filter(|k| !k.is_empty())?;
+    let xs: Vec<f64> = hit["xs"].as_array()?.iter().filter_map(J::as_f64).collect();
+    let c = xs.windows(2).position(|w| x >= w[0] && x < w[1])?;
+    Some((key.to_owned(), hit["keys"][c].as_str()?.to_owned()))
+}
+
+/// What a placed schedule says on screen, never in ink: its frame as a
+/// guide, an amber corner while it waits for a change or differs from its
+/// issue, and why, or how many lines do not fit, under it.
+fn paint_schedule_chrome(painter: &egui::Painter, item: &Item, rect: Rect) {
+    let s = &item.data["schedule"];
+    dashed_rect(painter, rect, GUIDE_ON_PAPER);
+    let status = s["status"].as_str().unwrap_or("");
+    if matches!(status, "pending" | "changed" | "problem") {
+        let at = rect.right_top();
+        painter.add(egui::Shape::convex_polygon(vec![at, at + vec2(-9., 0.), at + vec2(0., 9.)], crate::ui::tokens::WARN, Stroke::NONE));
+    }
+    let more = s["more"].as_u64().unwrap_or(0) as usize;
+    let note = if let Some(p) = s["problem"].as_str() {
+        p.to_owned()
+    } else if status == "changed" {
+        crate::ui::tr("The model changed it since it was issued: the paper shows the issue until the next revision")
+    } else if more > 0 {
+        crate::ui::tr("{n} more lines do not fit · Continue on another frame (inspector)").replace("{n}", &more.to_string())
+    } else {
+        String::new()
+    };
+    if !note.is_empty() {
+        painter.text(rect.left_bottom() + vec2(0.0, 3.0), Align2::LEFT_TOP, note, FontId::proportional(TYPE_META), crate::ui::tokens::WARN);
+    }
 }
 
 fn dashed_rect(painter: &egui::Painter, r: Rect, colour: Color32) {
@@ -1743,5 +1795,25 @@ mod tests {
         p.set(moved);
         assert!(p.preview.is_empty());
         assert_eq!(p.doc.as_ref().unwrap().items[0].rect, [30.0, 20.0, 190.0, 150.0]);
+    }
+
+    #[test]
+    fn a_double_click_on_a_schedule_cell_asks_for_its_element_and_column() {
+        let mut p = Page { tool: "select".into(), ..Default::default() };
+        p.set(r#"{"key":7,"size":[420,297],"margin":10,"border":{"on":false},"guides":{"v":[],"h":[]},
+            "items":[{"key":5,"kind":"schedule","rect":[200,20,100,40],"locked":false,"hidden":false,"editable":true,
+                      "schedule":{"status":"up_to_date","more":0,"hit":{"xs":[0,40,100],"keys":["mark","w"],
+                                  "rows":[[10,14,"uid-a"],[14,18,"uid-b"],[18,22,""]]}}}]}"#.into());
+        p.zoom = 2.0;
+        p.origin = pos2(100.0, 50.0);
+        let item = p.item(5).unwrap().clone();
+        assert_eq!(schedule_cell(&item, [260.0, 35.0]), Some(("uid-b".into(), "w".into())));
+        assert_eq!(schedule_cell(&item, [210.0, 31.0]), Some(("uid-a".into(), "mark".into())));
+        assert_eq!(schedule_cell(&item, [210.0, 39.0]), None, "the totals");
+        assert_eq!(schedule_cell(&item, [210.0, 22.0]), None, "the header");
+        let mut out = Vec::new();
+        p.pointer("double", at(&p, 260.0, 35.0), 1, 0, &mut out);
+        assert_eq!(out, vec!["sheets:schedcell\u{1f}5\u{1f}uid-b\u{1f}w".to_string()]);
+        assert_eq!(p.selection, vec![5]);
     }
 }

@@ -243,6 +243,9 @@ fn catalogue(kind: &str) -> &'static [Row] {
             ("shape", "Shape", F::Pick(&[("rect", "Rectangle"), ("circle", "Circle")])),
             ("size_mm", "Bubble text", F::Num("mm")), ("w_mm", "Width", F::Num("mm")), ("h_mm", "Height", F::Num("mm")),
             ("color", "Colour", F::Color), ("locked", "Locked", F::Check)],
+        "schedule" => &[("show_title", "Title", F::Check), ("size_mm", "Text height", F::Num("mm")),
+            ("w_mm", "Width", F::Num("mm")), ("h_mm", "Height", F::Num("mm")), ("color", "Colour", F::Color),
+            ("locked", "Locked", F::Check)],
         "profile" => &[("title", "Title", F::Text), ("scale_n", "Scale 1:N (0 fits)", F::Num("")),
             ("exag", "Exaggeration (0 fits)", F::Num("×")), ("grid", "Grid", F::Check), ("fill", "Fill", F::Check),
             ("text_mm", "Text height", F::Num("mm")), ("w_mm", "Width", F::Num("mm")), ("h_mm", "Height", F::Num("mm")),
@@ -347,6 +350,7 @@ pub(crate) fn title_of(kind: &str) -> &'static str {
         "level" => "Level",
         "callout" => "Detail callout",
         "profile" => "Terrain profile",
+        "schedule" => "Schedule",
         _ => "Item",
     }
 }
@@ -458,6 +462,11 @@ pub fn sections(doc: &Snapshot, selection: &[u64]) -> (String, Vec<(String, Vec<
             if item.kind == "frame" {
                 return (crate::ui::tr(title_of(&item.kind)), vec![(String::new(), rows), template_section(doc, &owner, fields)]);
             }
+            if item.kind == "schedule" {
+                let mut sections = vec![schedule_section(&owner, item)];
+                sections.push((crate::ui::tr("On the sheet"), rows));
+                return (crate::ui::tr(title_of(&item.kind)), sections);
+            }
             if item.kind == "titleblock" {
                 // The rows of the block: each value typed in place.
                 let mut cells: Vec<(String, String)> = Vec::new();
@@ -479,6 +488,54 @@ pub fn sections(doc: &Snapshot, selection: &[u64]) -> (String, Vec<(String, Vec<
             (format!("{} items", many.len()), vec![(String::new(), rows)])
         }
     }
+}
+
+/// A placed schedule: what it lists and its state, its options (linked
+/// files, owner Q4: per schedule), what to do when it does not fit.
+fn schedule_section(owner: &str, item: &Item) -> (String, Vec<(String, String)>) {
+    let tr = crate::ui::tr;
+    let s = &item.data["schedule"];
+    let f = &item.data["fields"];
+    let name = clean(f["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Schedule"));
+    let rows = s["rows"].as_u64().unwrap_or(0) as usize;
+    let more = s["more"].as_u64().unwrap_or(0) as usize;
+    let status = match s["status"].as_str().unwrap_or("") {
+        "pending" => tr("Updating…"),
+        "issued" => tr("As issued"),
+        "changed" => tr("Changed since its issue"),
+        "problem" => clean(s["problem"].as_str().unwrap_or("")),
+        _ => tr("Up to date"),
+    };
+    let listed = if f["schedule"].as_str().unwrap_or("").is_empty() {
+        tr("A fixed table")
+    } else {
+        format!("{} · {}", status, built_types::words::counted(rows, "row"))
+    };
+    let mut out = vec![(tr("Schedule"), name), (tr("Status"), listed)];
+    let part = s["part"].as_i64().unwrap_or(1);
+    if part > 1 || more > 0 {
+        let text = if more > 0 {
+            tr("Part {n} · {m} more lines do not fit").replace("{n}", &part.to_string()).replace("{m}", &more.to_string())
+        } else {
+            tr("Part {n}").replace("{n}", &part.to_string())
+        };
+        out.push((tr("Frame"), text));
+    }
+    if let Some(linked) = s["linked"].as_bool() {
+        out.push((tr("Linked files"), format!("{ED}check{ED}{owner}:linked{ED}{}", u8::from(linked))));
+        if linked {
+            out.push((tr("Source column"), format!("{ED}check{ED}{owner}:source{ED}{}", u8::from(s["source"].as_bool().unwrap_or(true)))));
+        }
+    }
+    if more > 0 {
+        out.push((tr("Continue on another frame"), format!("{ED}button{ED}{owner}:sched_continue")));
+    }
+    if !f["schedule"].as_str().unwrap_or("").is_empty() {
+        out.push((tr("Update now"), format!("{ED}button{ED}{owner}:sched_refresh")));
+        out.push((tr("Show in Library"), format!("{ED}button{ED}{owner}:sched_library")));
+        out.push((tr("Values"), tr("Double-click to edit")));
+    }
+    (String::new(), out)
 }
 
 fn kind_of<'a>(doc: &'a Snapshot, owner: &str) -> Option<(&'a str, &'a J)> {
@@ -509,6 +566,14 @@ pub fn edit(doc: &Snapshot, fid: &str, raw: &str) -> Option<String> {
         }
         cell[1] = J::String(raw.to_string());
         return Some(format!("set{SEP}{owner}{SEP}{}", json!({"campos": rows})));
+    }
+    if kind == "schedule" {
+        match field {
+            // The schedule's own options: they change the Library item.
+            "linked" | "source" => return Some(format!("schedopt{SEP}{owner}{SEP}{field}{SEP}{}", u8::from(raw == "1"))),
+            "sched_continue" | "sched_refresh" | "sched_library" => return Some(format!("{field}{SEP}{owner}")),
+            _ => {}
+        }
     }
     if kind == "frame"
         && (matches!(field, "template" | "target" | "cut_height" | "template_stop" | "template_update" | "template_new")
@@ -562,6 +627,28 @@ pub fn edit(doc: &Snapshot, fid: &str, raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_placed_schedule_shows_its_state_and_its_options_change_the_schedule() {
+        let d = Snapshot::parse(r#"{"key":7,"size":[420,297],"margin":10,"border":{"on":false},"guides":{"v":[],"h":[]},
+            "fields":{},"choices":{},
+            "items":[{"key":5,"kind":"schedule","rect":[200,20,100,40],"locked":false,"hidden":false,"editable":true,
+                      "fields":{"name":"Door schedule","schedule":"door-schedule","show_title":true,"size_mm":2.0,"w_mm":100.0},
+                      "schedule":{"status":"changed","more":3,"part":1,"rows":12,"linked":true,"source":true}}]}"#).unwrap();
+        let (title, sections) = sections(&d, &[5]);
+        assert_eq!(title, "Schedule");
+        let rows = &sections[0].1;
+        let get = |label: &str| rows.iter().find(|r| r.0 == label).map(|r| r.1.clone());
+        assert_eq!(get("Schedule").unwrap(), "Door schedule");
+        assert!(get("Status").unwrap().starts_with("Changed since its issue"));
+        assert!(get("Frame").unwrap().contains("3 more lines"));
+        assert!(get("Linked files").unwrap().ends_with("5:linked\u{1d}1"));
+        assert!(get("Continue on another frame").is_some());
+        assert_eq!(edit(&d, "5:linked", "0").unwrap(), format!("schedopt{SEP}5{SEP}linked{SEP}0"));
+        assert_eq!(edit(&d, "5:sched_continue", "").unwrap(), format!("sched_continue{SEP}5"));
+        // Its look is the item's own: one step on the sheet.
+        assert!(edit(&d, "5:size_mm", "2.5 mm").unwrap().starts_with(&format!("set{SEP}5{SEP}")));
+    }
 
     fn doc() -> Snapshot {
         Snapshot::parse(r#"{"key":7,"size":[420,297],"margin":10,"border":{"on":false},"guides":{"v":[],"h":[]},
@@ -731,6 +818,7 @@ pub fn style_fields(kind: &str) -> &'static [&'static str] {
         "label" => &["size_pt", "bold", "italic", "underline", "color", "bg_color", "bg_opacity", "arrow", "stroke_mm"],
         "level" => &["symbol", "text", "units", "decimals", "size_mm", "line_mm", "stroke_mm", "color", "datum_m"],
         "callout" => &["shape", "size_mm", "stroke_mm", "color"],
+        "schedule" => &["show_title", "size_mm", "line_mm", "border_mm", "color", "text_color"],
         "titleblock" => &["corner", "radius_mm", "layout", "double_border", "fill_color", "label_color", "text_color",
                           "line_color", "label_mm", "border_mm", "line_mm"],
         _ => &[],
