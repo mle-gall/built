@@ -307,7 +307,7 @@ pub(crate) fn selection<'py>(scene: &Bound<'py, PyAny>, groups: &[Bound<'py, PyA
         && ext_of(&groups[0], "built.repeat")?.is_none()
     {
         let copies = py.import("built_core.kept_components")?.call_method1("copies_of", (scene, groups[0].getattr("mesh")?))?.len()?;
-        return obj(py, &json!({"kind": "plain", "owners": [groups[0].getattr("uid")?.extract::<String>()?], "copies": copies}));
+        return obj(py, &json!({"kind": "plain", "owners": [groups[0].getattr("uid")?.extract::<String>()?], "copies": copies, "hosted":hosted(scene, groups)?}));
     }
     none
 }

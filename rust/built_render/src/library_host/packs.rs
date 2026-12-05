@@ -182,30 +182,69 @@ fn definitions<'p>(ctx: &Bound<'p, PyAny>, p: &Value, rows: &[Value]) -> PyResul
     Ok(defs)
 }
 
-fn ask_pieces(ctx:&Bound<'_,PyAny>,junction:&str,mut members:Vec<(String,String,u64)>) -> PyResult<()> {
-    let Some((uid,name,count))=members.pop() else {return Ok(())};
-    let py=ctx.py();
-    let held=ctx.clone().unbind();
-    let id=junction.to_owned();
-    let done=func(py,move |py,args| {
-        let choice=args.get_item(0)?.extract::<Option<String>>()?;
-        if let Some(choice)=choice {
-            let ctx=held.bind(py);
-            let kw=PyDict::new(py);
-            kw.set_item("junction",&id)?;
-            kw.set_item("member",&uid)?;
-            kw.set_item("choice",if choice=="Split into separate elements" {"split"} else {"keep"})?;
-            let reply=core(ctx,"interaction_pieces",&kw)?;
-            if !reply.get_item("ok")?.is_truthy()? {flash(ctx,&reason(&reply,"The pieces changed")?)?;}
+fn ask_pieces(
+    ctx: &Bound<'_, PyAny>,
+    mut members: Vec<(String,String, String, u64)>,
+) -> PyResult<()> {
+    let Some((id, uid, name, count)) = members.pop() else {
+        return Ok(());
+    };
+    let py = ctx.py();
+    let held = ctx.clone().unbind();
+    let done = func(py, move |py, args| {
+        let choice = args.get_item(0)?.extract::<Option<String>>()?;
+        if let Some(choice) = choice {
+            let ctx = held.bind(py);
+            let kw = PyDict::new(py);
+            kw.set_item("junction", &id)?;
+            kw.set_item("member", &uid)?;
+            kw.set_item(
+                "choice",
+                if choice == crate::ui::tr("Split into separate elements") {
+                    "split"
+                } else {
+                    "keep"
+                },
+            )?;
+            let reply = core(ctx, "interaction_pieces", &kw)?;
+            if !reply.get_item("ok")?.is_truthy()? {
+                flash(ctx, &reason(&reply, "The pieces changed")?)?;
+            }
             notify(&ctx.getattr("vp")?)?;
-            ask_pieces(ctx,&id,members.clone())?;
+            ask_pieces(ctx, members.clone())?;
         }
         Ok(none(py))
     })?;
-    let kw=PyDict::new(py);
-    kw.set_item("done",done)?;
-    py.import("built_render.chrome_forms")?.call_method("ask_choice",
-        (ctx.getattr("win")?,"Cut member",format!("{name} has {count} pieces"),vec!["Keep as one element","Split into separate elements"]),Some(&kw))?;
+    let kw = PyDict::new(py);
+    kw.set_item("done", done)?;
+    py.import("built_render.chrome_forms")?.call_method(
+        "ask_choice",
+        (
+            ctx.getattr("win")?,
+            crate::ui::tr("Cut member"),
+            format!("{name} has {count} pieces"),
+            vec![crate::ui::tr("Keep as one element"), crate::ui::tr("Split into separate elements")],
+        ),
+        Some(&kw),
+    )?;
+    Ok(())
+}
+
+/// A new disconnection can follow placement, a move, a resize or an edit
+/// to the assembly. Ask once for each unresolved member in this window.
+pub(crate) fn prompt_pieces(view:&Bound<'_,PyAny>,win:&Bound<'_,PyAny>,scene:&Bound<'_,PyAny>) -> PyResult<()> {
+    let version = scene.getattr("version")?;
+    let token = (scene.as_ptr() as usize,version.extract::<u64>()?);
+    if view.getattr_opt("_piece_question_version")?.is_some_and(|v|v.extract().ok()==Some(token)) {return Ok(());}
+    let py = scene.py();
+    let api = proto(py)?;
+    let Some(query) = api.getattr_opt("interaction_questions")? else {return Ok(())};
+    let questions:Vec<(String,String,String,u64)> = query.call1((scene,))?.extract()?;
+    let old:Vec<(String,String,String,u64)> = view.getattr_opt("_piece_questions")?.and_then(|v|v.extract().ok()).unwrap_or_default();
+    let new = questions.iter().filter(|q|!old.contains(q)).cloned().collect::<Vec<_>>();
+    view.setattr("_piece_questions",questions)?;
+    view.setattr("_piece_question_version",token)?;
+    if !new.is_empty() {ask_pieces(&ctx_of(py,win,view)?,new)?;}
     Ok(())
 }
 
@@ -228,7 +267,7 @@ pub(super) fn apply(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
     // A Repeat picked (its assembly or one of its copies): the detail goes
     // along it, on every copy (docs/junctions.md §2.8), bound to its source.
     let mut along = None;
-    {
+    if super::presets::template_use(p) != Some("interaction") {
         let groups = scene.call_method0("groups_by_uid")?;
         let mut sources = std::collections::HashMap::new();
         for r in api.call_method1("live_rows", (&scene,))?.try_iter()? {
@@ -273,19 +312,7 @@ pub(super) fn apply(ctx: &Bound<'_, PyAny>, p: &Value) -> PyResult<()> {
     notify(&ctx.getattr("vp")?)?;
     if super::presets::template_use(p)==Some("interaction") {
         cs(py)?.call_method1("close",(ctx.getattr("win")?,))?;
-        let uid:String=reply.get_item("uid")?.extract()?;
-        let rows=val(py,&api.call_method1("live_rows",(&scene,))?)?;
-        let groups=scene.call_method0("groups_by_uid")?;
-        let mut members=Vec::new();
-        if let Some(row)=rows.as_array().and_then(|rows|rows.iter().find(|r|r["uid"]==uid)) {
-            for c in row["contents"].as_array().into_iter().flatten() {
-                if let (Some(member),Some(count))=(c["on"].as_str(),c["pieces"].as_u64().filter(|n|*n>1)) {
-                    let name=groups.get_item(member)?.getattr("name")?.extract::<String>()?;
-                    members.push((member.to_owned(),name,count));
-                }
-            }
-        }
-        ask_pieces(ctx,&uid,members)?;
+
     }
     flash(ctx, &if along.is_some() { format!("{} applied along the Repeat, on every copy", text(&p["name"])) } else { format!("{} applied", text(&p["name"])) })
 }

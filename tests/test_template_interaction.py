@@ -1,11 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Component zones take uncut assembly stock in the same history step."""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+from statistics import median
+from time import perf_counter
+
+import pytest
+from formats import igz
 from built_core import command_protocol as live
 from built_core.history import MakeNestedGroupCommand
 from built_core.protocol import queries
 from tests.test_live_recipes import apply, setup_groups
 from tests.test_member_roles import place
 from tests.test_parametric_components import box_component
+
+
+def example(name):
+    return json.loads((Path(__file__).parent / "fixtures" / "templates" / f"{name}.json").read_text())
 
 
 def pattern():
@@ -33,6 +46,7 @@ def test_opening_tracks_taken_set_and_owned_member():
     wall = group.container
     p = pattern()
     apply(history, "preset_update", rows=[p])
+    stock = [igz._mesh_json(g.mesh) for g in members]
     count = len(history.undo_stack)
     uid = apply(history, "template_apply", template=p["uid"], roles={
         "opening": {"placement": component.uid}, "wall": {"placement": wall.uid}},
@@ -61,6 +75,7 @@ def test_opening_tracks_taken_set_and_owned_member():
     apply(history, "undo")
     assert junction()["state"] == "ok"
     apply(history, "delete_placements", placements=[junction()["owner"]])
+    assert [igz._mesh_json(g.mesh) for g in members] == stock
     assert len(wall.children) == len(members)
     assert not live.live_sweep(scene, members[0].uid).get("cuts")
     apply(history, "undo")
@@ -120,7 +135,7 @@ def test_repeat_station_entering_zone_acquires_cut():
     from tests.test_repeat_refs import repeat, set_rule, REPEAT
     scene, history, _ = setup_groups(0)
     opening = box_component(scene, w=0.5, d=0.2, h=2)
-    source, = place(history, ([-1.75, 0, 0], [-1.75, 0, 3]))
+    source, = place(history, ([-2.75, 0, 0], [-2.75, 0, 3]))
     rep = repeat(history, source, [4, 0, 0], 2, 1000)
     assembly = scene.groups_by_uid()[rep["owner"]]
     p = pattern()
@@ -133,6 +148,7 @@ def test_repeat_station_entering_zone_acquires_cut():
         return next(r for r in queries.live_rows(scene) if r["uid"] == uid)["takes"]["crossed"]
 
     before = taken()
+    assert before == []
     set_rule(history, count=4, step=1000)
     assert len(taken()) == 1
     stack = next(r for r in queries.live_rows(scene) if r["owner"] == taken()[0] and r["kind"] == "cut_stack")
@@ -141,56 +157,177 @@ def test_repeat_station_entering_zone_acquires_cut():
     assert taken() == before
 
 
-def test_duct_floor_and_curtain_wall_checks_name_member_or_term():
-    from copy import deepcopy
-    for component_role, assembly_role, many, cls in [
-        ("duct", "floor", "joists", "IfcDuctSegment"), ("window", "grid", "transoms", "IfcWindow")
-    ]:
-        scene, history, _ = setup_groups(0)
-        component = box_component(scene, w=.05, d=.3, h=.05)
-        component.ifc = {"class": cls}
-        members = place(history, ((-.8, .15, .025), (.8, .15, .025)),
-                        ((-.8, 1.15, .025), (.8, 1.15, .025)))
-        group = MakeNestedGroupCommand([], [], members)
-        history.execute(group)
-        is_duct = component_role == "duct"
-        roles = {component_role: {"count": "one", "attached": not is_duct}, assembly_role: {"count": "one"},
-                 many: {"count": "many", "from": "@"+assembly_role, "takes": "crosses(frame)"}}
-        p = deepcopy(pattern())
-        v = p["values"]
-        v.update(roles=roles, zones={"frame": {"frame": "@"+component_role, "at": [0, -20, -10],
-                      "size": [component_role+".width", component_role+".depth + 40", component_role+".height + 20"]}})
-        if is_duct:
-            v["checks"] = [{"key": "ratio", "name": "Joist depth", "each": many,
-                            "test": "duct.width <= joists.height * 0.4"}]
-            cutter = {"hole": {"zone": "frame", "d": "duct.width"}}
-        else:
-            roles["mullions"] = {"count": "many", "from": "@grid", "takes": "inside(frame)"}
-            v["checks"] = [{"key": "clear", "name": "Mullion clearance", "test": "mullions.count == 0 and window.width < 100"}]
-            cutter = {"zone": "frame"}
-        v["contents"] = [{"key": "penetration", "on": "@"+many, "row": {"kind":"cut", "cutter":cutter}}]
-        apply(history, "preset_update", rows=[p])
-        uid = apply(history, "template_apply", template=p["uid"], roles={
-            component_role: {"placement": component.uid}, assembly_role: {"placement": group.container.uid}})["uid"]
+@pytest.mark.parametrize("case", ["duct", "window"])
+def test_duct_floor_and_curtain_wall_checks_name_member_or_term(case):
+    is_duct = case == "duct"
+    component_role, assembly_role, many = ("duct", "floor", "joists") if is_duct else ("window", "grid", "transoms")
+    scene, history, _ = setup_groups(0)
+    component = box_component(scene, w=.05, d=.3, h=.05)
+    component.ifc = {"class": "IfcDuctSegment" if is_duct else "IfcWindow"}
+    paths = [((-.8, y, .025), (.8, y, .025)) for y in (.15, 1.15)]
+    if not is_duct:
+        paths.extend([((.105, 1.07, .01), (.105, 1.07, .04)),
+                      ((-.4, .18, .04), (.4, .18, .04))])
+    members = place(history, *paths)
+    for i, g in enumerate(members):
+        g.ifc = {"role": ("joist" if is_duct else "transom") if i < 2 else ("mullion" if i == 2 else "panel"),
+                 "class": "IfcPlate" if i == 3 else "IfcMember"}
+    group = MakeNestedGroupCommand([], [], members)
+    history.execute(group)
+    wall = group.container
+    wall.ifc = {"class": "IfcSlab" if is_duct else "IfcCurtainWall"}
+    if is_duct:
+        wall.ext = {"built.assembly": "abcd000000000033"}
+    p = example(case)
+    v = p["values"]
+    if is_duct:
+        apply(history, "preset_update", rows=[example("hanger")])
+    stock = [igz._mesh_json(g.mesh) for g in members]
+    apply(history, "preset_update", rows=[p])
+    bindings = {component_role: {"placement": component.uid}, assembly_role: {"placement": wall.uid}}
+    uid = apply(history, "template_apply", template=p["uid"], roles=bindings)["uid"]
 
-        def joint():
-            return next(r for r in queries.live_rows(scene) if r["uid"] == uid)
+    def joint():
+        return next(r for r in queries.live_rows(scene) if r["uid"] == uid)
 
-        assert joint()["state"] == "ok", joint()
-        assert joint()["takes"][many] == [members[0].uid]
-        apply(history, "move_placements", placements=[component.uid], delta=[0, 1, 0])
-        assert joint()["takes"][many] == [members[1].uid]
-        apply(history, "scale_selection", placements=[component.uid], anchor=[0, 1, 0], factors=[3, 1, 1])
-        assert joint()["state"] == "outside" and v["checks"][0]["name"] in joint()["reason"]["words"]
-        assert joint()["takes"][many] == [members[1].uid]
-        apply(history, "undo")
-        assert joint()["state"] == "ok"
-        apply(history, "undo")
-        assert joint()["takes"][many] == [members[0].uid]
+    assert joint()["state"] == "ok", joint()
+    assert joint()["takes"][many] == [members[0].uid]
+    if not is_duct:
+        assert joint()["takes"]["panels"] == [members[3].uid]
+        assert len(wall.children) == len(members) + 2
+    apply(history, "move_placements", placements=[component.uid], delta=[0, 1, 0])
+    assert joint()["takes"][many] == [members[1].uid]
+    apply(history, "scale_selection", placements=[component.uid], anchor=[0, 1, 0], factors=[3, 1, 1])
+    assert joint()["state"] == "outside" and v["checks"][0]["name"] in joint()["reason"]["words"]
+    assert joint()["takes"][many] == [members[1].uid]
+    if is_duct:
+        assert joint()["reason"]["member"] == members[1].uid
+    else:
+        assert not live.live_sweep(scene,members[2].uid).get("cuts")
+    apply(history, "undo")
+    assert joint()["state"] == "ok"
+    apply(history, "undo")
+    assert joint()["takes"][many] == [members[0].uid]
+    apply(history, "delete_placements", placements=[joint()["owner"]])
+    assert [igz._mesh_json(g.mesh) for g in members] == stock
+    assert len(wall.children) == len(members)
+    apply(history, "undo")
+    apply(history, "junction_release", uid=uid)
+    assert all(r.get("junction") != uid for r in queries.live_rows(scene))
+    apply(history, "undo")
+    assert joint()["takes"][many] == [members[0].uid]
+    apply(history, "undo")
+    assert len(wall.children) == len(members)
+    if is_duct:
+        uid = apply(history,"template_apply",template=p["uid"],roles=bindings,values={"method":"Trim"})["uid"]
+        assert joint()["state"] == "ok",joint()
+        assert len([c for c in joint()["contents"] if "junction" in c]) == 4
+        assert {g.ifc["role"] for g in wall.children if g.uid not in {m.uid for m in members}} == {"trimmer"}
         apply(history, "delete_placements", placements=[joint()["owner"]])
-        assert not live.live_sweep(scene, members[0].uid).get("cuts")
-        apply(history, "undo")
-        apply(history, "junction_release", uid=uid)
-        assert all(r.get("junction") != uid for r in queries.live_rows(scene))
-        apply(history, "undo")
-        assert joint()["takes"][many] == [members[0].uid]
+        assert len(wall.children) == len(members)
+        assert [igz._mesh_json(g.mesh) for g in members] == stock
+
+
+def test_model_default_is_local_undoable_and_restored_on_open(tmp_path):
+    from built_core.scene import Scene
+    from built_core.protocol import commands
+    scene, history, _ = setup_groups(0)
+    component = box_component(scene, w=.5, d=.15, h=2)
+    component.ifc = {"class": "IfcDoor"}
+    member, = place(history, ([.25, 0, 0], [.25, 0, 3]))
+    group = MakeNestedGroupCommand([], [], [member])
+    history.execute(group)
+    wall = group.container
+    wall.ifc = {"class": "IfcWall"}
+    p = pattern()
+    p["values"]["rule"] = {"assembly": {"classes": ["IfcWall"]}}
+    p["values"]["roles"]["opening"]["takes"] = "class == 'IfcDoor'"
+    invalid = deepcopy(p)
+    invalid["values"]["rule"]["default_on"] = ["IfcWall"]
+    assert not commands.run(history, "preset_update", rows=[invalid])["ok"]
+    apply(history, "preset_update", rows=[p])
+    apply(history, "template_apply", template=p["uid"], roles={
+        "opening": {"placement": component.uid}, "wall": {"placement": wall.uid}})
+    def choices(model):
+        return live.hosted_details(model, component.uid)
+    assert choices(scene)["default_interaction"] is None
+    assert choices(scene)["detail"] == p["uid"]
+    apply(history, "interaction_default", fill="IfcDoor", host="IfcWall", detail=p["uid"])
+    assert choices(scene)["default_interaction"] == p["uid"]
+    path = tmp_path / "frame.built"
+    igz.save_scene(scene, path)
+    reopened = Scene()
+    igz.load_into(reopened, path)
+    assert choices(reopened)["default_interaction"] == p["uid"]
+    apply(history, "undo")
+    assert choices(scene)["default_interaction"] is None
+
+
+@pytest.mark.perf
+@pytest.mark.skipif(not os.environ.get("BUILT_PERF"), reason="release performance budget")
+def test_move_over_five_studs_and_three_added_members():
+    scene, history, _ = setup_groups(0)
+    component = box_component(scene, w=1.2, d=.2, h=2)
+    members = place(history, *(([x, 0, 0], [x, 0, 3]) for x in (.1, .3, .5, .7, .9)))
+    group = MakeNestedGroupCommand([], [], members)
+    history.execute(group)
+    p = pattern()
+    for key, x in [("left", 0), ("right", "opening.width")]:
+        side = deepcopy(p["values"]["contents"][-1])
+        side.update(key=key)
+        side["member"].update(role="stud", path=[[x, 0, 0], [x, 0, "opening.height"]])
+        p["values"]["contents"].append(side)
+    apply(history, "preset_update", rows=[p])
+    uid = apply(history, "template_apply", template=p["uid"], roles={
+        "opening": {"placement": component.uid}, "wall": {"placement": group.container.uid}})["uid"]
+    times = []
+    for trial in range(10):
+        start = perf_counter()
+        apply(history, "move_placements", placements=[component.uid], delta=[.01 * (-1)**trial, 0, 0])
+        times.append((perf_counter() - start) * 1000)
+    row = next(r for r in queries.live_rows(scene) if r["uid"] == uid)
+    assert len(row["takes"]["crossed"]) == 5 and len(row["contents"]) == 8
+    print(f"Move over five studs and three additions: {median(times):.2f} ms")
+    assert median(times) < 16
+
+
+def test_frame_uses_only_declared_studs_and_bottom_plate():
+    scene, history, _ = setup_groups(0)
+    opening = box_component(scene, w=.9, d=.15, h=2)
+    opening.ifc = {"class":"IfcDoor"}
+    posts = place(history, *[([x,0,0],[x,0,3]) for x in (.2,.6,1.3,1.7)])
+    plates = place(history, *[([-1,0,z],[3,0,z]) for z in (0,3)])
+    group = MakeNestedGroupCommand([], [], [*posts,*plates])
+    history.execute(group)
+    wall = group.container
+    wall.ifc = {"class":"IfcWall"}
+    for m in posts:
+        m.ifc = {"role":"stud","class":"IfcMember"}
+    for m in plates:
+        m.ifc = {"role":"plate","class":"IfcMember"}
+    p = example("door")
+    stock = [igz._mesh_json(g.mesh) for g in wall.children]
+    apply(history,"preset_update",rows=[p])
+    uid = apply(history,"template_apply",template=p["uid"],roles={"opening":{"placement":opening.uid},"wall":{"placement":wall.uid}})["uid"]
+
+    def row():
+        return next(r for r in queries.live_rows(scene) if r["uid"] == uid)
+
+    assert row()["state"] == "ok",row().get("reason")
+    assert set(row()["takes"]["crossed"]) == {m.uid for m in posts[:2]}
+    assert row()["takes"]["bottom"] == [plates[0].uid]
+    assert len(wall.children) == len(stock)+5
+    apply(history,"move_placements",placements=[opening.uid],delta=[1,0,0])
+    assert set(row()["takes"]["crossed"]) == {m.uid for m in posts[2:]}
+    apply(history,"scale_selection",placements=[opening.uid],anchor=[1,0,0],factors=[1,1,2])
+    assert row()["state"] == "outside" and "Opening under the top plate" in row()["reason"]["words"]
+    fixed = row()["params"]
+    header = next(g for g in wall.children if (g.ifc or {}).get("role") == "header")
+    previous = live.live_sweep(scene,header.uid)["path"]["points"]
+    apply(history,"move_placements",placements=[opening.uid],delta=[.5,0,0])
+    assert row()["params"] == fixed
+    assert set(row()["takes"]["crossed"]) == {m.uid for m in posts[2:]}
+    after = live.live_sweep(scene,header.uid)["path"]["points"]
+    assert after[0][0]-previous[0][0] == pytest.approx(.5)
+    apply(history,"delete_placements",placements=[row()["owner"]])
+    assert [igz._mesh_json(g.mesh) for g in wall.children] == stock

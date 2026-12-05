@@ -1,0 +1,17 @@
+{
+  "uid": "abcd000000000034",
+  "name": "Hanger",
+  "primitive": "junction",
+  "rev": 1,
+  "pack": "",
+  "record": {},
+  "locks": {},
+  "values": {
+    "meeting": "end_face",
+    "roles": {
+      "main": {},
+      "joining": {}
+    },
+    "contents": []
+  }
+}

@@ -1,0 +1,150 @@
+{
+  "uid": "abcd000000000036",
+  "primitive": "template",
+  "rev": 1,
+  "name": "Curtain-wall opening",
+  "pack": "",
+  "record": {},
+  "locks": {},
+  "values": {
+    "roles": {
+      "window": {
+        "count": "one",
+        "attached": true
+      },
+      "grid": {
+        "count": "one"
+      },
+      "transoms": {
+        "count": "many",
+        "from": "@grid",
+        "takes": "role == 'transom' and crosses(frame)"
+      },
+      "mullions": {
+        "count": "many",
+        "from": "@grid",
+        "takes": "role == 'mullion' and inside(frame)"
+      },
+      "panels": {
+        "count": "many",
+        "from": "@grid",
+        "takes": "class == 'IfcPlate' and crosses(frame)"
+      }
+    },
+    "params": [
+      {
+        "key": "head",
+        "kind": "choice",
+        "choices": [
+          "Yes",
+          "No"
+        ],
+        "expr": "Yes"
+      },
+      {
+        "key": "sill",
+        "kind": "choice",
+        "choices": [
+          "Yes",
+          "No"
+        ],
+        "expr": "Yes"
+      }
+    ],
+    "zones": {
+      "frame": {
+        "frame": "@window",
+        "at": [
+          0,
+          -20,
+          -10
+        ],
+        "size": [
+          "window.width",
+          "window.depth + 40",
+          "window.height + 20"
+        ]
+      }
+    },
+    "checks": [
+      {
+        "key": "clear",
+        "name": "Mullion clearance",
+        "test": "mullions.count == 0"
+      }
+    ],
+    "contents": [
+      {
+        "key": "transoms",
+        "on": "@transoms",
+        "row": {
+          "kind": "cut",
+          "cutter": {
+            "zone": "frame"
+          }
+        }
+      },
+      {
+        "key": "panels",
+        "on": "@panels",
+        "row": {
+          "kind": "cut",
+          "cutter": {
+            "zone": "frame"
+          }
+        }
+      },
+      {
+        "key": "head",
+        "when": "head == 'Yes'",
+        "member": {
+          "into": "@grid",
+          "role": "transom",
+          "frame": "@window",
+          "type_of": "@transoms",
+          "path": [
+            [
+              0,
+              0,
+              "window.height"
+            ],
+            [
+              "window.width",
+              0,
+              "window.height"
+            ]
+          ]
+        }
+      },
+      {
+        "key": "sill",
+        "when": "sill == 'Yes'",
+        "member": {
+          "into": "@grid",
+          "role": "transom",
+          "frame": "@window",
+          "type_of": "@transoms",
+          "path": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              "window.width",
+              0,
+              0
+            ]
+          ]
+        }
+      }
+    ],
+    "rule": {
+      "assembly": {
+        "classes": [
+          "IfcCurtainWall"
+        ]
+      }
+    }
+  }
+}

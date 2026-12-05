@@ -15,6 +15,7 @@ mod bulk;
 pub(crate) mod components;
 pub(crate) mod destinations;
 mod packs;
+pub(crate) use packs::prompt_pieces;
 mod presets;
 pub(crate) mod recipes;
 pub(crate) mod schedules;

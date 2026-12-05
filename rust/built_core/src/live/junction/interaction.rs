@@ -208,7 +208,7 @@ pub(super) fn prepare(
     derive(scene, t, row, preset)
 }
 
-pub(in crate::live) fn sync(scene: &Obj<'_>, t: &mut LiveTable) -> PyResult<bool> {
+pub(in crate::live) fn sync(scene: &Obj<'_>, t: &mut LiveTable) -> PyResult<()> {
     let ids = std::mem::take(&mut t.interactions_dirty);
     for id in &ids {
         let Some(old) = t.rows.get(id).filter(|r| !r.joint.takes.is_null()).cloned() else {
@@ -220,7 +220,41 @@ pub(in crate::live) fn sync(scene: &Obj<'_>, t: &mut LiveTable) -> PyResult<bool
         t.insert(row).map_err(err)?;
         reference::bind_frames(t, id);
     }
-    Ok(!ids.is_empty() && !t.pending.is_empty())
+    if !ids.is_empty() && !t.pending.is_empty() {
+        let more = std::mem::take(&mut t.pending).into_iter().collect();
+        run(scene, t, more)?;
+    }
+    for id in ids {
+        let Some(old) = t.rows.get(&id) else { continue };
+        let mut contents = old.joint.contents.clone();
+        for item in contents.as_array_mut().into_iter().flatten() {
+            if let Some(owner) = item["on"]
+                .as_str()
+                .and_then(|owner| group(scene.py(), t, owner))
+            {
+                if let Some(map) = item.as_object_mut() {
+                    map.remove("kind");
+                    map.remove("pieces");
+                }
+                if let Some(marker) = metadata(&owner)?.get_item(EXT)? {
+                    let uid = item["row"].as_str().unwrap_or("");
+                    if marker
+                        .get_item("left_out")
+                        .is_ok_and(|v| v.eq(uid).unwrap_or(false))
+                    {
+                        item["kind"] = json!("left_out");
+                    }
+                    if let Ok(pieces) = marker.get_item("piece_count") {
+                        item["pieces"] = json!(pieces.extract::<usize>()?);
+                    }
+                }
+            }
+        }
+        if contents != old.joint.contents {
+            Arc::make_mut(t.rows.get_mut(&id).unwrap()).joint.contents = contents;
+        }
+    }
+    Ok(())
 }
 
 fn add_member(
@@ -281,6 +315,13 @@ fn add_member(
         })
         .collect::<PyResult<_>>()?;
     let (uid, owner) = content_ids(row, key);
+    if t.rows
+        .get(&uid)
+        .is_some_and(|r| r.junction.as_deref() != Some(&row.uid))
+        || (t.groups.contains_key(&owner) && t.owners.get(&owner) != Some(&uid))
+    {
+        return Err(err("Junction content identity collision"));
+    }
     let new = !t.groups.contains_key(&owner);
     if new {
         let g = scene
@@ -307,10 +348,24 @@ fn add_member(
         record.set_item("role", role)?;
         record.set_item("name", key)?;
         g.setattr("ifc", record)?;
-        group(scene.py(), t, into)
-            .ok_or_else(|| err("Missing assembly"))?
-            .getattr("children")?
-            .call_method1("append", (&g,))?;
+        let holder = group(scene.py(), t, into).ok_or_else(|| err("Missing assembly"))?;
+        let rules = roles::assemblies_in(scene, Some(t))?;
+        if let Some((assembly, filing)) =
+            roles::group_rule(scene, &holder, &rules)?.and_then(|a| Some((a, a.rule.by_key(role)?)))
+        {
+            crate::structure::file_assembly_roles(
+                scene,
+                &[(
+                    g.clone(),
+                    assembly.key.clone(),
+                    assembly.class.clone(),
+                    assembly.node.clone(),
+                    Some(filing.clone()),
+                )],
+            )?;
+            roles::write_as(scene.py(), &g, Some(filing), Some(Some(role)), true)?;
+        }
+        holder.getattr("children")?.call_method1("append", (&g,))?;
         Arc::make_mut(&mut t.groups).insert(owner.clone(), g.getattr("_doc_key")?.extract()?);
     }
     let raw = json!({"uid":uid,"owner":owner,"kind":"sweep","junction":row.uid,"key":key,
@@ -399,7 +454,82 @@ fn stock_block(
     )
 }
 
+fn assembly_role(p: &presets::Preset, name: &str) -> bool {
+    p.values["roles"]
+        .as_object()
+        .into_iter()
+        .flat_map(|roles| roles.values())
+        .any(|role| role["from"].as_str().and_then(|s| s.strip_prefix('@')) == Some(name))
+}
+
+fn role_frame(
+    scene: &Obj<'_>,
+    t: &LiveTable,
+    uid: &str,
+    junction: &str,
+    assembly: bool,
+) -> PyResult<(DVec3, DVec3, DVec3, DMat4)> {
+    let (lo, hi) = if assembly
+        || t.owners
+            .get(uid)
+            .is_some_and(|id| t.rows[id].sweep.is_some())
+    {
+        bounds(scene, t, uid, junction)?
+    } else {
+        let copy = group(scene.py(), t, uid).ok_or_else(|| err("Missing component"))?;
+        component::extent(&copy, DMat4::IDENTITY)?.unwrap_or((DVec3::ZERO, DVec3::ZERO))
+    };
+    let world = reference::frame(t.groups[uid]);
+    let scale = DVec3::new(
+        world.x_axis.truncate().length(),
+        world.y_axis.truncate().length(),
+        world.z_axis.truncate().length(),
+    );
+    if scale.min_element() <= f64::EPSILON {
+        return Err(err("Role frame has zero scale"));
+    }
+    let size = (hi - lo) * scale * 1000.;
+    let frame = world * DMat4::from_translation(lo) * DMat4::from_scale(scale.recip());
+    Ok((lo, hi, size, frame))
+}
+
 fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset) -> PyResult<()> {
+    derive_checked(scene, t, row, p)?;
+    if row.state != "outside" || row.joint.local.get("choice_values").is_none() {
+        return Ok(());
+    }
+    // Keep the last accepted dimensions and members. Their frames still
+    // follow the bound placements while a check is outside its range.
+    let mut frames = BTreeMap::new();
+    for (name, spec) in p.values["roles"].as_object().into_iter().flatten() {
+        if spec["count"] == "many" {
+            continue;
+        }
+        let Some(uid) = placement(&row.joint.roles[name]).filter(|uid| t.groups.contains_key(*uid))
+        else {
+            return Ok(());
+        };
+        frames.insert(
+            name.clone(),
+            role_frame(scene, t, uid, &row.uid, assembly_role(p, name))?.3,
+        );
+    }
+    let frozen = component::Resolved {
+        numbers: serde_json::from_value(row.joint.params.clone()).map_err(err)?,
+        texts: serde_json::from_value(row.joint.local["choice_values"].clone()).map_err(err)?,
+        ..Default::default()
+    };
+    let takes = serde_json::from_value(row.joint.takes.clone()).map_err(err)?;
+    let zones = zones_of(p, &frames, &frozen)?;
+    write_contents(scene, t, row, p, &frames, &zones, &takes, &frozen)
+}
+
+fn derive_checked(
+    scene: &Obj<'_>,
+    t: &mut LiveTable,
+    row: &mut Row,
+    p: &presets::Preset,
+) -> PyResult<()> {
     let roles = p.values["roles"]
         .as_object()
         .ok_or_else(|| err("Missing roles"))?;
@@ -412,18 +542,7 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
             set_reason(row, "lost", json!({"role":name,"criterion":"placement"}));
             return Ok(());
         };
-        let (lo, hi) = bounds(scene, t, uid, &row.uid)?;
-        let world = reference::frame(t.groups[uid]);
-        let scale = DVec3::new(
-            world.x_axis.truncate().length(),
-            world.y_axis.truncate().length(),
-            world.z_axis.truncate().length(),
-        );
-        if scale.min_element() <= f64::EPSILON {
-            return Err(err("Role frame has zero scale"));
-        }
-        let size = (hi - lo) * scale * 1000.;
-        let frame = world * DMat4::from_translation(lo) * DMat4::from_scale(scale.recip());
+        let (lo, hi, size, frame) = role_frame(scene, t, uid, &row.uid, assembly_role(p, name))?;
         frames.insert(name.clone(), frame);
         extents.insert(name.clone(), (lo, hi));
         for (k, v) in [
@@ -439,19 +558,28 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
         if let Ok(class) = g.getattr("ifc")?.get_item("class") {
             texts.insert("class".into(), class.extract::<String>()?);
         }
-        if let Some(template) = metadata(&g)?.get_item("built.assembly")? {
-            let key: String = template.extract()?;
-            let uid = t
-                .presets
-                .values()
-                .find(|p| {
-                    p.values
-                        .get("rule")
-                        .is_some_and(|r| r["assembly"]["key"] == key)
-                })
-                .map(|p| p.uid.clone())
-                .unwrap_or(key);
-            texts.insert("template".into(), uid);
+        if let Some(template) = hosting::template_of(t, &g)? {
+            texts.insert("template".into(), template);
+        }
+        let is_assembly = roles
+            .values()
+            .any(|r| r["from"].as_str().and_then(|s| s.strip_prefix('@')) == Some(name));
+        if is_assembly {
+            if let Some(classes) = p
+                .values
+                .get("rule")
+                .and_then(|r| r["assembly"]["classes"].as_array())
+            {
+                let class = texts.get("class").map(String::as_str).unwrap_or("");
+                if !classes.is_empty() && !classes.iter().any(|c| c == class) {
+                    set_reason(
+                        row,
+                        "outside",
+                        json!({"role":name,"criterion":"class","words":format!("{name}.class = {class}, requires {classes:?}")}),
+                    );
+                    return Ok(());
+                }
+            }
         }
         if let Some(test) = spec["takes"].as_str().filter(|s| !s.is_empty()) {
             if let expr::Verdict::Fail { term, said } = expr::compiled_condition(test)
@@ -476,33 +604,7 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
     let mut resolved = compiled
         .resolve_at(p, None, &overrides, &dims)
         .map_err(err)?;
-    let mut zones = BTreeMap::new();
-    for (key, spec) in p
-        .values
-        .get("zones")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-    {
-        let frame = *spec["frame"]
-            .as_str()
-            .and_then(|s| frames.get(s.trim_start_matches('@')))
-            .ok_or_else(|| err("Unknown zone frame"))?;
-        let at = vector(&spec["at"], &resolved.numbers)?;
-        let size = vector(&spec["size"], &resolved.numbers)?;
-        if size.min_element() <= 0. {
-            return Err(err(format!("{key}: zone size must be positive")));
-        }
-        zones.insert(
-            key.clone(),
-            Zone {
-                inverse: frame.inverse(),
-                frame,
-                at,
-                size,
-            },
-        );
-    }
+    let zones = zones_of(p, &frames, &resolved)?;
     let assemblies = roles::assemblies_in(scene, Some(t))?;
     let default_rule = roles::Rule::default();
     let mut takes = BTreeMap::<String, Vec<String>>::new();
@@ -574,11 +676,38 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
                     |(lo, hi), p| (lo.min(p), hi.max(p)),
                 );
             let (min, max) = extents[from];
+            // The path is the section centerline. Compare the stock faces
+            // when the condition asks for an edge of the assembly.
+            let (lo, hi) = if spec["takes"].as_str().is_some_and(|s| {
+                s.split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|word| word == "at")
+            }) {
+                let (low, high) = bounds(scene, t, &uid, &row.uid)?;
+                let to_assembly = assembly_inv * world;
+                (0..8)
+                    .map(|mask| {
+                        DVec3::from_array(std::array::from_fn(|i| {
+                            if mask & (1 << i) == 0 {
+                                low[i]
+                            } else {
+                                high[i]
+                            }
+                        }))
+                    })
+                    .map(|v| to_assembly.transform_point3(v))
+                    .fold(
+                        (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+                        |(lo, hi), v| (lo.min(v), hi.max(v)),
+                    )
+            } else {
+                (lo, hi)
+            };
             let tol = rule.tolerance_mm / 1000.;
             let side = usize::from(max.y - min.y > max.x - min.x);
-            let at = if hi.z <= min.z + tol {
+            let midpoint = (lo + hi) * 0.5;
+            let at = if lo.z <= min.z + tol && midpoint.z < (min.z + max.z) * 0.5 {
                 "bottom"
-            } else if lo.z >= max.z - tol {
+            } else if hi.z >= max.z - tol && midpoint.z > (min.z + max.z) * 0.5 {
                 "top"
             } else if hi[side] <= min[side] + tol {
                 "start"
@@ -663,7 +792,105 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
         set_reason(row, "outside", json!({"criterion":"check","words":message}));
         return Ok(());
     }
+    for item in p
+        .values
+        .get("contents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(source) = item["member"]["type_of"]
+            .as_str()
+            .map(|s| s.trim_start_matches('@'))
+        else {
+            continue;
+        };
+        if takes.get(source).is_none_or(Vec::is_empty)
+            && component::shown(&item["when"], &resolved).map_err(err)?
+        {
+            set_reason(
+                row,
+                "outside",
+                json!({"role":source,"criterion":"type_of","words":format!("{source}.count = 0: no member supplies the profile")}),
+            );
+            return Ok(());
+        }
+    }
     row.joint.params = json!(resolved.numbers);
+    row.joint.local["choice_values"] = json!(resolved.texts);
+    write_contents(scene, t, row, p, &frames, &zones, &takes, &resolved)?;
+    row.inputs = row
+        .joint
+        .roles
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, b)| placement(b))
+        .map(|s| Reference::Placement {
+            placement: s.into(),
+        })
+        .collect();
+    for uid in candidates {
+        if let Some(id) = t.owners.get(&uid) {
+            row.inputs.push(Reference::Axis {
+                sweep: id.clone(),
+                at: table::Station::End("end".into()),
+                point: None,
+            });
+        } else {
+            row.inputs.push(Reference::Placement { placement: uid });
+        }
+    }
+    row.joint.takes = json!(takes);
+    set_reason(row, "ok", Value::Null);
+    Ok(())
+}
+
+fn zones_of(
+    p: &presets::Preset,
+    frames: &BTreeMap<String, DMat4>,
+    resolved: &component::Resolved,
+) -> PyResult<BTreeMap<String, Zone>> {
+    let mut zones = BTreeMap::new();
+    for (key, spec) in p
+        .values
+        .get("zones")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        let frame = *spec["frame"]
+            .as_str()
+            .and_then(|s| frames.get(s.trim_start_matches('@')))
+            .ok_or_else(|| err("Unknown zone frame"))?;
+        let at = vector(&spec["at"], &resolved.numbers)?;
+        let size = vector(&spec["size"], &resolved.numbers)?;
+        if size.min_element() <= 0. {
+            return Err(err(format!("{key}: zone size must be positive")));
+        }
+        zones.insert(
+            key.clone(),
+            Zone {
+                inverse: frame.inverse(),
+                frame,
+                at,
+                size,
+            },
+        );
+    }
+    Ok(zones)
+}
+
+fn write_contents(
+    scene: &Obj<'_>,
+    t: &mut LiveTable,
+    row: &mut Row,
+    p: &presets::Preset,
+    frames: &BTreeMap<String, DMat4>,
+    zones: &BTreeMap<String, Zone>,
+    takes: &BTreeMap<String, Vec<String>>,
+    resolved: &component::Resolved,
+) -> PyResult<()> {
     let mut keep = HashSet::new();
     let mut contents = Vec::new();
     for item in p
@@ -673,18 +900,41 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
         .into_iter()
         .flatten()
     {
-        if !component::shown(&item["when"], &resolved).map_err(err)? {
+        if !component::shown(&item["when"], resolved).map_err(err)? {
             continue;
         }
         let key = item["key"]
             .as_str()
             .ok_or_else(|| err("Missing content key"))?;
         if let Some(spec) = item.get("member") {
-            let item = add_member(scene, t, row, key, spec, &frames, &takes, &resolved.numbers)?;
+            let item = add_member(scene, t, row, key, spec, frames, takes, &resolved.numbers)?;
             if !keep.insert(item["row"].as_str().unwrap().to_owned()) {
                 return Err(err("Duplicate interaction content"));
             }
             contents.push(item);
+            continue;
+        }
+        if let Some(spec) = item.get("junction") {
+            let uid = content_ids(row, key).0;
+            if !keep.insert(uid.clone())
+                || t.rows
+                    .get(&uid)
+                    .is_some_and(|r| r.junction.as_deref() != Some(&row.uid))
+            {
+                return Err(err("Junction content identity collision"));
+            }
+            let child = prepare_child(
+                scene,
+                t,
+                row,
+                key,
+                spec,
+                &mut Vec::new(),
+                Some(takes),
+                Some(&resolved.numbers),
+            )?;
+            contents.push(local_content(&child));
+            t.pending.insert(uid);
             continue;
         }
         let on = item["on"]
@@ -692,11 +942,23 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
             .and_then(|s| takes.get(s.trim_start_matches('@')))
             .ok_or_else(|| err("Missing taken role"))?;
         for member in on {
+            if !t.groups.contains_key(member) {
+                continue;
+            }
             let uid = id(&row.uid, &format!("{key}:{member}"));
             if !keep.insert(uid.clone()) {
                 return Err(err("Duplicate interaction content"));
             }
+            if t.rows
+                .get(&uid)
+                .is_some_and(|r| r.junction.as_deref() != Some(&row.uid))
+            {
+                return Err(err("Junction content identity collision"));
+            }
             let mut raw = item["row"].clone();
+            if raw["kind"] != "cut" {
+                return Err(err("Expected cut content"));
+            }
             let zone_key = raw["cutter"]["zone"]
                 .as_str()
                 .or_else(|| raw["cutter"]["hole"]["zone"].as_str())
@@ -704,7 +966,8 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
             let zone = zones.get(zone_key).ok_or_else(|| err("Unknown cut zone"))?;
             let frame = reference::frame(t.groups[member]).inverse() * zone.frame;
             if let Some(hole) = raw["cutter"].get_mut("hole") {
-                let diameter = expr::field(&hole["d"], &resolved.numbers, &dims).map_err(err)?;
+                let diameter = expr::field(&hole["d"], &resolved.numbers, &expr::Values::new())
+                    .map_err(err)?;
                 hole["d"] = json!(diameter);
                 hole["frame"] = json!((frame
                     * DMat4::from_translation((zone.at + zone.size * 0.5) / 1000.))
@@ -732,25 +995,24 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
                     t.pending.insert(target.clone());
                 }
             }
-            let mut item = json!({"key":format!("{key}:{member}"),"row":uid,"on":member});
-            if let Some(g) = group(scene.py(), t, member) {
-                if let Some(marker) = metadata(&g)?.get_item(EXT)? {
-                    if marker
-                        .get_item("left_out")
-                        .is_ok_and(|v| v.eq(&uid).unwrap_or(false))
-                    {
-                        item["kind"] = json!("left_out");
-                    }
-                    if let Ok(pieces) = marker.get_item("piece_count") {
-                        item["pieces"] = json!(pieces.extract::<usize>()?);
-                    }
-                }
-            }
+            let item = json!({"key":format!("{key}:{member}"),"row":uid,"on":member});
             contents.push(item);
         }
     }
     for old in t.owned.get(&row.uid).cloned().unwrap_or_default() {
         if !keep.contains(&old) {
+            if let Some(child) = t.rows.get(&old).filter(|r| r.kind == "junction").cloned() {
+                remove_descendants(scene, t, &old)?;
+                if let (Some(parent), Some(g)) = (
+                    group(scene.py(), t, &row.owner),
+                    group(scene.py(), t, &child.owner),
+                ) {
+                    parent.getattr("children")?.call_method1("remove", (g,))?;
+                }
+                Arc::make_mut(&mut t.groups).remove(&child.owner);
+                t.remove(&old);
+                continue;
+            }
             remove_member(scene, t, row, &old)?;
             let owner = t
                 .rows
@@ -763,31 +1025,7 @@ fn derive(scene: &Obj<'_>, t: &mut LiveTable, row: &mut Row, p: &presets::Preset
             }
         }
     }
-    row.inputs = row
-        .joint
-        .roles
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(_, b)| placement(b))
-        .map(|s| Reference::Placement {
-            placement: s.into(),
-        })
-        .collect();
-    for uid in candidates {
-        if let Some(id) = t.owners.get(&uid) {
-            row.inputs.push(Reference::Axis {
-                sweep: id.clone(),
-                at: table::Station::End("end".into()),
-                point: None,
-            });
-        } else {
-            row.inputs.push(Reference::Placement { placement: uid });
-        }
-    }
-    row.joint.takes = json!(takes);
     row.joint.contents = json!(contents);
-    set_reason(row, "ok", Value::Null);
     Ok(())
 }
 

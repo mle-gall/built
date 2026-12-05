@@ -497,7 +497,8 @@ fn set_hosted_detail<'py>(history: &Obj<'py>, placement: &Obj<'py>, detail: &str
     if choices.get_item("detail")?.eq(detail)? {
         return answer(history, &history.getattr("revision")?, false);
     }
-    if !g.getattr("ext")?.contains("wall_host")? {
+    let ext = g.getattr("ext")?;
+    if ext.is_none() || !ext.contains("wall_host")? {
         return crate::live::change_interaction(history,&choices.get_item("junction")?.extract::<String>()?,detail);
     }
     let ext = py.import("copy")?.call_method1("deepcopy", (g.getattr("ext")?,))?;

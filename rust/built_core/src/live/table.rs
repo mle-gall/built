@@ -278,7 +278,7 @@ pub struct LiveTable {
     pub interactions: OrdSet<String>,
     pub interactions_dirty: OrdSet<String>,
     pub owned: HashMap<String, OrdSet<String>>,
-    pub stock: HashMap<String, Arc<super::junction::Stock>>,
+    pub(super) stock: HashMap<String, Arc<super::junction::Stock>>,
     /// Skips and Follow (docs/junctions.md §4.4), journalled with the table.
     pub prefs: Arc<super::meetings::Prefs>,
     pub repeats: OrdSet<String>,

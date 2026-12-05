@@ -551,7 +551,7 @@ fn write(py: Python<'_>, g: &Obj<'_>, role: Option<&Role>, manual: Option<Option
 }
 /// `retype`: the class changed earlier in this step (a node's recipe wrote
 /// it), so the old predefined type is replaced too.
-fn write_as(py: Python<'_>, g: &Obj<'_>, role: Option<&Role>, manual: Option<Option<&str>>, retype: bool) -> PyResult<()> {
+pub(super) fn write_as(py: Python<'_>, g: &Obj<'_>, role: Option<&Role>, manual: Option<Option<&str>>, retype: bool) -> PyResult<()> {
     let old = g.getattr("ifc")?;
     let record = if old.is_none() { PyDict::new(py) } else { old.cast::<PyDict>()?.copy()? };
     if let Some(role) = role {

@@ -563,6 +563,7 @@ fn update(scene: &Obj, g: &Obj, remove: bool) -> PyResult<()> {
             opening(scene, g, &host, &wall, &local, true, None)?;
         }
     }
+    if detail.is_none() && cut == crate::live::HostedCut::Nothing { return Ok(()); }
     match cut {
         crate::live::HostedCut::Nothing => link_only(scene, g, &host, &wall, &local),
         crate::live::HostedCut::Recess(depth) => {

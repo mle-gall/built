@@ -144,16 +144,16 @@ impl Component {
         });
         for question in h["piece_questions"].as_array().into_iter().flatten() {
             kit::caption_plain(ui,&format!("{} · {} pieces", label(&question["name"]),question["count"]));
-            for (choice,title) in [("keep","Keep as one element"),("split","Split into separate elements")] {
-                if kit::row_link(ui,title).clicked() {
+            for (choice,title) in [("keep",crate::ui::tr("Keep as one element")),("split",crate::ui::tr("Split into separate elements"))] {
+                if kit::row_link(ui,&title).clicked() {
                     send(out,"component.interaction_pieces",json!({"owners":owners,"junction":question["junction"],"member":question["uid"],"choice":choice}));
                 }
             }
         }
         if now.is_some_and(|i| details[i]["cuts"] == "interaction") {
             let enabled = h["default_interaction"] == h["detail"];
-            let action = if enabled { "Clear model default" } else { "Use for new placements in this model" };
-            if kit::row_link(ui, action).clicked() {
+            let action = if enabled { crate::ui::tr("Clear model default") } else { crate::ui::tr("Use for new placements in this model") };
+            if kit::row_link(ui, &action).clicked() {
                 send(out, "component.interaction_default", json!({"owners":owners,"detail":if enabled {Value::Null} else {h["detail"].clone()},"fill":h["fill_class"],"host":h["host_class"]}));
             }
         }
@@ -267,6 +267,9 @@ impl Component {
             return;
         }
         if d["kind"] == "plain" {
+            if d["hosted"].is_object() {
+                self.hosted_detail(ui,out,&d["hosted"],&owners,layers);
+            }
             kit::disclosure(ui, "component record", "Parameters", true, |ui| {
                 let copies = d["copies"].as_u64().unwrap_or(1);
                 let words = if copies > 1 { format!("None yet · {copies} copies would follow") } else { "None yet".to_owned() };

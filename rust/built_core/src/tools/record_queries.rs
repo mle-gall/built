@@ -845,9 +845,24 @@ impl ViewportToolHost {
                 let owner = placement.getattr_opt("source_occurrence")?.unwrap_or_else(|| placement.clone());
                 let record = owner.getattr_opt("ifc")?.filter(|r| !r.is_none());
                 let class = record.and_then(|r| r.get_item("class").ok()).and_then(|v| v.extract::<String>().ok());
-                if face.is_none() || !class.as_ref().is_some_and(|c| hosts.iter().any(|h| built_types::hosting::is_class(c, h)))
+                let scene = view.getattr("scene")?;
+                let mut selected_host = None;
+                if !face.is_none() && !owner.getattr_opt("locked")?.is_some_and(|v|v.is_truthy().unwrap_or(true)) {
+                    if let Some(tool) = &self.tool {
+                        let tool = tool.bind(py);
+                        if let Some(copy) = tool.getattr_opt("_group")?.filter(|g|!g.is_none()) {
+                            if let Some((assembly,choices)) = crate::live::placement_interactions(&scene,&owner,&copy,&hosts)? {
+                                if choices["selected"].is_object() || choices["none"]==true {selected_host=Some(assembly);}
+                                tool.setattr("_interaction_choices",choices.to_string())?;
+                            } else {
+                                tool.setattr("_interaction_choices",py.None())?;
+                            }
+                        }
+                    }
+                }
+                if face.is_none() || (selected_host.is_none() && !class.as_ref().is_some_and(|c| hosts.iter().any(|h| built_types::hosting::is_class(c,h))))
                     || owner.getattr_opt("locked")?.is_some_and(|v| v.is_truthy().unwrap_or(true)) {
-                    return Ok(Some(crate::hosted_openings::aperture_at(&view.getattr("scene")?,origin,dir)?.unwrap_or(Value::Null)));
+                    return Ok(Some(crate::hosted_openings::aperture_at(&scene,origin,dir)?.unwrap_or(Value::Null)));
                 }
                 let matrix = placement.getattr_opt("xform")?.filter(|m| !m.is_none());
                 let (center, normal) = local_plane(&face, matrix.as_ref())?;
@@ -856,11 +871,13 @@ impl ViewportToolHost {
                 let point = origin + dir * (center-origin).dot(normal)/dot;
                 // What the hosted detail cuts here decides which faces take
                 // the copy: one that cuts nothing takes any planar face.
-                let cut = crate::live::cut_for(&view.getattr("scene")?, named.as_deref(), &fill_class, class.as_deref().unwrap_or(""))?;
+                let cut = if selected_host.is_some() {crate::live::HostedCut::Nothing} else {
+                    crate::live::cut_for(&scene,named.as_deref(),&fill_class,class.as_deref().unwrap_or(""))?
+                };
                 if cut == crate::live::HostedCut::Nothing {
                     let m = match &matrix { Some(m) => DMat4::from_cols_array(&m.call_method0("data")?.extract()?), None => DMat4::IDENTITY };
                     let ring = face.getattr("vertices")?.try_iter()?.map(|p| Ok(m.transform_point3(xyz(&p?)?))).collect::<PyResult<Vec<_>>>()?;
-                    crate::hosted_openings::pick_face(&owner, &ring, point, normal)?
+                    crate::hosted_openings::pick_face(selected_host.as_ref().unwrap_or(&owner), &ring, point, normal)?
                 } else {
                     let mut v = crate::hosted_openings::pick(&owner,point,normal)?.unwrap_or(Value::Null);
                     if v.is_object() { v["cuts"] = json!(cut.word()); }

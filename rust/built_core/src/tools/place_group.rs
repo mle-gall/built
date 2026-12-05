@@ -208,6 +208,7 @@ impl Tool for PlaceGroup {
                 self.align = align;
                 self.segments = lines;
             }
+            "detail" => self.detail = v.as_str().map(str::to_owned),
             "dimensions" => self.dimensions = serde_json::from_value(v.clone()).ok(),
             "plan_symbol" => self.symbol = serde_json::from_value(v.clone()).unwrap_or_default(),
             // The copy's hosted role: {hosts, sill (mm)}.
