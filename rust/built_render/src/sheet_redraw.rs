@@ -170,7 +170,8 @@ fn changed_placements<'p>(
     }
     for field in step.getattr("scene_fields")?.try_iter()? {
         match field?.extract::<String>()?.as_str() {
-            "compositions" => *sheets = true,
+            // The sheet record's issue table (sheets/issues.rs) draws nothing.
+            "compositions" | "sheet_issues" => *sheets = true,
             _ => return Ok(false),
         }
     }
@@ -325,7 +326,15 @@ impl FrameCache {
                     && frame.saved_view.is_none_or(|id| views.contains(&id)))
                 || (frame.follows_bounds && extents_changed && !sheets)
             {
+                let touched = frame.touched;
                 frame.mark(true);
+                // A frozen shaded view changed only by what is known to
+                // reach it (an unexplained version bump redraws, never counts).
+                if frame.frozen
+                    && !(known && (hits.contains(key) || (!views.is_empty() && frame.named)))
+                {
+                    frame.touched = touched;
+                }
                 marked = true;
                 if !frame.vector && !self.auto_raster && frame.drawn.is_some() {
                     frame.paused = true;

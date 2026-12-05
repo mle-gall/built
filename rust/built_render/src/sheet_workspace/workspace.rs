@@ -655,6 +655,9 @@ impl Workspace {
         )?;
         // The page shows the sheet as it is, not as the gesture left it.
         s.setattr("_page", py.None())?;
+        if let Some(r) = renderer(&s.getattr("view")?).filter(|r| r.hasattr("page_drop_preview").unwrap_or(false)) {
+            r.call_method0("page_drop_preview")?;
+        }
         Ok(true)
     }
     fn _choices(s: &Bound<'_, Self>) -> PyResult<Py<PyDict>> {
@@ -1870,7 +1873,8 @@ impl Workspace {
                     let rev: String = st.as_any().get_item("rev")?.extract()?;
                     let key: String = st.as_any().get_item("key")?.extract()?;
                     if !rev.is_empty() {
-                        sub.push_str(&format!(" · {rev}"));
+                        // The revision says more than the item count here.
+                        sub = format!("{} {shape} · {rev}", c.getattr("paper")?.str()?);
                     }
                     if st.as_any().get_item("missing")?.is_truthy()? {
                         sub.push_str(&format!(" · {}", crate::settings_rows::tr(s.py(), "Issued drawing missing")?));

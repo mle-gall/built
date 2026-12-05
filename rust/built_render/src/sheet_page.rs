@@ -190,6 +190,11 @@ fn snap(value: f64, targets: &[f64]) -> Option<f64> {
 impl Page {
     // ---- What Python sends ------------------------------------------------------
     /// A new snapshot; the first one (or another sheet) fits the page.
+    /// A gesture the document refused (an issued sheet asks first): its
+    /// items go back to where the document has them.
+    pub fn drop_preview(&mut self) {
+        self.preview.clear();
+    }
     pub fn set(&mut self, text: String) {
         if text == self.raw {
             return;

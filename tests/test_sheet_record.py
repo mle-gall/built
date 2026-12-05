@@ -349,9 +349,16 @@ def test_the_q3_prompt_appears_once_per_sheet(win):
     assert "Issue" in prompts()[-1][0]
     _act(host, "answer\x1fissue\x1fFor comment")
     assert [r["rev"] for r in comp.revisions] == ["P01"] and comp.revisions[0]["purpose"] == "For comment"
-    host.view.draw_frame()
-    record = rec.page()["choices"]["record"]
+    import time
+    for _ in range(400):                    # the live redraw behind the frozen paper
+        host.view.draw_frame()
+        record = rec.page()["choices"]["record"]
+        if record["key"] != "out_of_date":
+            break
+        time.sleep(0.01)
     assert (record["state"], record["rev"]) == ("issued", "P01")
+    # Issuing changed nothing it prints (its shaded view included).
+    assert record["word"] == "Up to date", record
     asked = len(prompts())
     x = text.x_mm
     _run_actions(host, f"sheets:set\x1f{text._doc_key}\x1f" + json.dumps({"x_mm": x + 10}))

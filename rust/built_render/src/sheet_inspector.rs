@@ -155,7 +155,7 @@ fn record_sections(doc: &Snapshot) -> Vec<(String, Vec<(String, String)>)> {
     let mut revs: Vec<(String, String)> = f["revisions"].as_array().into_iter().flatten()
         .map(|r| (clean(r["rev"].as_str().unwrap_or("")), rev_line(r))).collect();
     if revs.is_empty() {
-        revs.push((tr("None"), tr("Never issued")));
+        revs.push((String::new(), tr("Not issued yet")));
     }
     let state = rec["state"].as_str().unwrap_or("never");
     let next = rec["next"].as_str().unwrap_or("P01");
