@@ -106,12 +106,14 @@ pub enum ItemKind {
     Profile,
     Level,
     Callout,
+    /// A schedule's table, or one part of it (`items_e`).
+    Schedule,
 }
 
 impl ItemKind {
     /// The kind of a `built_core.composition` record class, and the sheet list
     /// that holds it (`Composicion.all_items` order).
-    pub const LISTS: [(&'static str, ItemKind); 14] = [
+    pub const LISTS: [(&'static str, ItemKind); 15] = [
         ("frames", ItemKind::Frame),
         ("texts", ItemKind::Text),
         ("images", ItemKind::Image),
@@ -126,6 +128,7 @@ impl ItemKind {
         ("perfiles", ItemKind::Profile),
         ("niveles", ItemKind::Level),
         ("llamadas", ItemKind::Callout),
+        ("schedules", ItemKind::Schedule),
     ];
 
     /// The kind of a `built_core.composition` record class.
@@ -146,6 +149,7 @@ impl ItemKind {
             "PerfilTerreno" => ItemKind::Profile,
             "NivelItem" => ItemKind::Level,
             "LlamadaItem" => ItemKind::Callout,
+            "TablaItem" => ItemKind::Schedule,
             _ => return None,
         })
     }
@@ -167,13 +171,14 @@ impl ItemKind {
             ItemKind::Profile => "profile",
             ItemKind::Level => "level",
             ItemKind::Callout => "callout",
+            ItemKind::Schedule => "schedule",
         }
     }
 
     /// Whether the native page resizes it by its box (every kind moves).
     pub fn native_edit(self) -> bool {
         matches!(self, ItemKind::Frame | ItemKind::Text | ItemKind::TitleBlock | ItemKind::Image
-                 | ItemKind::Shape | ItemKind::Callout | ItemKind::Profile)
+                 | ItemKind::Shape | ItemKind::Callout | ItemKind::Profile | ItemKind::Schedule)
     }
 }
 
@@ -190,6 +195,9 @@ pub struct Item {
     /// What its painter draws (item-local mm), for the kinds painted from
     /// the display list (`sheets::items`).
     pub display: Option<Vec<super::paint::Op>>,
+    /// What the page says of it beyond its ink (a schedule's status and
+    /// the cells a double-click edits).
+    pub info: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug)]
@@ -224,6 +232,7 @@ fn read_item(handle: &Bound<'_, PyAny>, kind: ItemKind, profiles: Option<&Bound<
     };
     let extra = super::display::extra(handle.py(), handle, kind, &f, Some(&profile))?;
     let display = super::display::paint(kind, &f, &extra);
+    let info = extra.schedule.as_ref().map(|s| super::items_e::info(&super::items_e::Look::of(&f), &f, s));
     let (w, h) = super::display::size(kind, &f);
     let rect = [f.num("x_mm", 0.0), f.num("y_mm", 0.0), w, h];
     Ok(Item {
@@ -235,6 +244,7 @@ fn read_item(handle: &Bound<'_, PyAny>, kind: ItemKind, profiles: Option<&Bound<
         hidden: f.flag("hidden", false),
         fields: f,
         display,
+        info,
     })
 }
 

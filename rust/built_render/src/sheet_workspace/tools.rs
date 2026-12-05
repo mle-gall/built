@@ -17,6 +17,7 @@ pub(crate) const RAIL: &[&[(&str, &str, &str)]] = &[
         ("escala", "Scale bar", "comp_escala"),
         ("norte", "North arrow", "comp_norte"),
         ("leyenda", "Layer legend", "comp_leyenda"),
+        ("tabla", "Schedule", "comp_tabla"),
         ("perfil", "Terrain profile", "comp_perfil"),
     ],
     &[

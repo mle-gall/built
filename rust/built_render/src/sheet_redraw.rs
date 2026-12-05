@@ -807,7 +807,16 @@ pub fn tick(view: &Obj<'_>, front: Option<&Obj<'_>>) -> PyResult<bool> {
     }
     let pending = cache.advance(view, &source)?;
     cache.activity(view, pending)?;
-    Ok(pending)
+    drop(cache);
+    // Placed schedules (sheets/items_e.rs): made again once a change that
+    // touches them settles, on the model thread, as views redraw.
+    let history = source.getattr_opt("history")?.filter(|h| !h.is_none());
+    let (_, waiting) = view
+        .py()
+        .import("built_core")?
+        .call_method1("sheet_schedules_sync", (&scene, history))?
+        .extract::<(bool, bool)>()?;
+    Ok(pending || waiting)
 }
 
 pub fn page<'p>(view: &Obj<'p>, f: &Obj<'p>) -> PyResult<(u64, Option<Bound<'p, PyDict>>, bool)> {

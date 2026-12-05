@@ -24,6 +24,8 @@ const SQRT2: f64 = std::f64::consts::SQRT_2;
 pub struct Extra {
     pub values: HashMap<String, Value>,
     pub swatch_ops: HashMap<usize, Vec<super::paint::Op>>,
+    /// A placed schedule's part as the paper shows it (`items_e`).
+    pub schedule: Option<super::items_e::Shown>,
 }
 
 impl Extra {

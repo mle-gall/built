@@ -212,10 +212,23 @@ impl SheetHost {
 }
 
 mod hooks;
+mod schedules;
 mod tools;
 pub(crate) use tools::CONTENT_FIELDS;
 pub(crate) use tools::RAIL;
 mod workspace;
+
+/// The fields a schedule placed on `sheet` takes from it (its title
+/// block's pens and type).
+#[pyfunction]
+fn schedule_look<'py>(sheet: &Obj<'py>) -> PyResult<Bound<'py, PyDict>> {
+    schedules::sheet_look(sheet.py(), sheet)
+}
+
+/// Library › Schedules › Place on this sheet (sheet_workspace/schedules.rs).
+pub(crate) fn place_schedule(ws: &Obj<'_>, key: &str) -> PyResult<()> {
+    schedules::place_from_library(ws, key)
+}
 
 pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = parent.py();
@@ -225,6 +238,7 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     hooks::register(&sub)?;
     sub.add_function(wrap_pyfunction!(_cajetin_template, &sub)?)?;
     sub.add_function(wrap_pyfunction!(is_shell, &sub)?)?;
+    sub.add_function(wrap_pyfunction!(schedule_look, &sub)?)?;
     sub.add_function(wrap_pyfunction!(embeds, &sub)?)?;
     sub.add("FORCE", py.None())?;
     let groups = PyList::empty(py);

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Schedule: a table, its header filled -->
+  <rect x="7" y="9" width="34" height="8" rx="1.5" fill="#fff" fill-opacity="0.45"/>
+  <rect x="7" y="9" width="34" height="30" rx="1.5"/>
+  <path d="M7 25 H41 M7 32 H41 M19 9 V39 M31 9 V39" stroke-width="2.2"/>
+</svg>

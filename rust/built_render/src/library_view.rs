@@ -202,7 +202,7 @@ const TYPES: [(&str, &str, &str); 9] = [
     ("profiles", "Use in Sweep", "No profiles in this collection."),
     ("scenes", "Apply to this view", "No view templates yet: Save view as template… keeps this view's camera kind, style, tags and section."),
     ("title_blocks", "Use on this sheet", "No title blocks yet: on a sheet, right-click its title block › Save to Library…"),
-    ("schedules", "Use", "No schedules yet: New schedule… lists the model's elements by a condition, or Import pack… brings an add-on's."),
+    ("schedules", "Place on this sheet", "No schedules yet: New schedule… lists the model's elements by a condition, or Import pack… brings an add-on's."),
     ("recipes", "Use", "No set recipes yet: Import pack… brings an add-on's."),
 ];
 
@@ -789,6 +789,7 @@ fn saved_detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
         "profiles" => "Use in Sweep",
         "scenes" => "Apply to this view",
         "title_blocks" => "Use on this sheet",
+        "schedules" => "Place on this sheet",
         _ => "Use",
     };
     let mut first = Vec::new();

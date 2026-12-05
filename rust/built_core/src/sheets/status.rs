@@ -231,6 +231,12 @@ pub fn content_stamp(sheet: &Obj<'_>, frames: &Bound<'_, PyDict>) -> PyResult<Op
         h.update(b"frame:");
         h.update(hash.extract::<String>()?.as_bytes());
     }
+    // A placed schedule's rows from the current model (§3.4: the
+    // schedule row hashes); its fields are stamped below with the others.
+    for hash in super::items_e::live_hashes(sheet.py(), sheet)? {
+        h.update(b"schedule:");
+        h.update(hash.as_bytes());
+    }
     for item in sheet.call_method0("all_items")?.try_iter()? {
         let item = item?;
         let f = super::model::read_fields(handle_key(&item)?)?;

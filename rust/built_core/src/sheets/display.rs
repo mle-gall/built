@@ -112,6 +112,10 @@ fn profile_extra(py: Python<'_>, f: &Fields, given: Option<&Bound<'_, PyAny>>, x
 pub fn extra(py: Python<'_>, handle: &Bound<'_, PyAny>, kind: ItemKind, f: &Fields,
              profile: Option<&Bound<'_, PyAny>>) -> PyResult<Extra> {
     let mut x = Extra::default();
+    if kind == ItemKind::Schedule {
+        x.schedule = Some(super::items_e::shown(py, crate::doc::py::handle_key(handle)?, f)?);
+        return Ok(x);
+    }
     let mut put = |k: String, v: Value| {
         x.values.insert(k, v);
     };
@@ -258,6 +262,11 @@ pub fn paint(kind: ItemKind, f: &Fields, x: &Extra) -> Option<Vec<Op>> {
         ItemKind::Label => items_b::paint_label(&mut p, f, x),
         ItemKind::Profile => items_b::paint_profile(&mut p, f, x),
         ItemKind::Text => super::items_c::paint_text(&mut p, f, x),
+        ItemKind::Schedule => {
+            if let Some(s) = &x.schedule {
+                super::items_e::schedule_ops(&mut p, &super::items_e::Look::of(f), &s.slice);
+            }
+        }
         // On the page: what goes over the content the page draws itself.
         ItemKind::Frame => super::items_d::paint_frame_overlay(&mut p, f, x),
         ItemKind::TitleBlock => super::items_c::paint_titleblock(&mut p, f, x),
@@ -293,6 +302,7 @@ pub fn size(kind: ItemKind, f: &Fields) -> (f64, f64) {
         ItemKind::Shape => field(40.0, 25.0),
         ItemKind::Callout => field(30.0, 20.0),
         ItemKind::Profile => field(180.0, 70.0),
+        ItemKind::Schedule => field(180.0, 120.0),
     }
 }
 
@@ -520,7 +530,13 @@ pub fn sheet_duplicates<'py>(py: Python<'py>, sheet: &Bound<'py, PyAny>, items: 
             copy.setattr("group_id", new)?;
         }
         if names.iter().any(|n| n == "uid") {
-            copy.setattr("uid", if class.name()?.to_string() == "MarcoVista" { fresh()? } else { String::new() })?;
+            let kind = class.name()?.to_string();
+            copy.setattr("uid", if kind == "MarcoVista" || kind == super::items_e::CLASS { fresh()? } else { String::new() })?;
+            if kind == super::items_e::CLASS {
+                // A copy of a schedule's part is a schedule of its own.
+                copy.setattr("chain", copy.getattr("uid")?)?;
+                copy.setattr("part", 1)?;
+            }
         }
         if names.iter().any(|n| n == "anchor_uid") {
             copy.setattr("anchor_uid", "")?;

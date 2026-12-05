@@ -571,6 +571,38 @@ rule `fill`, on the next numbered sheet. Adding the kind touches
 (`sheet_workspace/tools.rs` `RAIL`). `deliveries_host.rs` `place_schedule`
 then places a `TablaItem` instead of text rows.
 
+*Built in K2* (`sheets/items_e.rs`). A `TablaItem` (list `schedules`)
+names the model's Library schedule by id (one from elsewhere is kept in
+the model in the placing step) or holds a fixed table (`rows`, header
+first: Deliveries' junction tables). The parts of one placed schedule
+share a `chain` and are numbered by `part`: each shows the lines the
+earlier ones leave (title on the first, "(continued)" after, the header
+on each, the totals where the lines end; a group label never ends a part;
+parts with the same number show the same lines, a copied sheet). Placing
+fits the first frame to its lines and makes as many parts as needed,
+beside it while they fit inside the margin, then on new sheets made like
+it (same paper, border, title block). A part that cannot show every line
+says so as chrome and offers *Continue on another frame*. The pens and
+type come from the sheet's title block at placement (`line_color`,
+`text_color`, `line_mm`, `border_mm`), then are the item's own.
+
+Tables are kept per chain in the core and made on the model thread: a
+window's redraw tick calls `sheet_schedules_sync` with its history; a feed
+step that names a listed element or host, adds or removes a placement,
+changes a tag the table reads, or changes plugin data (a Library edit)
+makes the table stale, and it is made again 300 ms after the last such
+step (*Out of date* meanwhile, an amber corner, never ink). Without a
+window (a script, an export) a table is made when the model's content
+version moved. An issue keeps each part's slice in the sheet's receipt
+(`schedule:<uid>`); a frozen sheet shows it until its next revision, and
+the current table is still made, so the part and the sheet say *Changed
+since P01*. The content stamp hashes each part's current slice. The
+inspector shows the schedule's state, its Linked files and Source column
+options (the schedule's own `scope`, owner Q4: every sheet showing it
+follows), *Update now* and *Show in Library*; a double-click on a cell
+opens the value with its reason and, for a type value, where it goes, and
+runs K1's `schedule_cell_set` (one undo step).
+
 ---
 
 ## 5. DWG out with LibreDWG

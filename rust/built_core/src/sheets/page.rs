@@ -178,10 +178,13 @@ pub fn page_json(s: &Sheet) -> Json {
             if let Some((k, v)) = extra {
                 o[k] = v;
             }
+            if let Some(info) = &i.info {
+                o["schedule"] = info.clone();
+            }
             if let Some(ops) = &i.display {
                 o["display"] = super::paint::ops_json(ops);
-                // Frames, texts and title blocks are picked by their box.
-                let boxed = matches!(i.kind, ItemKind::Frame | ItemKind::Text | ItemKind::TitleBlock);
+                // Frames, texts, title blocks and schedules are picked by their box.
+                let boxed = matches!(i.kind, ItemKind::Frame | ItemKind::Text | ItemKind::TitleBlock | ItemKind::Schedule);
                 if let Some(b) = super::paint::bounds(ops).filter(|_| !boxed) {
                     // The ink box on the page: what a click picks.
                     o["bounds"] = json!([i.rect[0] + b[0], i.rect[1] + b[1], b[2] - b[0], b[3] - b[1]]);

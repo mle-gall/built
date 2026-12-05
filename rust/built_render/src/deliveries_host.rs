@@ -1108,38 +1108,42 @@ fn enqueue_py<'py>(win: &Bound<'py, PyAny>, key: &Bound<'py, PyAny>, record: &Bo
     enqueue(win, key, record)
 }
 
-/// Place the displayed issue snapshot as editable paper cells in one History step.
+/// Place the displayed table (header first) on a new sheet as a schedule
+/// item (a fixed table: sheets/items_e.rs), continued on further sheets
+/// when it is longer than the page, in one History step.
 fn place_schedule(history: &Bound<'_, PyAny>, name: &str, table: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = history.py();
     let rows: Vec<Vec<serde_json::Value>> = serde_json::from_str(&json_dumps(py, table)?)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-    let Some((headers, data)) = rows.split_first() else { return Ok(()); };
-    let composition = py.import("built_core.composition")?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let text = |cell: &serde_json::Value| match cell {
+        serde_json::Value::Null => String::new(),
+        serde_json::Value::String(s) => s.clone(),
+        _ => cell.to_string(),
+    };
+    let rows: Vec<Vec<String>> = rows.iter().map(|r| r.iter().map(text).collect()).collect();
+    let scene = history.getattr("scene")?;
+    let sheet = py.import("built_core.composition")?.call_method0("Composicion")?;
+    sheet.setattr("name", name)?;
+    let (pw, ph): (f64, f64) = sheet.call_method0("page_size_mm")?.extract()?;
+    let m: f64 = sheet.getattr("margin_mm")?.extract()?;
+    let (placed, more): (Bound<'_, PyList>, Bound<'_, PyList>) = py
+        .import("built_core")?
+        .getattr("sheet_schedule_parts")?
+        .call1((&scene, &sheet, "", name, m, m, pw - 2. * m, ph - 2. * m, rows))?
+        .extract()?;
+    for pair in placed.iter() {
+        let (on, item): (Bound<'_, PyAny>, Bound<'_, PyAny>) = pair.extract()?;
+        let target = if on.is_none() { sheet.clone() } else { on };
+        target.getattr("schedules")?.call_method1("append", (item,))?;
+    }
     let commands = py.import("built_core.history")?;
     let steps = PyList::empty(py);
-    for (page, chunk) in data.chunks(21).enumerate() {
-        let sheet = composition.call_method0("Composicion")?;
-        sheet.setattr("name", if page == 0 { name.to_owned() } else { format!("{name} · {}", page + 1) })?;
-        let width = 277. / headers.len().max(1) as f64;
-        for (line, row) in std::iter::once(headers).chain(chunk).enumerate() {
-            for (column, cell) in row.iter().enumerate() {
-                let fields = PyDict::new(py);
-                let text = match cell {
-                    serde_json::Value::Null => String::new(),
-                    serde_json::Value::String(s) => s.clone(),
-                    _ => cell.to_string(),
-                };
-                fields.set_item("text", text)?;
-                fields.set_item("x_mm", 10. + column as f64 * width)?;
-                fields.set_item("y_mm", 12. + line as f64 * 8.)?;
-                fields.set_item("w_mm", width - 1.)?;
-                fields.set_item("size_pt", 8.)?;
-                fields.set_item("bold", line == 0)?;
-                let item = composition.getattr("TextoItem")?.call((), Some(&fields))?;
-                sheet.getattr("texts")?.call_method1("append", (item,))?;
-            }
-        }
-        steps.append(commands.call_method1("InsertSheetCommand", (sheet,))?)?;
+    steps.append(commands.call_method1("InsertSheetCommand", (&sheet,))?)?;
+    for s in more.iter() {
+        steps.append(commands.call_method1("InsertSheetCommand", (s,))?)?;
     }
     history.call_method1("execute", (commands.call_method1("CompoundCommand", (steps,))?,))?;
     Ok(())
