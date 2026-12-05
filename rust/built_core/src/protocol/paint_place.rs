@@ -301,13 +301,27 @@ fn place_group<'py>(
     } else {
         None
     };
+    let old_host_ext = if link.is_some() {
+        let ext = g.getattr("ext")?;
+        Some(if ext.is_none() { ext } else { ext.call_method0("copy")? })
+    } else { None };
     let before = history.getattr("revision")?;
     let run = (|| -> PyResult<()> {
         if let Some(link) = &link {
             if g.getattr("ext")?.is_none() {
                 g.setattr("ext", PyDict::new(py))?;
             }
-            g.getattr("ext")?.set_item("wall_host", link)?;
+            let ext = g.getattr("ext")?;
+            if let Some(detail) = link.call_method1("pop", ("interaction", py.None()))?.extract::<Option<String>>()? {
+                ext.set_item("interaction_none", detail.is_empty())?;
+                ext.set_item("junction_picked", !detail.is_empty())?;
+                if detail.is_empty() {
+                    ext.call_method1("pop", ("junction", py.None()))?;
+                } else {
+                    ext.set_item("junction", detail)?;
+                }
+            }
+            ext.set_item("wall_host", link)?;
         }
         if link.is_some() && pose.is_none() {
             g.setattr("xform", &m)?;
@@ -379,6 +393,7 @@ fn place_group<'py>(
     if history.getattr("revision")?.eq(&before)? {
         g.setattr("xform", pose)?;
         g.setattr("axes", old_axes)?;
+        if let Some(ext) = old_host_ext { g.setattr("ext", ext)?; }
         if let Some(state) = state {
             mesh.call_method1("restore_state", (state,))?;
         }
@@ -503,6 +518,7 @@ fn set_hosted_detail<'py>(history: &Obj<'py>, placement: &Obj<'py>, detail: &str
     }
     let ext = py.import("copy")?.call_method1("deepcopy", (g.getattr("ext")?,))?;
     ext.set_item("junction", detail)?;
+    ext.call_method1("pop", ("interaction_none", py.None()))?;
     // The person's choice: a swap to another item keeps it (the rule's
     // pick follows the new item's class).
     ext.set_item("junction_picked", true)?;

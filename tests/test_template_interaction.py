@@ -345,7 +345,7 @@ def test_model_default_applies_to_new_hosted_copies_only():
     apply(history, "preset_update", rows=[detail])
     door = template("abcd000000000033", "Door", "IfcDoor", ["IfcWall"], (500, 150, 2000))
 
-    def place_copy(x):
+    def place_copy(x, **host_choice):
         copy = live.component_copy(scene, door, None)
         apply(
             history,
@@ -355,6 +355,7 @@ def test_model_default_applies_to_new_hosted_copies_only():
             basis=[[1, 0, 0], [0, 1, 0], [0, 0, 1]],
             offset=[x, 0, 0],
             wall_host={
+                **host_choice,
                 "uid": wall.uid,
                 "normal": [0, -1, 0],
                 "up": [0, 0, 1],
@@ -383,6 +384,17 @@ def test_model_default_applies_to_new_hosted_copies_only():
     assert row["takes"]["crossed"] == [members[0].uid]
     apply(history, "undo")
     assert not [r for r in live.live_rows(scene) if r["kind"] == "junction"]
+    uncut = place_copy(0, interaction="")
+    assert not [r for r in live.live_rows(scene) if r["kind"] == "junction"]
+    assert not live.live_sweep(scene, members[0].uid).get("cuts")
+    choices = live.hosted_details(scene, uncut)
+    assert choices["detail"] is None and choices["interaction_none"]
+    apply(history, "set_hosted_detail", placement=uncut, detail=detail["uid"])
+    assert live.hosted_details(scene, uncut)["detail"] == detail["uid"]
+    assert live.live_sweep(scene, members[0].uid)["cuts"]
+    apply(history, "undo")
+    assert live.hosted_details(scene, uncut)["interaction_none"]
+    assert not live.live_sweep(scene, members[0].uid).get("cuts")
 
 
 @pytest.mark.perf

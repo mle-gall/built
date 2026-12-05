@@ -43,6 +43,8 @@ struct WallFace {
     /// or not (a hanger under a beam, a bracket on a column).
     #[serde(default)]
     cuts: Option<String>,
+    #[serde(default)]
+    interaction: Option<String>,
 }
 impl WallFace {
     fn up(&self) -> DVec3 {
@@ -208,7 +210,6 @@ impl Tool for PlaceGroup {
                 self.align = align;
                 self.segments = lines;
             }
-            "detail" => self.detail = v.as_str().map(str::to_owned),
             "dimensions" => self.dimensions = serde_json::from_value(v.clone()).ok(),
             "plan_symbol" => self.symbol = serde_json::from_value(v.clone()).unwrap_or_default(),
             // The copy's hosted role: {hosts, sill (mm)}.
@@ -292,7 +293,7 @@ impl Tool for PlaceGroup {
             if click && self.opening.is_some() && !self.invalid {
                 let wall = self.wall.as_ref().unwrap();
                 let args = json!({"template":uid,"offset":self.offset,"basis":self.basis(),
-                    "wall_host":{"uid":wall.uid,"outline":self.opening,"normal":wall.normal,"up":wall.up().to_array(),"initial_offset":self.reveal,"sill":self.sill,"offset":self.reveal,"flipped":self.flipped}});
+                    "wall_host":{"uid":wall.uid,"interaction":wall.interaction,"outline":self.opening,"normal":wall.normal,"up":wall.up().to_array(),"initial_offset":self.reveal,"sill":self.sill,"offset":self.reveal,"flipped":self.flipped}});
                 if h.run(&Command {
                     name: "place_group",
                     args,
@@ -383,6 +384,7 @@ mod tests {
                 corners: vec![[0., 0., 3.], [4., 0., 3.], [4., 0., 6.], [0., 0., 6.]],
                 up: None,
                 cuts: None,
+                interaction: None,
             }),
             ..Default::default()
         };
@@ -412,6 +414,7 @@ mod tests {
             corners: vec![[0., 0., 0.25], [4., 0., 0.25], [4., 3., 0.25], [0., 3., 0.25]],
             up: Some([0., 1., 0.]),
             cuts: None,
+            interaction: None,
         };
         let mut t = PlaceGroup {
             hosted: true,
@@ -502,6 +505,7 @@ mod tests {
             corners: vec![[0., 0., 0.], [4., 0., 0.], [4., 0., 0.2], [0., 0., 0.2]],
             up: None,
             cuts: Some(cuts.into()),
+            interaction: None,
         };
         let mut t = PlaceGroup {
             hosted: true,

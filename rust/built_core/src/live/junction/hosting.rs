@@ -374,21 +374,24 @@ pub(crate) fn placement_interactions<'p>(
         if choices.is_empty() {
             continue;
         }
-        let ext = metadata(copy)?;
-        let none = ext
-            .get_item("interaction_none")?
-            .is_some_and(|v| v.is_truthy().unwrap_or(false));
-        let picked = crate::hosted_openings::picked_detail(&ext)?;
         let default = t.prefs.interactions.get(&fill).and_then(|m| m.get(&class));
-        let active = (!none)
-            .then(|| picked.as_ref().or(default))
-            .flatten()
-            .and_then(|id| choices.iter().find(|c| c["uid"] == *id))
-            .cloned();
-        return Ok(Some((
-            g,
-            json!({"details":choices,"selected":active,"none":none}),
-        )));
+        let scope = json!([
+            fill_template.as_deref().unwrap_or(&fill),
+            template.as_deref().unwrap_or(&class),
+            default
+        ]).to_string();
+        let remembered: Option<String> = scene.getattr_opt("_interaction_picks")?
+            .and_then(|picks| picks.get_item(&scope).ok())
+            .and_then(|v| v.extract().ok());
+        let ext = metadata(copy)?;
+        let picked = crate::hosted_openings::picked_detail(&ext)?;
+        let none = remembered.as_deref() == Some("") || (remembered.is_none()
+            && ext.get_item("interaction_none")?.is_some_and(|v| v.is_truthy().unwrap_or(false)));
+        let active = if none { None } else {
+            [remembered.as_ref(), picked.as_ref(), default].into_iter().flatten()
+                .find_map(|id| choices.iter().find(|c| c["uid"] == *id)).cloned()
+        };
+        return Ok(Some((g, json!({"details":choices,"selected":active,"none":none,"scope":scope}))));
     }
     Ok(None)
 }
@@ -447,8 +450,11 @@ pub(crate) fn hosted_choices(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) ->
     });
     let juid=applied_interaction(scene,fill)?.map(|(id,_)|id).unwrap_or(hosted_id(host,fill)?);
     let linked=t.rows.get(&juid).and_then(|j|j.joint.detail["uid"].as_str()).map(str::to_owned);
-    let now = requested.or(linked)
-        .or_else(|| detail_for(&t, &fill_class, &host_class, false, false).map(|p| p.uid));
+    let interaction_none = ext.get_item("interaction_none")?.map(|v| v.is_truthy()).transpose()?.unwrap_or(false)
+        && requested.is_none() && linked.is_none();
+    let now = requested.or(linked).or_else(|| {
+        if interaction_none { None } else { detail_for(&t, &fill_class, &host_class, false, false).map(|p| p.uid) }
+    });
     let saved = now.as_ref().and_then(|uid| presets::lookup(&t, uid));
     let problem = match &saved {
         Some(p) => failed_role(p, &fill_class, &host_class).map(|(role, allowed, actual)| {
@@ -478,7 +484,7 @@ pub(crate) fn hosted_choices(scene: &Obj<'_>, host: &Obj<'_>, fill: &Obj<'_>) ->
             }
         }
     }
-    Ok(json!({"junction":juid,"piece_questions":questions,"fill_class":fill_class,"host_class":host_class,"default_interaction":t.prefs.interactions.get(&fill_class).and_then(|hosts|hosts.get(&host_class)),"details": list, "detail": now,"detail_name":saved.map(|p|p.name),"problem":problem}))
+    Ok(json!({"junction":juid,"interaction_none":interaction_none,"piece_questions":questions,"fill_class":fill_class,"host_class":host_class,"default_interaction":t.prefs.interactions.get(&fill_class).and_then(|hosts|hosts.get(&host_class)),"details": list, "detail": now,"detail_name":saved.map(|p|p.name),"problem":problem}))
 }
 
 /// A recess's depth (mm): the detail's `depth` expression, over its own

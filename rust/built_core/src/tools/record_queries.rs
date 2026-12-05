@@ -847,12 +847,16 @@ impl ViewportToolHost {
                 let class = record.and_then(|r| r.get_item("class").ok()).and_then(|v| v.extract::<String>().ok());
                 let scene = view.getattr("scene")?;
                 let mut selected_host = None;
+                let mut interaction = None;
                 if !face.is_none() && !owner.getattr_opt("locked")?.is_some_and(|v|v.is_truthy().unwrap_or(true)) {
                     if let Some(tool) = &self.tool {
                         let tool = tool.bind(py);
                         if let Some(copy) = tool.getattr_opt("_group")?.filter(|g|!g.is_none()) {
                             if let Some((assembly,choices)) = crate::live::placement_interactions(&scene,&owner,&copy,&hosts)? {
-                                if choices["selected"].is_object() || choices["none"]==true {selected_host=Some(assembly);}
+                                if choices["selected"].is_object() || choices["none"] == true || !assembly.is(&owner) {
+                                    interaction = Some(choices["selected"]["uid"].as_str().unwrap_or("").to_owned());
+                                    selected_host = Some(assembly);
+                                }
                                 tool.setattr("_interaction_choices",choices.to_string())?;
                             } else {
                                 tool.setattr("_interaction_choices",py.None())?;
@@ -877,7 +881,11 @@ impl ViewportToolHost {
                 if cut == crate::live::HostedCut::Nothing {
                     let m = match &matrix { Some(m) => DMat4::from_cols_array(&m.call_method0("data")?.extract()?), None => DMat4::IDENTITY };
                     let ring = face.getattr("vertices")?.try_iter()?.map(|p| Ok(m.transform_point3(xyz(&p?)?))).collect::<PyResult<Vec<_>>>()?;
-                    crate::hosted_openings::pick_face(selected_host.as_ref().unwrap_or(&owner), &ring, point, normal)?
+                    let mut face = crate::hosted_openings::pick_face(selected_host.as_ref().unwrap_or(&owner), &ring, point, normal)?;
+                    if face.is_object() {
+                        face["interaction"] = json!(interaction);
+                    }
+                    face
                 } else {
                     let mut v = crate::hosted_openings::pick(&owner,point,normal)?.unwrap_or(Value::Null);
                     if v.is_object() { v["cuts"] = json!(cut.word()); }

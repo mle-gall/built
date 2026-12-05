@@ -111,8 +111,9 @@ impl Component {
             return;
         }
         let now = details.iter().position(|d| d["uid"] == h["detail"]);
+        let explicit_none = h["interaction_none"] == true;
         kit::property_control(ui, "Hosted detail", |ui| {
-            let resp = kit::dropdown(ui, "", now.map(|i| label(&details[i]["name"])).or(h["detail_name"].as_str()).or(h["detail"].as_str()).unwrap_or("Choose detail"), self.detail_picker, ui.available_width());
+            let resp = kit::dropdown(ui, "", now.map(|i| label(&details[i]["name"])).or(h["detail_name"].as_str()).or(h["detail"].as_str()).unwrap_or(if explicit_none { "None" } else { "Choose detail" }), self.detail_picker, ui.available_width());
             if resp.clicked() {
                 self.detail_picker = !self.detail_picker;
             }
@@ -158,7 +159,7 @@ impl Component {
             }
         }
         let host = label(&h["host"]);
-        let words = h["problem"].as_str().unwrap_or_else(|| cuts_words(now.and_then(|i|details[i]["cuts"].as_str()).unwrap_or("")));
+        let words = h["problem"].as_str().unwrap_or_else(|| cuts_words(now.and_then(|i|details[i]["cuts"].as_str()).unwrap_or(if explicit_none { "none" } else { "" })));
         let line = if host.is_empty() { words.to_owned() } else { format!("In {host} · {words}") };
         ui.label(egui::RichText::new(line).font(tokens::meta()).color(tokens::DIM));
     }

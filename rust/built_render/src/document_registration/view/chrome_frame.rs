@@ -619,21 +619,20 @@ fn options<'py>(a: &Args<'py>) -> Reply<'py> {
                 .filter_map(|p|Some((p["name"].as_str()?.to_owned(),p["uid"].as_str()?.to_owned()))).collect();
             let current = choices["selected"]["name"].as_str().unwrap_or("None");
             let index = details.iter().position(|(name, _)| name == current).map_or(0, |i| i + 1);
+            let scope = choices["scope"].as_str().unwrap_or_default().to_owned();
             let run = action(py, move |py| {
                 let win = ui(py)?.call_method1("_window",(held_view.bind(py),))?;
-                let group = held_tool.bind(py).getattr("_group")?.unbind();
-                let machine = held_tool.bind(py).getattr("_machine")?.unbind();
+                let scene = win.getattr("viewport")?.getattr("scene")?.unbind();
+                let scope = scope.clone();
                 let ids = details.clone();
                 let mut labels: Vec<_> = details.iter().map(|(name,_)|name.clone()).collect();
                 labels.insert(0,"None".to_owned());
                 let done = crate::settings_rows::func(py, move |py,args| {
                     let chosen = args.get_item(0)?.extract::<Option<String>>()?;
                     let picked = chosen.and_then(|s|ids.iter().find(|(name,_)|*name==s).map(|(_,id)|id));
-                    let ext = group.bind(py).getattr("ext")?;
-                    ext.set_item("interaction_none",picked.is_none())?;
-                    if let Some(id) = picked {ext.set_item("junction",id)?;} else {ext.call_method1("pop",("junction",py.None()))?;}
-                    ext.set_item("junction_picked",picked.is_some())?;
-                    machine.bind(py).call_method1("set",("detail",picked))?;
+                    let scene = scene.bind(py);
+                    let picks = scene.getattr("__dict__")?.call_method1("setdefault", ("_interaction_picks", PyDict::new(py)))?;
+                    picks.set_item(&scope, picked.map(String::as_str).unwrap_or(""))?;
                     Ok(py.None())
                 })?;
                 let kw=PyDict::new(py);

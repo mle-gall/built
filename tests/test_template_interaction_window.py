@@ -102,17 +102,31 @@ def test_draw_members_group_and_apply_from_library(tmp_path, cut_in_middle):
         "tool select",
         f"click {door}",
         f"click {left} left shift",
-        "menu library",
-        "wait 300",
-        "click 193 126",
-        "wait 200",
-        "click 98 282",
-        "wait 200",
-        "click 410 276",
-        "wait 300",
-        "click 1060 407",
-        "wait 350",
     ]
+    if cut_in_middle:
+        steps += [
+            "tool junction",
+            "wait 200",
+            "key l",
+            "wait 300",
+            "type Framed opening",
+            "wait 300",
+            "key enter",
+            "wait 350",
+        ]
+    else:
+        steps += [
+            "menu library",
+            "wait 300",
+            "click 193 126",
+            "wait 200",
+            "click 98 282",
+            "wait 200",
+            "click 410 276",
+            "wait 300",
+            "click 1060 407",
+            "wait 350",
+        ]
     if cut_in_middle:
         # Keep the first stud in one element, then split the second.
         steps += [
