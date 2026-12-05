@@ -36,5 +36,6 @@ pub mod svg;
 pub mod visibility;
 pub(crate) mod issues;
 pub mod status;
+pub mod template;
 pub(crate) mod composition;
 mod vector;

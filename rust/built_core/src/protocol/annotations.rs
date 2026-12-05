@@ -138,13 +138,14 @@ fn add_dimension<'py>(
     annotation(history, "AddDimensionCommand", dim)
 }
 #[pyfunction]
-#[pyo3(signature=(history,point,normal,name=None,symbol=None))]
+#[pyo3(signature=(history,point,normal,name=None,symbol=None,elevation=false))]
 fn place_section_plane<'py>(
     history: &Obj<'py>,
     point: &Obj<'py>,
     normal: &Obj<'py>,
     name: Option<&Obj<'py>>,
     symbol: Option<&Obj<'py>>,
+    elevation: bool,
 ) -> Reply<'py> {
     let py = history.py();
     let planes = history.getattr("scene")?.getattr("section_planes")?;
@@ -158,6 +159,7 @@ fn place_section_plane<'py>(
             .call_method("tr", ("Section {n}",), Some(&args))?
     };
     kw.set_item("name", name)?;
+    kw.set_item("elevation", elevation)?;
     kw.set_item(
         "symbol",
         match symbol {

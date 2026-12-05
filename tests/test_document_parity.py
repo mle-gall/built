@@ -71,7 +71,7 @@ def test_affine_instance_edit_agrees(runs):
 
 # Sheet frame fields added after the Python reference was recorded, at
 # their defaults: the reference's frames gain them where they lack them.
-ADDED_FRAME_FIELDS = {"plan_symbols": ""}
+ADDED_FRAME_FIELDS = {"plan_symbols": "", "template": "", "template_rev": 0, "hand": {}, "target": {}}
 
 
 def _added_fields(x):

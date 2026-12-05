@@ -79,6 +79,21 @@ The frame's existing fields (`scale_n`, `style`, pens, `cut_fill`,
 by the redraw from template + hand, so every reader that exists today
 (PDF, SVG, DXF, native page) keeps reading the frame.
 
+*Built in S2* (`sheets/template.rs`). The frame gains `template` (the
+model's template id), `template_rev`, `hand` and `target`; `drawn` stays
+R1's frame key. The resolved values are written by the step that changes
+them (follow, a hand value, a template edit), not by the redraw: R1's
+frame signature holds `template`, `template_rev`, `hand` and `target`, so
+exactly the frames a step restates redraw. The camera and cut are not
+stored: `sheet_frames.saved_view` gives a following frame a saved view of
+its own (`frame_template_view`: its target's camera, the template's hidden
+tags, folders and style, the cut), built again when its inputs change, so
+a moved plane or a grown model moves the view. A target that is gone (a
+deleted plane, a renamed storey key) leaves the frame on its own view; a
+template the model no longer keeps does too, and the inspector says
+*Not in this model*. Following a template of another destination keeps a
+copy in the model in the same step.
+
 ### 1.3 Set recipe (new Library kind `recipes`)
 
 ```jsonc
@@ -104,7 +119,19 @@ back. *Save recipe to Library* writes the recipe part only.
 to it), `facade` (the four sides of the model's bounding box, unless the
 model has section planes marked `elevation: true`, a new flag on
 `SectionPlane`), `plane` (section planes, filtered by tag key), `schedule`
-(listed). No trade words. Each target has a stable key (storey registry
+(listed). No trade words.
+
+*Built in S2:* `SectionPlane.elevation` (kept in the file only when set;
+the section inspector's *Use as elevation* / *Use as section*, protocol
+`edit_section_plane` field `elevation`, `place_section_plane`
+`elevation`). An elevation plane replaces the box façade on the side its
+normal faces (N, E, S or W by its larger horizontal component; a plane
+steeper than 45° is no façade); a view of that façade looks from the plane
+and is cut by it. The side keeps its key (`facade:S` stays the south
+façade, now the plane's); a second plane on the same side is listed by its
+uid. `sheet_view_targets(scene)` lists storeys (by
+elevation; *Lowest level* when there are none), façades and section
+planes with these keys; G1's `targets.rs` reads the same lists. Each target has a stable key (storey registry
 key, `facade:N|E|S|W`, plane `uid`, schedule id), so `made_by` survives
 renames.
 
@@ -165,6 +192,24 @@ hidden_tags, hidden_folders, section) becomes v2 by adding:
 stays possible (v1 behaviour); *following* is the new link. A v1 item opens
 as v2 with `kind` from its camera (perspective → `3d`, else `plan` if the
 camera looks down, else `elevation`).
+
+*Built in S2* (`sheets/template.rs`, `upgrade`). As built: `drawing`
+(`vectorial` or a shaded style key: the frame's `style`), `pens` (any of
+the frame's pen, fill and hatch fields; what it leaves out stays the
+view's own), `plan_symbols` adds `by_scale` (the default), `cut.height`
+(1.2 m by default; `depth_below`/`depth_above` are not read yet), `crop.to`
+(`target`: the view is centred on its target; `none`) and `camera.pitch`
+(a v1 item's kind when it has one; else a level cut means a plan, an
+upright one a section). `dimensions`, `tags`, `room_labels` and `levels`
+are kept for G1, which runs them. The fields a template drives are
+`DRIVEN` (scale, drawing, perspective, plan symbols, pens) and the plan's
+`cut_height`; a view may hold any of them by hand. The Library detail
+pane shows a v2 item's kind, scale, cut, plan symbols and drawing; *Save
+view as template* writes v2. A template edit (`view_template_edit`) is one
+step: the model's copy (its `rev` up) and every following frame restated.
+R1 drops plugin-data steps that change only the model's view templates
+from its "unknown step" rule (a digest of the rest of the plugin data), so
+a template edit redraws its views and no other.
 
 ### 1.6 Generated and hand items, re-anchoring
 
@@ -280,9 +325,10 @@ steps); a plan computes them once per value set (template, type, values).
 
 A frame's detail is its `plan_symbols` field (`""` the view default,
 `off`, `coarse`, `fine`; the frame inspector's *Plan symbols*). The default
-is Fine until view templates (S2) carry `plan_symbols` and the owner
-settles the default by scale (§9 Q6): one constant,
-`sheet_frames/geometry.rs` `DEFAULT_PLAN_SYMBOLS`. In a frame whose detail
+is by scale (owner Q6, built in S2: `plan_symbol_detail`): Fine at 1:50
+and larger, Coarse below (1:75 and 1:100 draw Coarse). A view template's
+`plan_symbols` is `by_scale` unless it names a detail, so an add-on's
+template can ship Fine (or Off) for its trade. In a frame whose detail
 is not `off` and whose camera is a plan (looks down within 1°):
 
 1. The capture (`sheets/redraw/capture.rs`, R1's hook) notes every template
@@ -596,7 +642,7 @@ About box's third-party list names it.
 | Sheet record, revisions, *Made by*, *Issue…* | Sheet inspector | `built_render/src/sheet_inspector.rs` `sections`/`edit`; `ui/sheets.rs` `sheet_rows` |
 | Generate set (rules, ghost pages) | bottom **drawer**, ghost pages drawn on the desk as chrome | `ui.rs` `DrawerMode` gains `SheetSet`, `Changes`, `Columns`; `place_form` stops refusing the drawer while sheets show (`ui.rs` ~1056) for these modes; new `sheet_workspace/generate.rs`; ghost paint in `sheet_page.rs` |
 | Changes since Pnn (redrawn / kept / lost, P02/Now) | bottom drawer; changed regions as chrome boxes on the paper | new `sheet_workspace/changes.rs` |
-| View template rules with Follow | inspector of the selected frame | `sheet_inspector.rs` (frame section) |
+| View template rules with Follow | inspector of the selected frame | `sheet_inspector.rs` (frame section). *Built in S2:* a *View template* section: Template (None, the model's, other libraries'), Shows (the targets of its kind), Cut height (plans), *Set here* (the hand values), *Follow <field>*, *Follow all*, *Update template from this view*, *Stop following*; a view following none offers *Save as template*. A driven field typed in the rows above is held by hand. On an issued sheet each asks once (Q3) |
 | Schedule frame, cell popover, Columns drawer | inspector + drawer; double-click a cell opens the popover | new `sheet_workspace/columns.rs`; `sheet_page.rs` hit test per cell |
 | Plan symbol editing | the template editor (templates §4) on the plan plane | `inspector/template.rs`, `inspector/parts.rs` |
 | DWG in Handover | Deliveries form: output *Drawings per sheet · DWG* | `delivery_form.rs` `PACKAGE_OUTPUTS` (fixed length 7 → 8), `validate`; `formats/delivery/package.rs` `Package::write`; `readiness.rs` |

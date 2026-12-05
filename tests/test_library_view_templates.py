@@ -54,7 +54,9 @@ def undress(win):
 def test_a_view_template_holds_the_camera_kind_style_tags_and_section(win):
     plane = dress(win)
     data = L.view_template(win)
-    assert data["format"] == "built.view_template" and data["v"] == 1
+    assert data["format"] == "built.view_template" and data["v"] == 2
+    # Version 2 (P6 S2): the sheet view it makes, with the sheet defaults.
+    assert (data["kind"], data["scale"], data["plan_symbols"]) == ("plan", 100.0, "by_scale")
     assert data["camera"]["perspective"] is False and data["camera"]["two_point"] is False
     assert data["style"]["name"] == "Working drawing" and data["style"]["face_mode"] == "shaded"
     assert [t["name"] for t in data["hidden_tags"]] == ["Furniture"] and data["hidden_tags"][0]["key"]

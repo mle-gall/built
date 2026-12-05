@@ -555,6 +555,107 @@ impl Workspace {
         }
         Ok(())
     }
+    /// A sheet view's template actions (docs/documentation.md §1.2, §6):
+    /// follow a template (the model's, or another destination's kept in
+    /// the model in the same step), show another target, follow a value
+    /// again, hold one by hand, update the template from this view, or
+    /// save the view as a new template. An issued sheet asks first (Q3).
+    fn _template_action(s: &Bound<'_, Self>, verb: &str, rest: &str) -> PyResult<()> {
+        let py = s.py();
+        let (owner, args) = rest.split_once('\x1f').unwrap_or((rest, "{}"));
+        let Some(frame) = Self::_models(s)?.bind(py).get_item(owner.parse::<i64>()?)? else { return Ok(()) };
+        let sheet = s.getattr("composer")?.getattr("comp")?;
+        if !sheet.is_none() {
+            let (state, rev, _, next): (String, String, String, String) =
+                py.import("built_core")?.call_method1("sheet_rev_brief", (&sheet,))?.extract()?;
+            if state == "issued" {
+                let tr = |t: &str| -> PyResult<String> { py.import("built_core.i18n")?.call_method1("tr", (t,))?.extract() };
+                let number: String = sheet.getattr("number")?.extract()?;
+                s.setattr("_pending", ("rev", &sheet, format!("{verb}\x1f{rest}")))?;
+                s.setattr(
+                    "_prompt",
+                    (
+                        tr("{number} is issued as {rev}")?.replace("{number}", &number).replace("{rev}", &rev),
+                        tr("Changing it starts revision {next}. Until then its paper stays as issued.")?.replace("{next}", &next),
+                        py.None(),
+                        vec![("rev", tr("Start {next} and change")?.replace("{next}", &next)), ("cancel", tr("Cancel")?)],
+                    ),
+                )?;
+                s.setattr("_page", py.None())?;
+                return Ok(());
+            }
+        }
+        let args: serde_json::Value = serde_json::from_str(args).unwrap_or_default();
+        let kw = PyDict::new(py);
+        kw.set_item("frame", &frame)?;
+        let to_py = |v: &serde_json::Value| py.import("json")?.call_method1("loads", (v.to_string(),));
+        let command = match verb {
+            "follow" => {
+                if let Some(key) = args["item"].as_str() {
+                    let scene = s.getattr("composer")?.call_method0("_scene")?;
+                    match crate::library_host::views::sheet_template_entry(py, &scene, key)? {
+                        Some(e) => kw.set_item("entry", to_py(&e)?)?,
+                        None => {
+                            Self::flash(s, "That view template is no longer in the Library", 5000)?;
+                            return Ok(());
+                        }
+                    }
+                }
+                for k in ["template", "field"] {
+                    if let Some(v) = args[k].as_str() {
+                        kw.set_item(k, v)?;
+                    }
+                }
+                if args["target"].is_object() {
+                    kw.set_item("target", to_py(&args["target"])?)?;
+                }
+                "frame_follow"
+            }
+            "hand" => {
+                kw.set_item("field", args["field"].as_str().unwrap_or(""))?;
+                kw.set_item("value", to_py(&args["value"])?)?;
+                "frame_set_hand"
+            }
+            "template_update" => {
+                kw.del_item("frame")?;
+                kw.set_item("template", frame.getattr("template")?)?;
+                kw.set_item("from_frame", &frame)?;
+                "view_template_edit"
+            }
+            _ => "view_template_new",
+        };
+        let reply = py.import("built_core.command_protocol")?.getattr("run")?
+            .call((Self::_history(s)?, command), Some(&kw));
+        let tr = |t: &str| -> PyResult<String> { py.import("built_core.i18n")?.call_method1("tr", (t,))?.extract() };
+        match reply {
+            Ok(r) if r.get_item("ok")?.is_truthy()? => {
+                let said = match verb {
+                    "template_update" => {
+                        let n: usize = r.get_item("frames").ok().and_then(|v| v.extract().ok()).unwrap_or(0);
+                        Some(if n == 1 { tr("Template updated: 1 view follows it")? } else { tr("Template updated: {n} views follow it")?.replace("{n}", &n.to_string()) })
+                    }
+                    "template_new" => Some(tr("Saved as a view template: this view follows it")?),
+                    _ => None,
+                };
+                if let Some(text) = said {
+                    Self::flash(s, &text, 4000)?;
+                }
+            }
+            Ok(r) => {
+                let why = r.get_item("rejected")?;
+                if !why.is_none() {
+                    Self::flash(s, &why.str()?.to_string(), 5000)?;
+                }
+            }
+            Err(e) => {
+                e.print(py);
+                Self::flash(s, &e.value(py).str()?.to_string(), 6000)?;
+            }
+        }
+        s.getattr("view")?.setattr("_sheet_rescan", true)?;
+        s.setattr("_page", py.None())?;
+        Ok(())
+    }
     /// Issue the sheet (the prompt answered).
     fn _issue(s: &Bound<'_, Self>, sheet: &Obj<'_>, purpose: &str) -> PyResult<()> {
         let py = s.py();
@@ -710,6 +811,24 @@ impl Workspace {
         let out = PyDict::new(py);
         out.set_item("views", views)?;
         out.set_item("styles", styles)?;
+        // View templates a sheet view can follow, and what it can show
+        // (docs/documentation.md §1.5).
+        let scene = s.getattr("composer")?.call_method0("_scene")?;
+        if !scene.is_none() {
+            match crate::library_host::views::sheet_template_choices(py, &scene) {
+                Ok((templates, info)) => {
+                    out.set_item("templates", templates)?;
+                    out.set_item("template_info", py.import("json")?.call_method1("loads", (info.to_string(),))?)?;
+                }
+                Err(e) => e.print(py),
+            }
+            let targets = PyList::empty(py);
+            for t in py.import("built_core")?.call_method1("sheet_view_targets", (&scene,))?.try_iter()? {
+                let (kind, key, label): (String, String, String) = t?.extract()?;
+                targets.append((serde_json::json!({"kind": kind, "key": key}).to_string(), label, kind))?;
+            }
+            out.set_item("targets", targets)?;
+        }
         Ok(out.unbind())
     }
     fn _send_contents(s: &Bound<'_, Self>, renderer: &Obj<'_>) -> PyResult<()> {
@@ -2193,6 +2312,7 @@ impl Workspace {
             }
             "export" => Self::export(s, rest)?,
             "issue" | "rev_start" | "compare" => Self::_record_action(s, verb)?,
+            "follow" | "hand" | "template_update" | "template_new" => Self::_template_action(s, verb, rest)?,
             "zoom" => Self::zoom_to(s, rest)?,
             "fit" => Self::fit(s, false)?,
             _ => {}
@@ -2216,7 +2336,12 @@ impl Workspace {
             py.import("built_core.command_protocol")?.getattr("run")?
                 .call((Self::_history(s)?, "sheet_rev_start"), Some(&kw))?;
             // The edit that asked, now in the open revision.
-            Self::_run(s, &pending.get_item(2)?)?;
+            let then = pending.get_item(2)?;
+            if let Ok(action) = then.extract::<String>() {
+                Self::action(s, &action)?;
+            } else {
+                Self::_run(s, &then)?;
+            }
         }
         if bid != "del" {
             s.setattr("_page", s.py().None())?;

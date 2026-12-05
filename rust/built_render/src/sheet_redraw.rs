@@ -102,6 +102,35 @@ pub struct FrameCache {
     statuses: HashMap<Id, (String, Py<PyDict>)>,
     /// Frozen sheets whose issued drawing the model does not hold.
     missing: HashSet<Id>,
+    /// The model's plugin data as drawings read it (without the view
+    /// templates the model keeps: a template edit restates its views'
+    /// fields, so only those redraw).
+    plugin_print: Option<u64>,
+}
+
+/// A digest of the plugin data that may reach a drawing: everything but
+/// the model's view templates (`library.scenes`).
+fn plugin_print(scene: &Obj<'_>) -> PyResult<u64> {
+    use std::hash::{Hash, Hasher};
+    let py = scene.py();
+    let data = scene.getattr("plugin_data")?;
+    let copy = PyDict::new(py);
+    for (k, v) in data.call_method0("items")?.try_iter()?.map(|kv| kv?.extract::<(Obj, Obj)>()).collect::<PyResult<Vec<_>>>()? {
+        if k.eq("library")? && v.is_instance_of::<PyDict>() {
+            let lib = v.cast::<PyDict>()?.copy()?;
+            lib.del_item("scenes").ok();
+            copy.set_item(k, lib)?;
+        } else {
+            copy.set_item(k, v)?;
+        }
+    }
+    let kw = PyDict::new(py);
+    kw.set_item("sort_keys", true)?;
+    kw.set_item("default", py.get_type::<pyo3::types::PyString>())?;
+    let text: String = py.import("json")?.getattr("dumps")?.call((copy,), Some(&kw))?.extract()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    Ok(h.finish())
 }
 
 fn id(o: &Obj<'_>) -> PyResult<Id> {
@@ -148,6 +177,7 @@ fn state<'p>(view: &Obj<'p>) -> PyResult<Bound<'p, FrameCache>> {
                 .getattr_opt("_sheet_auto_raster")?
                 .map_or(Ok(true), |v| v.is_truthy())?,
             version: -1,
+            plugin_print: plugin_print(&scene).ok(),
             ..Default::default()
         },
     )?;
@@ -161,6 +191,7 @@ fn changed_placements<'p>(
     meshes: &mut Vec<Obj<'p>>,
     views: &mut HashSet<Id>,
     sheets: &mut bool,
+    plugins: &mut bool,
 ) -> PyResult<bool> {
     if !step.getattr("complete")?.is_truthy()? {
         return Ok(false);
@@ -172,6 +203,8 @@ fn changed_placements<'p>(
         match field?.extract::<String>()?.as_str() {
             // The sheet record's issue table (sheets/issues.rs) draws nothing.
             "compositions" | "sheet_issues" => *sheets = true,
+            // Known once its digest is compared (`plugin_print`).
+            "plugin_data" => *plugins = true,
             _ => return Ok(false),
         }
     }
@@ -232,15 +265,31 @@ impl FrameCache {
         let mut meshes = Vec::new();
         let mut views = HashSet::new();
         let mut sheets = false;
+        let mut plugins = false;
         let mut known = steps.is_some();
         if let Some(steps) = steps {
             for step in steps.get_item("steps")?.try_iter()? {
-                if !changed_placements(&step?, &mut changes, &mut meshes, &mut views, &mut sheets)?
-                {
+                if !changed_placements(
+                    &step?,
+                    &mut changes,
+                    &mut meshes,
+                    &mut views,
+                    &mut sheets,
+                    &mut plugins,
+                )? {
                     known = false;
                     break;
                 }
             }
+        }
+        if plugins {
+            // Plugin data reaches drawings (storeys, tag sets…), but a view
+            // template edit only restates its views' own fields.
+            let print = plugin_print(scene)?;
+            if plugins && self.plugin_print != Some(print) {
+                known = false;
+            }
+            self.plugin_print = Some(print);
         }
         let mut mount_boxes = Vec::new();
         if revision == self.revision {
@@ -399,10 +448,14 @@ impl FrameCache {
                 } else {
                     None
                 };
-                frame.follows_bounds = f.getattr("cam_target")?.is_none()
+                // A view following a template looks at its target from the
+                // model's box (a storey's plan, a façade): it moves with it.
+                frame.follows_bounds = (f.getattr("cam_target")?.is_none()
                     && f.getattr("view_key")?
                         .extract::<String>()?
-                        .starts_with("std:");
+                        .starts_with("std:"))
+                    || f.getattr_opt("template")?
+                        .is_some_and(|t| t.is_truthy().unwrap_or(false));
                 frame.vector = f.getattr("style")?.eq("vectorial")?
                     && !f.getattr("perspective")?.is_truthy()?;
                 if !frame.done() && (frame.frozen || !frame.paused) {
