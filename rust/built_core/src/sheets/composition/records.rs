@@ -289,9 +289,12 @@ pub(super) fn bind_sheet_anchors(scene: &Obj) -> PyResult<()> {
                 for (name, hold) in sheet_holds(&item)? {
                     let (point, raw): (Bound<PyTuple>, Obj) = hold.extract()?;
                     if raw.is_instance_of::<PyDict>() {
-                        let anchor = restore.call1((scene, raw, vec.call(&point, None)?))?;
+                        let anchor = restore.call1((scene, &raw, vec.call(&point, None)?))?;
+                        // A point that no longer resolves keeps what it was
+                        // bound to: the annotation is lost (Problems), and
+                        // found again if its geometry comes back.
                         let value = if anchor.is_none() {
-                            anchor
+                            (point, raw).into_bound_py_any(py)?
                         } else {
                             (point, anchor).into_bound_py_any(py)?
                         };

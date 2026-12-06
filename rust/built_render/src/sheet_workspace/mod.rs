@@ -213,6 +213,7 @@ impl SheetHost {
 
 mod hooks;
 mod schedules;
+mod sets;
 mod tools;
 pub(crate) use tools::CONTENT_FIELDS;
 pub(crate) use tools::RAIL;
@@ -226,6 +227,11 @@ fn schedule_look<'py>(sheet: &Obj<'py>) -> PyResult<Bound<'py, PyDict>> {
 }
 
 /// Library › Schedules › Place on this sheet (sheet_workspace/schedules.rs).
+/// The Library's Use on a set recipe (an entry as JSON): Generate set.
+pub(crate) fn generate_set(win: &Obj<'_>, entry: &serde_json::Value) -> PyResult<()> {
+    sets::generate_from_library(win, entry)
+}
+
 pub(crate) fn place_schedule(ws: &Obj<'_>, key: &str) -> PyResult<()> {
     schedules::place_from_library(ws, key)
 }

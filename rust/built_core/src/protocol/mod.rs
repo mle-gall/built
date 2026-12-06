@@ -226,6 +226,7 @@ pub(crate) fn register(root: &Bound<'_, PyModule>) -> PyResult<()> {
     crate::schedules::register(&m)?;
     crate::sheets::issues::register_commands(&m)?;
     crate::sheets::template::register_commands(&m)?;
+    crate::sheets::sets::register_commands(&m)?;
     queries::register(&m)?;
     reference::register(&m)?;
     annotations::register(&m)?;

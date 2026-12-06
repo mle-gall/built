@@ -69,6 +69,8 @@
     "frame_set_hand",
     "view_template_edit",
     "view_template_new",
+    "sheet_set_generate",
+    "sheet_set_update",
     "set_north",
     "add_image_plane",
     "set_group_scale",

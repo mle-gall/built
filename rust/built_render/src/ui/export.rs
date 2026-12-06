@@ -171,7 +171,9 @@ pub(super) fn destination(ui: &mut egui::Ui, report: &Value, jobs: &[super::Job]
                         if kit::row_link(ui, "Show").clicked() {
                             *rule = Some(label.to_owned());
                             show = true;
-                            if !check.paths.is_empty() {
+                            if let Some(sheet) = check.sheets.first() {
+                                actions.push(format!("exportsheet\u{1f}{sheet}"));
+                            } else if !check.paths.is_empty() {
                                 actions.push(format!("exportshow\u{1f}{}", json!(check.paths)));
                             } else if check.loose {
                                 actions.push("item\u{1f}solid:active".into());
@@ -392,6 +394,8 @@ struct Check {
     paths: Vec<Value>,
     loose: bool,
     count: usize,
+    /// Sheets the entries are on (a lost annotation: Show opens its sheet).
+    sheets: Vec<String>,
 }
 
 fn checks(report: &Value) -> BTreeMap<&str, Check> {
@@ -405,6 +409,8 @@ fn checks(report: &Value) -> BTreeMap<&str, Check> {
             check.count += 1;
             if rule == "active-solid" {
                 check.loose = true;
+            } else if let Some(sheet) = item["sheet"].as_str() {
+                check.sheets.push(sheet.to_owned());
             } else {
                 check.paths.push(item["path"].clone());
             }
@@ -447,7 +453,7 @@ pub(super) fn rule_rows(report: &Value, rule: &str) -> std::collections::HashSet
                     rows.insert(key.clone());
                     if let Some(id) = item["row"].as_str() {
                         for kind in ["i", "c", "g"] { rows.insert(format!("{kind}:{id}")); }
-                    } else if item["path"].is_null() { rows.insert("geometry:loose".into()); }
+                    } else if item["path"].is_null() && item["sheet"].is_null() { rows.insert("geometry:loose".into()); }
                 }
             }
         }

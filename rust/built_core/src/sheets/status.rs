@@ -343,10 +343,16 @@ pub fn sheet_status<'p>(facts: &Bound<'p, PyDict>) -> PyResult<Bound<'p, PyDict>
     Ok(d)
 }
 
-/// Annotations bound to a view no longer on the sheet.
+/// Annotations bound to a view no longer on the sheet, and (with the
+/// model) hand annotations whose model point is gone (G1, §1.6).
 #[pyfunction]
-pub fn sheet_lost_count(sheet: &Obj<'_>) -> PyResult<usize> {
-    lost(sheet)
+#[pyo3(signature = (sheet, scene=None))]
+pub fn sheet_lost_count(sheet: &Obj<'_>, scene: Option<&Obj<'_>>) -> PyResult<usize> {
+    let mut n = lost(sheet)?;
+    if let Some(scene) = scene.filter(|s| !s.is_none()) {
+        n += super::sets::anchor::lost_items(scene, sheet)?.len();
+    }
+    Ok(n)
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

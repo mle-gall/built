@@ -109,7 +109,8 @@ pub struct FrameCache {
 }
 
 /// A digest of the plugin data that may reach a drawing: everything but
-/// the model's view templates (`library.scenes`).
+/// the model's view templates (`library.scenes`), set recipes and sheet
+/// sets.
 fn plugin_print(scene: &Obj<'_>) -> PyResult<u64> {
     use std::hash::{Hash, Hasher};
     let py = scene.py();
@@ -119,7 +120,13 @@ fn plugin_print(scene: &Obj<'_>) -> PyResult<u64> {
         if k.eq("library")? && v.is_instance_of::<PyDict>() {
             let lib = v.cast::<PyDict>()?.copy()?;
             lib.del_item("scenes").ok();
+            // Set recipes and schedules reach no view's drawing.
+            lib.del_item("recipes").ok();
             copy.set_item(k, lib)?;
+        } else if k.eq("built.sheet_sets")? {
+            // A set's state (its recipe, what it made and left out) is no
+            // drawing's input: Generate redraws only the views it makes.
+            continue;
         } else {
             copy.set_item(k, v)?;
         }
@@ -687,6 +694,15 @@ fn packed_bounds(view: &Obj<'_>) -> Option<[[f64; 3]; 2]> {
         }
     }
     Some(bounds)
+}
+
+/// The generation of the drawing a frame shows now (None: not drawn yet):
+/// what follows its drawing (the annotations' re-snap) runs again when it moves.
+pub fn drawn_generation(view: &Obj<'_>, f: &Obj<'_>) -> PyResult<Option<u64>> {
+    let c = state(view)?;
+    let mut cache = c.borrow_mut();
+    let k = cache.observe(f)?;
+    Ok(cache.frames.get(&k).and_then(|e| e.drawn))
 }
 
 pub fn raster<'p>(view: &Obj<'p>, f: &Obj<'p>) -> PyResult<(Option<u64>, Option<Obj<'p>>, bool)> {

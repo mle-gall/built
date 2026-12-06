@@ -446,6 +446,15 @@ impl Workspace {
     // Synchronize the page, rendering at most one uncached frame per turn.
     fn _send_page(s: &Bound<'_, Self>, renderer: &Obj<'_>) -> PyResult<()> {
         let py = s.py();
+        // A fit asked for a few frames on (a sheet set's first new page).
+        if let Some(at) = s.getattr_opt("_fit_soon")?.filter(|v| !v.is_none()) {
+            let at: f64 = at.extract()?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+            if now >= at {
+                s.setattr("_fit_soon", py.None())?;
+                Self::fit(s, false)?;
+            }
+        }
         let composer = s.getattr("composer")?;
         let ground = ground(s)?;
         let sheet = composer.getattr("comp")?;
@@ -482,6 +491,11 @@ impl Workspace {
         rec.set_item("last_issued", issued.last().map(|(r, _)| r.clone()).unwrap_or_default())?;
         let shown = s.getattr("_comparing")?.call_method1("get", (sheet.getattr("_doc_key")?, ""))?;
         rec.set_item("compare", shown)?;
+        let (set_name, made) = super::sets::record_words(s.as_any(), sheet)?;
+        rec.set_item("set_name", set_name)?;
+        rec.set_item("made", made)?;
+        // Lost ends, marked on the paper as chrome (never ink).
+        choices.set_item("lost", super::sets::lost_marks(s.as_any(), sheet, scene)?)?;
         choices.set_item("record", rec)
     }
     /// Answer the inspector's record buttons and the Q3 prompt.
@@ -945,6 +959,8 @@ impl Workspace {
                     v
                 });
             }
+            // The drawing it shows: a redraw that lands re-snaps its annotations.
+            fields.push(crate::sheet_redraw::drawn_generation(&s.getattr("view")?, &f)?.into_pyobject(py)?.into_any());
             frames.push(PyTuple::new(py, fields)?);
         }
         let sig = (
@@ -1911,6 +1927,7 @@ impl Workspace {
         for (k, method, sender) in [
             ("list", "sheet_rows", "ui_set_sheet_list"),
             ("exports", "exports", "ui_set_sheet_exports"),
+            ("sets", "set_rows", "ui_set_sheet_sets"),
         ] {
             Self::_once(s, k, &s.call_method0(method)?, &renderer.getattr(sender)?)?;
         }
@@ -2032,6 +2049,10 @@ impl Workspace {
             }
         }
         Ok(None)
+    }
+    /// The dock's Sheet set buttons (G1): Generate set…, or Update and New set….
+    fn set_rows(s: &Bound<'_, Self>) -> PyResult<Py<PyTuple>> {
+        Ok(PyTuple::new(s.py(), super::sets::rows(s.as_any())?)?.unbind())
     }
     fn exports(s: &Bound<'_, Self>) -> PyResult<Py<PyTuple>> {
         Ok(PyTuple::new(
@@ -2306,11 +2327,17 @@ impl Workspace {
                 let n = sheets.len()? as isize;
                 if n > 1 && (0..n).contains(&i) {
                     s.setattr("_pending", ("del", i))?;
+                    // A page a sheet set made stays out of it from then on (G1).
+                    let generated = !sheets.get_item(i)?.getattr("made_by")?.is_none();
                     s.setattr(
                         "_prompt",
                         (
                             format!("Delete “{}”?", sheets.get_item(i)?.getattr("name")?.str()?),
-                            "Its views, texts and dimensions go with it. Undo brings it back.",
+                            if generated {
+                                "Its views, texts and dimensions go with it. Its sheet set leaves it out from now on: Update does not make it again. Undo brings it back."
+                            } else {
+                                "Its views, texts and dimensions go with it. Undo brings it back."
+                            },
                             py.None(),
                             vec![("del", "Delete"), ("cancel", "Cancel")],
                         ),
@@ -2323,6 +2350,9 @@ impl Workspace {
             }
             "export" => Self::export(s, rest)?,
             "issue" | "rev_start" | "compare" => Self::_record_action(s, verb)?,
+            // Sheet sets (G1): the dock's Generate / Update, the inspector's Update set.
+            "sheetset" => super::sets::action(s.as_any(), rest)?,
+            "set_update" => super::sets::action(s.as_any(), "update\x1f")?,
             "follow" | "hand" | "template_update" | "template_new" => Self::_template_action(s, verb, rest)?,
             "zoom" => Self::zoom_to(s, rest)?,
             "fit" => Self::fit(s, false)?,

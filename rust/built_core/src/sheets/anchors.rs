@@ -65,6 +65,12 @@ impl Projector {
                                h: f.num("h_mm", 100.0), scale_n: f.num("scale_n", 100.0) };
         Ok((f, proj))
     }
+    /// The projector of a frame at (x, y), w × h mm at 1:`scale_n`, looking
+    /// through `cam` (a sheet set's view before its frame is in the model).
+    pub fn with(cam: Cam, x: f64, y: f64, w: f64, h: f64, scale_n: f64) -> Projector {
+        let projection = super::projection::PageProjection::for_frame(w, h, scale_n, cam.perspective.then_some(cam.fov_deg));
+        Projector { projection, perspective: cam.perspective, cam, x, y, w, h, scale_n }
+    }
     /// The direction the frame's camera looks along.
     pub fn forward(&self) -> DVec3 {
         self.cam.forward()
@@ -133,6 +139,64 @@ pub fn resnap(w: [f64; 3], wpts: &[[f64; 3]], edges: &[[[f64; 3]; 2]], tol: f64,
     }
 }
 
+/// Whether anything of a view's drawing is within `tol` of `w`: one of its
+/// points, or a spot along one of its edges.
+pub fn near(w: [f64; 3], wpts: &[[f64; 3]], edges: &[[[f64; 3]; 2]], tol: f64) -> bool {
+    let d2 = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>();
+    let t2 = tol * tol;
+    if wpts.iter().any(|p| d2(*p, w) <= t2) {
+        return true;
+    }
+    edges.iter().any(|[a, b]| {
+        let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let l2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+        let t = if l2 > 1e-18 { (((w[0] - a[0]) * ab[0] + (w[1] - a[1]) * ab[1] + (w[2] - a[2]) * ab[2]) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        d2([a[0] + t * ab[0], a[1] + t * ab[1], a[2] + t * ab[2]], w) <= t2
+    })
+}
+
+/// Bound ends (item document key, end) the follow pass last found nothing
+/// of their view's drawing near, at that world point: lost annotations
+/// whose end holds no model vertex (docs/documentation.md §1.6, the
+/// anchors' last resolution). Derived, never saved; a generation counts
+/// its changes.
+static UNRESOLVED: std::sync::Mutex<(u64, Vec<((i64, char), [f64; 3])>)> = std::sync::Mutex::new((0, Vec::new()));
+
+fn note_unresolved(key: i64, end: char, at: Option<[f64; 3]>) {
+    let mut g = UNRESOLVED.lock().unwrap_or_else(|e| e.into_inner());
+    let was = g.1.iter().position(|(k, _)| *k == (key, end));
+    let changed = match (was, at) {
+        (Some(i), Some(p)) => {
+            let same = g.1[i].1 == p;
+            g.1[i].1 = p;
+            !same
+        }
+        (Some(i), None) => {
+            g.1.remove(i);
+            true
+        }
+        (None, Some(p)) => {
+            g.1.push(((key, end), p));
+            true
+        }
+        (None, None) => false,
+    };
+    if changed {
+        g.0 += 1;
+    }
+}
+
+/// Whether the follow pass last found nothing near this bound end at `at`.
+pub fn unresolved(key: i64, end: char, at: [f64; 3]) -> bool {
+    let g = UNRESOLVED.lock().unwrap_or_else(|e| e.into_inner());
+    g.1.iter().any(|(k, p)| *k == (key, end) && *p == at)
+}
+
+/// How many times the unresolved ends changed (a cache key).
+pub fn unresolved_generation() -> u64 {
+    UNRESOLVED.lock().unwrap_or_else(|e| e.into_inner()).0
+}
+
 fn v3(v: &Bound<'_, PyAny>) -> PyResult<Option<[f64; 3]>> {
     if v.is_none() || !v.is_truthy()? {
         return Ok(None);
@@ -147,12 +211,15 @@ struct Snaps<'py> {
     get: Bound<'py, PyAny>,
     frame: Bound<'py, PyAny>,
     got: Option<(Vec<[f64; 3]>, Vec<[[f64; 3]; 2]>)>,
+    /// The view has a drawing to look in (not one still to be made).
+    drawn: bool,
 }
 
 impl Snaps<'_> {
     fn load(&mut self) -> PyResult<&(Vec<[f64; 3]>, Vec<[[f64; 3]; 2]>)> {
         if self.got.is_none() {
             let r = self.get.call1((&self.frame,))?;
+            self.drawn = !r.is_none();
             let (wpts, edges) = if r.is_none() {
                 (Vec::new(), Vec::new())
             } else {
@@ -174,7 +241,10 @@ impl Snaps<'_> {
 fn follow_point<'py>(py: Python<'py>, item: &Bound<'py, PyAny>, attr: &str, proj: &Projector, snaps: &mut Snaps<'py>,
                      follow: &Bound<'py, PyAny>, memo: &Bound<'py, PyDict>) -> PyResult<Option<[f64; 3]>> {
     let Some(w) = v3(&item.getattr(attr)?)? else { return Ok(None) };
+    let doc_key: i64 = item.getattr("_doc_key")?.extract().unwrap_or(0);
+    let end = attr.chars().next().unwrap_or('a');
     if follow.call1((item, attr))?.is_truthy()? {
+        note_unresolved(doc_key, end, None);
         return v3(&item.getattr(attr)?);
     }
     if !proj.inside(proj.page(w)) {
@@ -188,8 +258,15 @@ fn follow_point<'py>(py: Python<'py>, item: &Bound<'py, PyAny>, attr: &str, proj
         }
         None => None,
     };
-    let (wpts, edges) = snaps.load()?;
-    let (now, edge) = resnap(w, wpts, edges, proj.tol(), held);
+    let (now, edge, gone) = {
+        let (wpts, edges) = snaps.load()?;
+        let (now, edge) = resnap(w, wpts, edges, proj.tol(), held);
+        (now, edge, !near(w, wpts, edges, proj.tol()))
+    };
+    if snaps.drawn {
+        // Nothing of the view's current drawing near it: its point is gone.
+        note_unresolved(doc_key, end, gone.then_some(w));
+    }
     if let Some(e) = edge {
         memo.set_item(key, (now.to_vec(), e))?;
     }
@@ -218,7 +295,7 @@ pub fn sheet_follow_anchors<'py>(py: Python<'py>, comp: &Bound<'py, PyAny>, fram
             continue;
         }
         let (_f, proj) = Projector::of(&frame, d, false)?;
-        by_uid.push((uid, proj, Snaps { get: snaps.clone(), frame: frame.clone(), got: None }));
+        by_uid.push((uid, proj, Snaps { get: snaps.clone(), frame: frame.clone(), got: None, drawn: false }));
     }
     let mut moved = 0;
     fn bound(by_uid: &[(String, Projector, Snaps<'_>)], item: &Bound<'_, PyAny>) -> Option<usize> {

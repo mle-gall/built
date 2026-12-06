@@ -187,11 +187,22 @@ fn archive_item<'py>(item: &Bound<'py, PyAny>, anchors: bool) -> PyResult<Bound<
         for bound in types.call_method1("sheet_holds", (item,))?.try_iter()? {
             let (name, (_, hold)): (String, (Bound<'_, PyAny>, Bound<'_, PyAny>)) =
                 bound?.extract()?;
-            let saved = if hold.is_instance_of::<PyDict>() {
+            let mut saved = if hold.is_instance_of::<PyDict>() {
                 hold.clone()
             } else {
                 hold.call_method0("archive")?
             };
+            if saved.is_none() && !hold.is_none() {
+                // Its point is gone: kept as lost (what it was bound to, no
+                // vertex), so the file still reports it.
+                let binding = hold.getattr("binding")?;
+                let lost = PyDict::new(py);
+                lost.set_item("kind", binding.getattr("kind")?)?;
+                lost.set_item("path", binding.getattr("path")?)?;
+                lost.set_item("vertices", PyList::empty(py))?;
+                lost.set_item("lost", true)?;
+                saved = lost.into_any();
+            }
             if saved.is_none() {
                 continue;
             }

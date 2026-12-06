@@ -485,12 +485,7 @@ pub(crate) fn items(py: Python<'_>, scene: Option<&Bound<'_, PyAny>>, kinds: &[&
                 row["hex"] = json!(hex_of(&e.data["face_color"]));
             }
             "recipes" => {
-                // Nothing to apply: a recipe is read by Generate set; Copy
-                // to… keeps it in the model. (A schedule is placed on the
-                // sheet in front.)
-                let mut v = verbs.clone();
-                v.retain(|x| *x != "apply");
-                row["verbs"] = json!(v);
+                // Use is Generate set (its pages in the Sheets workspace).
             }
             _ => {}
         }
@@ -841,6 +836,12 @@ fn apply(ctx: &Bound<'_, PyAny>, item: &Bound<'_, PyAny>, kind: &str, entry: &st
             let key: String = item.get_item("key")?.extract()?;
             cs(py)?.call_method1("close", (&win,))?;
             super::schedules::place_on_sheet(&win, &key, &entry.name)?;
+        }
+        "recipes" => {
+            // Generate set: its pages in the Sheets workspace, one undo step.
+            cs(py)?.call_method1("close", (&win,))?;
+            let value = serde_json::to_value(entry).map_err(|e| err(e.to_string()))?;
+            crate::sheet_workspace::generate_set(&win, &value)?;
         }
         _ => flash(ctx, "This kind is used from its own tool")?,
     }
