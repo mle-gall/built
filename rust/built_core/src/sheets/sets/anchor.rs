@@ -367,6 +367,18 @@ pub fn lost_items<'p>(scene: &Obj<'p>, sheet: &Obj<'p>) -> PyResult<Vec<(Obj<'p>
                     ends.push(if name == "a" { "a" } else { "b" });
                 }
             }
+            // An end bound to a point of its view's drawing (a section's
+            // corner: no model vertex) is lost when the view's current
+            // drawing has nothing near it (the follow pass's last resolution).
+            let key: i64 = item.getattr("_doc_key")?.extract().unwrap_or(0);
+            for (name, end) in [("a_world", 'a'), ("b_world", 'b')] {
+                let Some(p) = item.getattr_opt(name)?.filter(|v| v.is_truthy().unwrap_or(false)) else { continue };
+                let p: Vec<f64> = p.extract()?;
+                let word = if end == 'a' { "a" } else { "b" };
+                if p.len() >= 3 && !ends.contains(&word) && crate::sheets::anchors::unresolved(key, end, [p[0], p[1], p[2]]) {
+                    ends.push(word);
+                }
+            }
             if !ends.is_empty() {
                 out.push((item, ends));
             }
@@ -407,6 +419,13 @@ pub fn sheet_lost_annotations<'p>(scene: &Obj<'p>) -> PyResult<Bound<'p, PyList>
         }
     }
     Ok(out)
+}
+
+/// How many times the follow pass's unresolved ends changed (a cache key
+/// for the lost marks and the status).
+#[pyfunction]
+pub fn sheet_lost_generation() -> u64 {
+    crate::sheets::anchors::unresolved_generation()
 }
 
 /// The page points (mm) of `sheet`'s lost ends, for the paper's red marks.

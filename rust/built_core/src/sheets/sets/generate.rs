@@ -934,6 +934,13 @@ pub fn sheet_set_generate<'p>(history: &Obj<'p>, recipe: Option<&Obj<'p>>, set: 
     out.set_item("made", run.new_sheets.len())?;
     out.set_item("updated", run.updated)?;
     out.set_item("left_out", p.newly_left_out.iter().map(|(a, b)| (a.clone(), b.clone())).collect::<Vec<_>>())?;
+    // The pages left out in words (`Plans · Level 1`), for what a window says.
+    let rule_names: HashMap<&str, &str> = recipe.rules.iter().map(|r| (r.key.as_str(), r.name.as_str())).collect();
+    let mut left_words = Vec::new();
+    for (rule, object) in &p.newly_left_out {
+        left_words.push(format!("{} · {}", rule_names.get(rule.as_str()).copied().unwrap_or(rule), object_label(&scene, object)?));
+    }
+    out.set_item("left_out_words", left_words)?;
     out.set_item("waiting", run.waiting)?;
     out.set_item("notes", notes)?;
     let uids: Vec<String> = run.new_sheets.iter().map(|s| s.getattr("uid").and_then(|u| u.extract())).collect::<PyResult<_>>()?;
@@ -965,8 +972,18 @@ pub fn sheet_made_by_words(scene: &Obj<'_>, sheet: &Obj<'_>) -> PyResult<(String
         .find(|r| r["key"].as_str() == Some(rule.as_str()))
         .and_then(|r| r["name"].as_str().filter(|n| !n.is_empty()))
         .unwrap_or(&rule).to_owned();
-    let object = text(&made_by["object"]);
-    let (kind, k) = object.split_once(':').unwrap_or(("", object.as_str()));
+    // Every view the page was made with (a page of two façades names both).
+    let mut objects: Vec<String> = made_by["views"].as_array().into_iter().flatten().filter_map(J::as_str).map(str::to_owned).collect();
+    if objects.len() < 2 {
+        objects = vec![text(&made_by["object"])];
+    }
+    let labels = objects.iter().map(|o| object_label(scene, o)).collect::<PyResult<Vec<_>>>()?;
+    Ok((name, format!("{rule_name} · {}", labels.join(" · "))))
+}
+
+/// A page's or view's object in words: `storey:L0` → `Ground`.
+pub fn object_label(scene: &Obj<'_>, object: &str) -> PyResult<String> {
+    let (kind, k) = object.split_once(':').unwrap_or(("", object));
     let (k, more) = k.split_once('#').map_or((k, None), |(a, b)| (a, Some(b)));
     let mut label = if kind == "schedule" {
         tpl::library(scene)?["schedules"][k]["name"].as_str().unwrap_or(k).to_owned()
@@ -977,7 +994,7 @@ pub fn sheet_made_by_words(scene: &Obj<'_>, sheet: &Obj<'_>) -> PyResult<(String
     if let Some(n) = more {
         label = format!("{label} ({n})");
     }
-    Ok((name, format!("{rule_name} · {label}")))
+    Ok(label)
 }
 
 /// The model's sheet sets: `[{key, name, rules, pages, left_out}]`.

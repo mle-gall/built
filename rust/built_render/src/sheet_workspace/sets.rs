@@ -75,13 +75,15 @@ pub(super) fn lost_marks(ws: &Obj<'_>, sheet: &Obj<'_>, scene: &Obj<'_>) -> PyRe
     if sheet.is_none() {
         return Ok(Vec::new());
     }
-    let sig = (scene.getattr("version")?, sheet.getattr("_doc_key")?, sheet.call_method0("all_items")?.len()?).into_pyobject(py)?;
+    let core = py.import("built_core")?;
+    let sig = (scene.getattr("version")?, sheet.getattr("_doc_key")?, sheet.call_method0("all_items")?.len()?,
+               core.call_method0("sheet_lost_generation")?).into_pyobject(py)?;
     if let Some(c) = ws.getattr_opt("_lost_marks")?.filter(|c| !c.is_none()) {
         if c.get_item(0)?.eq(&sig)? {
             return c.get_item(1)?.extract();
         }
     }
-    let marks: Vec<(f64, f64)> = py.import("built_core")?.call_method1("sheet_lost_marks", (scene, sheet))?.extract()?;
+    let marks: Vec<(f64, f64)> = core.call_method1("sheet_lost_marks", (scene, sheet))?.extract()?;
     ws.setattr("_lost_marks", (sig, marks.clone()))?;
     Ok(marks)
 }
@@ -137,7 +139,7 @@ fn report(ws: &Obj<'_>, reply: &Obj<'_>, name: &str) -> PyResult<()> {
     let made: usize = reply.get_item("made")?.extract()?;
     let updated: Vec<String> = reply.get_item("updated")?.extract()?;
     let waiting: Vec<String> = reply.get_item("waiting")?.extract()?;
-    let left: Vec<(String, String)> = reply.get_item("left_out")?.extract()?;
+    let left: Vec<String> = reply.get_item("left_out_words")?.extract()?;
     let mut words = Vec::new();
     if made > 0 {
         words.push(tr(py, if made == 1 { "1 page made" } else { "{n} pages made" })?.replace("{n}", &made.to_string()));
@@ -146,14 +148,13 @@ fn report(ws: &Obj<'_>, reply: &Obj<'_>, name: &str) -> PyResult<()> {
         words.push(tr(py, "{numbers} brought up to date")?.replace("{numbers}", &updated.join(", ")));
     }
     if !left.is_empty() {
-        words.push(tr(py, if left.len() == 1 { "1 page deleted by hand stays left out" } else { "{n} pages deleted by hand stay left out" })?
-            .replace("{n}", &left.len().to_string()));
+        words.push(tr(py, "{pages}: deleted by hand, left out from now on")?.replace("{pages}", &left.join(", ")));
     }
     if !waiting.is_empty() {
         words.push(tr(py, "{numbers} issued: they wait for their next revision")?.replace("{numbers}", &waiting.join(", ")));
     }
     if words.is_empty() {
-        words.push(tr(py, "Nothing to change: every page is as its recipe makes it")?);
+        words.push(tr(py, "every page is up to date")?);
     }
     let notes: Vec<String> = reply.get_item("notes")?.extract()?;
     let mut text = format!("{name}: {}", words.join(" · "));

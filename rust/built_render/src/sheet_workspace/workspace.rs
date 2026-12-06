@@ -950,6 +950,8 @@ impl Workspace {
                     v
                 });
             }
+            // The drawing it shows: a redraw that lands re-snaps its annotations.
+            fields.push(crate::sheet_redraw::drawn_generation(&s.getattr("view")?, &f)?.into_pyobject(py)?.into_any());
             frames.push(PyTuple::new(py, fields)?);
         }
         let sig = (
@@ -2316,11 +2318,17 @@ impl Workspace {
                 let n = sheets.len()? as isize;
                 if n > 1 && (0..n).contains(&i) {
                     s.setattr("_pending", ("del", i))?;
+                    // A page a sheet set made stays out of it from then on (G1).
+                    let generated = !sheets.get_item(i)?.getattr("made_by")?.is_none();
                     s.setattr(
                         "_prompt",
                         (
                             format!("Delete “{}”?", sheets.get_item(i)?.getattr("name")?.str()?),
-                            "Its views, texts and dimensions go with it. Undo brings it back.",
+                            if generated {
+                                "Its views, texts and dimensions go with it. Its sheet set leaves it out from now on: Update does not make it again. Undo brings it back."
+                            } else {
+                                "Its views, texts and dimensions go with it. Undo brings it back."
+                            },
                             py.None(),
                             vec![("del", "Delete"), ("cancel", "Cancel")],
                         ),

@@ -46,8 +46,9 @@ def entry(kind, id, name, data):
 
 
 def building():
-    """Two storeys of four box walls (ground 0–3 m, level 1 3–6 m), a door
-    and a window in the ground's south wall, a window upstairs."""
+    """Two storeys of four box walls (ground 0–3 m, level 1 3–6 m), a free
+    column in the ground floor, a door and a window in the ground's south
+    wall, a window upstairs."""
     scene = Scene()
     h = History(scene)
     walls = {}
@@ -56,6 +57,8 @@ def building():
         walls["N", level] = box(scene, f"North {level}", "IfcWall", (8, .2, 3), (0, 5.8, z))
         walls["W", level] = box(scene, f"West {level}", "IfcWall", (.2, 5.6, 3), (0, .2, z))
         walls["E", level] = box(scene, f"East {level}", "IfcWall", (.2, 5.6, 3), (7.8, .2, z))
+    # A column standing free in the ground floor's room.
+    walls["C", "L0"] = box(scene, "Column", "IfcColumn", (.4, .4, 3), (3.8, 2.8, 0))
     scene.plugin_data["bim_registry"] = {"storeys": {"L0": {"name": "Ground", "elevation": 0.0},
                                                      "L1": {"name": "Level 1", "elevation": 3.0}}}
     door = hosted(h, scene, walls["S", "L0"], row(DOOR), "900x2100", 1.0)
@@ -99,8 +102,9 @@ def test_generate_makes_the_recipes_pages_in_one_undo_step():
     assert (frame.template, frame.target, frame.gen) == ("plan", {"kind": "storey", "key": "L0"},
                                                          {"rule": "plans", "source": "storey:L0"})
     assert frame.scale_n == 100.0 and frame.show_title
-    # Two façades to a page, each its own view.
+    # Two façades to a page, each its own view; the record names both.
     assert [f.target["key"] for f in sheet(b, "A-201").frames] == ["N", "E"]
+    assert core.sheet_made_by_words(b.scene, sheet(b, "A-201")) == ("Permit set", "Elevations · North façade · East façade")
     # The model keeps the recipe, its templates, and what the set made.
     state = b.scene.plugin_data["built.sheet_sets"][key]
     assert state["name"] == "Permit set" and state["recipe"]["rules"][0]["key"] == "plans"
@@ -162,6 +166,7 @@ def test_a_page_deleted_by_hand_stays_left_out():
     b.h.execute(RemoveSheetCommand(sheet(b, "A-102")))
     reply = run(b.h, "sheet_set_update", set=key)
     assert reply["left_out"] == [("plans", "storey:L1")] and reply["made"] == 0
+    assert reply["left_out_words"] == ["Plans · Level 1"]
     assert "A-102" not in [n for n, _ in numbers(b)]
     assert b.scene.plugin_data["built.sheet_sets"][key]["left_out"] == [["plans", "storey:L1"]]
     # And on every run after.
@@ -266,6 +271,49 @@ def test_an_erased_anchor_point_gives_a_lost_item_on_the_paper_in_problems_and_h
     load_into(back, path)
     page = next(c for c in back.compositions if c.number == "A-101")
     assert core.sheet_lost_count(page, back) == 1
+
+
+def settle(view, rounds=800):
+    import time
+    from built_render import sheet_frames
+    for _ in range(rounds):
+        if not sheet_frames._redraw_tick(view):
+            return
+        time.sleep(0.005)
+
+
+def test_an_end_on_a_section_corner_is_lost_when_the_view_no_longer_draws_anything_there():
+    """The Dimension tool binds a plan's cut corners: points of the view's
+    drawing, not model vertices. Such an end is lost when the view's
+    current drawing has nothing near where it was."""
+    from built_core.camera import OrbitCamera
+    from built_render import sheet_frames
+    b = building()
+    generate(b)
+    ground = sheet(b, "A-101")
+    frame = ground.frames[0]
+    view = SimpleNamespace(source_viewport=SimpleNamespace(scene=b.scene, camera=OrbitCamera(), history=b.h),
+                           window=lambda: None)
+    settle(view)
+    # The column's corners at the cut height (1.2 m): no vertex there.
+    item = core.sheet_new_cota(ground, (200.0, 100.0), (204.0, 100.0), 5.0, "h", b.scene)
+    item.anchor_uid = frame.uid
+    item.a_world = [3.8, 2.8, 1.2]
+    item.b_world = [4.2, 2.8, 1.2]
+    b.h.execute(SheetCommand(AddItemCommand(ground, item)))
+    assert not sheet_frames.capture_hold(b.scene, item, "a_world"), "no vertex stands at a cut corner"
+    memo, holds = {}, {}
+    sheet_frames.follow_anchors(view.source_viewport, ground, memo, holds)
+    assert core.sheet_lost_count(ground, b.scene) == 0
+    run(b.h, "delete_placements", placements=[b.walls["C", "L0"].uid])
+    settle(view)
+    sheet_frames.follow_anchors(view.source_viewport, ground, memo, holds)
+    assert core.sheet_lost_count(ground, b.scene) == 1
+    assert sorted(dict(core.sheet_lost_annotations(b.scene)[0])["ends"]) == ["a", "b"]
+    b.h.undo()
+    settle(view)
+    sheet_frames.follow_anchors(view.source_viewport, ground, memo, holds)
+    assert core.sheet_lost_count(ground, b.scene) == 0
 
 
 # ---- Recipes ---------------------------------------------------------------------------

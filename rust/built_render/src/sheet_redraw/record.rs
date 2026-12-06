@@ -252,7 +252,8 @@ pub fn sheet_status<'p>(view: &Obj<'p>, sheet: &Obj<'p>) -> PyResult<Bound<'p, P
         // A placed schedule waiting for a change to settle is pending too.
         let mut pending = core.call_method1("sheet_schedules_pending", (sheet,))?.is_truthy()?;
         let tables: u64 = core.call_method0("sheet_schedules_generation")?.extract()?;
-        let mut sig = format!("{}:{tables}:{state_word}:{rev}:{drawn}", scene.getattr("version")?.extract::<i64>()?);
+        let lost_gen: u64 = core.call_method0("sheet_lost_generation")?.extract()?;
+        let mut sig = format!("{}:{tables}:{state_word}:{rev}:{drawn}:{lost_gen}", scene.getattr("version")?.extract::<i64>()?);
         for f in sheet.getattr("frames")?.try_iter()? {
             let f = f?;
             let k = cache.observe(&f)?;

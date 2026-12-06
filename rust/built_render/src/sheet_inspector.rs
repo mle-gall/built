@@ -470,6 +470,11 @@ pub fn sections(doc: &Snapshot, selection: &[u64]) -> (String, Vec<(String, Vec<
             let mut rows: Vec<(String, String)> = catalogue(&item.kind).iter()
                 .filter(|r| !(targeted && r.0 == "view_key"))
                 .filter_map(|r| row(doc, &owner, fields, r)).collect();
+            // Made by its sheet set (G1): Update makes it again; what is
+            // moved by hand stays where it was put.
+            if fields["gen"].as_object().is_some_and(|g| !g.is_empty()) {
+                rows.insert(0, (crate::ui::tr("Made by"), crate::ui::tr("Its sheet set · Update makes it again, keeping what you move")));
+            }
             if item.kind == "frame" {
                 return (crate::ui::tr(title_of(&item.kind)), vec![(String::new(), rows), template_section(doc, &owner, fields)]);
             }

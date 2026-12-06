@@ -696,6 +696,15 @@ fn packed_bounds(view: &Obj<'_>) -> Option<[[f64; 3]; 2]> {
     Some(bounds)
 }
 
+/// The generation of the drawing a frame shows now (None: not drawn yet):
+/// what follows its drawing (the annotations' re-snap) runs again when it moves.
+pub fn drawn_generation(view: &Obj<'_>, f: &Obj<'_>) -> PyResult<Option<u64>> {
+    let c = state(view)?;
+    let mut cache = c.borrow_mut();
+    let k = cache.observe(f)?;
+    Ok(cache.frames.get(&k).and_then(|e| e.drawn))
+}
+
 pub fn raster<'p>(view: &Obj<'p>, f: &Obj<'p>) -> PyResult<(Option<u64>, Option<Obj<'p>>, bool)> {
     let c = state(view)?;
     let mut cache = c.borrow_mut();

@@ -874,6 +874,14 @@ impl<'a, 'py> Row<'a, 'py> {
             }
             self.select(found.try_iter()?)?;
             win.call_method0("_on_zoom_selection")?;
+        } else if self.is(&["exportsheet"]) {
+            // A lost annotation: its sheet, where the paper marks it.
+            for (i, sheet) in scene.getattr("compositions")?.try_iter()?.enumerate() {
+                if sheet?.getattr("uid")?.extract::<String>()? == rk {
+                    win.call_method1("_show_sheet", (i,))?;
+                    break;
+                }
+            }
         } else if self.is(&["exportstatus"]) {
             self.core("patch_record_field", loads(py, &rk)?.cast_into()?)?;
             self.changed()?;

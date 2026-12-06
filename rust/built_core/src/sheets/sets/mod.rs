@@ -14,6 +14,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(generate::sheet_made_by_words, m)?)?;
     m.add_function(wrap_pyfunction!(anchor::sheet_lost_annotations, m)?)?;
     m.add_function(wrap_pyfunction!(anchor::sheet_lost_marks, m)?)?;
+    m.add_function(wrap_pyfunction!(anchor::sheet_lost_generation, m)?)?;
     m.add_function(wrap_pyfunction!(set_recipe_check, m)?)?;
     m.add_function(wrap_pyfunction!(set_recipe_plain, m)?)?;
     Ok(())
