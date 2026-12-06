@@ -335,6 +335,8 @@ fn record_sections(doc: &Snapshot) -> Vec<(String, Vec<(String, String)>)> {
             // An issued sheet starts its next revision before it changes.
             "issue" => state != "issued",
             "rev_start" => state == "issued",
+            // Update set is the Record's own row, not a revision action.
+            "set_update" => false,
             _ => state == "open" && rec["last_issued"].as_str().is_some_and(|r| !r.is_empty()),
         };
         if offered {
@@ -716,6 +718,19 @@ mod tests {
         let (_, secs) = sections(&page("open", "P01"), &[]);
         assert!(secs[1].1.contains(&("Status".into(), "Showing P01 as issued".into())));
         assert_eq!(edit(&d, "sheet:number", "A-102").unwrap(), "sheet\u{1f}{\"number\":\"A-102\"}");
+        // A page a sheet set made: the set's name, what made it in words, Update set.
+        let made = Snapshot::parse(r#"{"key":7,"size":[420,297],"margin":10,"border":{"on":false},"guides":{"v":[],"h":[]},
+            "fields":{"name":"Ground plan","number":"A-101","set":"k1","made_by":{"rule":"plans","object":"storey:L0"},"revisions":[]},
+            "choices":{"record":{"word":"Up to date","state":"never","next":"P01","set_name":"Permit set","made":"Plans · Ground","lost":0}},
+            "items":[]}"#).unwrap();
+        let (_, secs) = sections(&made, &[]);
+        let record = &secs[1].1;
+        assert!(record.contains(&("Set".into(), "Permit set".into())));
+        assert!(record.contains(&("Made by".into(), "Plans · Ground".into())));
+        assert!(record.iter().any(|(l, v)| l == "Update set" && v.ends_with("sheet:set_update")));
+        assert_eq!(edit(&made, "sheet:set_update", "").unwrap(), "set_update\u{1f}sheet");
+        let buttons: Vec<&str> = secs[2].1.iter().filter(|(_, v)| v.contains("button")).map(|(l, _)| l.as_str()).collect();
+        assert_eq!(buttons, ["Issue P01…"]);
     }
 
     #[test]
