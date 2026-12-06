@@ -981,6 +981,81 @@ pub fn sheet_made_by_words(scene: &Obj<'_>, sheet: &Obj<'_>) -> PyResult<(String
     Ok((name, format!("{rule_name} · {}", labels.join(" · "))))
 }
 
+/// The parts of a page's *Made by* (the sheet inspector's record): the
+/// set's name, the rule's name, what it makes a page for (`storey`,
+/// `facade`, `plane`, `schedule`) and its objects in words. `None` for a
+/// hand sheet.
+#[pyfunction]
+pub fn sheet_made_by_parts(scene: &Obj<'_>, sheet: &Obj<'_>) -> PyResult<Option<(String, String, String, Vec<String>)>> {
+    let made_by = plain(&sheet.getattr("made_by")?)?;
+    if !made_by.is_object() {
+        return Ok(None);
+    }
+    let key: String = sheet.getattr("set")?.extract()?;
+    let sets = sets_of(scene)?;
+    let set = &sets[&key];
+    let name = set["name"].as_str().map(str::to_owned).unwrap_or(key);
+    let rule = text(&made_by["rule"]);
+    let found = set["recipe"]["rules"].as_array().into_iter().flatten().find(|r| r["key"].as_str() == Some(rule.as_str()));
+    let rule_name = found.and_then(|r| r["name"].as_str().filter(|n| !n.is_empty())).unwrap_or(&rule).to_owned();
+    let kind = found.and_then(|r| r["for_each"]["kind"].as_str()).unwrap_or("").to_owned();
+    let mut objects: Vec<String> = made_by["views"].as_array().into_iter().flatten().filter_map(J::as_str).map(str::to_owned).collect();
+    if objects.len() < 2 {
+        objects = vec![text(&made_by["object"])];
+    }
+    let labels = objects.iter().map(|o| object_label(scene, o)).collect::<PyResult<Vec<_>>>()?;
+    Ok(Some((name, rule_name, kind, labels)))
+}
+
+/// What Update would change in each set, without changing anything (the
+/// register's banner): `[{key, name, new: [page words], gone: [page words]}]`
+/// for the sets whose recipe now asks for pages it has not made (a storey
+/// or a plane added) or finds pages deleted by hand it does not yet leave out.
+#[pyfunction]
+pub fn sheet_set_pending<'p>(scene: &Obj<'p>) -> PyResult<Bound<'p, PyList>> {
+    let py = scene.py();
+    let out = PyList::empty(py);
+    let sets = sets_of(scene)?;
+    let Some(all) = sets.as_object().filter(|m| !m.is_empty()) else { return Ok(out) };
+    let lib = tpl::library(scene)?;
+    let (storeys, planes) = tpl::model_targets(scene)?;
+    let mut tags: Vec<(String, String)> = Vec::new();
+    for ly in scene.getattr("layers")?.try_iter()? {
+        let ly = ly?;
+        tags.push((ly.getattr("key")?.str()?.to_string(), ly.getattr("name")?.str()?.to_string()));
+    }
+    let schedules: Vec<(String, String)> = lib["schedules"].as_object().into_iter().flatten()
+        .map(|(id, e)| (id.clone(), e["name"].as_str().unwrap_or(id).to_owned())).collect();
+    let mut existing: HashMap<String, Vec<Existing>> = HashMap::new();
+    for sheet in scene.getattr("compositions")?.try_iter()? {
+        let sheet = sheet?;
+        let made_by = plain(&sheet.getattr("made_by")?)?;
+        if !made_by.is_object() {
+            continue;
+        }
+        existing.entry(sheet.getattr("set")?.extract()?).or_default().push(Existing {
+            uid: sheet.getattr("uid")?.extract()?, rule: text(&made_by["rule"]), object: text(&made_by["object"]) });
+    }
+    for (key, state) in all {
+        let Ok(recipe) = Recipe::parse(&state["recipe"]) else { continue };
+        let targets = |rule: &Rule| of_kind(&rule.kind, &storeys, &planes, &schedules, &rule.tag, &tags, &rule.items);
+        let p = plan(&recipe, targets, existing.get(key).map_or(&[][..], Vec::as_slice), &pairs(&state["made"]), &pairs(&state["left_out"]));
+        let new: Vec<String> = p.pages.iter().filter(|pg| pg.existing.is_none())
+            .map(|pg| object_label(scene, &pg.object)).collect::<PyResult<_>>()?;
+        let gone: Vec<String> = p.newly_left_out.iter().map(|(_, o)| object_label(scene, o)).collect::<PyResult<_>>()?;
+        if new.is_empty() && gone.is_empty() {
+            continue;
+        }
+        let d = PyDict::new(py);
+        d.set_item("key", key)?;
+        d.set_item("name", if text(&state["name"]).is_empty() { recipe.name.clone() } else { text(&state["name"]) })?;
+        d.set_item("new", new)?;
+        d.set_item("gone", gone)?;
+        out.append(d)?;
+    }
+    Ok(out)
+}
+
 /// A page's or view's object in words: `storey:L0` → `Ground`.
 pub fn object_label(scene: &Obj<'_>, object: &str) -> PyResult<String> {
     let (kind, k) = object.split_once(':').unwrap_or(("", object));

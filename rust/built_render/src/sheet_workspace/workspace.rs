@@ -494,6 +494,7 @@ impl Workspace {
         let (set_name, made) = super::sets::record_words(s.as_any(), sheet)?;
         rec.set_item("set_name", set_name)?;
         rec.set_item("made", made)?;
+        rec.set_item("made_parts", core.call_method1("sheet_made_by_parts", (scene, sheet))?)?;
         // Lost ends, marked on the paper as chrome (never ink).
         choices.set_item("lost", super::sets::lost_marks(s.as_any(), sheet, scene)?)?;
         choices.set_item("record", rec)
@@ -636,6 +637,14 @@ impl Workspace {
                 kw.set_item("from_frame", &frame)?;
                 "view_template_edit"
             }
+            // A rule of the template the view follows (its dimensions):
+            // every view following it changes, in one step.
+            "template_rule" => {
+                kw.del_item("frame")?;
+                kw.set_item("template", frame.getattr("template")?)?;
+                kw.set_item("changes", to_py(&args["changes"])?)?;
+                "view_template_edit"
+            }
             _ => "view_template_new",
         };
         let reply = py.import("built_core.command_protocol")?.getattr("run")?
@@ -649,6 +658,10 @@ impl Workspace {
                         Some(if n == 1 { tr("Template updated: 1 view follows it")? } else { tr("Template updated: {n} views follow it")?.replace("{n}", &n.to_string()) })
                     }
                     "template_new" => Some(tr("Saved as a view template: this view follows it")?),
+                    "template_rule" => {
+                        let n: usize = r.get_item("frames").ok().and_then(|v| v.extract().ok()).unwrap_or(0);
+                        Some(if n == 1 { tr("Template changed: 1 view follows it")? } else { tr("Template changed: {n} views follow it")?.replace("{n}", &n.to_string()) })
+                    }
                     _ => None,
                 };
                 if let Some(text) = said {
@@ -1968,77 +1981,10 @@ impl Workspace {
         }
         Ok(groups.unbind())
     }
-    fn sheet_rows(s: &Bound<'_, Self>) -> PyResult<Py<PyTuple>> {
-        let composer = s.getattr("composer")?;
-        let cur = composer.getattr("comp")?;
-        let mut rows = vec![];
-        for c in composer
-            .call_method0("_scene")?
-            .getattr("compositions")?
-            .try_iter()?
-        {
-            let c = c?;
-            let mut n = 0;
-            for k in [
-                "frames",
-                "texts",
-                "images",
-                "scalebars",
-                "nortes",
-                "leyendas",
-                "shapes",
-                "cotas",
-                "cotas_ang",
-                "cotas_rad",
-                "etiquetas",
-                "perfiles",
-                "niveles",
-                "llamadas",
-                "schedules",
-            ] {
-                if let Some(items) = c.getattr(k).ok().filter(|i| !i.is_none()) {
-                    n += items.len()?;
-                }
-            }
-            n += usize::from(c.getattr("cajetin").is_ok_and(|v| !v.is_none()));
-            let shape = if c.getattr("landscape")?.is_truthy()? {
-                "▭"
-            } else {
-                "▯"
-            };
-            // Number and title; the revision and status after the paper
-            // (docs/documentation.md §6, the register; its tree is U1).
-            let number: String = c.getattr("number")?.extract().unwrap_or_default();
-            let title = c.getattr("name")?.str()?.to_string();
-            let name = if number.is_empty() { title } else { format!("{number}  {title}") };
-            let mut sub = format!("{} {shape} · {n} {}", c.getattr("paper")?.str()?, crate::settings_rows::tr(s.py(), if n == 1 { "item" } else { "items" })?);
-            let view = s.getattr("view")?;
-            if !view.is_none() {
-                if let Ok(st) = crate::sheet_redraw::record::sheet_status(&view, &c) {
-                    let rev: String = st.as_any().get_item("rev")?.extract()?;
-                    let key: String = st.as_any().get_item("key")?.extract()?;
-                    if !rev.is_empty() && key != "changed" {
-                        // The revision says more than the item count here.
-                        sub = format!("{} {shape} · {rev}", c.getattr("paper")?.str()?);
-                    } else if key == "changed" {
-                        // "Changed since P02" names the revision already.
-                        sub = format!("{} {shape}", c.getattr("paper")?.str()?);
-                    }
-                    if st.as_any().get_item("missing")?.is_truthy()? {
-                        sub.push_str(&format!(" · {}", crate::settings_rows::tr(s.py(), "Issued drawing missing")?));
-                    } else if key != "up_to_date" {
-                        let word: String = st.as_any().get_item("word")?.extract()?;
-                        let word = match word.strip_prefix("Changed since ") {
-                            Some(r) => crate::settings_rows::tr(s.py(), "Changed since {rev}")?.replace("{rev}", r),
-                            None => crate::settings_rows::tr(s.py(), &word)?,
-                        };
-                        sub.push_str(&format!(" · {word}"));
-                    }
-                }
-            }
-            rows.push((name, sub, c.is(&cur)));
-        }
-        Ok(PyTuple::new(s.py(), rows)?.unbind())
+    /// The register in the dock (sheets by set, statuses, views): JSON
+    /// for ui/sheets.rs (docs/documentation.md §6; register.rs).
+    fn sheet_rows(s: &Bound<'_, Self>) -> PyResult<String> {
+        super::register::register(s.as_any())
     }
     fn _frame(s: &Bound<'_, Self>) -> PyResult<Option<Py<PyAny>>> {
         let sel = Self::_selected_models(s)?.into_bound(s.py());
@@ -2294,6 +2240,14 @@ impl Workspace {
             "open" => {
                 comp.call_method1("show_sheet", (rest.parse::<isize>()?,))?;
             }
+            // The register's banner: the next sheet changed since its issue.
+            "changed" => {
+                let ids: Vec<isize> = rest.split(',').filter_map(|i| i.parse().ok()).collect();
+                let at = sheets.call_method1("index", (comp.getattr("comp")?,)).and_then(|v| v.extract::<isize>()).unwrap_or(-1);
+                if let Some(next) = ids.iter().find(|i| **i > at).or(ids.first()) {
+                    comp.call_method1("show_sheet", (*next,))?;
+                }
+            }
             "add" => Self::_add_sheet(s)?,
             "dup" => Self::_duplicate_sheet(s, rest.parse()?)?,
             "rename" => {
@@ -2353,7 +2307,13 @@ impl Workspace {
             // Sheet sets (G1): the dock's Generate / Update, the inspector's Update set.
             "sheetset" => super::sets::action(s.as_any(), rest)?,
             "set_update" => super::sets::action(s.as_any(), "update\x1f")?,
-            "follow" | "hand" | "template_update" | "template_new" => Self::_template_action(s, verb, rest)?,
+            "follow" | "hand" | "template_update" | "template_new" | "template_rule" => Self::_template_action(s, verb, rest)?,
+            // The Library's view templates (a view's template: Edit), its title blocks.
+            "template_library" | "titleblock_library" => {
+                let kind = if verb == "template_library" { "scenes" } else { "title_blocks" };
+                py.import("built_render")?.getattr("wgpu_library")?.call_method1("open_library", (host_window(s)?, kind))?;
+            }
+            "titleblock_add" => Self::use_titleblock(s, &PyDict::new(py))?,
             "zoom" => Self::zoom_to(s, rest)?,
             "fit" => Self::fit(s, false)?,
             _ => {

@@ -391,8 +391,9 @@ def test_the_register_row_and_the_store_option(win):
     _act(host, "issue\x1fsheet")
     _act(host, "answer\x1fissue\x1f")
     host.view.draw_frame()
-    rows = ws.sheet_rows()
-    assert rows[0][0].startswith(comp.number) and "P01" in rows[0][1]
+    import json
+    row = json.loads(ws.sheet_rows())["groups"][0]["sheets"][0]
+    assert row["number"] == comp.number and row["rev"] == "P01"
     _, menu = ws.cluster()
     sheet_menu = dict(menu)["Sheet"]
     store = next(i for i in sheet_menu if i[1] == "Issued drawings in folder")

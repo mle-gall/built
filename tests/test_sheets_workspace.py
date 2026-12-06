@@ -349,9 +349,11 @@ def test_sheet_list_add_duplicate_rename_reorder_delete(host):
     assert len(comps) == 2
     _act(host, "open\x1f0")
     assert ws.composer.comp is comps[0]
-    rows = host.view.renderer.last("ui_set_sheet_list")[0]
-    # The register row: number, then title (docs/documentation.md §6).
-    assert rows[0][0] == f"{comps[0].number}  {first}" and rows[0][2] is True
+    import json
+    reg = json.loads(host.view.renderer.last("ui_set_sheet_list")[0])
+    # The register row: number, title, current (docs/documentation.md §6).
+    row = reg["groups"][0]["sheets"][0]
+    assert (row["number"], row["title"], row["current"]) == (comps[0].number, first, True)
 
 
 # ---- the inspector (built_render sheet_inspector.rs) --------------------------------

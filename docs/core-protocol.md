@@ -192,6 +192,8 @@ an undo snapshot or materialises a store.
 | `sheet_schedules_sync` | `scene`, `history?`, `settle`, `force` | Brings placed schedules up to date: issued parts installed from their sheet's issue, tables touched by the feed made again once the change settles (300 ms). Answers `(changed, pending)`. A window calls it every frame |
 | `sheet_sets` | `scene` | The model's sheet sets: `[{key, name, rules, pages, left_out}]` |
 | `sheet_made_by_words` | `scene`, `sheet` | `(set name, "Rule · target")` for the sheet record (empty: not in a set, a hand sheet) |
+| `sheet_made_by_parts` | `scene`, `sheet` | `(set name, rule name, for-each kind, [object words])` for the record's *Made by* sentence; `None` for a hand sheet |
+| `sheet_set_pending` | `scene` | What Update would change, without changing anything: `[{key, name, new: [page words], gone: [page words]}]` for each set whose recipe asks for pages it has not made or finds pages deleted by hand (the register's banner) |
 | `set_recipe_check` / `set_recipe_plain` | `data` (JSON) / — | `None` when a set recipe reads, else its problem / the plain recipe (plans per storey, façades two to a page, sections) as JSON |
 | `sheet_lost_annotations` | `scene` | Hand annotations whose model point is gone (docs/documentation.md §1.6): `[{sheet, number, title, item, kind, ends, at}]`; Problems and the Handover check read it |
 | `sheet_lost_marks` / `sheet_lost_count` | `scene, sheet` / `sheet, scene?` | The page points of a sheet's lost ends (the paper's red marks) / how many of its annotations are lost (bound to a view no longer on the sheet, or, with the model, to a point that is gone) |
