@@ -203,7 +203,7 @@ const TYPES: [(&str, &str, &str); 9] = [
     ("scenes", "Apply to this view", "No view templates yet: Save view as template… keeps this view's camera kind, style, tags and section."),
     ("title_blocks", "Use on this sheet", "No title blocks yet: on a sheet, right-click its title block › Save to Library…"),
     ("schedules", "Place on this sheet", "No schedules yet: New schedule… lists the model's elements by a condition, or Import pack… brings an add-on's."),
-    ("recipes", "Use", "No set recipes yet: Import pack… brings an add-on's."),
+    ("recipes", "Generate set", "No set recipes yet: Import pack… brings an add-on's, or Sheets › Generate set… makes the plain drawing set."),
 ];
 
 fn kind(t: &str) -> (&'static str, &'static str, &'static str) {
@@ -790,6 +790,7 @@ fn saved_detail(inp: &Input, e: &Item, mut out: Vec<Value>) -> Vec<Value> {
         "scenes" => "Apply to this view",
         "title_blocks" => "Use on this sheet",
         "schedules" => "Place on this sheet",
+        "recipes" => "Generate set",
         _ => "Use",
     };
     let mut first = Vec::new();

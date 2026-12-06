@@ -3126,6 +3126,10 @@ impl Renderer {
     fn ui_set_sheet_active(&mut self, id: String) {
         if let Some(ui) = self.ui.as_mut() { ui.set_sheet_active(id); }
     }
+    /// The Sheets dock's Sheet set buttons: (id, label, enabled).
+    fn ui_set_sheet_sets(&mut self, rows: Vec<(String, String, bool)>) {
+        if let Some(ui) = self.ui.as_mut() { ui.set_sheet_sets(rows); }
+    }
     /// The sheets: (name, caption, current).
     fn ui_set_sheet_list(&mut self, rows: Vec<(String, String, bool)>) {
         if let Some(ui) = self.ui.as_mut() { ui.set_sheet_list(rows); }

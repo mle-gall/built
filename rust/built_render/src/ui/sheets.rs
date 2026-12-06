@@ -32,6 +32,8 @@ pub struct Sheets {
     pick: Option<(String, Vec<String>, usize, Rect)>,
     /// (id, label, enabled) under the list.
     exports: Vec<(String, String, bool)>,
+    /// The sheet set's buttons (Generate set…, Update): (id, label, enabled).
+    sets: Vec<(String, String, bool)>,
     paper: String,
     scale: String,
     tool: String,
@@ -177,6 +179,25 @@ impl Sheets {
     }
 
     /// The export commands.
+    /// The sheet set: Generate set… (pages from a set recipe), or Update
+    /// the set the sheet in front belongs to (docs/documentation.md §6).
+    fn sets_place(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>) {
+        if self.sets.is_empty() {
+            return;
+        }
+        ui.add_space(SPACE_S);
+        caption(ui, &super::tr("Sheet set"));
+        ui.add_space(SPACE_XS);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(SPACE_XS, SPACE_XS);
+            ui.add_space(SPACE_S);
+            for (id, label, enabled) in &self.sets {
+                let item = (id.clone(), label.clone(), String::new(), String::new(), -1i8, *enabled);
+                if item_button(ui, &item, None) { out.push(format!("sheetset{SEP}{id}")); }
+            }
+        });
+    }
+
     fn exports_place(&mut self, ui: &mut egui::Ui, out: &mut Vec<String>) {
         let s = self;
         if !s.exports.is_empty() {
@@ -254,6 +275,7 @@ impl Ui {
         self.sheets.set_inspector(title, sections);
     }
     pub fn set_sheet_exports(&mut self, exports: Vec<(String, String, bool)>) { self.sheets.exports = exports; }
+    pub fn set_sheet_sets(&mut self, sets: Vec<(String, String, bool)>) { self.sheets.sets = sets; }
     pub fn set_sheet_status(&mut self, paper: String, scale: String, tool: String, hint: String, cursor: String, zoom: String) {
         let s = &mut self.sheets;
         s.paper = paper; s.scale = scale; s.tool = tool; s.hint = hint; s.cursor = cursor; s.zoom = zoom;
@@ -394,6 +416,7 @@ impl Ui {
                     // The list: a third of the dock at most, scrolled past that.
                     let list_h = ui.available_height() * 0.34;
                     s.list_place(ui, &mut out, list_h);
+                    s.sets_place(ui, &mut out);
                     s.exports_place(ui, &mut out);
                     ui.add_space(SPACE_S);
                     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());

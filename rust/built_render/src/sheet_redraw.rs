@@ -109,7 +109,8 @@ pub struct FrameCache {
 }
 
 /// A digest of the plugin data that may reach a drawing: everything but
-/// the model's view templates (`library.scenes`).
+/// the model's view templates (`library.scenes`), set recipes and sheet
+/// sets.
 fn plugin_print(scene: &Obj<'_>) -> PyResult<u64> {
     use std::hash::{Hash, Hasher};
     let py = scene.py();
@@ -119,7 +120,13 @@ fn plugin_print(scene: &Obj<'_>) -> PyResult<u64> {
         if k.eq("library")? && v.is_instance_of::<PyDict>() {
             let lib = v.cast::<PyDict>()?.copy()?;
             lib.del_item("scenes").ok();
+            // Set recipes and schedules reach no view's drawing.
+            lib.del_item("recipes").ok();
             copy.set_item(k, lib)?;
+        } else if k.eq("built.sheet_sets")? {
+            // A set's state (its recipe, what it made and left out) is no
+            // drawing's input: Generate redraws only the views it makes.
+            continue;
         } else {
             copy.set_item(k, v)?;
         }

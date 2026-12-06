@@ -1303,6 +1303,14 @@ impl Page {
                 }
             }
         }
+        // An annotation that lost its model point: a red ring where its end
+        // was (chrome, never ink; listed in Problems).
+        for p in doc.choices["lost"].as_array().into_iter().flatten() {
+            let (Some(x), Some(y)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
+            let c = self.to_screen(x, y);
+            painter.circle_stroke(c, 5.0, Stroke::new(1.5_f32, crate::ui::tokens::FAILED));
+            painter.circle_filled(c, 1.5, crate::ui::tokens::FAILED);
+        }
         // Hover, selection, handles: the window's accent, on top.
         let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(screen);
         if let Some(h) = self.hover.filter(|h| !self.selection.contains(h)) {

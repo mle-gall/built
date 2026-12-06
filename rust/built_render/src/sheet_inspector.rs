@@ -261,7 +261,7 @@ const SHEET: &[Row] = &[("number", "Number", F::Text), ("name", "Title", F::Text
 /// The sheet record's actions (docs/documentation.md §1.1, §6): issue,
 /// start the next revision, show an issued revision on the paper.
 const RECORD: &[Row] = &[("issue", "Issue", F::Button), ("rev_start", "Start", F::Button),
-    ("compare", "Show", F::Button)];
+    ("compare", "Show", F::Button), ("set_update", "Update set", F::Button)];
 
 /// A revision's date as the record keeps it (ISO), shown as it is.
 fn rev_line(r: &J) -> String {
@@ -289,13 +289,24 @@ fn record_sections(doc: &Snapshot) -> Vec<(String, Vec<(String, String)>)> {
     if lost > 0 {
         status = format!("{status} · {}", tr("Lost {n}").replace("{n}", &lost.to_string()));
     }
-    let set = f["set"].as_str().filter(|s| !s.is_empty()).map(clean).unwrap_or_else(|| tr("Not in a set"));
-    let made = match &f["made_by"] {
-        J::Object(m) => format!("{} · {}", clean(m.get("rule").and_then(J::as_str).unwrap_or("")),
-                                clean(m.get("object").and_then(J::as_str).unwrap_or(""))),
+    let in_set = f["set"].as_str().is_some_and(|s| !s.is_empty());
+    let set = match rec["set_name"].as_str().filter(|s| !s.is_empty()) {
+        Some(name) => clean(name),
+        None if in_set => clean(f["set"].as_str().unwrap_or("")),
+        None => tr("Not in a set"),
+    };
+    let made = match (&f["made_by"], rec["made"].as_str().filter(|m| !m.is_empty())) {
+        (J::Object(_), Some(words)) => clean(words),
+        (J::Object(m), None) => format!("{} · {}", clean(m.get("rule").and_then(J::as_str).unwrap_or("")),
+                                        clean(m.get("object").and_then(J::as_str).unwrap_or(""))),
         _ => tr("By hand"),
     };
-    let record = vec![(tr("Status"), status), (tr("Set"), set), (tr("Made by"), made)];
+    let mut record = vec![(tr("Status"), status), (tr("Set"), set), (tr("Made by"), made)];
+    if in_set {
+        // Run its set's recipe again: new pages, views and their dimensions
+        // restated, hand work kept (G1).
+        record.push((tr("Update set"), format!("{ED}button{ED}sheet:set_update")));
+    }
     let mut revs: Vec<(String, String)> = f["revisions"].as_array().into_iter().flatten()
         .map(|r| (clean(r["rev"].as_str().unwrap_or("")), rev_line(r))).collect();
     if revs.is_empty() {

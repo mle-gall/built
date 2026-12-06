@@ -482,6 +482,11 @@ impl Workspace {
         rec.set_item("last_issued", issued.last().map(|(r, _)| r.clone()).unwrap_or_default())?;
         let shown = s.getattr("_comparing")?.call_method1("get", (sheet.getattr("_doc_key")?, ""))?;
         rec.set_item("compare", shown)?;
+        let (set_name, made) = super::sets::record_words(s.as_any(), sheet)?;
+        rec.set_item("set_name", set_name)?;
+        rec.set_item("made", made)?;
+        // Lost ends, marked on the paper as chrome (never ink).
+        choices.set_item("lost", super::sets::lost_marks(s.as_any(), sheet, scene)?)?;
         choices.set_item("record", rec)
     }
     /// Answer the inspector's record buttons and the Q3 prompt.
@@ -1911,6 +1916,7 @@ impl Workspace {
         for (k, method, sender) in [
             ("list", "sheet_rows", "ui_set_sheet_list"),
             ("exports", "exports", "ui_set_sheet_exports"),
+            ("sets", "set_rows", "ui_set_sheet_sets"),
         ] {
             Self::_once(s, k, &s.call_method0(method)?, &renderer.getattr(sender)?)?;
         }
@@ -2032,6 +2038,10 @@ impl Workspace {
             }
         }
         Ok(None)
+    }
+    /// The dock's Sheet set buttons (G1): Generate set…, or Update and New set….
+    fn set_rows(s: &Bound<'_, Self>) -> PyResult<Py<PyTuple>> {
+        Ok(PyTuple::new(s.py(), super::sets::rows(s.as_any())?)?.unbind())
     }
     fn exports(s: &Bound<'_, Self>) -> PyResult<Py<PyTuple>> {
         Ok(PyTuple::new(
@@ -2323,6 +2333,9 @@ impl Workspace {
             }
             "export" => Self::export(s, rest)?,
             "issue" | "rev_start" | "compare" => Self::_record_action(s, verb)?,
+            // Sheet sets (G1): the dock's Generate / Update, the inspector's Update set.
+            "sheetset" => super::sets::action(s.as_any(), rest)?,
+            "set_update" => super::sets::action(s.as_any(), "update\x1f")?,
             "follow" | "hand" | "template_update" | "template_new" => Self::_template_action(s, verb, rest)?,
             "zoom" => Self::zoom_to(s, rest)?,
             "fit" => Self::fit(s, false)?,

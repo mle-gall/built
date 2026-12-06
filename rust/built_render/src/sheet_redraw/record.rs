@@ -284,7 +284,7 @@ pub fn sheet_status<'p>(view: &Obj<'p>, sheet: &Obj<'p>) -> PyResult<Bound<'p, P
     facts.set_item("changed", changed)?;
     facts.set_item("hand", sheet.getattr("made_by")?.is_none())?;
     facts.set_item("left_out", false)?;
-    facts.set_item("lost", core.call_method1("sheet_lost_count", (sheet,))?)?;
+    facts.set_item("lost", core.call_method1("sheet_lost_count", (sheet, &scene))?)?;
     let out = core.call_method1("sheet_status", (facts,))?.cast_into::<PyDict>()?;
     out.set_item("state", state_word)?;
     out.set_item("rev", rev)?;
