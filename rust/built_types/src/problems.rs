@@ -50,7 +50,7 @@ const HEADINGS: &[(&str, &str)] = &[
     ("end_unresolved", "End not found"),
     ("invalid_profile", "Section cannot be drawn"),
     // Sheets: a hand annotation whose model point is gone (sheet sets, G1).
-    ("annotation_lost", "Annotation lost its point"),
+    ("annotation_lost", "Annotation point lost"),
 ];
 
 /// The heading for a failure key. An unknown key (a newer file, a plugin's

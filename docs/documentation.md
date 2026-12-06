@@ -253,7 +253,7 @@ chrome mark, and is listed in Problems. Nothing is ever deleted by a rerun.
 
 Lost annotations are a **derived Problems source**, like junction rows:
 `sheets/status.rs::lost(model)` reads the anchors' last resolution from the
-frame cache; the heading *Annotation lost its point* joins
+frame cache; the heading *Annotation point lost* joins
 `built_types/src/problems.rs`, and `readiness.rs` counts them for the
 Handover check *No lost annotation*.
 
@@ -276,7 +276,7 @@ undone erase finds it again, and a file keeps a lost hold as `{kind, path,
 vertices: [], lost}` so it reopens lost. `status::lost` counts these with
 the S1 ones (bound to a view no longer on the sheet); the paper shows a red
 ring at each lost end (chrome); Problems (the Project panel's checks) and
-the Handover check list them as *Annotation lost its point* for a delivery
+the Handover check list them as *Annotation point lost* for a delivery
 that prints sheets. *Moved* (in Changes) is U2's.
 
 ### 1.7 Derived status and migration

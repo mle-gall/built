@@ -252,7 +252,7 @@ def test_an_erased_anchor_point_gives_a_lost_item_on_the_paper_in_problems_and_h
     assert (lost["number"], lost["kind"], sorted(lost["ends"])) == ("A-101", "Dimension", ["a", "b"])
     assert core.sheet_lost_marks(b.scene, ground) == [(150.0, 100.0), (150.0, 150.0)]
     check = readiness(b.scene)["checks"]["*"]["annotation_lost/"]
-    assert check[0] == "Annotation lost its point" and check[1][0]["name"] == "A-101 · Dimension"
+    assert check[0] == "Annotation point lost" and check[1][0]["name"] == "A-101 · Dimension"
     # An update makes its own items again and leaves the hand one alone.
     run(b.h, "sheet_set_update", set=ground.set)
     assert item in list(ground.cotas) and core.sheet_lost_count(ground, b.scene) == 1

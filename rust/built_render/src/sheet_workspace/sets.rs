@@ -175,6 +175,12 @@ fn report(ws: &Obj<'_>, reply: &Obj<'_>, name: &str) -> PyResult<()> {
     }
     ws.setattr("_page", py.None())?;
     ws.call_method0("sheet_changed")?;
+    if !new.is_empty() {
+        // The new page whole in the window once the Library it may come
+        // from has closed and the dock has slid back in.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        ws.setattr("_fit_soon", now + 0.7)?;
+    }
     Ok(())
 }
 
@@ -243,7 +249,7 @@ pub(super) fn action(ws: &Obj<'_>, rest: &str) -> PyResult<()> {
             } else {
                 let w = win(ws)?;
                 py.import("built_render")?.getattr("wgpu_library")?.call_method1("open_library", (&w, "recipes"))?;
-                notify(ws, "info", &tr(py, "Choose a set recipe: Use makes its pages")?)
+                notify(ws, "info", &tr(py, "Choose a set recipe: Generate set makes its pages")?)
             }
         }
     }

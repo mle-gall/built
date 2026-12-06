@@ -446,6 +446,15 @@ impl Workspace {
     // Synchronize the page, rendering at most one uncached frame per turn.
     fn _send_page(s: &Bound<'_, Self>, renderer: &Obj<'_>) -> PyResult<()> {
         let py = s.py();
+        // A fit asked for a few frames on (a sheet set's first new page).
+        if let Some(at) = s.getattr_opt("_fit_soon")?.filter(|v| !v.is_none()) {
+            let at: f64 = at.extract()?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+            if now >= at {
+                s.setattr("_fit_soon", py.None())?;
+                Self::fit(s, false)?;
+            }
+        }
         let composer = s.getattr("composer")?;
         let ground = ground(s)?;
         let sheet = composer.getattr("comp")?;
