@@ -3130,8 +3130,8 @@ impl Renderer {
     fn ui_set_sheet_sets(&mut self, rows: Vec<(String, String, bool)>) {
         if let Some(ui) = self.ui.as_mut() { ui.set_sheet_sets(rows); }
     }
-    /// The sheets: (name, caption, current).
-    fn ui_set_sheet_list(&mut self, rows: Vec<(String, String, bool)>) {
+    /// The Sheets dock's register (sheet_workspace/register.rs), as JSON.
+    fn ui_set_sheet_list(&mut self, rows: &str) {
         if let Some(ui) = self.ui.as_mut() { ui.set_sheet_list(rows); }
     }
     /// The selected item's fields, as ``ui_set_inspector`` (plus the pick,

@@ -734,6 +734,30 @@ shows the set's name and *Made by* in words (`Plans · Ground`) and offers
 *Update set*. Each run says what it did in a notification and shows its
 first new page.
 
+*Built in U1* (`sheet_workspace/register.rs`, `ui/sheets.rs`,
+`sheet_inspector.rs`). The dock is the register: *Sheets n*, *Generate
+set…*, + and ⋯ (the sheet's operations and its Export) over a filter
+(number, title or view; *Waiting for something*, *Made by hand*), a banner
+per thing that waits (*n sheets changed since P02 · Show ›* opens the next
+one; *<set>: n new pages to make · Update ›* from `sheet_set_pending`, a
+dry run of the recipe's plan cached by model version), the column heads
+No. / Title / Status / Rev, then each set (its pages, then the pages it
+leaves out, greyed) and *Not in a set*. A sheet row shows its short status
+(*Changed*, *Updating*, *Lost n*, *Missing*, *Hand*; the sentence as its
+tip) and its last issued revision; the current one is open on its views
+and schedules. A click on a sheet opens it, and on the sheet in front shows
+its record whatever was selected; a click on a view selects it (opening its
+sheet first). The record: number, title, paper and orientation as one
+choice, the title block (*Select ›*, or *None* with *Add title block*,
+*Title blocks…*), *Revisions* (P01… with purpose and date, the open or
+waiting one in amber, *Issue P03…* or *Start P03* at the caption), *Made
+by* in a sentence (`sheet_made_by_parts`) with *Update set*, then *Page*.
+A view following a template shows the board's order: Template, *n views
+follow it · Edit ›*, its target, Scale, Cut height (mm), Style, hidden
+tags; a value held by hand has an amber edge and *Follow*; *Annotation
+rules* (Dimensions as chips that change the template, one step; tags, room
+labels, plan symbols, crop); then *On the sheet*.
+
 Every action is a core-protocol command first (`sheet_set_generate`,
 `sheet_set_update`, `sheet_issue`, `sheet_rev_start`, `frame_follow`,
 `frame_set_hand`, `schedule_cell_set`, `schedule_place`), so the agent

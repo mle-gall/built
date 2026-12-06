@@ -175,6 +175,30 @@ def test_a_page_deleted_by_hand_stays_left_out():
     assert "A-102" not in [n for n, _ in numbers(b)]
 
 
+def test_the_register_knows_what_update_would_change_without_changing_anything():
+    """The register's banner (P6 U1): a new storey asks for a page, a page
+    deleted by hand is about to be left out; reading it changes nothing."""
+    b = building()
+    key = generate(b)["set"]
+    assert list(core.sheet_set_pending(b.scene)) == []
+    registry = json.loads(json.dumps(b.scene.plugin_data["bim_registry"]))
+    registry["storeys"]["L2"] = {"name": "Roof", "elevation": 6.0}
+    b.scene.plugin_data["bim_registry"] = registry
+    b.h.execute(RemoveSheetCommand(sheet(b, "A-202")))
+    before = json.dumps(b.scene.plugin_data["built.sheet_sets"], sort_keys=True)
+    [pending] = core.sheet_set_pending(b.scene)
+    assert (pending["key"], pending["name"]) == (key, "Permit set")
+    assert pending["new"] == ["Roof"] and pending["gone"] == ["South façade"]
+    assert json.dumps(b.scene.plugin_data["built.sheet_sets"], sort_keys=True) == before
+    assert len(b.scene.compositions) == 3
+    run(b.h, "sheet_set_update", set=key)
+    assert list(core.sheet_set_pending(b.scene)) == []
+    # The record's Made by, in parts.
+    assert core.sheet_made_by_parts(b.scene, sheet(b, "A-201")) == (
+        "Permit set", "Elevations", "facade", ["North façade", "East façade"])
+    assert core.sheet_made_by_parts(b.scene, sheet(b, "A-101"))[2:] == ("storey", ["Ground"])
+
+
 def test_a_moved_generated_dimension_keeps_its_offset_and_hand_work_stays():
     b = building()
     key = generate(b)["set"]

@@ -921,12 +921,20 @@ pub mod molecules {
     }
     /// Opaque document and plugin colours use the same editable RGB well.
     pub fn colour_well(ui: &mut egui::Ui, rgb: &mut [u8; 3]) -> egui::Response {
+        colour_well_fit(ui, rgb, f32::INFINITY)
+    }
+    /// [`colour_well`] within `width`: the hex field narrows to fit beside
+    /// the swatch (down to 44 pt) and leaves when even that does not fit.
+    pub fn colour_well_fit(ui: &mut egui::Ui, rgb: &mut [u8; 3], width: f32) -> egui::Response {
         let key = ui.next_auto_id().with("hex");
         ui.horizontal(|ui| {
             let mut picker = ui.color_edit_button_srgb(rgb);
+            let room = width - picker.rect.width() - ui.spacing().item_spacing.x - 16.0; // the field's margins
+            let hex_w = room.min(68.);
+            if hex_w < 44. { return picker; }
             let value = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
             let mut text = ui.data(|d| d.get_temp::<String>(key)).unwrap_or(value);
-            let edit = ui.add(field(&mut text).id(key).desired_width(68.).char_limit(7));
+            let edit = ui.add(field(&mut text).id(key).desired_width(hex_w).char_limit(7));
             if edit.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 let digits = text.trim_start_matches('#');
                 if digits.len() == 6 {

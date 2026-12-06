@@ -228,6 +228,8 @@ impl Gallery {
                             image_file_row(controls, "Image", "Quarter-sawn European beech.jpg");
                             property_control(controls, "Executable", |ui| { path_field(ui, &mut self.sample_path); });
                             property_control(controls, "Colour", |ui| { colour_well(ui, &mut self.sample_rgb); });
+                            // A narrow row: the hex field narrows (or leaves) so a Clear beside it fits.
+                            property_control(controls, "Narrow", |ui| { colour_well_fit(ui, &mut self.sample_rgb, 70.); });
                             property_control(controls, "Lens", |ui| { select(ui, "lens_sample", "35 mm", &["24 mm", "35 mm", "50 mm"]); });
                             property_control(controls, "Render", |ui| progress_bar(ui, 0.6, 4.));
                             table_row(controls, &["Name".into(), "Type".into()], false, true);

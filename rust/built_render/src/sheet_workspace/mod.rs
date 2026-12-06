@@ -212,6 +212,7 @@ impl SheetHost {
 }
 
 mod hooks;
+mod register;
 mod schedules;
 mod sets;
 mod tools;

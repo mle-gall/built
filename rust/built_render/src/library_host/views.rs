@@ -317,18 +317,38 @@ pub(crate) fn sheet_template_choices(py: Python<'_>, scene: &Bound<'_, PyAny>) -
     let mut out = vec![(String::new(), tr(py, "None")?)];
     let mut info = serde_json::Map::new();
     let held = destinations::model_entries(py, scene, "scenes")?;
+    // How many views follow each template, over every sheet.
+    let mut users: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for sheet in scene.getattr("compositions")?.try_iter()? {
+        for f in sheet?.getattr("frames")?.try_iter()? {
+            let t: String = f?.getattr("template")?.extract().unwrap_or_default();
+            if !t.is_empty() {
+                *users.entry(t).or_default() += 1;
+            }
+        }
+    }
+    let mut tag_names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for ly in scene.getattr("layers")?.try_iter()? {
+        let ly = ly?;
+        tag_names.insert(ly.getattr("key")?.str()?.to_string(), ly.getattr("name")?.str()?.to_string());
+    }
     for e in &held {
         out.push((format!("model:{}", e.id), e.name.clone()));
-        let kind = e.data["kind"].as_str().map(str::to_owned).unwrap_or_else(|| {
-            let up: String = py
-                .import("built_core")
-                .and_then(|c| c.call_method1("view_template_upgrade", (e.data.to_string(),)))
-                .and_then(|v| v.extract())
-                .unwrap_or_default();
-            serde_json::from_str::<Value>(&up).ok().and_then(|v| v["kind"].as_str().map(str::to_owned)).unwrap_or_else(|| "3d".into())
-        });
+        // Its v2 rules (a v1 item read as v2): what the inspector shows.
+        let up: String = py
+            .import("built_core")
+            .and_then(|c| c.call_method1("view_template_upgrade", (e.data.to_string(),)))
+            .and_then(|v| v.extract())
+            .unwrap_or_default();
+        let t = serde_json::from_str::<Value>(&up).unwrap_or_default();
+        let kind = e.data["kind"].as_str().or(t["kind"].as_str()).unwrap_or("3d").to_owned();
         info.insert(e.id.clone(), json!({"name": e.name, "kind": kind, "rev": e.data["rev"],
-                                         "cut_height": e.data["cut"]["height"]}));
+                                         "cut_height": e.data["cut"]["height"], "scale": t["scale"],
+                                         "dimensions": t["dimensions"], "tags": t["tags"], "room_labels": t["room_labels"],
+                                         "crop": t["crop"],
+                                         "hidden": t["hidden_tags"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                                             .map(|k| tag_names.get(k).cloned().unwrap_or_else(|| k.to_owned())).collect::<Vec<_>>(),
+                                         "users": users.get(&e.id).copied().unwrap_or(0)}));
     }
     let revision = crate::library_collections::REVISION.load(std::sync::atomic::Ordering::Relaxed);
     let fresh = ELSEWHERE.with(|c| {
