@@ -323,6 +323,8 @@ pub struct Plane {
     pub point: [f64; 3],
     pub normal: [f64; 3],
     pub elevation: bool,
+    /// The tag it is on (its key; empty: none).
+    pub tag: String,
 }
 
 /// A storey: key, label, elevation (m).
@@ -507,18 +509,18 @@ pub fn from_view(frame: &Map<String, J>) -> J {
 
 // ---- The model's templates --------------------------------------------------------
 
-fn plain(v: &Obj<'_>) -> PyResult<J> {
+pub(crate) fn plain(v: &Obj<'_>) -> PyResult<J> {
     let py = v.py();
     let p = py.import("built_core.doc_model")?.call_method1("plain", (v,))?;
     let text: String = py.import("json")?.call_method1("dumps", (p,))?.extract()?;
     serde_json::from_str(&text).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
-fn to_py<'p>(py: Python<'p>, v: &J) -> PyResult<Obj<'p>> {
+pub(crate) fn to_py<'p>(py: Python<'p>, v: &J) -> PyResult<Obj<'p>> {
     py.import("json")?.call_method1("loads", (v.to_string(),))
 }
 
-fn library(scene: &Obj<'_>) -> PyResult<J> {
+pub(crate) fn library(scene: &Obj<'_>) -> PyResult<J> {
     let raw = scene.getattr("plugin_data")?.call_method1("get", (LIBRARY,))?;
     Ok(if raw.is_none() { json!({}) } else { plain(&raw)? })
 }
@@ -542,7 +544,7 @@ pub fn entry(scene: &Obj<'_>, id: &str) -> PyResult<Option<J>> {
     Ok(Some(plain(&item)?).filter(J::is_object))
 }
 
-fn frame_fields(frame: &Obj<'_>) -> PyResult<Map<String, J>> {
+pub(crate) fn frame_fields(frame: &Obj<'_>) -> PyResult<Map<String, J>> {
     let mut m = Map::new();
     for f in frame.getattr("_record_fields")?.try_iter()? {
         let f: String = f?.extract()?;
@@ -564,7 +566,7 @@ fn xyz(v: &Obj<'_>) -> PyResult<[f64; 3]> {
     v.extract()
 }
 
-fn tr(py: Python<'_>, text: &str) -> PyResult<String> {
+pub(crate) fn tr(py: Python<'_>, text: &str) -> PyResult<String> {
     py.import("built_core.i18n")?.call_method1("tr", (text,))?.extract()
 }
 
@@ -597,13 +599,17 @@ pub fn model_targets(scene: &Obj<'_>) -> PyResult<(Vec<Storey>, Vec<Plane>)> {
                 point: xyz(&p.getattr("point")?)?,
                 normal: xyz(&p.getattr("normal")?)?,
                 elevation: p.getattr_opt("elevation")?.map(|v| v.is_truthy()).transpose()?.unwrap_or(false),
+                tag: match p.getattr_opt("layer")? {
+                    Some(l) if !l.is_none() => l.str()?.extract()?,
+                    _ => String::new(),
+                },
             });
         }
     }
     Ok((storeys, planes))
 }
 
-fn bounds(scene: &Obj<'_>) -> PyResult<Option<([f64; 3], [f64; 3])>> {
+pub(crate) fn bounds(scene: &Obj<'_>) -> PyResult<Option<([f64; 3], [f64; 3])>> {
     let (lo, hi): (Obj, Obj) = scene.call_method0("bounds")?.extract()?;
     if lo.is_none() {
         return Ok(None);
@@ -787,7 +793,7 @@ pub fn frame_template_view(scene: &Obj<'_>, frame: &Obj<'_>) -> PyResult<Option<
 
 // ---- Steps -------------------------------------------------------------------------
 
-fn find_frame<'p>(scene: &Obj<'p>, which: &Obj<'p>) -> PyResult<Obj<'p>> {
+pub(crate) fn find_frame<'p>(scene: &Obj<'p>, which: &Obj<'p>) -> PyResult<Obj<'p>> {
     let class = which.py().import("built_core.composition")?.getattr("MarcoVista")?;
     if which.is_instance(&class)? {
         return Ok(which.clone());
@@ -861,7 +867,7 @@ fn run<'p>(history: &Obj<'p>, lib: Option<J>, edits: Vec<(Obj<'p>, Map<String, J
     crate::protocol::execute(history, &command)
 }
 
-fn refused<'p>(py: Python<'p>, why: &str) -> PyResult<Bound<'p, PyDict>> {
+pub(crate) fn refused<'p>(py: Python<'p>, why: &str) -> PyResult<Bound<'p, PyDict>> {
     let d = PyDict::new(py);
     d.set_item("ok", false)?;
     d.set_item("step", py.None())?;
@@ -870,12 +876,12 @@ fn refused<'p>(py: Python<'p>, why: &str) -> PyResult<Bound<'p, PyDict>> {
     Ok(d)
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// The changes that make `frame` follow `t` with `hand` and `target`.
-fn follow_changes(frame: &Map<String, J>, id: &str, t: &J, hand: Map<String, J>, target: J) -> Map<String, J> {
+pub(crate) fn follow_changes(frame: &Map<String, J>, id: &str, t: &J, hand: Map<String, J>, target: J) -> Map<String, J> {
     let mut after = frame.clone();
     after.insert("hand".into(), J::Object(hand.clone()));
     let mut c = changes(t, &hand, &after);
@@ -1105,7 +1111,7 @@ pub fn view_template_edit<'p>(
 }
 
 /// The name a new template gets: its kind and scale (`Plan 1:100`).
-fn auto_name(py: Python<'_>, t: &J) -> PyResult<String> {
+pub(crate) fn auto_name(py: Python<'_>, t: &J) -> PyResult<String> {
     let label = match t["kind"].as_str().unwrap_or("3d") {
         "plan" => tr(py, "Plan")?,
         "section" => tr(py, "Section")?,
@@ -1278,8 +1284,8 @@ mod tests {
 
     #[test]
     fn an_elevation_plane_replaces_the_box_side_it_faces() {
-        let plane = Plane { uid: "p1".into(), label: "E1".into(), point: [5.0, 20.0, 0.0], normal: [0.0, 1.0, 0.0], elevation: true };
-        let section = Plane { uid: "p2".into(), label: "A".into(), point: [5.0, 5.0, 0.0], normal: [1.0, 0.0, 0.0], elevation: false };
+        let plane = Plane { uid: "p1".into(), label: "E1".into(), point: [5.0, 20.0, 0.0], normal: [0.0, 1.0, 0.0], elevation: true, tag: String::new() };
+        let section = Plane { uid: "p2".into(), label: "A".into(), point: [5.0, 5.0, 0.0], normal: [1.0, 0.0, 0.0], elevation: false, tag: String::new() };
         let list = targets(&[], &[plane.clone(), section.clone()]);
         let keys: Vec<(&str, &str)> = list.iter().map(|(k, key, _)| (k.as_str(), key.as_str())).collect();
         assert_eq!(keys, [("storey", ""), ("facade", "N"), ("facade", "E"), ("facade", "S"), ("facade", "W"), ("plane", "p2")]);

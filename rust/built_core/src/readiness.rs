@@ -10,6 +10,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 type Failures = BTreeMap<String, (String, Vec<Value>)>;
 
+/// Whether a package's outputs print sheets (its PDF set or drawings).
+fn package_outputs_print(outputs: &[Value]) -> bool {
+    outputs.iter().any(|o| matches!(o["format"].as_str(), Some("pdf" | "dxf")))
+}
+
 /// Count the placements needing filing or record fixes once per owning detail.
 #[pyfunction]
 pub(crate) fn filing_problem_count(scene: &Bound<'_, PyAny>, unfiled: &Bound<'_, PyAny>, fixes: &Bound<'_, PyAny>) -> PyResult<usize> {
@@ -50,6 +55,7 @@ pub(crate) fn export_readiness(
         .and_then(|r| r.get_item("format").ok()?.extract().ok());
     let package = format.as_deref() == Some("package");
     let mut package_outputs = Vec::<Value>::new();
+    let mut package_outputs_seen = Vec::<Value>::new();
     if package {
         let raw = delivery.as_ref().unwrap().get_item("outputs")?;
         let encoded: String = scene
@@ -58,6 +64,7 @@ pub(crate) fn export_readiness(
             .call_method1("dumps", (raw,))?
             .extract()?;
         package_outputs = serde_json::from_str(&encoded).unwrap_or_default();
+        package_outputs_seen = package_outputs.clone();
         if package_outputs.iter().any(|v| v["format"] == "ifc") {
             format = Some("ifc".into());
         }
@@ -295,6 +302,34 @@ pub(crate) fn export_readiness(
                     .1
                     .push(element.clone());
             }
+        }
+    }
+    // Sheets: hand annotations whose model point is gone (the Handover
+    // check "No lost annotation", docs/documentation.md §1.6), for a
+    // delivery that prints sheets.
+    let prints_sheets = if package {
+        package_outputs_print(&package_outputs_seen)
+    } else {
+        match format.as_deref() {
+            None => delivery.is_none(),
+            Some(f) => matches!(f, "pdf" | "dxf" | "sheets"),
+        }
+    };
+    if prints_sheets {
+        let lost = crate::sheets::sets::anchor::sheet_lost_annotations(scene)?;
+        let mut rows = Vec::new();
+        for l in lost.try_iter()? {
+            let l = l?;
+            let number: String = l.get_item("number")?.extract()?;
+            let title: String = l.get_item("title")?.extract()?;
+            let kind: String = l.get_item("kind")?.extract()?;
+            let sheet = if number.is_empty() { title } else { number };
+            rows.push(json!({"name": format!("{sheet} · {kind}"), "path": null, "fix": "",
+                "sheet": l.get_item("sheet")?.extract::<String>()?, "item": l.get_item("item")?.extract::<i64>()?}));
+        }
+        if !rows.is_empty() {
+            let label = built_types::problems::heading("annotation_lost");
+            checks.entry("*".into()).or_default().insert("annotation_lost/".into(), (label, rows));
         }
     }
     notes.sort();

@@ -65,6 +65,12 @@ impl Projector {
                                h: f.num("h_mm", 100.0), scale_n: f.num("scale_n", 100.0) };
         Ok((f, proj))
     }
+    /// The projector of a frame at (x, y), w × h mm at 1:`scale_n`, looking
+    /// through `cam` (a sheet set's view before its frame is in the model).
+    pub fn with(cam: Cam, x: f64, y: f64, w: f64, h: f64, scale_n: f64) -> Projector {
+        let projection = super::projection::PageProjection::for_frame(w, h, scale_n, cam.perspective.then_some(cam.fov_deg));
+        Projector { projection, perspective: cam.perspective, cam, x, y, w, h, scale_n }
+    }
     /// The direction the frame's camera looks along.
     pub fn forward(&self) -> DVec3 {
         self.cam.forward()
