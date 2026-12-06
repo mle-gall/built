@@ -135,6 +135,29 @@ planes with these keys; G1's `targets.rs` reads the same lists. Each target has 
 key, `facade:N|E|S|W`, plane `uid`, schedule id), so `made_by` survives
 renames.
 
+*Built in G1* (`sheets/sets/{recipe,targets,generate,anchor}.rs`). The set
+lives in `plugin_data["built.sheet_sets"][key] = {recipe, recipe_id, name,
+left_out, made}` (`made`: every `[rule, object]` page the set has made, so a
+page missing at the next run was deleted by hand and joins `left_out`). A
+page's object is its first target's `kind:key` (`storey:L0`, `facade:N`,
+`plane:<uid>`, `schedule:<id>`; a schedule's continuation pages
+`schedule:<id>#2`…); `made_by` also keeps the `title` the rule gave it (a
+hand title is never replaced) and its `views` (a view deleted by hand from
+a generated page is not added back). Numbers come from the rule's pattern at
+the page's place in its rule, the next free one when it is taken; a page
+keeps its number on later runs. A rule naming no template (or one in no
+Library) follows a plain one of its kind kept in the model as `set-plan`,
+`set-elevation`, `set-section` (overall dimensions; openings on plans).
+`per_sheet` is 1–12 views side by side above the title block, or `fill`
+(schedules: K2's `sheet_schedule_parts`, continued on new sheets numbered
+next). The recipe's `title_block` fields go onto each page's default title
+block. Generate and Update are one step (`sheet_set_generate`,
+`sheet_set_update`); an issued page is not touched and the answer lists it
+as `waiting`. The plain recipe (`set_recipe_plain`: plans per storey,
+façades two to a page, sections) is what Generate set… runs when no Library
+holds a recipe. R1's plugin digest leaves `built.sheet_sets` and
+`library.recipes` out, so a run redraws only the views it changes.
+
 ### 1.4 Issues (per model)
 
 *Built in S1* (`sheets/issues.rs`). The issues live in the journalled root
@@ -233,6 +256,28 @@ Lost annotations are a **derived Problems source**, like junction rows:
 frame cache; the heading *Annotation lost its point* joins
 `built_types/src/problems.rs`, and `readiness.rs` counts them for the
 Handover check *No lost annotation*.
+
+*Built in G1* (`sheets/sets/anchor.rs`). The rules run are `overall` (the
+view's width below it and height on its left, between its outermost model
+points; a plan only within its storey's band), `openings` (each hosted copy
+the view's cut crosses: its width, on the side away from the middle),
+`rooms` (each `IfcSpace` the cut crosses: its two lengths) and tags
+(`{classes, condition, field}`: K1's condition and field grammar, the text
+pointing at the element's point nearest its middle); `grid` says the model
+has none. Generated items are `CotaItem` and `EtiquetaItem` with `gen:
+{rule, frame, source, sep | at}` (what the run wrote): a line or a text a
+person moved since keeps its place. Their ends bind to model vertices as
+the Dimension tool binds them (`anchor_uid`, `a_world`/`b_world`, holds), so
+they follow the model between runs. The anchor is today's hold
+(`annotation_anchor::Attachment`: occurrence path, element key, vertex
+keys). A hand end is **lost** when its hold no longer resolves and no
+vertex stands where it was (`lost_items`); it is derived each time, so an
+undone erase finds it again, and a file keeps a lost hold as `{kind, path,
+vertices: [], lost}` so it reopens lost. `status::lost` counts these with
+the S1 ones (bound to a view no longer on the sheet); the paper shows a red
+ring at each lost end (chrome); Problems (the Project panel's checks) and
+the Handover check list them as *Annotation lost its point* for a delivery
+that prints sheets. *Moved* (in Changes) is U2's.
 
 ### 1.7 Derived status and migration
 
@@ -680,6 +725,14 @@ About box's third-party list names it.
 | DWG in Handover | Deliveries form: output *Drawings per sheet · DWG* | `delivery_form.rs` `PACKAGE_OUTPUTS` (fixed length 7 → 8), `validate`; `formats/delivery/package.rs` `Package::write`; `readiness.rs` |
 | Lost annotations | Problems list, Handover check | derived source (§1.6), heading in `built_types/src/problems.rs` |
 | Redraw progress | activity capsule | `dialogs_host.rs` `Job`, `ui/activity.rs` |
+
+*Built in G1 (minimal UI; the drawers are U2):* the Sheets dock's *Sheet
+set* row (*Generate set…*: the Library's Set recipes when it holds any,
+whose *Generate set* makes the pages, else the plain recipe; *Update
+<set>* and *New set…* once the model has one); the sheet inspector's Record
+shows the set's name and *Made by* in words (`Plans · Ground`) and offers
+*Update set*. Each run says what it did in a notification and shows its
+first new page.
 
 Every action is a core-protocol command first (`sheet_set_generate`,
 `sheet_set_update`, `sheet_issue`, `sheet_rev_start`, `frame_follow`,

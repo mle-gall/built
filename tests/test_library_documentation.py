@@ -109,10 +109,10 @@ def test_items_install_with_the_rows_all_or_none(win, tmp_path):
     rows = {r[0]: r[1] for b in frame(win)["detail"]["blocks"] if b["kind"] == "kv" for r in b["rows"]}
     assert rows["Lists"] == "class == 'IfcBeam'" and rows["Columns"] == "Mark, Type"
     # A schedule is placed on the sheet in front (K2); Copy to… keeps it in
-    # the model. A set recipe has nothing to apply.
+    # the model. A set recipe's Use is Generate set (G1).
     assert "apply" in schedules[0]["verbs"] and "copyto" in schedules[0]["verbs"]
     recipes = [i for i in L.library_items("recipes", scene) if i["source"] == "mine"]
-    assert "apply" not in recipes[0]["verbs"]
+    assert "apply" in recipes[0]["verbs"]
 
 
 def test_items_only_pack_into_the_model_is_one_step(win, tmp_path):
